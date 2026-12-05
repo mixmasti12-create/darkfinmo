@@ -93,6 +93,8 @@ test("reports local runtime failure without cloud fallback or false connected st
   assert.equal(result.cloudFallbackEnabled, false);
   assert.equal(centre.status().connected, false);
   assert.equal(centre.status().error, result.error);
+  assert.equal(centre.catalogStatus().connected, false);
+  assert.equal(centre.catalogStatus().error, result.error);
   assert.equal(fake.calls.every(call => call.url.startsWith(DEFAULT_OLLAMA_ORIGIN + "/")), true);
 });
 
