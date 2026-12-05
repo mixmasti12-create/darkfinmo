@@ -114,8 +114,11 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /coding-assistance result was saved to the originating conversation/);
   assert.doesNotMatch(handler, /runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument|CODE_EXECUTION|child_process|spawn\(/);
   assert.match(sharedPipeline, /taskCapability === "general\.coding-assistance"/);
-  assert.match(sharedPipeline, /codeAssistanceRequested[\\s\\S]*?CODE_ASSISTANCE_SYSTEM_PROMPT/,
-    "Uploaded source reviews handled by the local-document executor must retain the read-only coding prompt.");
+  assert.ok(
+    sharedPipeline.includes("content: codeAssistanceRequested")
+      && sharedPipeline.includes("CODE_ASSISTANCE_SYSTEM_PROMPT"),
+    "Uploaded source reviews handled by the local-document executor must retain the read-only coding prompt.",
+  );
 });
 
 test("general conversation assistance is an independent Commander handler with explicit local-model fallback", async () => {
@@ -124,11 +127,12 @@ test("general conversation assistance is an independent Commander handler with e
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
   const handlerStart = chat.indexOf("const executeGeneralAssistanceCapability = async");
+  const codingHandlerStart = chat.indexOf("const executeCodingAssistanceCapability = async", handlerStart);
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
-  assert.ok(handlerStart >= 0 && pipelineStart > handlerStart && publicResearchStart > pipelineStart,
+  assert.ok(handlerStart >= 0 && codingHandlerStart > handlerStart && pipelineStart > codingHandlerStart && publicResearchStart > pipelineStart,
     "General conversation assistance must have a bounded dedicated handler outside the shared completion pipeline.");
-  const handler = chat.slice(handlerStart, pipelineStart);
+  const handler = chat.slice(handlerStart, codingHandlerStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
   assert.match(chat, /"entity-core-general-assistance": \(\) => executeGeneralAssistanceCapability\(\)/);
