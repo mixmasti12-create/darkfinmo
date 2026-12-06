@@ -145,6 +145,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   if (input.status !== "succeeded" && input.status !== "failed") throw new Error("Model invocation status is invalid.");
   const outputHash = input.outputHash == null ? null : text(input.outputHash, "outputHash", 80);
   if (outputHash && !SHA256.test(outputHash)) throw new Error("Model outputHash must be a SHA-256 digest.");
+  if (input.status === "succeeded" && !outputHash) throw new Error("A successful model invocation requires an output SHA-256 digest.");
   if (!Number.isSafeInteger(input.durationMs) || input.durationMs < 0 || input.durationMs > 3_600_000) {
     throw new Error("Model invocation duration is outside the supported range.");
   }
@@ -191,7 +192,13 @@ export async function recordEntityModelInvocation(input: EntityModelInvocationRe
     const request = store.get(record.invocationId);
     let inserted = false;
     request.onsuccess = () => {
-      if (request.result) return;
+      const existing = request.result as EntityModelInvocationRecord | undefined;
+      if (existing) {
+        if (JSON.stringify(existing) !== JSON.stringify(record)) {
+          try { transaction.abort(); } catch { /* transaction already inactive */ }
+        }
+        return;
+      }
       store.add(record);
       inserted = true;
     };
