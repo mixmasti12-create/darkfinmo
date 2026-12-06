@@ -915,6 +915,11 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Extended browser/auth [47691759389](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691759389) and CircleCI passed on the exact head.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed on the PR workflow. It did not deploy or activate a Function.
 
+**Post-merge acceptance [PASSED on `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f`]:**
+- GitHub Actions full CI [47692369715](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369715) passed TypeScript, **1,344/1,344 tests**, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth [47692369765](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369765) and CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt.
