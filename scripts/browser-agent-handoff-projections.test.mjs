@@ -178,6 +178,7 @@ test("Browser Agent OS preserves only full timestamped publication and event dat
 test("Browser Agent OS projection rejects invalid status, Evolution assignment and uncorrelated evidence", async () => {
   const core = fixtureCore({
     missions: [mission({ tasks: [
+      task(),
       task({ taskId: "tsk_bad_status", status: "invented_status" }),
       task({ taskId: "tsk_evolution", agentId: "evolution-agent" }),
       task({ taskId: "tsk_valid" }),
@@ -189,8 +190,8 @@ test("Browser Agent OS projection rejects invalid status, Evolution assignment a
     ],
   });
   const result = await createBrowserAgentOSHandoffProjection({ core, now: () => new Date(createdAt) }).project();
-  assert.equal(result.tasks.length, 1);
-  assert.equal(result.tasks[0].taskRef.id, "tsk_valid");
+  assert.equal(result.tasks.length, 2);
+  assert.deepEqual(result.tasks.map((item) => item.taskRef.id), ["tsk_browser_private_001", "tsk_valid"]);
   assert.equal(result.evidence.length, 0);
   assert.equal(result.skipped.tasks.length, 2);
   assert.equal(result.skipped.evidence.length, 3);
