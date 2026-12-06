@@ -79,6 +79,10 @@ test("specialists request child tasks and inspect only independently verified ch
   assert.equal(childTask.requestedByAgentId, "data-scout");
   assert.equal(childTask.parentTaskId, parent.taskId);
   assert.equal(childTask.status, "queued");
+  assert.ok(childTask.handoffMessageId);
+  assert.equal(core.listMessages("quant-strategist").some(message =>
+    message.messageId === childTask.handoffMessageId && message.messageType === "task_request"
+  ), true);
 
   await assert.rejects(
     tools["agent.task.request"]({
