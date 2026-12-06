@@ -411,7 +411,7 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   assert.equal(serialized.includes("PRIVATE MODEL PROMPT"), false);
   assert.equal(serialized.includes("PRIVATE MODEL RESPONSE"), false);
   assert.equal(result.summary.executionReceipts.projected, 1);
-  assert.match(result.metadataCoverage.executionCheckpoints, /stable_local_references/);
+  assert.match(result.metadataCoverage.executionCheckpoints, /stable local IDs/);
   assert.match(result.metadataCoverage.independentVerification, /source-provenance/);
 });
 
