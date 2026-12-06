@@ -211,7 +211,7 @@ test("Browser Agent OS projects task and evidence records without copying privat
   assert.equal(result.modelInvocations.length, 0);
   assert.equal(
     result.metadataCoverage.modelInvocations,
-    "source_native_browser_local_model_calls_hashes_and_metadata_only; tool_invocations_are_excluded",
+    "source_native_browser_local_model_calls_hashes_and_metadata_only",
   );
 });
 
