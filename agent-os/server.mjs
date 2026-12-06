@@ -252,7 +252,7 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "GET" && path === "/skills/available") {
         const agentId = url.searchParams.get("agentId");
         if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required to resolve executable skills." }); return; }
-        send(res, 200, { agentId, skills: core.listExecutableSkills(agentId) });
+        send(res, 200, { agentId, skills: agentRuntime.availableSkills(agentId) });
         return;
       }
       if (req.method === "GET" && path === "/skills") {
