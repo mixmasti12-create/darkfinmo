@@ -166,6 +166,9 @@ test("authenticated child-task endpoint returns parent-owned status and verified
   const verifiedPayload = await verified.json();
   assert.equal(verifiedPayload.children[0].verifiedArtifact.content.summary, "Hypothetical percentage change is 5%.");
 
+  const commanderView = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=commander", { headers });
+  assert.equal(commanderView.status, 200);
+  assert.equal((await commanderView.json()).children.length, 1);
   const denied = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=quant-strategist", { headers });
   assert.equal(denied.status, 403);
   const missingAgent = await fetch(base + "/tasks/" + parent.taskId + "/children", { headers });
