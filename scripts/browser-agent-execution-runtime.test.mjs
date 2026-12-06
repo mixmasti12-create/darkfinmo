@@ -729,7 +729,7 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
   assert.equal(evidence[0].verificationStatus, "unverified_search_lead");
   assert.equal(calculations.length, 1);
   assert.equal(calculations[0].calcId, calculationId);
-  assert.equal(calculations[0].result, 5);
+  assert.deepEqual(calculations[0].result, { percentChange: 5 });
   assert.equal(invocations.length, 3, "Data Scout, Quant and UX own their local tool invocation records; Risk writes its verification through the verifier transaction");
   assert.deepEqual(invocations.map((item) => [item.agentId, item.taskId, item.runId, item.status]), [
     ["data-scout", sourceTaskId, runIds["data-scout"], "succeeded"],
