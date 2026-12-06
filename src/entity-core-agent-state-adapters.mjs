@@ -234,19 +234,33 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "quantitative-output-integrity" && reviewedAgentId !== "quant-strategist") {
           throw new Error("Entity Core quantitative-output-integrity records require a Quant Strategist output.");
         }
-        const verificationStatus = input.verificationStatus === "failed" ? "failed" : "passed";
+        if (input.verificationStatus !== undefined
+          && !["passed", "failed"].includes(input.verificationStatus)) {
+          throw new TypeError("Entity Core verification status is invalid.");
+        }
+        const verificationStatus = input.verificationStatus ?? "passed";
         const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
-        const reviewChecks = Array.isArray(input.reviewChecks)
-          ? input.reviewChecks.slice(0, 16).flatMap((item) => {
-              if (!item || typeof item !== "object" || Array.isArray(item)
-                || typeof item.checkId !== "string"
-                || !/^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
-                || !["passed", "failed", "not_applicable"].includes(item.status)) return [];
-              return [{ checkId: item.checkId, status: item.status }];
-            })
-          : [];
+        if (input.reviewChecks !== undefined && !Array.isArray(input.reviewChecks)) {
+          throw new TypeError("Entity Core verification checks must be an array.");
+        }
+        if (Array.isArray(input.reviewChecks) && input.reviewChecks.length > 16) {
+          throw new RangeError("Entity Core verification is limited to sixteen deterministic checks.");
+        }
+        const reviewChecks = [];
+        for (const item of input.reviewChecks ?? []) {
+          if (!item || typeof item !== "object" || Array.isArray(item)
+            || typeof item.checkId !== "string"
+            || !/^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+            || !["passed", "failed", "not_applicable"].includes(item.status)) {
+            throw new TypeError("Entity Core verification check is malformed.");
+          }
+          reviewChecks.push({ checkId: item.checkId, status: item.status });
+        }
         if (reviewScope === "quantitative-output-integrity" && !reviewChecks.length) {
           throw new Error("Quantitative-output-integrity verification requires deterministic review checks.");
+        }
+        if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
+          throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
         }
         const reviewedOutputHash = await sha256(stableJson({
           stepId: reviewedStepId,
