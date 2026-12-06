@@ -1433,7 +1433,9 @@ export class BrowserAgentOSCore {
     if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
     const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
     const missionTasks = allTasks.filter((item) => item.missionId === task.missionId);
-    const tasksById = new Map(missionTasks.map((item) => [String(item.taskId), item]));
+    const tasksById = new Map<string, Record<string, unknown>>(
+      missionTasks.map((item) => [String(item.taskId), item] as const)
+    );
     const riskTargetTaskId = agentId === "risk-auditor" && task.taskType === "risk_review"
       && task.input && typeof task.input === "object"
       && typeof (task.input as Record<string, unknown>).targetTaskId === "string"
