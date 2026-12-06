@@ -2936,7 +2936,9 @@ export function EntityCoreChat() {
 
           const savedInstrument = getSavedCheckpoint("instrument-research");
           let instrument: ResearchResponse;
-          if (savedInstrument?.status === "completed" && savedInstrument.output?.sources) {
+          if (savedInstrument?.status === "completed"
+            && savedInstrument.output?.sources
+            && savedInstrument.output?.quantitativeReviewMaterial) {
             instrument = {
               sources: savedInstrument.output.sources as EntityChatSource[],
               warning: savedInstrument.output.warning ?? null,
