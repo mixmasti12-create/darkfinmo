@@ -74,6 +74,7 @@ export interface EntityTaskTraceEvent {
   taskId: string;
   traceId: string;
   eventType: EntityTaskTraceEventType;
+  executionRunId?: string | null;
   fromStatus: EntityTaskStatus | null;
   status: EntityTaskStatus;
   occurredAt: string;
@@ -169,6 +170,7 @@ export interface EntityTaskRecord {
   linkedMissionId?: string | null;
   linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
+  executionRunId?: string | null;
   resumeAttempts?: number;
   lastResumedAt?: string | null;
   executionSessionId?: string | null;
@@ -835,8 +837,12 @@ export function transitionEntityTaskRecord(
     ? current.evidenceMemoryIds
     : [...new Set(updates.evidenceMemoryIds.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8);
   const timestamp = now.toISOString();
+  const executionRunId = nextStatus === "running" && current.status !== "running"
+    ? updates.executionRunId == null ? makeId("task-run") : cleanText(updates.executionRunId, 180)
+    : current.executionRunId ?? null;
   tasks[index] = {
     ...current,
+    executionRunId,
     status: nextStatus,
     summary,
     evidenceMemoryIds,
@@ -856,6 +862,7 @@ export function transitionEntityTaskRecord(
       taskId: current.taskId,
       traceId: current.traceId,
       eventType: "status_changed" as const,
+      executionRunId,
       fromStatus: current.status,
       status: nextStatus,
       occurredAt: timestamp,
@@ -904,6 +911,7 @@ export function resumeInterruptedEntityTask(
   }
 
   const timestamp = now.toISOString();
+  const executionRunId = makeId("task-run");
   const resumeSummary = "Resumed explicitly by the user from saved task history. Earlier evidence and trace events were retained.";
   const resumedState: EntityState = {
     ...state,
@@ -912,6 +920,7 @@ export function resumeInterruptedEntityTask(
         ...item,
         status: "running" as const,
         summary: resumeSummary,
+        executionRunId,
         resumeAttempts: resumeAttempts + 1,
         lastResumedAt: timestamp,
         executionSessionId: executionSessionId == null ? item.executionSessionId ?? null : cleanText(executionSessionId, 120),
@@ -927,6 +936,7 @@ export function resumeInterruptedEntityTask(
         taskId: task.taskId,
         traceId: task.traceId,
         eventType: "status_changed" as const,
+        executionRunId,
         fromStatus: "interrupted" as const,
         status: "running" as const,
         occurredAt: timestamp,
@@ -1146,6 +1156,7 @@ export function appendEntityTaskExecutionEvents(
       taskId: task.taskId,
       traceId: task.traceId,
       eventType: "execution_event",
+      executionRunId: event.executionRunId ?? task.executionRunId ?? null,
       fromStatus: null,
       status,
       occurredAt: new Date(event.occurredAt).toISOString(),
