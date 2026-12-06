@@ -1,5 +1,5 @@
 # DarkFinMo Digital Workforce — Execution Plan
-Date: 6 December 2026
+Date: 7 December 2026
 Status: active implementation plan
 
 ## Product objective
@@ -264,7 +264,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED on `9d6091034ab49d4e66c64a5ccac39b7951630fb4`]:** GitHub Actions full CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396) passed TypeScript, 1,331/1,331 tests, production build, built-server/API smoke and full Playwright browser regression. The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Function artifact was not deployed or activated.
 
-**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. PR #235 adds one controlled Browser Agent OS workflow that runs Data Scout, Quant Strategist and UX Intelligence tasks and a separate Risk Auditor verification, but its model and API adapters are injected/in-memory; it does not prove the actual IndexedDB storage path, Worker transport, reload recovery or physical-browser acceptance. The Node Agent OS already has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths, but equivalent acceptance over each runtime's actual source-owned storage and execution boundary remains incomplete. Phase 3A.5 review remains structural, not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run. PR #233 closes Node queued-inference and Browser pre-inference stale-assignment windows, but does not create a unified cross-runtime model-routing, eligibility or fallback policy. Full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs beyond the currently supported paths. Continue testing model capability/availability and provider fallback, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery.
+**Remaining Phase 3A acceptance:** PR #237 closes the Browser Agent OS real-IndexedDB/Worker/reload gap using Chromium, but complete six-role, three-runtime task-to-deliverable acceptance remains incomplete. Commander planning and Evolution learning are not part of the integrated Browser run; Browser Data Scout's current adapter remains user-supplied source-capture only and does not perform live public search. Node Agent OS has a local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths, but equivalent source-owned acceptance across all roles/runtimes and the cross-runtime handoff/recovery boundary remains open. Phase 3A.5 Risk review is structural, not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 enforces Entity Core checkpoint run isolation; PR #233 closes stale assignment windows but does not establish unified model routing, eligibility or fallback. Full cancellation/retry/restart, cross-device recovery, private-memory isolation and independent review coverage beyond currently supported paths still require acceptance. Continue with a combined six-role cross-runtime workflow, then complete unified Model Centre policy and bounded recurring operations within free-tier limits.
 
 **Architecture and release boundary:** These phases add source-owned ledgers and projections, not a shared mutable ledger or common executor. They do not activate a recurring scheduler, worker, autonomous department manager or L3/L4 organization. Human owner approval remains the final authority. Autonomous real-money trading remains prohibited.
 
@@ -360,6 +360,23 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
+#### Phase 3A.8 — real Browser Agent OS Worker and IndexedDB acceptance [MERGED]
+
+**PR #237 [MERGED]:** [Chromium Worker and IndexedDB task-recovery acceptance](https://github.com/mixmasti12-create/darkfinmo/pull/237)  
+**Merge commit:** `c20fcddc64af9ee3d687a717958b33f80d2921ce`  
+**Exact validated PR head:** `5c272d4de165b41d85d54c274dc3a087acd99261`
+
+- Adds a real Chromium browser test of the production Browser Agent OS runtime, actual Worker transport and `BrowserAgentOSCore` IndexedDB stores; it complements rather than replaces the existing injected/in-memory fast regression.
+- Runs six finance-only tasks/runs: Data Scout, Quant Strategist, UX Intelligence and three distinct Risk Auditor review tasks. It verifies six correlated checkpoints, tool-invocation records, model-invocation metadata records and artifacts; retained evidence, deterministic calculation output, three independent verification records, model assignments and per-agent private memory.
+- Reloads the page and confirms the persisted records retain exact mission/task/run/agent ownership; it separately verifies that Risk Auditor reviews are not conflated with worker completion.
+- The model kernel is injected and deterministic; test source data is synthetic and remains explicitly unverified. It does not prove downloaded WebLLM weights, live public search/source fetching, publisher-claim truth, Commander planning, Evolution learning, cross-tab contention, physical Android or cross-device cloud durability.
+- The same PR fixes three Entity Core mobile text-contrast issues discovered by the dedicated browser-smoke test. Exact-head full CI, browser smoke and isolated Agent OS Function packaging/artifact publication passed. No Function, worker, scheduler, Render service or production database was deployed or activated.
+
+**Validation runs on exact PR head `5c272d4de165b41d85d54c274dc3a087acd99261`:**
+- Full CI [47703581591](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581591): TypeScript, **1,348/1,348 tests**, production build, built-server/API smoke, full Playwright regression and isolated Agent OS Function package/standalone-entry/artifact publication passed.
+- Dedicated browser smoke [47703581575](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581575): mobile accessibility, analysis, forecast, Stock Intelligence, Mission Control, Entity Core and authenticated workspace checks passed.
+- Push CI [47703576849](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703576849) passed on the same head.
+
 ## Resume and release protocol
 
 1. Read this plan and `docs/UNIVERSAL_ENTITY_CORE_BUILD_CHECKPOINT.md`.
@@ -368,4 +385,4 @@ This aligns tool metadata and skill-to-tool references without merging the three
 4. Complete one phase gate at a time; do not use a successful unit test as proof of deployment or device acceptance.
 5. Update the checkpoint with exact commit SHA, files, workflow results, unresolved risks and the next task.
 6. Keep candidate/production database, Render, Android physical acceptance and worker activation as separate explicit release gates.
-7. **Next exact acceptance task:** add a real-browser Playwright harness that imports Browser Agent OS Core and the execution runtime in Chromium, uses the actual IndexedDB store and Worker API boundary, and repeats the four-role task-to-verification flow. Verify persisted source-owned records, page reload/recovery and distinct task/run identities. Keep the existing in-memory harness as a fast contract regression. Do not treat this as Android or cross-device acceptance.
+7. **Next exact acceptance task:** build a combined six-role, three-runtime workflow that executes the real permitted paths in Node Agent OS, Browser Agent OS and Entity Core without merging their canonical stores or authorities. Include Commander coordination, Data Scout retrieval, Quant calculations, independent Risk Auditor review, UX Intelligence review and Evolution's advisory post-mortem; prove per-role model/tool/permission binding, evidence provenance, private-memory isolation, source-owned receipts and bounded restart/recovery. Keep Browser Agent OS live web search explicitly out of scope until its tool is implemented; do not mark the current user-supplied source-capture adapter as network research. Follow with a unified Model Centre eligibility/provider/health/cost/reliability policy and an opt-in recurring-work design that survives free-tier restarts without an always-on paid worker.
