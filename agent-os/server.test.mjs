@@ -81,6 +81,23 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   assert.equal(skill.status, 201);
   const candidate = await skill.json();
   assert.equal(candidate.status, "candidate");
+  const candidateAvailability = await fetch(base + "/skills/available?agentId=data-scout", { headers });
+  assert.equal((await candidateAvailability.json()).skills.length, 0, "candidate skills are never exposed as executable");
+  const approval = await fetch(base + "/skills/review", {
+    method: "POST", headers,
+    body: JSON.stringify({ skillId: candidate.skillId, status: "approved", testStatus: "passed" }),
+  });
+  assert.equal(approval.status, 200);
+  const available = await fetch(base + "/skills/available?agentId=data-scout", { headers });
+  assert.equal((await available.json()).skills.some(item => item.skillId === candidate.skillId), true);
+  const disabled = await fetch(base + "/tools/bind", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false }),
+  });
+  assert.equal(disabled.status, 200);
+  const unavailableAfterRevocation = await fetch(base + "/skills/available?agentId=data-scout", { headers });
+  assert.equal((await unavailableAfterRevocation.json()).skills.some(item => item.skillId === candidate.skillId), false,
+    "skills are removed from the executable catalog when a required binding is disabled");
   const missionResponse = await fetch(base + "/missions", {
     method: "POST", headers, body: JSON.stringify({ objective: "Checkpoint a finance evidence collection task." }),
   });
