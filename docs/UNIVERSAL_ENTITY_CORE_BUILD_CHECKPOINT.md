@@ -1037,12 +1037,12 @@ This update supersedes older current-head and next-task statements above where t
 
 ### Current main and merged milestones
 
-- **GitHub main:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`.
+- **GitHub main at branch start:** `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`.
 - **Merged PR #244:** recipient-side Browser Agent OS task authorization. It binds each target agent to its enabled task/tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
 - **Merged PR #245:** Entity Core maintenance snapshot serialization. The canonical account-task outbox writer now shares the browser-profile Web Lock with foreground work. Startup may hydrate read-only state first, but acquires the lock and reloads the current snapshot before recovery/mission-reconciliation writes.
 - **Merged PR #246:** Browser Agent OS execution receipt correlation. The source task, accepted Coordination Bus message, target finance mission, target tasks and terminal execution receipts are joined by exact source-owned identities and shared handoff contracts. Only bounded receipt metadata is copied to the source task; private payloads and runtime-owned stores remain separate.
 - **PR #246 exact-head validation:** GitHub CI [47713262255](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262255), extended browser/account-isolation acceptance [47713262119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262119), Android shell-security/debug APK [47713262117](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262117), and CircleCI passed.
-- **PR #246 post-merge validation:** main CI [47713513787](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513787), extended browser smoke [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android companion [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761) and CircleCI were triggered; post-merge results were pending at the time of this checkpoint update.
+- **PR #246 post-merge validation:** main CI [47713597460](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713597460), extended browser/account-isolation [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android companion [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761) and CircleCI passed. The isolated Agent OS Function was packaged as a build artifact only, not deployed or activated.
 - The Android debug APK was built as a CI artifact only. No Render service, database, migration, worker, scheduler, credential, permission or production/trading configuration was changed.
 
 ### Phase 1 reliability and cross-runtime status
@@ -1057,7 +1057,8 @@ This update supersedes older current-head and next-task statements above where t
 ### Exact resume pointer
 
 - **Active phase:** Phase 1 — Universal Core execution contract, persistence and recovery.
-- **Current branch:** no active implementation branch is carried forward by this checkpoint; PR #246 is merged.
-- **Next implementation task:** target-side cross-runtime task dispatch using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery. Do not merge canonical stores or transfer private memory.
+- **Current branch:** `feat/entity-core-target-task-origin-lineage` (Phase 3A.10b.4 in progress).
+- **Current implementation slice:** carry the exact Entity Core task ID and accepted Coordination Bus message ID onto each Browser Agent OS specialist task and delegated child task through the shared metadata-only handoff contract. Correlate projected tasks and receipts only when this origin matches exactly; label legacy rows as partial coverage.
+- **Next implementation task:** complete an explicitly approved, foreground target-dispatch action that uses the Browser Agent OS's own Commander planning, task authorization, loaded-model checks and manual specialist runtime. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts and restart-safe recovery. Do not activate an unattended worker, merge canonical stores or transfer private memory.
 - **Remaining acceptance:** account/candidate database migration binding, cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
 - **Release boundary:** do not deploy the release candidate or production, apply database migrations, activate workers/schedulers, alter secrets/permissions, add paid providers, or enable real-money/paper trading as part of this phase. The human owner remains the authority.
