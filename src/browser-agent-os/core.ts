@@ -1907,7 +1907,12 @@ export class BrowserAgentOSCore {
         const siblings = taskRows.filter((item) => item.parentTaskId === parent.taskId && item.missionId === parent.missionId);
         if (!siblings.length || !siblings.every((child) => child.status === "completed" && child.verificationStatus === "passed")) return;
         const openCriticalVeto = vetoRows.some((item) => item.missionId === parent.missionId && item.critical === true && item.status === "open");
-        if (openCriticalVeto) return;
+        const otherBlockedTasks = taskRows.some((item) =>
+          item.missionId === parent.missionId &&
+          item.taskId !== targetTaskId &&
+          ["blocked", "failed"].includes(String(item.status))
+        );
+        if (openCriticalVeto || otherBlockedTasks) return;
         const queuedParent = { ...parent, status: "queued", leaseUntil: null, updatedAt: timestamp };
         tx.objectStore("tasks").put(queuedParent);
         tx.objectStore("trace").add(makeTrace(
