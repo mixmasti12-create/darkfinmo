@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createPersistentAgentOSWorker, executePersistentAgentOSTask } from "./persistent-worker.mjs";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
@@ -551,3 +552,12 @@ test("Quant Strategist reuses a completed deterministic calculation checkpoint",
   assert.deepEqual(resumed, artifact);
 });
 
+
+
+test("worker identity preflight treats an absent optional snapshot table as no granted access", async () => {
+  const source = await readFile(new URL("./persistent-worker.mjs", import.meta.url), "utf8");
+  const identitySql = source.split("const IDENTITY_SQL = `")[1]?.split("`;", 1)[0] ?? "";
+  assert.ok(identitySql.includes(
+    "COALESCE(has_table_privilege(session_user, to_regclass('public.agent_os_cloud_snapshots'), 'SELECT'), false) AS snapshots_select,",
+  ));
+});

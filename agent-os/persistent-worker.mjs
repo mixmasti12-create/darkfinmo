@@ -41,7 +41,7 @@ SELECT
   has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'DELETE') AS consent_delete,
   has_table_privilege(session_user, 'public.agent_os_worker_slots', 'SELECT') AS slots_select,
   has_table_privilege(session_user, 'public.agent_os_worker_slots', 'UPDATE') AS slots_update,
-  has_table_privilege(session_user, 'public.agent_os_cloud_snapshots', 'SELECT') AS snapshots_select,
+  COALESCE(has_table_privilege(session_user, to_regclass('public.agent_os_cloud_snapshots'), 'SELECT'), false) AS snapshots_select,
   has_table_privilege(session_user, 'public.auth_user_context', 'SELECT') AS auth_context_select,
   has_table_privilege(session_user, 'public.user_profiles', 'SELECT') AS profiles_select,
   has_table_privilege(session_user, 'public.user_watchlist_items', 'SELECT') AS watchlist_select,
