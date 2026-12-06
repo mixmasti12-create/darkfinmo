@@ -74,8 +74,13 @@ export function createEntityCoreAgentStateAdapters(options: {
       reviewerAgentId: "risk-auditor";
       reviewedAgentId: EntityCoreAgentId;
       reviewedStepId: string;
+      reviewScope?: "source-provenance" | "quantitative-output-integrity";
       reviewedOutput: Record<string, unknown>;
       reviewSummary: string;
+      reviewChecks?: Array<{
+        checkId: string;
+        status: "passed" | "failed" | "not_applicable";
+      }>;
       evidenceRefs: string[];
       verificationStatus?: "passed" | "failed";
     }): Promise<EntityState>;
