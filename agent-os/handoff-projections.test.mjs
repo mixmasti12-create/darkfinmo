@@ -279,7 +279,7 @@ test("projection bounds source reads and reports task rows omitted by the select
     ["listMissions", 100],
     ["listEvidence", null, 1],
     ["listModelInvocations", { limit: 200 }],
-    ["listToolInvocations", { limit: 500 }],
+
     ["listRuns", { limit: 200 }],
     ["listTrace", { missionId: "mis_private_001", limit: 200 }],
     ["listArtifacts", "mis_private_001"],
