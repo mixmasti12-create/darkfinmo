@@ -283,8 +283,8 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
   const startedAtUtc = sourceTimestamp(run.startedAt);
   const endedAtUtc = sourceTimestamp(run.finishedAt);
   if (!startedAtUtc || !endedAtUtc) fail("invalid_source_timestamp", "Run start/end timestamps are missing or invalid.");
-  const runTraces = traces.filter((item) => item.taskId === taskId
-    && item.runId === runId && item.agentId === agentId);
+  const runTraces = traces.filter((item) => item.details?.taskId === taskId
+    && item.details?.runId === runId && item.agentId === agentId);
   let outcome;
   let errorCode;
   if (run.status === "failed") {
@@ -293,7 +293,8 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
   } else if (run.status === "recovered") {
     outcome = "interrupted";
     errorCode = "lease_expired";
-  } else if (run.status === "needs_review" || runTraces.some((item) => item.eventType === "task_review_requested")) {
+  } else if (run.status === "needs_review" || runTraces.some((item) => item.eventType === "task_review_requested"
+    || item.eventType === "task_lease_recovery_exhausted")) {
     outcome = "needs_review";
   } else if (runTraces.some((item) => item.eventType === "task_waiting_for_children")) {
     outcome = "waiting_for_children";
@@ -308,7 +309,7 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
   }
 
   const completionTrace = runTraces.find((item) => item.eventType === "task_completed");
-  const artifactId = typeof completionTrace?.artifactId === "string" ? completionTrace.artifactId : null;
+  const artifactId = typeof completionTrace?.details?.artifactId === "string" ? completionTrace.details.artifactId : null;
   const artifact = artifactId
     ? artifacts.find((item) => item.artifactId === artifactId && item.taskId === taskId && item.missionId === task.missionId)
     : artifacts.find((item) => item.taskId === taskId && item.missionId === task.missionId && item.createdAt === run.finishedAt);
