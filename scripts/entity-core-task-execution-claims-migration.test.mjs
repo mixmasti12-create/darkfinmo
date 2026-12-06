@@ -43,6 +43,7 @@ test("stale releases are fenced and expired claim tombstones remain for future g
   assert.match(body, /claimant_id = p_claimant_id/);
   assert.match(body, /claim_generation = p_generation/);
   assert.match(body, /lease_expires_at = LEAST\(lease_expires_at, clock_timestamp\(\)\)/);
+  assert.match(body, /AND claim_generation = p_generation[\\s\\S]*?AND lease_expires_at > clock_timestamp\\(\\)/);
   assert.match(body, /'released', COALESCE\(v_released, false\)/);
 });
 
