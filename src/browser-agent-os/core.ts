@@ -924,13 +924,14 @@ export class BrowserAgentOSCore {
           const existingChildren = tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === missionId);
           const planned: Array<Record<string, unknown>> = [];
           let projectedChildCount = existingChildren.length;
+          const sameRequest = (item: Record<string, unknown>, request: typeof requests[number]) =>
+            item.agentId === request.agentId &&
+            item.taskType === request.taskType &&
+            item.objective === request.objective &&
+            JSON.stringify(item.input ?? {}) === JSON.stringify(request.input);
           for (const request of requests) {
-            const duplicate = existingChildren.find((item) =>
-              item.agentId === request.agentId &&
-              item.taskType === request.taskType &&
-              item.objective === request.objective &&
-              JSON.stringify(item.input ?? {}) === JSON.stringify(request.input)
-            );
+            const duplicate = existingChildren.find((item) => sameRequest(item, request))
+              ?? planned.find((item) => item.task && sameRequest(item.task as Record<string, unknown>, request))?.task as Record<string, unknown> | undefined;
             if (duplicate) {
               planned.push({ ...duplicate, reused: true });
               continue;
