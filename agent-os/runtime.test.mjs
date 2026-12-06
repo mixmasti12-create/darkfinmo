@@ -343,6 +343,8 @@ test("runtime excludes registered tools without trusted adapters and fails their
   });
   assert.equal(runtime.listTools("data-scout").find(item => item.toolId === tool.toolId).executorAvailable, false);
   assert.equal(runtime.availableTools("data-scout").some(item => item.toolId === tool.toolId), false);
+  assert.equal(runtime.availableSkills("data-scout").some(item => item.skillId === candidate.skillId), false,
+    "the advertised executable-skill catalog must apply the same trusted-adapter gate as task planning");
   const result = await runtime.testSkill({ skillId: candidate.skillId });
   assert.equal(result.status, "failed");
   assert.equal(result.toolsInvoked, false);
