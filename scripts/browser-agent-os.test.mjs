@@ -590,6 +590,12 @@ test("browser parent context exposes only Risk-verified child artifacts and task
   const context = core.slice(contextStart, contextEnd);
   assert.match(context, /item\.parentTaskId === taskId/);
   assert.match(context, /child\.verificationStatus === "passed"/);
+  assert.match(context, /agentId === "risk-auditor" && task\.taskType === "risk_review"/);
+  assert.match(context, /riskTargetTaskId/);
+  assert.match(context, /recordTaskId === taskId \|\| recordTaskId === riskTargetTaskId/);
+  assert.match(context, /sourceTask\.parentTaskId\) return sourceTask\.verificationStatus === "passed"/);
+  assert.match(context, /item\.missionId === task\.missionId && isRecordVisible\(item\.taskId\)/);
+  assert.match(context, /visibleArtifacts\.slice\(-10\)/);
   assert.match(context, /\(message\.payload as Record<string, unknown> \| undefined\)\?\.taskId === taskId/);
   assert.match(context, /verifiedArtifact/);
   assert.match(context, /inboxMessages/);
