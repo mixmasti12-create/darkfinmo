@@ -105,6 +105,8 @@ test("task handoff preserves runtime-local identifiers and freezes metadata-only
   assert.equal(SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION, 1);
   assert.equal(result.kind, "task_handoff");
   assert.equal(result.contractId, "task-handoff:node-agent-os:tsk_01JEXAMPLE");
+  assert.equal(result.requesterType, "agent");
+  assert.equal(result.requesterAgentId, "commander");
   assert.equal(result.taskRef.id, "tsk_01JEXAMPLE");
   assert.equal(result.missionRef.id, "mis_01JEXAMPLE");
   assert.equal(result.parentTaskRef.id, "tsk_PARENT");
@@ -124,7 +126,7 @@ test("Entity Core UUID task IDs remain opaque and do not need a Node/Browser ID 
   const result = createTaskHandoffEnvelope({
     sourceRuntime: "entity-core",
     taskRef: { runtime: "entity-core", kind: "task", id: "ab23c812-4cde-4c2e-8d1a-0d1edaaab123" },
-    requesterAgentId: "commander",
+    requesterType: "user",
     assignedAgentIds: ["data-scout"],
     capabilityId: "general.public-web-research",
     inputContractId: "entity-core.general.public-web-research.input.v1",
@@ -136,9 +138,36 @@ test("Entity Core UUID task IDs remain opaque and do not need a Node/Browser ID 
     updatedAt: at,
   });
   assert.equal(result.taskRef.id, "ab23c812-4cde-4c2e-8d1a-0d1edaaab123");
+  assert.equal(result.requesterType, "user");
+  assert.equal(Object.hasOwn(result, "requesterAgentId"), false);
   assert.equal(result.missionRef, undefined,
     "Entity Core task records need not be forced to invent a Node-style mission ID");
   assert.equal(result.handoffState, "waiting");
+});
+
+test("task requester identity distinguishes the owner from an agent without leaking account identity", () => {
+  const { requesterAgentId, ...base } = nodeTask();
+  const userRequested = createTaskHandoffEnvelope({
+    ...base,
+    requesterType: "user",
+    requesterAgentId: undefined,
+    sourceRuntime: "entity-core",
+    taskRef: { runtime: "entity-core", kind: "task", id: "ab23c812-4cde-4c2e-8d1a-0d1edaaab123" },
+    missionRef: undefined,
+    parentTaskRef: undefined,
+    requestRef: undefined,
+    checkpointRef: undefined,
+    payloadRef: undefined,
+  });
+  assert.equal(userRequested.requesterType, "user");
+  assert.equal(Object.hasOwn(userRequested, "requesterAgentId"), false);
+  assert.doesNotMatch(JSON.stringify(userRequested), /account|userId|ownerId/i);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    requesterType: "user", requesterAgentId: "commander",
+  })), /must be omitted when the requester is the human owner/);
+  assert.throws(() => createTaskHandoffEnvelope({
+    ...base, requesterAgentId: undefined, requesterType: "agent",
+  }), /is required when the requester is an agent/);
 });
 
 test("task handoffs reject mismatched local references, bad approvals and raw input payloads", () => {
