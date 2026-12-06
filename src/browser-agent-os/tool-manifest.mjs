@@ -181,7 +181,7 @@ export function validateBrowserAgentToolRegistry() {
   for (const tool of BROWSER_AGENT_TOOL_REGISTRY) {
     if (toolIds.has(tool.toolId)) throw new Error("Duplicate Browser Agent tool ID: " + tool.toolId + ".");
     toolIds.add(tool.toolId);
-    if (!/^\\d+\\.\\d+\\.\\d+$/.test(tool.version)) {
+    if (!/^\d+\.\d+\.\d+$/.test(tool.version)) {
       throw new Error("Browser Agent tool " + tool.toolId + " must have a semantic version.");
     }
     if (!tool.inputContractId || !tool.executionAdapterId) {
