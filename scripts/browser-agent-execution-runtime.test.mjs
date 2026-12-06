@@ -375,6 +375,115 @@ test("Commander refreshes its model assignment immediately before mission-planni
 });
 
 
+test("source-linked specialist dispatch requires the exact completed Entity Core handoff before claim", async () => {
+  const mission = {
+    missionId: "mission-from-entity-core",
+    scope: "finance_only",
+    intakeSource: "entity-core-handoff",
+    sourceEntityTaskId: "entity-task-origin",
+    sourceCoordinationMessageId: "coord-message-origin",
+    tasks: [{
+      taskId: "queued-target-task",
+      missionId: "mission-from-entity-core",
+      agentId: "data-scout",
+      status: "queued",
+      sourceEntityTaskId: "entity-task-origin",
+      sourceCoordinationMessageId: "coord-message-origin",
+    }],
+  };
+  const modelKernel = { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) };
+  const acceptedMessage = {
+    messageId: "coord-message-origin",
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    entityTaskRef: "entity-task-origin",
+    missionRef: "mission-from-entity-core",
+    status: "completed",
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") {
+      return { status: "idle", agentId: "data-scout", reason: "No queued task remains." };
+    }
+    throw new Error("Unexpected Agent OS request: " + path);
+  };
+
+  const pending = await runBrowserAgentTask(
+    api, modelKernel, "data-scout", undefined, mission.missionId,
+    async () => ({ ...acceptedMessage, status: "read" }),
+  );
+  assert.equal(pending.status, "blocked");
+  assert.match(pending.error, /exact Entity Core handoff.*not been accepted/i);
+  assert.equal(calls.includes("/runtime/claim-next"), false,
+    "a pending/read handoff must not claim a target specialist task");
+
+  calls.length = 0;
+  const accepted = await runBrowserAgentTask(
+    api, modelKernel, "data-scout", undefined, mission.missionId,
+    async () => acceptedMessage,
+  );
+  assert.equal(accepted.status, "idle");
+  assert.equal(calls.includes("/runtime/claim-next"), true,
+    "the exact accepted handoff allows the normal target task-claim path");
+});
+
+test("source-linked dispatch fails closed on mismatched mission, message or target task origin", async () => {
+  const mission = {
+    missionId: "mission-from-entity-core",
+    scope: "finance_only",
+    intakeSource: "entity-core-handoff",
+    sourceEntityTaskId: "entity-task-origin",
+    sourceCoordinationMessageId: "coord-message-origin",
+    tasks: [{
+      taskId: "queued-target-task",
+      missionId: "mission-from-entity-core",
+      agentId: "data-scout",
+      status: "queued",
+      sourceEntityTaskId: "other-entity-task",
+      sourceCoordinationMessageId: "coord-message-origin",
+    }],
+  };
+  const acceptedMessage = {
+    messageId: "coord-message-origin",
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    entityTaskRef: "entity-task-origin",
+    missionRef: "mission-from-entity-core",
+    status: "completed",
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    throw new Error("Target claim must not be attempted.");
+  };
+  const result = await runBrowserAgentTask(
+    api,
+    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    "data-scout",
+    undefined,
+    mission.missionId,
+    async () => acceptedMessage,
+  );
+  assert.equal(result.status, "blocked");
+  assert.match(result.error, /target task origin/i);
+  assert.equal(calls.includes("/runtime/claim-next"), false);
+});
+
 test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
   const missionId = "mission-browser-acceptance";
   const modelId = "approved-browser-model";
