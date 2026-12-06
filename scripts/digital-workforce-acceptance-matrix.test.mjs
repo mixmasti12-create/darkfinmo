@@ -15,6 +15,10 @@ import {
   ENTITY_CORE_AGENT_IDS,
   ENTITY_CORE_AGENT_PROFILES,
 } from "../src/entity-core-agent-runtime.mjs";
+import { createNodeAgentOSHandoffProjection } from "../agent-os/handoff-projections.mjs";
+import { createBrowserAgentOSHandoffProjection } from "../src/browser-agent-os/handoff-projections.mjs";
+import { createEntityCoreHandoffProjection } from "../src/entity-core-handoff-projections.mjs";
+import { validateTaskHandoffEnvelope } from "../shared/agent-handoff-contract.mjs";
 
 const ROLE_IDS = Object.freeze([
   "commander",
@@ -207,4 +211,132 @@ test("browser tool ownership is single-agent and every executable contract carri
 
   assert.deepEqual(getBrowserAgentToolContracts("evolution-agent"), []);
   assert.throws(() => getBrowserAgentToolContracts(""), /registered Browser Agent OS identity/);
+});
+
+
+test("Node, Browser and Entity Core task projections interoperate through the shared handoff contract without sharing task authority or private inputs", async (t) => {
+  const generatedAt = "2026-12-07T00:00:00.000Z";
+  const privateMarkers = [
+    "PRIVATE NODE TASK INPUT MUST NOT LEAVE SQLITE",
+    "PRIVATE BROWSER TASK INPUT MUST NOT LEAVE INDEXEDDB",
+    "PRIVATE ENTITY CORE QUERY MUST NOT LEAVE ENTITY STATE",
+  ];
+
+  const nodeCore = withNodeAgentOS(t);
+  const nodeMission = nodeCore.createMission({
+    createdByAgentId: "commander",
+    objective: "Cross-runtime handoff interoperability fixture.",
+    priority: 3,
+    scope: "finance_only",
+  });
+  const nodeTask = nodeCore.enqueueTask({
+    missionId: nodeMission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Private Node task objective.",
+    input: { query: privateMarkers[0] },
+  });
+  assert.equal(nodeTask.status, "queued");
+
+  const nodeProjection = createNodeAgentOSHandoffProjection({
+    core: nodeCore,
+    now: () => new Date(generatedAt),
+  }).project();
+
+  const browserMissionId = "browser-mission-interoperability";
+  const browserTaskId = "browser-task-interoperability";
+  const browserMission = {
+    missionId: browserMissionId,
+    objective: "Private Browser mission objective.",
+    scope: "finance_only",
+    status: "queued",
+    createdByAgentId: "commander",
+    createdAt: generatedAt,
+    updatedAt: generatedAt,
+    tasks: [{
+      taskId: browserTaskId,
+      missionId: browserMissionId,
+      parentTaskId: null,
+      handoffMessageId: "browser-message-interoperability",
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      objective: "Private Browser task objective.",
+      status: "queued",
+      input: { query: privateMarkers[1] },
+      output: { privateOutput: "PRIVATE BROWSER OUTPUT" },
+      verificationStatus: "pending",
+      attempts: 0,
+      leaseUntil: null,
+      createdAt: generatedAt,
+      updatedAt: generatedAt,
+      completedAt: null,
+    }],
+  };
+  const browserCore = {
+    async listMissions() { return [browserMission]; },
+    async listRuns() { return []; },
+    async listModelInvocations() { return []; },
+    async listStored() { return []; },
+  };
+  const browserProjection = await createBrowserAgentOSHandoffProjection({
+    core: browserCore,
+    now: () => new Date(generatedAt),
+  }).project();
+
+  const entityTaskId = "entity-task-interoperability";
+  const entityState = {
+    schemaVersion: 1,
+    entityId: "darkfinmo-autonomous-entity",
+    tasks: [{
+      taskId: entityTaskId,
+      query: privateMarkers[2],
+      domain: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      status: "created",
+      createdAt: generatedAt,
+      updatedAt: generatedAt,
+      evidenceMemoryIds: [],
+      executionPlan: {
+        version: 1,
+        route: "finance-news",
+        capabilityId: "finance-news.direct-research",
+        approvalGate: "commander-human-review",
+        createdAt: generatedAt,
+        selectedAgentIds: ["data-scout"],
+        steps: [{ stepId: "source-review", agentId: "data-scout" }],
+      },
+    }],
+    memories: [],
+    taskTrace: [],
+  };
+  const entityProjection = await createEntityCoreHandoffProjection({
+    loadState: async () => entityState,
+    listModelInvocations: async () => [],
+    now: () => new Date(generatedAt),
+  }).project();
+
+  const projections = [
+    { runtime: "node-agent-os", result: nodeProjection, taskId: nodeTask.taskId },
+    { runtime: "browser-agent-os", result: browserProjection, taskId: browserTaskId },
+    { runtime: "entity-core", result: entityProjection, taskId: entityTaskId },
+  ];
+
+  const allTaskRefs = [];
+  for (const { runtime, result, taskId } of projections) {
+    assert.equal(result.sourceRuntime, runtime);
+    assert.equal(result.readOnly, true);
+    assert.equal(result.tasks.length, 1, JSON.stringify(result.skipped));
+    const envelope = result.tasks[0];
+    assert.equal(validateTaskHandoffEnvelope(envelope), true);
+    assert.equal(envelope.sourceRuntime, runtime);
+    assert.deepEqual(envelope.taskRef, { runtime, kind: "task", id: taskId });
+    assert.ok(envelope.inputHash.startsWith("sha256:"));
+    assert.equal(JSON.stringify(envelope).includes("PRIVATE"), false);
+    allTaskRefs.push(envelope.taskRef);
+  }
+
+  assert.equal(new Set(allTaskRefs.map((ref) => ref.runtime)).size, 3);
+  assert.equal(new Set(allTaskRefs.map((ref) => ref.id)).size, 3);
 });
