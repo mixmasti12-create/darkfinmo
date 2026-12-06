@@ -48,7 +48,7 @@ function sha256(value) {
 }
 
 function safePublicSourceUrl(raw) {
-  if (typeof raw !== "string" || raw.length > 2048) return null;
+  if (typeof raw !== "string" || raw.length > 2048 || SENSITIVE_SOURCE_TEXT.test(raw)) return null;
   let url;
   try { url = new URL(raw); } catch { return null; }
   if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
