@@ -136,7 +136,7 @@ function projectTask(row) {
   return createTaskHandoffEnvelope(input);
 }
 
-function evidenceSourceReference(row, factId) {
+function evidenceSourceReference(row) {
   const sourceLocation = requiredText(row.sourceLocation, "sourceLocation");
   if (/^https:\/\//i.test(sourceLocation)) {
     return { kind: "public_url", value: sourceLocation };
@@ -171,7 +171,7 @@ function projectEvidence(row) {
   const input = {
     sourceRuntime: SOURCE_RUNTIME,
     evidenceRef: { runtime: SOURCE_RUNTIME, kind: "evidence", id: factId },
-    sourceRef: evidenceSourceReference(row, factId),
+    sourceRef: evidenceSourceReference(row),
     ownerAgentId: requiredText(row.recordedByAgentId, "recordedByAgentId"),
     evidenceType: "finance-evidence-fact",
     domain: requiredText(row.domain, "domain"),
