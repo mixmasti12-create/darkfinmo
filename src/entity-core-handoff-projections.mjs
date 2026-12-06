@@ -506,14 +506,10 @@ export function createEntityCoreHandoffProjection(options = {}) {
         evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
         modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
-      executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
-      executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core; omitted",
-      executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id; omitted_not_synthesized",
-      independentVerification: "not_recorded; risk_review_checkpoints_are_not_independent_verification_records",
         executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
-        executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core; omitted",
-        executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id; omitted_not_synthesized",
-        independentVerification: "not_recorded; risk_review_checkpoints_are_not_independent_verification_records",
+        executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
+        executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
+        independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
       }),
     });
   }
@@ -537,6 +533,7 @@ function emptyProjection(generatedAt) {
       tasks: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
       evidence: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
       modelInvocations: Object.freeze({ sourceRows: 0, projected: 0, skipped: 0 }),
+      executionReceipts: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
     }),
     metadataCoverage: Object.freeze({
       taskRequester: "user",
@@ -544,6 +541,10 @@ function emptyProjection(generatedAt) {
       evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
       evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
       modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
+      executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
+      executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
+      executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
+      independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
     }),
   });
 }
