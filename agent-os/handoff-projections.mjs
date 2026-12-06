@@ -435,7 +435,7 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const invocationLimit = boundedLimit(input.invocationLimit, 100, MAX_MODEL_INVOCATIONS);
     const receiptLimit = boundedLimit(input.receiptLimit, 200, MAX_MODEL_INVOCATIONS);
-    const toolInvocationLimit = boundedLimit(input.toolInvocationLimit, 500, 500);
+    const toolInvocationLimit = boundedLimit(input.toolInvocationLimit, 12, 12);
 
     const missions = core.listMissions(missionLimit);
     if (!Array.isArray(missions)) throw new Error("Node Agent OS returned an invalid mission list.");
@@ -445,11 +445,8 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const taskRows = allTasks.slice(0, taskLimit);
     const evidenceRows = core.listEvidence(null, evidenceLimit);
     const invocationRows = core.listModelInvocations({ limit: invocationLimit });
-    const toolInvocationRows = typeof core.listToolInvocations === "function"
-      ? core.listToolInvocations({ limit: toolInvocationLimit }) : [];
     const runRows = core.listRuns({ limit: receiptLimit });
-    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows)
-      || !Array.isArray(toolInvocationRows) || !Array.isArray(runRows)) {
+    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows) || !Array.isArray(runRows)) {
       throw new Error("Node Agent OS returned an invalid evidence, invocation or run list.");
     }
     const tracesByMission = new Map(missions.map((mission) => [
@@ -474,6 +471,11 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     }).slice(0, receiptLimit), "runId", (run) => {
       const task = taskMap.get(run.taskId);
       const missionTraces = tracesByMission.get(task.missionId) ?? [];
+      const toolInvocationRows = typeof core.listToolInvocations === "function"
+        ? core.listToolInvocations({ runId: run.runId, limit: toolInvocationLimit }) : [];
+      if (!Array.isArray(toolInvocationRows)) {
+        throw new Error("Node Agent OS returned an invalid tool invocation list for a source run.");
+      }
       return projectExecutionReceipt(
         run, task, missionTraces,
         artifactsByMission.get(task.missionId) ?? [],
