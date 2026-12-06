@@ -609,25 +609,28 @@ export async function runBrowserAgentTask(
     }
     const delegatedTaskIds: string[] = [];
     if (normalized.delegations.length) {
-      onStage?.("Creating bounded specialist handoffs");
+      onStage?.("Validating delegated specialist handoffs");
+      if (normalized.delegations.some((delegation) => delegation.agentId === agentId)) {
+        throw new Error("A specialist cannot delegate a child task to itself.");
+      }
       for (const delegation of normalized.delegations) {
         validateTaskInputs(delegation.agentId, delegation.input, delegation.taskType);
-        const created = await api<JsonObject>(
-          "/missions/" + encodeURIComponent(task.missionId) + "/tasks",
-          "POST",
-          {
-            agentId: delegation.agentId,
-            requestedByAgentId: agentId,
-            parentTaskId: task.taskId,
-            taskType: delegation.taskType,
-            objective: delegation.objective,
-            input: delegation.input,
-            priority: delegation.priority,
-          },
-        );
-        if (typeof created.taskId !== "string") throw new Error("Browser Agent OS did not confirm the delegated child task ID.");
-        delegatedTaskIds.push(created.taskId);
       }
+      onStage?.("Committing delegated tasks and inbox handoffs atomically");
+      const createdTasks = await api<JsonObject[]>(
+        "/missions/" + encodeURIComponent(task.missionId) + "/delegated-tasks",
+        "POST",
+        {
+          requestedByAgentId: agentId,
+          parentTaskId: task.taskId,
+          delegations: normalized.delegations,
+        },
+      );
+      if (!Array.isArray(createdTasks) || createdTasks.length !== normalized.delegations.length
+        || createdTasks.some((child) => typeof child.taskId !== "string")) {
+        throw new Error("Browser Agent OS did not confirm the complete delegated task batch.");
+      }
+      delegatedTaskIds.push(...createdTasks.map((child) => String(child.taskId)));
     }
 
     if (normalized.requestReview) {
