@@ -300,13 +300,14 @@ function projectRows(rows, idField, projector) {
       };
     }
   })).then((results) => ({
-    projected: Object.freeze(results.flatMap((result) => result.value ? [result.value] : [])),
+    projected: Object.freeze(results.flatMap((result) => result.value
+      ? (Array.isArray(result.value) ? result.value : [result.value]) : [])),
     skipped: Object.freeze(results.flatMap((result) => result.skipped ? [result.skipped] : [])),
   }));
 }
 
 
-async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
+async function projectLegacyExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
   if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
   const taskId = requiredText(task.taskId, "taskId", 180);
   if (typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
@@ -408,11 +409,166 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   });
 }
 
+
+
+async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks, state) {
+  if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
+  const taskId = requiredText(task.taskId, "taskId", 180);
+  if (typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
+    fail("missing_execution_run_id", "Entity Core task has no persisted unique execution-run identifier.");
+  }
+  const runId = requiredText(task.executionRunId, "executionRunId", 180);
+  const runEvents = taskTrace.filter((event) => isPlainObject(event)
+    && event.taskId === taskId && event.executionRunId === runId
+    && event.eventType === "execution_event");
+  const stepStartEvents = runEvents.filter((event) =>
+    event.orchestrationEventType === "step_started"
+    && typeof event.stepId === "string" && AGENT_IDS.has(event.agentId));
+  if (!stepStartEvents.length) {
+    const legacy = await projectLegacyExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks);
+    return [legacy];
+  }
+
+  const terminalTypes = new Set(["step_completed", "step_failed", "step_blocked"]);
+  const toolRows = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
+  const checkpointRows = Array.isArray(state.agentCheckpoints) ? state.agentCheckpoints : [];
+  const verificationRows = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
+  const memoryById = new Map(memories.filter(isPlainObject).map((memory) => [memory.id, memory]));
+  const receipts = [];
+
+  for (const startEvent of stepStartEvents) {
+    const stepId = requiredText(startEvent.stepId, "stepId", 120);
+    const agentId = startEvent.agentId;
+    const startedAtUtc = sourceTimestamp(startEvent.occurredAt);
+    if (!startedAtUtc) continue;
+    const terminalEvent = runEvents
+      .filter((event) => event.stepId === stepId && event.agentId === agentId
+        && terminalTypes.has(event.orchestrationEventType)
+        && Date.parse(event.occurredAt) >= Date.parse(startedAtUtc))
+      .sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt))).at(-1);
+    if (!terminalEvent) continue;
+    const endedAtUtc = sourceTimestamp(terminalEvent.occurredAt);
+    if (!endedAtUtc) continue;
+
+    const stepToolRows = toolRows.filter((item) => isPlainObject(item)
+      && item.taskId === taskId && item.executionRunId === runId
+      && item.agentId === agentId && item.stepId === stepId
+      && Date.parse(item.startedAtUtc) >= Date.parse(startedAtUtc)
+      && Date.parse(item.startedAtUtc) <= Date.parse(endedAtUtc)
+      && ["succeeded", "failed", "interrupted"].includes(item.status));
+    const stepToolRefs = stepToolRows.map((item) => ({
+      runtime: "entity-core",
+      kind: "tool-invocation",
+      id: requiredText(item.invocationId, "tool invocation id", 200),
+    }));
+    const primaryTool = stepToolRows.slice().sort((a, b) =>
+      String(a.startedAtUtc).localeCompare(String(b.startedAtUtc))).at(-1);
+
+    let outcome = terminalEvent.orchestrationEventType === "step_failed" ? "failed"
+      : terminalEvent.orchestrationEventType === "step_blocked" ? "blocked" : "completed";
+    if (outcome === "completed" && primaryTool?.resultDisposition
+      && primaryTool.resultDisposition !== "completed") {
+      outcome = primaryTool.resultDisposition === "failed" ? "failed" : "blocked";
+    }
+    const errorCode = outcome === "failed"
+      ? (primaryTool?.errorCode ?? "step_failed")
+      : outcome === "blocked" ? "step_blocked" : undefined;
+    const resultHash = outcome === "completed" ? primaryTool?.outputHash : undefined;
+    if (outcome === "completed" && !resultHash) {
+      // A completed step without a terminal trusted-runtime invocation has no
+      // auditable deliverable hash and must not be promoted to a success receipt.
+      continue;
+    }
+
+    const modelInvocationRefs = invocationRows
+      .filter((item) => isPlainObject(item) && item.taskId === taskId
+        && item.agentId === agentId && item.stepId === stepId
+        && sourceTimestamp(item.recordedAt)
+        && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+        && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc))
+      .map((item) => ({
+        runtime: "entity-core",
+        kind: "model-invocation",
+        id: requiredText(item.invocationId, "model invocation id", 180),
+      }));
+    const checkpointRefs = checkpointRows
+      .filter((item) => isPlainObject(item) && item.taskId === taskId
+        && item.executionRunId === runId && item.agentId === agentId
+        && item.stepId === stepId && typeof item.checkpointId === "string"
+        && sourceTimestamp(item.recordedAt)
+        && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+        && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc))
+      .map((item) => ({
+        runtime: "entity-core",
+        kind: "checkpoint",
+        id: requiredText(item.checkpointId, "checkpoint id", 180),
+      }));
+    const evidenceIds = [...new Set([
+      ...(Array.isArray(terminalEvent.evidenceMemoryIds) ? terminalEvent.evidenceMemoryIds : []),
+    ].filter((id) => typeof id === "string"))];
+    const evidenceRefs = evidenceIds.flatMap((memoryId) => {
+      const memory = memoryById.get(memoryId);
+      const linkedTasks = memoryLinks.get(memoryId) ?? [];
+      if (!memory || linkedTasks.length !== 1 || linkedTasks[0].taskId !== taskId
+        || typeof memory.recordedAt !== "string"
+        || Date.parse(memory.recordedAt) < Date.parse(startedAtUtc)
+        || Date.parse(memory.recordedAt) > Date.parse(endedAtUtc)) return [];
+      return [{ runtime: "entity-core", kind: "evidence", id: memoryId }];
+    });
+
+    const verification = verificationRows
+      .filter((item) => isPlainObject(item) && item.taskId === taskId
+        && item.executionRunId === runId
+        && item.reviewerAgentId === "risk-auditor"
+        && item.reviewedAgentId === agentId
+        && item.reviewedStepId === stepId
+        && sourceTimestamp(item.recordedAtUtc)
+        && Date.parse(item.recordedAtUtc) >= Date.parse(endedAtUtc))
+      .sort((a, b) => String(a.recordedAtUtc).localeCompare(String(b.recordedAtUtc))).at(-1);
+    const verificationStatus = verification
+      ? (verification.verificationStatus === "failed" ? "failed" : "passed")
+      : "not_recorded";
+    const verificationAtUtc = verification ? sourceTimestamp(verification.recordedAtUtc) : null;
+    const receiptMaterial = await sha256(stableJson({ taskId, runId, stepId, agentId }), "Entity Core step receipt identity");
+    const receipt = createExecutionReceiptEnvelope({
+      sourceRuntime: "entity-core",
+      receiptRef: { runtime: "entity-core", kind: "execution-receipt", id: "receipt_" + receiptMaterial.slice(7, 39) },
+      taskRef: { runtime: "entity-core", kind: "task", id: taskId },
+      runRef: { runtime: "entity-core", kind: "run", id: runId },
+      stepRef: { runtime: "entity-core", kind: "step", id: stepId },
+      agentId,
+      outcome,
+      startedAtUtc,
+      endedAtUtc,
+      recordedAtUtc: verificationAtUtc ?? endedAtUtc,
+      ...(resultHash ? { resultHash } : {}),
+      modelInvocationRefs,
+      toolInvocationRefs: stepToolRefs,
+      checkpointRefs,
+      evidenceRefs,
+      verificationStatus,
+      ...(verification ? {
+        reviewerAgentId: "risk-auditor",
+        verificationRef: {
+          runtime: "entity-core",
+          kind: "verification",
+          id: requiredText(verification.verificationId, "verification id", 200),
+        },
+        verificationAtUtc,
+      } : {}),
+      ...(errorCode ? { errorCode } : {}),
+    });
+    receipts.push(receipt);
+  }
+  return receipts;
+}
+
 /**
  * Read-only projection of Entity Core's local browser state into the shared
- * handoff contracts. This deliberately reads only tasks, shared research
- * memories and task capability checkpoints. It never reads private agent
- * memories, private workspaces, model prompts/responses or aggregate model usage.
+ * handoff contracts. It reads task/event metadata, model invocation metadata,
+ * source-owned tool/checkpoint/verification references and shared research
+ * memories. It never reads private agent memories, private workspaces, model
+ * prompts/responses or raw tool inputs/outputs.
  */
 export function createEntityCoreHandoffProjection(options = {}) {
   const loadState = options.loadState;
@@ -462,7 +618,7 @@ export function createEntityCoreHandoffProjection(options = {}) {
     const executionReceipts = await projectRows(
       receiptTasks.slice(0, executionReceiptLimit),
       "taskId",
-      (task) => projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks),
+      (task) => projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks, state),
     );
 
     return Object.freeze({
@@ -516,10 +672,10 @@ export function createEntityCoreHandoffProjection(options = {}) {
         evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
         modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
-        executionReceipts: "only_single_agent_task_runs_with_persisted_unique_run_ids_and_start_end_transitions;result_hash_fingerprints_summary_only",
-        executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
-        executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
-        independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
+        executionReceipts: "per-step receipts require exact task/run/step/agent correlation and a trusted terminal tool result hash; legacy uncorrelated rows retain the conservative single-agent fallback",
+        executionTools: "source-owned capability invocation records include tool/contract identity, permission snapshot, timestamps, safe terminal state and input/output hashes; payloads are excluded",
+        executionCheckpoints: "per-agent checkpoints carry stable local IDs and exact execution-run ownership; only exact-run references are projected",
+        independentVerification: "Risk Auditor records distinct source-provenance reviews against Data Scout step outputs; source claim truth remains explicitly unverified",
       }),
     });
   }
