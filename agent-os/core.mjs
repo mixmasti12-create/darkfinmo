@@ -731,6 +731,105 @@ export function createAgentOS(options = {}) {
       return { ...parseTask(taskRow(row.task_id)), runId, latestCheckpoint: listCheckpoints({ taskId: row.task_id, limit: 1 })[0] ?? null };
     });
   }
+  function blockParentForChildFailure(parentTaskId, childTask, senderAgentId, reason, now) {
+    if (!parentTaskId) return null;
+    const parent = taskRow(parentTaskId);
+    if (!["running", "waiting_children"].includes(parent.status)) return null;
+    db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?")
+      .run(now, parentTaskId);
+    if (parent.status === "running") {
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Parent task blocked because delegated child work failed.' WHERE task_id=? AND status='running'")
+        .run(now, parentTaskId);
+    }
+    db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, parent.mission_id);
+    const childTaskId = childTask.task_id ?? childTask.taskId;
+    const childAgentId = childTask.agent_id ?? childTask.agentId;
+    const message = sendMessage({
+      senderAgentId,
+      recipientAgentId: "commander",
+      missionId: parent.mission_id,
+      messageType: "review_request",
+      payload: {
+        taskId: parentTaskId, parentTaskId, childTaskId, childAgentId,
+        childStatus: childTask.status,
+        verificationStatus: childTask.verification_status ?? childTask.verificationStatus,
+        reason,
+        reviewScope: "delegated_child_failure",
+      },
+    });
+    writeTrace({
+      missionId: parent.mission_id, taskId: parentTaskId, agentId: senderAgentId,
+      eventType: "task.parent_blocked_by_child",
+      summary: "Parent task was blocked because delegated child work failed or failed verification.",
+      details: { parentTaskId, childTaskId, childAgentId, messageId: message.messageId, reason },
+      createdAt: now,
+    });
+    if (parent.parent_task_id) {
+      blockParentForChildFailure(
+        parent.parent_task_id,
+        { ...parent, status: "blocked" },
+        senderAgentId,
+        "Delegated descendant failed: " + reason,
+        now,
+      );
+    }
+    return message;
+  }
+  function waitForChildren(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const runId = clean(input.runId, 100, "run_id");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const parent = taskRow(taskId);
+      if (parent.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can wait for its delegated children.", 403);
+      if (parent.status !== "running") throw fail("task_not_running", "Only a running parent task can wait for child work.", 409);
+      const run = db.prepare("SELECT run_id FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='running'")
+        .get(runId, taskId, agentId);
+      if (!run) throw fail("run_not_active", "The current task run is not active.", 409);
+      const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=? ORDER BY created_at").all(taskId);
+      if (!children.length) return { waiting: false, blocked: false, childCount: 0, pendingChildTaskIds: [], failedChildTaskIds: [] };
+
+      const failed = children.filter(child =>
+        ["failed", "blocked", "cancelled"].includes(child.status) || child.verification_status === "failed");
+      if (failed.length) {
+        const reason = "Delegated child task(s) failed or failed independent verification: " + failed.map(child => child.task_id).join(", ");
+        const message = blockParentForChildFailure(taskId, failed[0], agentId, reason, now);
+        return {
+          waiting: false, blocked: true, reason,
+          childCount: children.length,
+          failedChildTaskIds: failed.map(child => child.task_id),
+          messageId: message?.messageId ?? null,
+        };
+      }
+
+      const pending = children.filter(child => child.status !== "completed" || child.verification_status !== "passed");
+      if (pending.length) {
+        db.prepare("UPDATE agent_tasks SET status='waiting_children',lease_until=NULL,updated_at=? WHERE task_id=?")
+          .run(now, taskId);
+        db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task yielded and is waiting for all delegated child tasks to complete and pass independent verification.' WHERE run_id=? AND status='running'")
+          .run(now, runId);
+        writeTrace({
+          missionId: parent.mission_id, taskId, agentId,
+          eventType: "task.waiting_for_children",
+          summary: "Parent task yielded until all delegated child tasks are completed and independently verified.",
+          details: {
+            childCount: children.length,
+            pendingChildTaskIds: pending.map(child => child.task_id),
+          },
+          createdAt: now,
+        });
+        return {
+          waiting: true, blocked: false,
+          childCount: children.length,
+          pendingChildTaskIds: pending.map(child => child.task_id),
+          failedChildTaskIds: [],
+        };
+      }
+      return { waiting: false, blocked: false, childCount: children.length, pendingChildTaskIds: [], failedChildTaskIds: [] };
+    });
+  }
   function completeTask(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     hasPermission(agentId, "tasks.execute");
@@ -742,6 +841,10 @@ export function createAgentOS(options = {}) {
       const task = taskRow(taskId);
       if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can complete this task.", 403);
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
+      const children = db.prepare("SELECT task_id,status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(taskId);
+      if (children.some(child => child.status !== "completed" || child.verification_status !== "passed")) {
+        throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is completed and independently verified.", 409);
+      }
       db.prepare("UPDATE agent_tasks SET status='completed',output_json=?,output_hash=?,lease_until=NULL,updated_at=?,completed_at=? WHERE task_id=?")
         .run(outputJson, outputHash, now, now, taskId);
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task completed with a persisted result artifact.' WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
@@ -767,6 +870,12 @@ export function createAgentOS(options = {}) {
         .run(now, taskId);
       db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review" }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children") {
+          blockParentForChildFailure(task.parent_task_id, taskRow(taskId), agentId, reason, now);
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
@@ -784,6 +893,12 @@ export function createAgentOS(options = {}) {
       db.prepare("UPDATE agent_runs SET status='failed',finished_at=?,summary=? WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
         .run(now, reason, taskId);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.failed", summary: reason, details: {}, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children") {
+          blockParentForChildFailure(task.parent_task_id, taskRow(taskId), agentId, reason, now);
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
@@ -811,6 +926,26 @@ export function createAgentOS(options = {}) {
         db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
       }
       writeTrace({ missionId: task.mission_id, taskId, agentId: reviewerAgentId, eventType: input.passed ? "task.verified" : "risk.veto_issued", summary: reason, details: { critical, vetoId }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (!input.passed && parent.status === "waiting_children") {
+          blockParentForChildFailure(task.parent_task_id, taskRow(taskId), reviewerAgentId, reason, now);
+        } else if (input.passed && parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
+          const children = db.prepare("SELECT status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
+          if (children.length > 0 && children.every(child => child.status === "completed" && child.verification_status === "passed")) {
+            db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
+              .run(now, parent.task_id);
+            db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'").run(now, task.mission_id);
+            writeTrace({
+              missionId: task.mission_id, taskId: parent.task_id, agentId: reviewerAgentId,
+              eventType: "task.parent_requeued_after_children",
+              summary: "All delegated child tasks passed independent verification; parent was returned to the queue for checkpoint-based resumption.",
+              details: { parentTaskId: parent.task_id, childTaskId: taskId, childCount: children.length },
+              createdAt: now,
+            });
+          }
+        }
+      }
       return { task: parseTask(taskRow(taskId)), vetoId, criticalVetoOpen: hasCriticalVeto(task.mission_id) };
     });
   }
@@ -1376,6 +1511,7 @@ export function createAgentOS(options = {}) {
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
         missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
+        waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
       },
@@ -1384,7 +1520,7 @@ export function createAgentOS(options = {}) {
   }
   return {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
-    completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
+    completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },

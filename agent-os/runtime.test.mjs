@@ -83,7 +83,7 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
 });
 
-test("a specialist delegates a child task, the second specialist executes it, and Risk verification returns a parent-visible artifact", async (t) => {
+test("a parent yields for delegated work and resumes only after child Risk verification", async (t) => {
   const { core } = fixture(t);
   const { mission, task: parentTask } = missionAndTask(core);
   const trustedToolExecutors = createTrustedToolExecutors({
@@ -96,6 +96,9 @@ test("a specialist delegates a child task, the second specialist executes it, an
       const agentId = input.agentId;
       const count = (stepCounts.get(agentId) ?? 0) + 1;
       stepCounts.set(agentId, count);
+      const userPrompt = input.messages.at(-1).content;
+      const payload = JSON.parse(userPrompt.slice(userPrompt.indexOf("{")));
+
       if (agentId === "data-scout" && count === 1) {
         return {
           output: action("call_tool", {
@@ -109,9 +112,31 @@ test("a specialist delegates a child task, the second specialist executes it, an
           }),
         };
       }
+      if (agentId === "data-scout" && count === 2) {
+        assert.equal(payload.delegatedChildren.length, 1);
+        assert.equal(payload.delegatedChildren[0].status, "queued");
+        assert.equal(payload.delegatedChildren[0].verificationStatus, "pending");
+        return {
+          output: action("complete", {
+            resultSummary: "Delegated the calculation; waiting for its independent verification before completing this research task.",
+          }),
+        };
+      }
+      if (agentId === "data-scout" && count === 3) {
+        assert.equal(payload.delegatedChildren.length, 1);
+        assert.equal(payload.delegatedChildren[0].status, "completed");
+        assert.equal(payload.delegatedChildren[0].verificationStatus, "passed");
+        assert.equal(payload.delegatedChildren[0].verifiedArtifact.summary, "Completed the delegated deterministic percentage calculation.");
+        assert.equal(payload.completedSteps.length, 1, "the original delegation action must be restored from the parent checkpoint");
+        assert.equal(payload.task.parentTaskId, null);
+        assert.equal(payload.resumeNote?.includes("resumed run") ?? payload.currentStep > 1, true);
+        return {
+          output: action("complete", {
+            resultSummary: "Integrated Quant Strategist's independently verified 5% hypothetical calculation into the research result.",
+          }),
+        };
+      }
       if (agentId === "quant-strategist" && count === 1) {
-        const userPrompt = input.messages.at(-1).content;
-        const payload = JSON.parse(userPrompt.slice(userPrompt.indexOf("{")));
         assert.equal(payload.task.parentTaskId, parentTask.taskId);
         assert.equal(payload.task.requestedByAgentId, "data-scout");
         assert.equal(payload.inboxMessages.length, 1);
@@ -125,22 +150,29 @@ test("a specialist delegates a child task, the second specialist executes it, an
           }),
         };
       }
-      return {
-        output: action("complete", {
-          resultSummary: agentId === "quant-strategist"
-            ? "Completed the delegated deterministic percentage calculation."
-            : "Delegated the calculation to Quant Strategist; the child task remains independently tracked.",
-        }),
-      };
+      if (agentId === "quant-strategist" && count === 2) {
+        return {
+          output: action("complete", {
+            resultSummary: "Completed the delegated deterministic percentage calculation.",
+          }),
+        };
+      }
+      throw new Error("Unexpected agent/model call: " + agentId + " #" + count);
     },
   };
+
   const dataRuntime = createAgentRuntime({ core, modelCentre, toolExecutors: trustedToolExecutors });
-  const parentResult = await dataRuntime.runNext("data-scout");
-  assert.equal(parentResult.status, "completed");
-  const childRequest = parentResult.artifact.toolResults.find(item => item.toolId === "agent.task.request");
+  const initialParentRun = await dataRuntime.runNext("data-scout");
+  assert.equal(initialParentRun.status, "waiting_for_children");
+  assert.equal(initialParentRun.taskId, parentTask.taskId);
+  assert.deepEqual(initialParentRun.pendingChildTaskIds.length, 1);
+  assert.ok(initialParentRun.checkpointId);
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "waiting_children");
+  assert.equal(core.claimNextTask("data-scout"), null, "yielded parent cannot be claimed before its child passes Risk review");
+
+  const childRequest = core.getMission(mission.missionId).tasks.find(item => item.parentTaskId === parentTask.taskId);
   assert.ok(childRequest);
-  const childTaskId = childRequest.result.taskId;
-  assert.equal(childRequest.result.parentTaskId, parentTask.taskId);
+  const childTaskId = childRequest.taskId;
 
   const quantRuntime = createAgentRuntime({ core, modelCentre, toolExecutors: trustedToolExecutors });
   const childResult = await quantRuntime.runNext("quant-strategist");
@@ -148,6 +180,8 @@ test("a specialist delegates a child task, the second specialist executes it, an
   assert.equal(childResult.taskId, childTaskId);
   assert.equal(childResult.artifact.toolResults[0].toolId, "quant.decimal.calculate");
   assert.equal(childResult.artifact.toolResults[0].result.percentChange, 5);
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "waiting_children",
+    "completing a child does not resume its parent before Risk verification");
 
   const riskReview = await trustedToolExecutors["risk.artifact.verify"](
     { targetTaskId: childTaskId },
@@ -157,6 +191,16 @@ test("a specialist delegates a child task, the second specialist executes it, an
   assert.equal(riskReview.result.checks.artifactHashMatchesTask, true);
   assert.equal(riskReview.result.checks.calculationHashesMatch, true);
   assert.equal(riskReview.result.verificationStatus, "passed");
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "queued",
+    "last successful child verification requeues its parent");
+
+  const resumedParentRun = await dataRuntime.runNext("data-scout");
+  assert.equal(resumedParentRun.status, "completed");
+  assert.equal(resumedParentRun.taskId, parentTask.taskId);
+  assert.equal(resumedParentRun.artifact.resumedFromCheckpoint, true);
+  assert.equal(resumedParentRun.artifact.toolResults[0].toolId, "agent.task.request");
+  assert.match(resumedParentRun.artifact.summary, /independently verified 5% hypothetical calculation/);
+  assert.equal(stepCounts.get("data-scout"), 3, "the parent resumes after its two initial planning steps without replaying completed tools");
 
   const children = await trustedToolExecutors["agent.task.children.inspect"](
     {},
