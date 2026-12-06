@@ -298,16 +298,17 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     error.code = "source_correlation_mismatch";
     throw error;
   }
-  const startedAtUtc = requiredText(run.startedAt, "run.startedAt");
-  const endedAtUtc = requiredText(run.finishedAt, "run.finishedAt");
   if (run.status === "running") {
     const error = new TypeError("Active runs do not have execution receipts yet.");
     error.code = "run_not_finished";
     throw error;
   }
+  const startedAtUtc = requiredText(run.startedAt, "run.startedAt");
+  const endedAtUtc = requiredText(run.finishedAt, "run.finishedAt");
   const exactEndEvents = traces.filter((item) =>
     item.taskId === taskId && item.agentId === agentId
-    && item.details?.runId === runId && item.createdAt === endedAtUtc
+    && isPlainObject(item.details) && item.details.runId === runId
+    && item.createdAt === endedAtUtc
   );
   const terminalEvent = exactEndEvents.find((item) => [
     "task.completed", "task.waiting_for_children", "task.review_requested",
@@ -368,7 +369,7 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "factId") }));
 
   const verificationEvent = outcome === "completed" ? traces
-    .filter((item) => item.taskId === taskId && item.details?.runId === runId
+    .filter((item) => item.taskId === taskId && isPlainObject(item.details) && item.details.runId === runId
       && ["task.verified", "risk.veto_issued"].includes(item.eventType)
       && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
       && item.agentId !== agentId)
