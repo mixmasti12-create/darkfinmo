@@ -115,6 +115,8 @@ export interface EntityCapabilityCheckpointOutput {
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
+  /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
+  quantitativeReviewMaterial?: Record<string, unknown> | null;
   audit?: {
     reviewedSourceCount: number;
     acceptedSourceCount: number;
