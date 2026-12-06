@@ -125,7 +125,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Model invocation must be a structured record.");
   const text = (value: unknown, field: string, max: number): string => {
     if (typeof value !== "string") throw new Error(field + " must be text.");
-    const result = value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
     if (!result || result.length > max || SENSITIVE_INVOCATION_TEXT.test(result)) throw new Error(field + " is invalid or sensitive.");
     return result;
   };
@@ -149,7 +149,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     throw new Error("Model invocation duration is outside the supported range.");
   }
   const recordedAt = text(input.recordedAt, "recordedAt", 40);
-  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$/.test(recordedAt)
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(recordedAt)
     || !Number.isFinite(Date.parse(recordedAt))) throw new Error("Model invocation recordedAt must be an explicit UTC timestamp.");
   if (!["permitted", "blocked", "requires_review", "not_evaluated"].includes(input.safetyDisposition)) {
     throw new Error("Model invocation safety disposition is invalid.");
