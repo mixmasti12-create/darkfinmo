@@ -7,12 +7,14 @@ export interface BrowserAgentOSHandoffProjectionInput {
   taskLimit?: number;
   evidenceLimit?: number;
   modelInvocationLimit?: number;
+  executionReceiptLimit?: number;
 }
 
 export interface BrowserAgentOSHandoffProjectionCore {
   listMissions(limit?: number): Promise<Array<Record<string, unknown>>>;
+  listRuns(input?: { agentId?: string | null; limit?: number }): Promise<Array<Record<string, unknown>>>;
   listStored(
-    storeName: "evidence",
+    storeName: "evidence" | "artifacts" | "checkpoints" | "toolInvocations" | "verifications" | "trace",
     input?: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number },
   ): Promise<Array<Record<string, unknown>>>;
   listModelInvocations(input?: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number }): Promise<Array<Record<string, unknown>>>;
@@ -26,10 +28,12 @@ export interface BrowserAgentOSHandoffProjectionResult {
   readonly tasks: readonly Record<string, unknown>[];
   readonly evidence: readonly Record<string, unknown>[];
   readonly modelInvocations: readonly Record<string, unknown>[];
+  readonly executionReceipts: readonly import("../../shared/agent-handoff-contract.mjs").ExecutionReceiptEnvelope[];
   readonly skipped: Readonly<{
     tasks: readonly { sourceRef: string | null; reasonCode: string }[];
     evidence: readonly { sourceRef: string | null; reasonCode: string }[];
     modelInvocations: readonly { sourceRef: string | null; reasonCode: string }[];
+    executionReceipts: readonly { sourceRef: string | null; reasonCode: string }[];
   }>;
   readonly summary: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly metadataCoverage: Readonly<Record<string, string>>;
