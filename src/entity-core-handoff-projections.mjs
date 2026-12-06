@@ -2,6 +2,7 @@ import {
   createEvidenceHandoffEnvelope,
   createTaskHandoffEnvelope,
   createModelInvocationEnvelope,
+  createExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 export const ENTITY_CORE_HANDOFF_PROJECTION_VERSION = 1;
@@ -304,6 +305,98 @@ function projectRows(rows, idField, projector) {
   }));
 }
 
+
+async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
+  if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
+  const taskId = requiredText(task.taskId, "taskId", 180);
+  const sessionId = requiredText(task.executionSessionId, "executionSessionId", 180);
+  const statusEvents = taskTrace.filter((event) => isPlainObject(event)
+    && event.taskId === taskId && event.eventType === "status_changed");
+  const startEvent = statusEvents
+    .filter((event) => event.status === "running" && event.fromStatus !== "running")
+    .sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt))).at(-1);
+  if (!startEvent) fail("missing_run_start", "Entity Core has no persisted start transition for this execution session.");
+  const startedAtUtc = sourceTimestamp(startEvent.occurredAt);
+  if (!startedAtUtc) fail("invalid_source_timestamp", "Entity Core session start timestamp is invalid.");
+  const terminalEvent = statusEvents
+    .filter((event) => event.status === task.status && event.fromStatus === "running"
+      && Date.parse(event.occurredAt) >= Date.parse(startedAtUtc))
+    .sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt))).at(-1);
+  if (!terminalEvent) fail("missing_run_end", "Entity Core has no persisted end transition for this execution session.");
+  const endedAtUtc = sourceTimestamp(terminalEvent.occurredAt);
+  if (!endedAtUtc) fail("invalid_source_timestamp", "Entity Core session end timestamp is invalid.");
+
+  const outcomeByStatus = {
+    completed: "completed",
+    failed: "failed",
+    interrupted: "interrupted",
+    "waiting-for-input": "waiting_for_input",
+    "waiting-for-approval": "waiting_for_approval",
+    delegated: "needs_review",
+  };
+  const outcome = outcomeByStatus[task.status];
+  if (!outcome) fail("unsupported_source_status", "Entity Core task state does not describe a finished or yielded execution session.");
+
+  const sessionCheckpoints = (Array.isArray(task.capabilityCheckpoints) ? task.capabilityCheckpoints : [])
+    .filter((item) => Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+      && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc));
+  const sessionEvents = taskTrace.filter((event) => isPlainObject(event)
+    && event.taskId === taskId && event.eventType === "execution_event"
+    && Date.parse(event.occurredAt) >= Date.parse(startedAtUtc)
+    && Date.parse(event.occurredAt) <= Date.parse(endedAtUtc));
+  const agentIds = [...new Set([
+    ...sessionCheckpoints.map((item) => item.agentId),
+    ...sessionEvents.map((item) => item.agentId),
+  ].filter((agentId) => typeof agentId === "string" && AGENT_IDS.has(agentId)))];
+  if (agentIds.length !== 1) {
+    fail("ambiguous_multi_agent_session", "This Entity Core session records zero or multiple executing agents; a single-agent receipt would misrepresent ownership.");
+  }
+  const agentId = agentIds[0];
+  const stepIds = [...new Set([
+    ...sessionEvents.map((item) => item.stepId),
+  ].filter((stepId) => typeof stepId === "string" && stepId.trim()))];
+  const modelInvocationRefs = invocationRows
+    .filter((item) => item.taskId === taskId && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+      && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc))
+    .map((item) => ({ runtime: "entity-core", kind: "model-invocation", id: requiredText(item.invocationId, "model invocation id", 180) }));
+  const linkedMemoryIds = [...new Set((task.evidenceMemoryIds ?? []).filter((id) => typeof id === "string"))];
+  const memoryById = new Map(memories.filter(isPlainObject).map((memory) => [memory.id, memory]));
+  const evidenceRefs = linkedMemoryIds.flatMap((memoryId) => {
+    const linkedTasks = memoryLinks.get(memoryId) ?? [];
+    if (!memoryById.has(memoryId) || linkedTasks.length !== 1 || linkedTasks[0].taskId !== taskId) return [];
+    return [{ runtime: "entity-core", kind: "evidence", id: memoryId }];
+  });
+  let resultHash;
+  if (outcome === "completed") {
+    if (typeof task.summary !== "string" || !task.summary.trim()) {
+      fail("missing_result_reference", "Completed Entity Core task has no persisted result summary to fingerprint.");
+    }
+    resultHash = await sha256(stableJson({ summary: task.summary }), "Entity Core task result summary");
+  }
+  const errorCode = outcome === "failed" ? "task_failed"
+    : outcome === "interrupted" ? "task_interrupted" : undefined;
+  const receiptMaterial = await sha256(stableJson({ taskId, sessionId }), "Entity Core receipt identity");
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: "entity-core",
+    receiptRef: { runtime: "entity-core", kind: "execution-receipt", id: "receipt_" + receiptMaterial.slice(7, 39) },
+    taskRef: { runtime: "entity-core", kind: "task", id: taskId },
+    runRef: { runtime: "entity-core", kind: "run", id: sessionId },
+    ...(stepIds.length === 1 ? { stepRef: { runtime: "entity-core", kind: "step", id: stepIds[0] } } : {}),
+    agentId,
+    outcome,
+    startedAtUtc,
+    endedAtUtc,
+    recordedAtUtc: endedAtUtc,
+    ...(resultHash ? { resultHash } : {}),
+    modelInvocationRefs,
+    toolInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs,
+    verificationStatus: "not_recorded",
+    ...(errorCode ? { errorCode } : {}),
+  });
+}
+
 /**
  * Read-only projection of Entity Core's local browser state into the shared
  * handoff contracts. This deliberately reads only tasks, shared research
@@ -324,6 +417,7 @@ export function createEntityCoreHandoffProjection(options = {}) {
     const taskLimit = boundedLimit(input.taskLimit, 100, 200);
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, 200);
     const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, 500);
+    const executionReceiptLimit = boundedLimit(input.executionReceiptLimit, 200, 500);
     const state = await loadState();
     if (!isPlainObject(state) || state.schemaVersion !== 1 || state.entityId !== "darkfinmo-autonomous-entity") {
       return emptyProjection(checkedNow(now));
@@ -351,6 +445,15 @@ export function createEntityCoreHandoffProjection(options = {}) {
     const invocationRows = await listModelInvocations({ limit: modelInvocationLimit });
     if (!Array.isArray(invocationRows)) fail("invalid_invocation_reader", "Entity Core returned an invalid model invocation list.");
     const invocations = await projectRows(invocationRows, "invocationId", (row) => projectModelInvocation(row, sourceTasks));
+    const taskTrace = Array.isArray(state.taskTrace) ? state.taskTrace : [];
+    const receiptTasks = taskRows.filter((task) => isPlainObject(task)
+      && typeof task.executionSessionId === "string" && task.executionSessionId.trim()
+      && task.status !== "created" && task.status !== "running");
+    const executionReceipts = await projectRows(
+      receiptTasks.slice(0, executionReceiptLimit),
+      "taskId",
+      (task) => projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks),
+    );
 
     return Object.freeze({
       projectionVersion: ENTITY_CORE_HANDOFF_PROJECTION_VERSION,
@@ -361,10 +464,12 @@ export function createEntityCoreHandoffProjection(options = {}) {
       tasks: tasks.projected,
       evidence: evidence.projected,
       modelInvocations: invocations.projected,
+      executionReceipts: executionReceipts.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
         modelInvocations: invocations.skipped,
+        executionReceipts: executionReceipts.skipped,
       }),
       summary: Object.freeze({
         tasks: Object.freeze({
@@ -387,6 +492,13 @@ export function createEntityCoreHandoffProjection(options = {}) {
           skipped: invocations.skipped.length,
           omittedByLimit: Math.max(0, invocationRows.length - modelInvocationLimit),
         }),
+        executionReceipts: Object.freeze({
+          sourceRows: receiptTasks.length,
+          examinedRows: Math.min(receiptTasks.length, executionReceiptLimit),
+          projected: executionReceipts.projected.length,
+          skipped: executionReceipts.skipped.length,
+          omittedByLimit: Math.max(0, receiptTasks.length - executionReceiptLimit),
+        }),
       }),
       metadataCoverage: Object.freeze({
         taskRequester: "user",
@@ -394,6 +506,14 @@ export function createEntityCoreHandoffProjection(options = {}) {
         evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
         modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
+      executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
+      executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core; omitted",
+      executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id; omitted_not_synthesized",
+      independentVerification: "not_recorded; risk_review_checkpoints_are_not_independent_verification_records",
+        executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
+        executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core; omitted",
+        executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id; omitted_not_synthesized",
+        independentVerification: "not_recorded; risk_review_checkpoints_are_not_independent_verification_records",
       }),
     });
   }
@@ -411,7 +531,8 @@ function emptyProjection(generatedAt) {
     tasks: Object.freeze([]),
     evidence: Object.freeze([]),
     modelInvocations: Object.freeze([]),
-    skipped: Object.freeze({ tasks: Object.freeze([]), evidence: Object.freeze([]), modelInvocations: Object.freeze([]) }),
+    executionReceipts: Object.freeze([]),
+    skipped: Object.freeze({ tasks: Object.freeze([]), evidence: Object.freeze([]), modelInvocations: Object.freeze([]), executionReceipts: Object.freeze([]) }),
     summary: Object.freeze({
       tasks: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
       evidence: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
