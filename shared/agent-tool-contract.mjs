@@ -51,7 +51,7 @@ function normalizeContract(input) {
     throw new Error("A shared tool contract must be an object.");
   }
   const allowedKeys = new Set([
-    "contractId", "runtime", "toolId", "version", "name", "description",
+    "schemaVersion", "contractId", "runtime", "toolId", "version", "name", "description",
     "ownerAgentIds", "executableAgentIds", "permissionKey", "inputContractId",
     "outputContractId", "executorId", "executionMode", "dataBoundary",
     "approvalGate", "evidencePolicy", "registrationStatus", "executable",
@@ -61,6 +61,9 @@ function normalizeContract(input) {
     if (!allowedKeys.has(key)) throw new Error("Shared tool contract contains unsupported field " + key + ".");
   }
 
+  if (input.schemaVersion !== undefined && input.schemaVersion !== SHARED_AGENT_TOOL_CONTRACT_SCHEMA_VERSION) {
+    throw new Error("schemaVersion does not match the shared tool contract schema.");
+  }
   const runtime = requiredText(input.runtime, "runtime", 40);
   if (!RUNTIMES.has(runtime)) throw new Error("runtime must identify a registered DarkFinMo runtime.");
   const toolId = requiredText(input.toolId, "toolId", 120);
