@@ -637,6 +637,19 @@ export function createAgentOS(options = {}) {
     const taskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
     transaction(() => {
+      if (parentTaskId) {
+        const currentParent = taskRow(parentTaskId);
+        if (currentParent.agent_id !== requestedByAgentId || currentParent.status !== "running" || currentParent.mission_id !== missionId) {
+          throw fail("parent_task_not_running", "The parent task must still be running and owned by the delegating specialist.", 409);
+        }
+        if (taskDelegationDepth(parentTaskId) >= MAX_TASK_DELEGATION_DEPTH) {
+          throw fail("delegation_depth_exceeded", "Delegation is limited to two levels below the original task.", 409);
+        }
+        const currentChildCount = db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE parent_task_id=?").get(parentTaskId).count;
+        if (currentChildCount >= MAX_CHILD_TASKS_PER_PARENT) {
+          throw fail("delegation_child_limit_exceeded", "A parent task may delegate at most three child tasks.", 409);
+        }
+      }
       db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(taskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, "queued", priority, inputJson, createdAt, createdAt);
       db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='queued'").run(createdAt, missionId);
