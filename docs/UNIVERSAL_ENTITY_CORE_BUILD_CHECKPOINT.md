@@ -800,10 +800,13 @@ The final PR head `c7ff15e5c40f646bc466df9c8cb5811fffa9daab` passed:
 
 The isolated Function job built and published an artifact only; it did not deploy or activate a Neon Function.
 
-#### Post-merge acceptance — main commit `e83f63b0a0a208d273d3033d5e20969a59191693`
+#### Post-merge acceptance — main commit `e83f63b0a0a208d273d3033d5e20969a59191693` [PASSED; package-job distinction recorded]
 
-- GitHub Actions full CI run [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) and extended browser/auth run [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) were still running at the latest checkpoint update. They had passed TypeScript, the repository test/smoke suite, production build, built-server/API smoke, and the earlier browser acceptance stages; the main run was exercising full browser regression and the extended run was exercising mock-auth lifecycle.
-- CircleCI `ci/circleci: verify` was pending on the merge commit at that same recheck. Do not mark post-merge acceptance complete until these checks are terminal and green.
+- GitHub Actions full CI run [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, **1,306/1,306 repository tests**, production client build, built-server/API smoke and full browser regression (mobile/axe, Entity Core recovery, Mission Control, Stock Intelligence and Forecast Intelligence acceptance).
+- Extended browser/auth run [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed local analysis, mobile/accessibility, synthetic Forecast Intelligence, Stock Intelligence, Mission Control/Entity Core and mock-auth sign-up/sign-in/persistence/sign-out/account-isolation.
+- CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry packaging job in the post-merge workflow was **cancelled**, not failed. The same bundle, standalone-entry test and publication to the dedicated build-artifact branch had passed on the exact validated PR head before merge. Neither run deployed or activated a Neon Function.
+- This is merged source/build/browser acceptance only; it does not establish physical Android pairing, candidate/production deployment, scheduled execution or continuously operating agents.
 
 #### Next implementation slice — Phase 3A: independent employee runtime acceptance
 
