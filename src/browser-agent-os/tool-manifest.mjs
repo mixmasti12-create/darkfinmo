@@ -154,6 +154,15 @@ export const BROWSER_AGENT_TOOL_CONTRACTS = createSharedAgentToolContractRegistr
 );
 
 
+export function getBrowserAgentToolContracts(agentId) {
+  if (typeof agentId !== "string" || !agentId.trim()) {
+    throw new Error("A registered Browser Agent OS identity is required to list owned tool contracts.");
+  }
+  return Object.freeze(BROWSER_AGENT_TOOL_CONTRACTS.filter((contract) =>
+    contract.ownerAgentIds.includes(agentId),
+  ));
+}
+
 export function resolveBrowserAgentTool(agentId, taskType = null) {
   if (typeof agentId !== "string" || !agentId.trim()) {
     throw new Error("A registered Browser Agent OS identity is required to resolve a tool.");
