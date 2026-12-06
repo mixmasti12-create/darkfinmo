@@ -32,6 +32,7 @@ export interface EntityCoreAgentHandlerInput {
   priorOutputs: Array<Record<string, unknown>>;
   privateMemory: Array<Record<string, unknown>>;
   resumeCheckpoint: Record<string, unknown> | null;
+  resumeCheckpointRef: { runtime: "entity-core"; kind: "checkpoint"; id: string } | null;
   skills: Array<Record<string, unknown>>;
   workspace: Record<string, unknown>;
   modelCentre: unknown;
