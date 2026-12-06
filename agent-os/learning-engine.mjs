@@ -80,8 +80,10 @@ export function createLearningEngine(options = {}) {
   const modelCentre = options.modelCentre;
   const now = options.now ?? (() => new Date());
   if (!core || typeof core.recordLearningReview !== "function") throw new Error("Learning engine requires the persistent Agent OS learning ledger.");
-  if (!modelCentre || typeof modelCentre.generate !== "function" || typeof modelCentre.listAssignments !== "function") {
-    throw new Error("Learning engine requires the local Model Centre.");
+  if (!modelCentre || typeof modelCentre.generate !== "function" ||
+      typeof modelCentre.generateLearningReview !== "function" ||
+      typeof modelCentre.listAssignments !== "function") {
+    throw new Error("Learning engine requires the local Model Centre and its purpose-specific Evolution review gateway.");
   }
 
   function collectWindow() {
