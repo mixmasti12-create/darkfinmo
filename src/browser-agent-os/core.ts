@@ -1,5 +1,5 @@
 import { validateTaskInputs } from "./runtime-contract.mjs";
-import { assertAgentPermission, assertAgentTaskAuthorization } from "./task-authorization.mjs";
+import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
@@ -539,7 +539,7 @@ export class BrowserAgentOSCore {
       abort: (error: unknown) => void,
     ) => void,
   ): Promise<void> {
-    const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
+    const stores = [...new Set<keyof typeof STORES>(["agents", "tasks", "runs", ...additionalStores])];
     let tx: IDBTransaction;
     try {
       tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
@@ -549,8 +549,10 @@ export class BrowserAgentOSCore {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let agentReady = false;
       let taskReady = false;
       let runReady = false;
+      let agent: Record<string, unknown> | undefined;
       let task: Record<string, unknown> | undefined;
       let run: Record<string, unknown> | undefined;
       const fail = (error: unknown) => {
@@ -560,7 +562,11 @@ export class BrowserAgentOSCore {
         reject(error instanceof Error ? error : new Error("The active task run could not be verified."));
       };
       const apply = () => {
-        if (settled || !taskReady || !runReady) return;
+        if (settled || !agentReady || !taskReady || !runReady) return;
+        if (!agent || agent.agentId !== agentId) {
+          fail(new Error("The active agent identity is not registered; task writes are rejected."));
+          return;
+        }
         if (!task || task.taskId !== taskId || task.agentId !== agentId || task.status !== "running") {
           fail(new Error("The task is no longer running for this agent; stale run writes are rejected."));
           return;
@@ -570,15 +576,20 @@ export class BrowserAgentOSCore {
           return;
         }
         try {
+          assertAgentTaskAuthorization(agent, agentId, String(task.taskType),
+            task.input && typeof task.input === "object" && !Array.isArray(task.input) ? task.input as Record<string, unknown> : {});
           operation(tx, task, run, fail);
         } catch (error) {
           fail(error);
         }
       };
+      const agentRequest = tx.objectStore("agents").get(agentId);
       const taskRequest = tx.objectStore("tasks").get(taskId);
       const runRequest = tx.objectStore("runs").get(runId);
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; agentReady = true; apply(); };
       taskRequest.onsuccess = () => { task = taskRequest.result as Record<string, unknown> | undefined; taskReady = true; apply(); };
       runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; runReady = true; apply(); };
+      agentRequest.onerror = () => fail(agentRequest.error ?? new Error("Active agent read failed."));
       taskRequest.onerror = () => fail(taskRequest.error ?? new Error("Active task read failed."));
       runRequest.onerror = () => fail(runRequest.error ?? new Error("Active run read failed."));
       tx.oncomplete = () => { if (!settled) { settled = true; resolve(); } };
@@ -2200,6 +2211,9 @@ export class BrowserAgentOSCore {
         reviewerRun.status !== "running" || reviewerRun.missionId !== targetTask.missionId) {
       throw new Error("Risk Auditor verification requires its own active run in the target mission.");
     }
+    const reviewerAgent = await this.getOne<Record<string, unknown>>("agents", reviewerAgentId);
+    assertAgentTaskAuthorization(reviewerAgent, reviewerAgentId, String(reviewerTask.taskType),
+      reviewerTask.input && typeof reviewerTask.input === "object" && !Array.isArray(reviewerTask.input) ? reviewerTask.input as Record<string, unknown> : {});
     const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
     const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
     const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
