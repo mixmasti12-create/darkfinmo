@@ -537,7 +537,7 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
     async () => acceptedMessage,
   );
   assert.equal(result.status, "blocked");
-  assert.match(result.error, /target task origin/i);
+  assert.match(result.error, /target specialist task.*Entity Core task origin/i);
   assert.equal(calls.includes("/runtime/claim-next"), false);
 });
 
