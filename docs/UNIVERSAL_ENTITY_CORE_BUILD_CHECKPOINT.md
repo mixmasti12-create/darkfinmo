@@ -877,10 +877,32 @@ The isolated Function job built and published an artifact only; it did not deplo
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The Agent OS Function was packaged and published to the build-artifact branch only; no Neon Function, Render service, recurring worker or scheduler was deployed or activated.
 
+#### Phase 3A.5 — Entity Core Quant output integrity review [MERGED]
+
+- **Merged PR:** #228, [Independently review Quant output integrity](https://github.com/mixmasti12-create/darkfinmo/pull/228).
+- **Merge commit:** `9f677132aeff215b58d6b88b374aadb5722c5237`.
+- **Exact validated PR head:** `36144687f135417b0a941b65b984349a06b13bd7`.
+- Adds a deterministic Risk Auditor review module for instrument-specific Quant Strategist results. It receives a versioned allowlist projection of Stock Intelligence metadata, not the raw report.
+- The review projection excludes raw prices/candles, source URLs, publisher titles/excerpts/claims, user query text and raw fundamentals values. It retains only bounded identity/status/timestamp/metric/distribution metadata needed for structural checks.
+- Review checks cover instrument resolution/catalog semantics, research metadata/result-count consistency, retrieval timestamps, no-live-quote/no-raw-candle boundaries, historical-summary status/timestamps and finite metrics, explicit abstention/model-research gates, and (when present) bounded forecast probability and percentile integrity.
+- Adds a separate `quantitative-output-integrity` verification scope with bounded deterministic check records. Source-provenance and Quant-integrity verification records remain separate and idempotent. Malformed checks and a passed result containing any failed check are rejected.
+- Quant metadata is carried only through the existing plan-bound Quant capability/checkpoint path; legacy checkpoints lacking review material are re-fetched. Risk Auditor reviews the exact Quant step/run and persists a different reviewer identity. If material is absent or any guardrail fails, the Risk step returns blocked and Commander synthesis does not execute. A successful review is surfaced to Commander and attached to the Quant step receipt.
+- The review is a structural/safety guardrail, not a fact-checker. It does not establish the truth of publisher statements, market prices, issuer facts or forecast accuracy. No new permissions, model/provider, data API, trading capability, worker or deployment path was introduced.
+
+**Exact PR-head validation [PASSED on `36144687f135417b0a941b65b984349a06b13bd7`]:**
+- GitHub push run [47689880241](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689880241) and PR run [47689886539](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886539) passed **1,343/1,343 tests**, TypeScript, build, API smoke and full Playwright regression.
+- Extended browser/auth [47689886605](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886605), Android Companion [47689886531](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886531), and CircleCI passed.
+- The PR workflow's isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. It did not deploy or activate a Function.
+
+**Post-merge acceptance [PASSED on `9f677132aeff215b58d6b88b374aadb5722c5237`]:**
+- GitHub Actions full CI [47690218304](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218304) passed **1,343/1,343 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
+- Extended browser/auth [47690218379](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218379), Android Companion [47690218368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218368), and CircleCI passed.
+- The post-merge isolated Agent OS Function bundle/standalone-entry test and artifact publication passed. The Function was packaged as an artifact only; it was not deployed or activated.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt.
-- The newly persisted Entity Core Risk Auditor record currently verifies Data Scout source provenance for supported research steps. Independent fact-level review of material Quant Strategist outputs remains a separate acceptance requirement.
+- Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains a separate acceptance requirement.
 - Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
 - Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
 
