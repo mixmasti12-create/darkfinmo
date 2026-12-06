@@ -284,7 +284,7 @@ function projectRows(rows, idField, projector) {
 }
 
 
-function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invocations, evidenceRows) {
+function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invocations, toolInvocationRows, evidenceRows) {
   if (!isPlainObject(run) || !isPlainObject(task)) {
     const error = new TypeError("Run or task row is not an object.");
     error.code = "invalid_source_record";
@@ -359,6 +359,13 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
       && Date.parse(item.createdAt) >= Date.parse(startedAtUtc)
       && Date.parse(item.createdAt) <= Date.parse(endedAtUtc))
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "model-invocation", id: requiredText(item.runId, "model invocation runId") }));
+  const toolInvocationRefs = toolInvocationRows
+    .filter((item) => item.taskId === taskId && item.runId === runId && item.agentId === agentId
+      && item.status !== "running"
+      && Date.parse(item.startedAt) >= Date.parse(startedAtUtc)
+      && Date.parse(item.finishedAt) <= Date.parse(endedAtUtc))
+    .sort((a, b) => a.stepNumber - b.stepNumber)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "tool-invocation", id: requiredText(item.invocationId, "tool invocation invocationId") }));
   const checkpointRefs = checkpoints
     .filter((item) => item.taskId === taskId && item.runId === runId)
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "checkpoint", id: requiredText(item.checkpointId, "checkpointId") }));
@@ -390,7 +397,7 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     ...(artifact ? { resultRef: { runtime: SOURCE_RUNTIME, kind: "artifact", id: artifact.artifactId } } : {}),
     ...(resultHash ? { resultHash } : {}),
     modelInvocationRefs,
-    toolInvocationRefs: [],
+    toolInvocationRefs,
     checkpointRefs,
     evidenceRefs,
     verificationStatus,
@@ -428,6 +435,7 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const invocationLimit = boundedLimit(input.invocationLimit, 100, MAX_MODEL_INVOCATIONS);
     const receiptLimit = boundedLimit(input.receiptLimit, 200, MAX_MODEL_INVOCATIONS);
+    const toolInvocationLimit = boundedLimit(input.toolInvocationLimit, 500, 500);
 
     const missions = core.listMissions(missionLimit);
     if (!Array.isArray(missions)) throw new Error("Node Agent OS returned an invalid mission list.");
@@ -437,8 +445,11 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const taskRows = allTasks.slice(0, taskLimit);
     const evidenceRows = core.listEvidence(null, evidenceLimit);
     const invocationRows = core.listModelInvocations({ limit: invocationLimit });
+    const toolInvocationRows = typeof core.listToolInvocations === "function"
+      ? core.listToolInvocations({ limit: toolInvocationLimit }) : [];
     const runRows = core.listRuns({ limit: receiptLimit });
-    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows) || !Array.isArray(runRows)) {
+    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows)
+      || !Array.isArray(toolInvocationRows) || !Array.isArray(runRows)) {
       throw new Error("Node Agent OS returned an invalid evidence, invocation or run list.");
     }
     const tracesByMission = new Map(missions.map((mission) => [
@@ -468,6 +479,7 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
         artifactsByMission.get(task.missionId) ?? [],
         core.listCheckpoints({ taskId: task.taskId, limit: 100 }),
         invocationRows,
+        toolInvocationRows,
         evidenceRows,
       );
     });
@@ -524,7 +536,9 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
         modelTaskAndStepCorrelation: "persisted_explicitly_when_the_calling_runtime_supplies_task_and_step_references",
         modelProviderIdentity: "local_provider_identity_recorded_at_inference_time",
         modelSafetyDisposition: "not_evaluated",
-        toolInvocations: "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls",
+        toolInvocations: typeof core.listToolInvocations === "function"
+          ? "persisted_source_owned_metadata_refs; payloads_not_exported"
+          : "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls",
         executionReceipts: "derived_read_only_from_source_runs_artifacts_checkpoints_traces_model_and_evidence_refs",
       }),
     });
