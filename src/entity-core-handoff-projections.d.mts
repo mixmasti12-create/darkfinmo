@@ -8,6 +8,7 @@ import type {
 export interface EntityCoreHandoffProjectionInput {
   taskLimit?: number;
   evidenceLimit?: number;
+  modelInvocationLimit?: number;
 }
 
 export interface EntityCoreHandoffProjection {
@@ -22,6 +23,7 @@ export interface EntityCoreHandoffProjection {
   readonly skipped: Readonly<{
     tasks: readonly { sourceRef: string | null; reasonCode: string }[];
     evidence: readonly { sourceRef: string | null; reasonCode: string }[];
+    modelInvocations: readonly { sourceRef: string | null; reasonCode: string }[];
   }>;
   readonly summary: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly metadataCoverage: Readonly<Record<string, string>>;
@@ -29,6 +31,7 @@ export interface EntityCoreHandoffProjection {
 
 export function createEntityCoreHandoffProjection(options: {
   loadState: () => Promise<EntityState | null>;
+  listModelInvocations?: (input: { limit?: number }) => Promise<readonly import("./autonomous-entity-core").EntityModelInvocationRecord[]>;
   now?: () => Date | string | number;
 }): Readonly<{
   project(input?: EntityCoreHandoffProjectionInput): Promise<EntityCoreHandoffProjection>;
