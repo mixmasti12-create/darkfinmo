@@ -4481,6 +4481,7 @@ export function EntityCoreChat() {
         query: userText,
         taskId: trackedTask.taskId,
         traceId: trackedTask.traceId,
+        executionRunId: trackedTask.executionRunId,
         conversationId: conversationId,
         initialEventSequence: lastOrchestrationSequence,
       });
