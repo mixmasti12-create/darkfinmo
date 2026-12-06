@@ -264,6 +264,7 @@ test("private memory APIs require one agent identity and prevent cross-agent ref
 
 test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded commissioned local tools", async () => {
   const core = await read("src/browser-agent-os/core.ts");
+  const toolManifest = await read("src/browser-agent-os/tool-manifest.mjs");
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /async listWorkspaces\(/);
   assert.match(core, /async getWorkspace\(/);
@@ -274,7 +275,10 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(core, /route === "\/skills"/);
   assert.match(core, /route === "\/tools"/);
   assert.match(core, /BROWSER_AGENT_SKILLS = Object\.freeze/);
-  assert.match(core, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
+  assert.match(core, /export \\{ BROWSER_AGENT_TOOL_REGISTRY \}/);
+  assert.match(toolManifest, /BROWSER_AGENT_TOOL_REGISTRY = Object\\.freeze/);
+  assert.match(toolManifest, /inputContractId/);
+  assert.match(toolManifest, /executionAdapterId/);
   assert.match(core, /executable: true/);
   assert.match(core, /status: "enabled"/);
   assert.match(core, /executionPhase: 4/);
