@@ -636,6 +636,7 @@ export function createAgentOS(options = {}) {
     const inputJson = objectJson(input.input ?? {}, "task_input");
     const taskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
+    let handoffMessage = null;
     transaction(() => {
       if (parentTaskId) {
         const currentParent = taskRow(parentTaskId);
@@ -660,8 +661,21 @@ export function createAgentOS(options = {}) {
         details: { assignedAgentId: targetAgentId, taskType, priority, parentTaskId },
         createdAt,
       });
+      if (parentTaskId) {
+        handoffMessage = sendMessage({
+          senderAgentId: requestedByAgentId,
+          recipientAgentId: targetAgentId,
+          missionId,
+          messageType: "task_request",
+          payload: {
+            taskId, parentTaskId, taskType, objective, priority,
+            handoffKind: "delegated_child_task",
+          },
+        });
+      }
     });
-    return parseTask(taskRow(taskId));
+    const queuedTask = parseTask(taskRow(taskId));
+    return handoffMessage ? { ...queuedTask, handoffMessageId: handoffMessage.messageId } : queuedTask;
   }
   function listChildTasks(parentTaskId, requestedByAgentId) {
     const ownerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
