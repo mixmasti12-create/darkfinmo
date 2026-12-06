@@ -120,6 +120,61 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
 });
 
 
+test("authenticated child-task endpoint returns parent-owned status and verified artifacts only", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-child-tasks-api-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-child-task-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+
+  const mission = companion.core.createMission({ objective: "Research a financial source and delegate a bounded quantitative check." });
+  const parent = companion.core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "Coordinate bounded source research and quantitative review.",
+  });
+  companion.core.claimNextTask("data-scout");
+  const child = companion.core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    taskType: "finance_calculation", objective: "Calculate a hypothetical percentage change.",
+  });
+  companion.core.claimNextTask("quant-strategist");
+  companion.core.completeTask({
+    agentId: "quant-strategist", taskId: child.taskId,
+    artifactType: "agent_runtime_result",
+    output: { summary: "Hypothetical percentage change is 5%.", evidenceFactIds: [], calculationIds: [] },
+  });
+
+  const pending = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=data-scout", { headers });
+  assert.equal(pending.status, 200);
+  const pendingPayload = await pending.json();
+  assert.equal(pendingPayload.parentTaskId, parent.taskId);
+  assert.equal(pendingPayload.children[0].taskId, child.taskId);
+  assert.equal(pendingPayload.children[0].verificationStatus, "pending");
+  assert.equal(pendingPayload.children[0].verifiedArtifact, null);
+
+  companion.core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: child.taskId,
+    passed: true, reason: "Independent child artifact review passed.",
+  });
+  const verified = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=data-scout", { headers });
+  const verifiedPayload = await verified.json();
+  assert.equal(verifiedPayload.children[0].verifiedArtifact.content.summary, "Hypothetical percentage change is 5%.");
+
+  const commanderView = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=commander", { headers });
+  assert.equal(commanderView.status, 200);
+  assert.equal((await commanderView.json()).children.length, 1);
+  const denied = await fetch(base + "/tasks/" + parent.taskId + "/children?agentId=quant-strategist", { headers });
+  assert.equal(denied.status, 403);
+  const missingAgent = await fetch(base + "/tasks/" + parent.taskId + "/children", { headers });
+  assert.equal(missingAgent.status, 400);
+});
+
 test("authenticated local companion exposes Model Centre inspection, assignment, benchmarking and inference history", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-model-api-"));
   const calls = [];

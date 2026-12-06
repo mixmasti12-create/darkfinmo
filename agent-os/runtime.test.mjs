@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 
 function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-"));
@@ -80,6 +81,90 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(core.listArtifacts(mission.missionId)[0].artifactType, "agent_runtime_result");
   assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
+});
+
+test("a specialist delegates a child task, the second specialist executes it, and Risk verification returns a parent-visible artifact", async (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parentTask } = missionAndTask(core);
+  const trustedToolExecutors = createTrustedToolExecutors({
+    core,
+    webSearch: { search: async () => ({ results: [] }) },
+  });
+  const stepCounts = new Map();
+  const modelCentre = {
+    async generate(input) {
+      const agentId = input.agentId;
+      const count = (stepCounts.get(agentId) ?? 0) + 1;
+      stepCounts.set(agentId, count);
+      if (agentId === "data-scout" && count === 1) {
+        return {
+          output: action("call_tool", {
+            toolId: "agent.task.request",
+            toolInput: {
+              agentId: "quant-strategist",
+              taskType: "finance_calculation",
+              objective: "Calculate the hypothetical percentage change from 100 to 105.",
+              taskInput: { operation: "percent_change", fromValue: 100, toValue: 105 },
+            },
+          }),
+        };
+      }
+      if (agentId === "quant-strategist" && count === 1) {
+        const userPrompt = input.messages.at(-1).content;
+        const payload = JSON.parse(userPrompt.slice(userPrompt.indexOf("{")));
+        assert.equal(payload.task.parentTaskId, parentTask.taskId);
+        assert.equal(payload.task.requestedByAgentId, "data-scout");
+        assert.equal(payload.inboxMessages.length, 1);
+        assert.equal(payload.inboxMessages[0].messageType, "task_request");
+        assert.equal(payload.inboxMessages[0].senderAgentId, "data-scout");
+        assert.equal(payload.inboxMessages[0].payload.taskId, payload.task.taskId);
+        return {
+          output: action("call_tool", {
+            toolId: "quant.decimal.calculate",
+            toolInput: { operation: "percent_change", fromValue: 100, toValue: 105 },
+          }),
+        };
+      }
+      return {
+        output: action("complete", {
+          resultSummary: agentId === "quant-strategist"
+            ? "Completed the delegated deterministic percentage calculation."
+            : "Delegated the calculation to Quant Strategist; the child task remains independently tracked.",
+        }),
+      };
+    },
+  };
+  const dataRuntime = createAgentRuntime({ core, modelCentre, toolExecutors: trustedToolExecutors });
+  const parentResult = await dataRuntime.runNext("data-scout");
+  assert.equal(parentResult.status, "completed");
+  const childRequest = parentResult.artifact.toolResults.find(item => item.toolId === "agent.task.request");
+  assert.ok(childRequest);
+  const childTaskId = childRequest.result.taskId;
+  assert.equal(childRequest.result.parentTaskId, parentTask.taskId);
+
+  const quantRuntime = createAgentRuntime({ core, modelCentre, toolExecutors: trustedToolExecutors });
+  const childResult = await quantRuntime.runNext("quant-strategist");
+  assert.equal(childResult.status, "completed");
+  assert.equal(childResult.taskId, childTaskId);
+  assert.equal(childResult.artifact.toolResults[0].toolId, "quant.decimal.calculate");
+  assert.equal(childResult.artifact.toolResults[0].result.percentChange, 5);
+
+  const riskReview = await trustedToolExecutors["risk.artifact.verify"](
+    { targetTaskId: childTaskId },
+    { agentId: "risk-auditor", missionId: mission.missionId, missionObjective: mission.objective },
+  );
+  assert.equal(riskReview.result.checks.taskCompleted, true);
+  assert.equal(riskReview.result.checks.artifactHashMatchesTask, true);
+  assert.equal(riskReview.result.checks.calculationHashesMatch, true);
+  assert.equal(riskReview.result.verificationStatus, "passed");
+
+  const children = await trustedToolExecutors["agent.task.children.inspect"](
+    {},
+    { agentId: "data-scout", missionId: mission.missionId, missionObjective: mission.objective, taskId: parentTask.taskId },
+  );
+  assert.equal(children.result.childCount, 1);
+  assert.equal(children.result.children[0].verificationStatus, "passed");
+  assert.equal(children.result.children[0].verifiedArtifact.summary, "Completed the delegated deterministic percentage calculation.");
 });
 
 test("runtime exposes approved skills to specialists and records the skill used for each tool step", async (t) => {

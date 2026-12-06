@@ -169,6 +169,14 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
     priority: integer(1, 5),
     taskInput: { type: "object", additionalProperties: true },
   }, ["agentId", "objective"]),
+  "agent.task.request": object({
+    agentId: string(80, { enum: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"] }),
+    taskType: string(64),
+    objective: string(500),
+    priority: integer(1, 5),
+    taskInput: { type: "object", additionalProperties: true },
+  }, ["agentId", "objective"]),
+  "agent.task.children.inspect": object({}),
   "finance.public_search": object({
     query: string(220),
     limit: integer(1, 5),

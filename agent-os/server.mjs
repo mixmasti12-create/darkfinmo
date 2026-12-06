@@ -396,6 +396,13 @@ export function createLocalAgentOsServer(options = {}) {
         send(res, 201, core.enqueueTask({ ...body, missionId: missionTaskMatch[1] }));
         return;
       }
+      const childTaskMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]+)\/children$/);
+      if (req.method === "GET" && childTaskMatch) {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required." }); return; }
+        send(res, 200, { parentTaskId: childTaskMatch[1], children: core.listChildTasks(childTaskMatch[1], agentId) });
+        return;
+      }
       if (req.method === "POST" && path === "/tasks/claim") { const body = await readBody(req); send(res, 200, { task: core.claimNextTask(body.agentId) }); return; }
       const taskCheckpointMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]+)\/checkpoints$/);
       if (req.method === "POST" && taskCheckpointMatch) {
