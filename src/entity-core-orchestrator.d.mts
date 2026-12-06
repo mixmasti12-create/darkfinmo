@@ -41,7 +41,7 @@ export interface UniversalEntityTask {
   taskId: string;
   traceId: string;
   /** Correlates specialist execution records to the originating Entity Core run. */
-  executionRunId?: string | null;
+  executionRunId: string | null;
   conversationId: string | null;
   ownerId: string | null;
   objective: string;
