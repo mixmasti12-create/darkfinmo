@@ -1035,38 +1035,29 @@ The isolated Function job built and published an artifact only; it did not deplo
 
 This update supersedes older current-head and next-task statements above where they conflict. Historical phase records remain for auditability.
 
-### Current main and merged authorization milestones
+### Current main and merged milestones
 
-- **GitHub main:** `41b9e451a6f97eb8c42b7beeecd1547261088e96` (latest documentation checkpoint).
-- **Latest runtime verification commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
+- **GitHub main:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`.
 - **Merged PR #244:** recipient-side Browser Agent OS task authorization. It binds each target agent to its enabled task/tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
-- **Merged PR #245:** Entity Core maintenance snapshot serialization. The canonical account-task outbox writer now shares the browser-profile Web Lock with foreground work. Startup may hydrate read-only state first, but must acquire the lock and reload the current snapshot before recovery or mission-reconciliation writes.
-- **PR #245 exact-head validation:** GitHub CI [47710811229](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811229), extended browser smoke [47710811231](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811231), and CircleCI passed.
-- **PR #245 post-merge validation:** main CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), extended browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI and isolated Agent OS Function packaging/standalone-entry verification passed.
-- The Function bundle was published as a build artifact only. It was not deployed or activated. No Render service, database, migration, worker, scheduler, credential or trading capability was changed.
+- **Merged PR #245:** Entity Core maintenance snapshot serialization. The canonical account-task outbox writer now shares the browser-profile Web Lock with foreground work. Startup may hydrate read-only state first, but acquires the lock and reloads the current snapshot before recovery/mission-reconciliation writes.
+- **Merged PR #246:** Browser Agent OS execution receipt correlation. The source task, accepted Coordination Bus message, target finance mission, target tasks and terminal execution receipts are joined by exact source-owned identities and shared handoff contracts. Only bounded receipt metadata is copied to the source task; private payloads and runtime-owned stores remain separate.
+- **PR #246 exact-head validation:** GitHub CI [47713262255](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262255), extended browser/account-isolation acceptance [47713262119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262119), Android shell-security/debug APK [47713262117](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262117), and CircleCI passed.
+- **PR #246 post-merge validation:** main CI [47713513787](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513787), extended browser smoke [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android companion [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761) and CircleCI were triggered; post-merge results were pending at the time of this checkpoint update.
+- The Android debug APK was built as a CI artifact only. No Render service, database, migration, worker, scheduler, credential, permission or production/trading configuration was changed.
 
-### Phase 1 reliability status
+### Phase 1 reliability and cross-runtime status
 
 - The Entity Core browser state remains one IndexedDB snapshot; the browser-profile Web Lock serializes the audited foreground, startup, stale-task, mission-reconciliation, Evolution and canonical-outbox writers within one browser profile.
-- Foreground task requests fail fast if another tab owns the profile lane. Bounded maintenance work queues behind the active tab and reloads the latest persisted snapshot after it obtains the lock.
-- The real same-origin two-tab Chromium acceptance proves foreground exclusion and queued maintenance release. This is not a distributed lock across devices or browsers.
+- Foreground task requests fail fast if another tab owns the profile lane. Bounded maintenance work queues behind the active tab and reloads the latest persisted snapshot after it obtains the lock. This is not a distributed lock across devices or browsers.
 - The authenticated canonical account-task ledger's lease generation remains the server-side task claim authority when configured. Exact candidate database migration binding and cross-device recovery remain open.
-- **Phase 1 remains ACTIVE and is not accepted.** Full candidate/production release, Android physical-device acceptance, loaded-model/device verification and cross-runtime execution acceptance remain separate gates.
+- PR #246 adds receipt correlation only. It does not dispatch target work or activate an autonomous worker. Target-side task dispatch, target-side model/permission revalidation, idempotent accepted/rejected/expired execution receipts, and restart-safe cross-runtime recovery remain open.
+- Risk Auditor status shown on a target receipt is the runtime's recorded integrity review, not verification of the truth of market or source claims.
+- **Phase 1 remains ACTIVE and is not accepted.** Physical Android acceptance, loaded-model/device verification, full six-role operational receipts across Node/Browser/Entity Core, candidate public UI and shared release parity remain separate acceptance gates.
 
 ### Exact resume pointer
 
 - **Active phase:** Phase 1 — Universal Core execution contract, persistence and recovery.
-- **Current branch:** no active implementation branch is carried forward by this checkpoint; PR #245 is merged.
-- **Next implementation task:** target-side cross-runtime handoff execution using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery. Do not merge canonical stores or transfer private memory.
+- **Current branch:** no active implementation branch is carried forward by this checkpoint; PR #246 is merged.
+- **Next implementation task:** target-side cross-runtime task dispatch using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery. Do not merge canonical stores or transfer private memory.
 - **Remaining acceptance:** account/candidate database migration binding, cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
 - **Release boundary:** do not deploy the release candidate or production, apply database migrations, activate workers/schedulers, alter secrets/permissions, add paid providers, or enable real-money/paper trading as part of this phase. The human owner remains the authority.
-
-
-### Continuation implementation update — target-runtime receipt correlation
-
-- Active branch: `feat/entity-core-correlated-handoff-receipts`.
-- Current slice adds a read-only exact join across the accepted source task, Coordination Bus message, Browser Agent OS mission, projected target tasks and execution receipts.
-- Receipt metadata is stored on the originating Entity Core task only after the source task ID, coordination message ID and mission origin all match. Target run, receipt and task identifiers, outcome, timestamps, artifact reference and result hash are retained; raw objective, private task input/output, artifacts, model prompts/responses, memory and workspaces are never copied.
-- Risk Auditor receipt state represents the runtime's stored integrity review only. It does not verify the truth of source claims or financial conclusions.
-- This change does not dispatch target tasks, start a worker, alter approval gates, or change any runtime's authoritative ledger. Exact-head CI and browser acceptance are pending.
-
