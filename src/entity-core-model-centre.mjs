@@ -44,9 +44,23 @@ function validateSchema(schema) {
 }
 
 function normalizeGenerateOptions(options = {}) {
+  const optionalText = (value, field, max = 180) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    return cleanText(value, field, max);
+  };
   return {
     providerId: typeof options.providerId === "string" ? options.providerId.trim() : undefined,
-    agentId: typeof options.agentId === "string" ? options.agentId.trim() : undefined,
+    agentId: optionalText(options.agentId, "Agent ID", 80),
+    sourceRuntime: "entity-core",
+    sourceTaskId: optionalText(options.sourceTaskId, "Source task ID", 240),
+    sourceStepId: optionalText(options.sourceStepId, "Source step ID", 240),
+    promptTemplateId: optionalText(options.promptTemplateId, "Prompt template ID", 180)
+      ?? "entity-core.model-centre.generic.v1",
+    inputContractId: optionalText(options.inputContractId, "Input contract ID", 180)
+      ?? "entity-core.model-centre.chat.input.v1",
+    outputContractId: optionalText(options.outputContractId, "Output contract ID", 180),
+    safetyDisposition: ["permitted", "blocked", "requires_review", "not_evaluated"].includes(options.safetyDisposition)
+      ? options.safetyDisposition : "not_evaluated",
     temperature: Number.isFinite(options.temperature)
       ? Math.min(1, Math.max(0, options.temperature))
       : 0.15,
@@ -56,6 +70,21 @@ function normalizeGenerateOptions(options = {}) {
     system: options.system === "agent-os" ? "agent-os" : "entity-core",
     responseSchema: options.responseSchema ?? options.format,
   };
+}
+
+async function sha256Text(value) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error("Web Crypto is required for metadata-only model invocation hashing.");
+  }
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function makeInvocationId() {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (typeof uuid !== "string") throw new Error("Secure random invocation IDs are unavailable.");
+  return "entity-infer-" + uuid;
 }
 
 function normalizeProviderStatus(provider, value) {
@@ -150,41 +179,110 @@ export function createEntityCoreModelCentre(options = {}) {
     return Promise.all([...providers.values()].map(async (provider) => getProviderStatus(provider.providerId)));
   }
 
-  async function generate(messages, inputOptions = {}) {
-    const options = normalizeGenerateOptions(inputOptions);
-    const provider = resolveProvider(options.providerId);
-    const safeMessages = validateMessages(messages);
-    const result = objectValue(await provider.generate(safeMessages, options));
-    if (!result || typeof result.content !== "string" || !result.content.trim()
-      || result.cloudFallbackUsed === true) {
-      throw new Error("The selected Model Centre provider returned an invalid or non-local result.");
+  const recordInvocation = typeof options.recordInvocation === "function" ? options.recordInvocation : null;
+
+  async function writeBrowserInvocation(messages, generateOptions, provider, result, status, startedAt) {
+    if (provider.kind !== "browser-local" || !recordInvocation || !generateOptions.agentId) return false;
+    try {
+      const promptHash = await sha256Text(JSON.stringify(messages));
+      const content = typeof result?.content === "string" ? result.content : "";
+      const outputHash = status === "succeeded" && content ? await sha256Text(content) : null;
+      let providerStatus = {};
+      try { providerStatus = objectValue(await provider.getStatus()) ?? {}; } catch { /* failed inference is still recordable */ }
+      const usageSource = objectValue(result?.usage) ?? {};
+      const promptTokens = typeof result?.promptTokens === "number" ? result.promptTokens : usageSource.promptTokens;
+      const generatedTokens = typeof result?.generatedTokens === "number" ? result.generatedTokens : usageSource.generatedTokens;
+      const reportedDuration = typeof result?.inferenceTimeMs === "number" ? result.inferenceTimeMs : null;
+      const elapsed = Math.max(0, (globalThis.performance?.now?.() ?? Date.now()) - startedAt);
+      const record = {
+        invocationId: makeInvocationId(),
+        agentId: generateOptions.agentId,
+        providerId: provider.providerId,
+        providerKind: "browser_webllm",
+        modelId: typeof result?.modelId === "string" && result.modelId.trim()
+          ? result.modelId.trim()
+          : typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
+            ? providerStatus.modelId.trim() : "browser-model-not-reported",
+        executionLocation: "browser",
+        ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
+        ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
+        promptTemplateId: generateOptions.promptTemplateId,
+        promptHash,
+        inputContractId: generateOptions.inputContractId,
+        ...(generateOptions.outputContractId ? { outputContractId: generateOptions.outputContractId } : {}),
+        status,
+        ...(outputHash ? { outputHash } : {}),
+        durationMs: Math.min(3_600_000, Math.round(reportedDuration ?? elapsed)),
+        usage: {
+          ...(Number.isSafeInteger(promptTokens) && promptTokens >= 0 ? { promptTokens } : {}),
+          ...(Number.isSafeInteger(generatedTokens) && generatedTokens >= 0 ? { generatedTokens } : {}),
+        },
+        safetyDisposition: generateOptions.safetyDisposition,
+        recordedAt: new Date().toISOString(),
+      };
+      await recordInvocation(record);
+      return true;
+    } catch {
+      // Invocation metadata is best-effort when browser persistence is unavailable;
+      // never replace the model result or original inference error with a log failure.
+      return false;
     }
+  }
+
+  async function generate(messages, inputOptions = {}) {
+    const generateOptions = normalizeGenerateOptions(inputOptions);
+    const provider = resolveProvider(generateOptions.providerId);
+    const safeMessages = validateMessages(messages);
+    const startedAt = globalThis.performance?.now?.() ?? Date.now();
+    let result;
+    try {
+      result = objectValue(await provider.generate(safeMessages, generateOptions));
+      if (!result || typeof result.content !== "string" || !result.content.trim()
+        || result.cloudFallbackUsed === true) {
+        throw new Error("The selected Model Centre provider returned an invalid or non-local result.");
+      }
+    } catch (error) {
+      await writeBrowserInvocation(safeMessages, generateOptions, provider, null, "failed", startedAt);
+      throw error;
+    }
+    const invocationRecorded = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
     return {
       ...result,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
       cloudFallbackUsed: false,
+      ...(provider.kind === "browser-local" ? { invocationRecorded } : {}),
     };
   }
 
   async function generateStreaming(messages, inputOptions = {}, onPartialText) {
-    const options = normalizeGenerateOptions(inputOptions);
-    const provider = resolveProvider(options.providerId);
+    const generateOptions = normalizeGenerateOptions(inputOptions);
+    const provider = resolveProvider(generateOptions.providerId);
     if (typeof provider.generateStreaming !== "function") {
       throw new Error("Streaming inference is not supported by " + provider.providerId + ".");
     }
     if (typeof onPartialText !== "function") throw new Error("Streaming inference requires a partial-text callback.");
-    const result = objectValue(await provider.generateStreaming(validateMessages(messages), options, onPartialText));
-    if (!result || typeof result.content !== "string" || result.cloudFallbackUsed === true) {
-      throw new Error("The selected Model Centre provider returned an invalid streaming result.");
+    const safeMessages = validateMessages(messages);
+    const startedAt = globalThis.performance?.now?.() ?? Date.now();
+    let result;
+    try {
+      result = objectValue(await provider.generateStreaming(safeMessages, generateOptions, onPartialText));
+      if (!result || typeof result.content !== "string" || !result.content.trim() || result.cloudFallbackUsed === true) {
+        throw new Error("The selected Model Centre provider returned an invalid streaming result.");
+      }
+    } catch (error) {
+      await writeBrowserInvocation(safeMessages, generateOptions, provider, null, "failed", startedAt);
+      throw error;
     }
+    const invocationRecorded = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
     return {
       ...result,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
       cloudFallbackUsed: false,
+      ...(provider.kind === "browser-local" ? { invocationRecorded } : {}),
     };
   }
 
