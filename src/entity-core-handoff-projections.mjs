@@ -309,6 +309,9 @@ function projectRows(rows, idField, projector) {
 async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
   if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
   const taskId = requiredText(task.taskId, "taskId", 180);
+  if (typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
+    fail("missing_execution_run_id", "Entity Core task has no persisted unique execution-run identifier.");
+  }
   const runId = requiredText(task.executionRunId, "executionRunId", 180);
   const statusEvents = taskTrace.filter((event) => isPlainObject(event)
     && event.taskId === taskId && event.executionRunId === runId && event.eventType === "status_changed");
@@ -455,7 +458,6 @@ export function createEntityCoreHandoffProjection(options = {}) {
     const invocations = await projectRows(invocationRows, "invocationId", (row) => projectModelInvocation(row, sourceTasks));
     const taskTrace = Array.isArray(state.taskTrace) ? state.taskTrace : [];
     const receiptTasks = taskRows.filter((task) => isPlainObject(task)
-      && typeof task.executionRunId === "string" && task.executionRunId.trim()
       && task.status !== "created" && task.status !== "running");
     const executionReceipts = await projectRows(
       receiptTasks.slice(0, executionReceiptLimit),
