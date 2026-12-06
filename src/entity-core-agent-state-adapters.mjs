@@ -1,12 +1,35 @@
 import {
   appendEntityAgentMemories,
   createInitialEntityState,
+  finishEntityAgentToolInvocation,
   getEntityAgentCheckpoint,
   getEntityAgentWorkspace,
   recordEntityAgentCheckpoint,
   recordEntityAgentWorkspaceArtifacts,
   retrieveEntityAgentMemories,
+  startEntityAgentToolInvocation,
 } from "./autonomous-entity-core.ts";
+
+/**
+ * Hash the exact input/output envelope without persisting either payload.
+ * Hashing fails closed so a successful capability cannot exist without its
+ * matching metadata record.
+ */
+async function hashJson(value, field) {
+  let encoded;
+  try { encoded = JSON.stringify(value); } catch {
+    throw new Error("Entity agent " + field + " must be serialisable JSON.");
+  }
+  if (typeof encoded !== "string" || new TextEncoder().encode(encoded).byteLength > 1_000_000) {
+    throw new Error("Entity agent " + field + " exceeds the 1 MB hashing limit.");
+  }
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error("Web Crypto SHA-256 is unavailable; the capability was not invoked.");
+  }
+  const digest = new Uint8Array(await subtle.digest("SHA-256", new TextEncoder().encode(encoded)));
+  return "sha256:" + Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * Bridges the universal agent runtime to the shared browser Entity Core state.
@@ -63,25 +86,67 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     checkpoints: Object.freeze({
-      async load({ agentId, taskId, stepId }) {
+      async load({ agentId, taskId, traceId, executionRunId, stepId }) {
         const state = await readConsistentState();
-        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, stepId);
-        return checkpoint ? JSON.parse(JSON.stringify(checkpoint.state)) : null;
+        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, traceId, executionRunId, stepId);
+        return checkpoint ? JSON.parse(JSON.stringify(checkpoint)) : null;
       },
       async save(input) {
         const timestamp = typeof input.recordedAt === "string" ? new Date(input.recordedAt) : now();
         if (!Number.isFinite(timestamp.getTime())) {
           throw new Error("Entity agent checkpoint timestamp is invalid.");
         }
-        return updateState((state) => recordEntityAgentCheckpoint(state, {
+        const next = await updateState((state) => recordEntityAgentCheckpoint(state, {
           agentId: input.agentId,
           taskId: input.taskId,
           traceId: input.traceId,
+          executionRunId: input.executionRunId,
           stepId: input.stepId,
           phase: input.phase,
           state: input.state,
           recordedAt: timestamp.toISOString(),
-        }, timestamp));
+        }, timestamp, makeId));
+        const checkpoint = getEntityAgentCheckpoint(
+          next, input.agentId, input.taskId, input.traceId, input.executionRunId, input.stepId,
+        );
+        return checkpoint ? JSON.parse(JSON.stringify(checkpoint)) : null;
+      },
+    }),
+    toolInvocations: Object.freeze({
+      async start(input) {
+        const inputHash = await hashJson(input.payload, "tool invocation input");
+        const invocationId = makeId("agent-tool-invocation");
+        const next = await updateState((state) => startEntityAgentToolInvocation(state, {
+          invocationId,
+          agentId: input.agentId,
+          taskId: input.taskId,
+          traceId: input.traceId,
+          executionRunId: input.executionRunId,
+          stepId: input.stepId,
+          toolId: input.toolId,
+          executorId: input.executorId,
+          permissionKeys: input.permissionKeys,
+          attempt: input.attempt,
+          inputHash,
+        }, now()));
+        const record = (next.agentToolInvocations ?? []).find((item) => item.invocationId === invocationId);
+        if (!record) throw new Error("Entity Core did not persist the tool invocation start record.");
+        return JSON.parse(JSON.stringify(record));
+      },
+      async finish(input) {
+        const outputHash = input.status === "succeeded"
+          ? await hashJson(input.output, "tool invocation output")
+          : null;
+        return updateState((state) => finishEntityAgentToolInvocation(state, {
+          invocationId: input.invocationId,
+          agentId: input.agentId,
+          taskId: input.taskId,
+          traceId: input.traceId,
+          executionRunId: input.executionRunId,
+          status: input.status,
+          outputHash,
+          errorCode: input.errorCode,
+        }, now()));
       },
     }),
     workspaces: Object.freeze({
