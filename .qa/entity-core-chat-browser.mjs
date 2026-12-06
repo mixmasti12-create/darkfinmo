@@ -45,7 +45,7 @@ async function assertNoHorizontalOverflow() {
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      const request = indexedDB.open("darkfinmo-entity-memory", 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
