@@ -43,6 +43,10 @@ export function assertAgentTaskAuthorization(agent, agentId, taskType, taskInput
   if (!permissions.has(tool.permission)) {
     throw new Error("Agent " + agentId + " is missing tool permission: " + tool.permission + ".");
   }
+  if ((tool.toolId === "public-web-search" || tool.toolId === "news-source-triage")
+    && !permissions.has("evidence.create")) {
+    throw new Error("Agent " + agentId + " is missing required evidence permission: evidence.create.");
+  }
 
   return Object.freeze({ toolId: tool.toolId, permission: tool.permission });
 }
