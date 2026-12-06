@@ -396,6 +396,73 @@ test("parent tasks wait for child completion and Risk verification before checkp
   assert.equal(completed.status, "completed");
 });
 
+test("a failed grandchild propagates blocking and Commander review through every waiting ancestor", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: rootTask } = createQueuedTask(core, "data-scout");
+  const rootRun = core.claimNextTask("data-scout");
+
+  const middleTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: rootTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Run a delegated calculation and request an independent risk check.",
+  });
+  const middleRun = core.claimNextTask("quant-strategist");
+  const grandchildTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: middleTask.taskId,
+    requestedByAgentId: "quant-strategist", agentId: "risk-auditor",
+    objective: "Independently review the delegated quantitative calculation.",
+  });
+
+  const middleGate = core.waitForChildren({
+    agentId: "quant-strategist", taskId: middleTask.taskId, runId: middleRun.runId,
+  });
+  assert.equal(middleGate.waiting, true);
+  const rootGate = core.waitForChildren({
+    agentId: "data-scout", taskId: rootTask.taskId, runId: rootRun.runId,
+  });
+  assert.equal(rootGate.waiting, true);
+
+  core.claimNextTask("risk-auditor");
+  core.failTask({
+    agentId: "risk-auditor", taskId: grandchildTask.taskId,
+    reason: "Independent review found a reproducibility problem.",
+  });
+
+  const tasks = core.getMission(mission.missionId).tasks;
+  assert.equal(tasks.find(item => item.taskId === middleTask.taskId).status, "blocked");
+  assert.equal(tasks.find(item => item.taskId === rootTask.taskId).status, "blocked");
+  const commanderMessages = core.listMessages("commander").filter(message =>
+    message.messageType === "review_request" &&
+    message.payload?.reviewScope === "delegated_child_failure"
+  );
+  assert.equal(commanderMessages.some(message => message.payload.parentTaskId === middleTask.taskId), true);
+  assert.equal(commanderMessages.some(message => message.payload.parentTaskId === rootTask.taskId), true);
+});
+
+test("a delegated child requesting Commander review also blocks its waiting parent", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parentTask } = createQueuedTask(core, "data-scout");
+  const parentRun = core.claimNextTask("data-scout");
+  const childTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Run a bounded quantitative check requiring human review if it fails.",
+  });
+  core.waitForChildren({ agentId: "data-scout", taskId: parentTask.taskId, runId: parentRun.runId });
+  core.claimNextTask("quant-strategist");
+  core.blockTaskForReview({
+    agentId: "quant-strategist", taskId: childTask.taskId,
+    reason: "The delegated result requires Commander review.",
+  });
+
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "blocked");
+  assert.ok(core.listMessages("commander").some(message =>
+    message.payload?.reviewScope === "delegated_child_failure" &&
+    message.payload?.parentTaskId === parentTask.taskId &&
+    message.payload?.childTaskId === childTask.taskId
+  ));
+});
+
 test("failed delegated child blocks its waiting parent and sends Commander a review request", (t) => {
   const { core } = fixture(t);
   const { mission, task: parent } = createQueuedTask(core, "data-scout");
