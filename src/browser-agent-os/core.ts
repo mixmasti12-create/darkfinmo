@@ -1,4 +1,5 @@
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -2944,6 +2945,14 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
+    if (method === "GET" && route === "/handoffs") {
+      const projection = createBrowserAgentOSHandoffProjection({ core: this });
+      return projection.project({
+        missionLimit: limit(80),
+        taskLimit: Math.max(1, Math.min(1000, Number(url.searchParams.get("taskLimit") ?? 250) || 250)),
+        evidenceLimit: limit(100),
+      });
+    }
     if (method === "POST" && route === "/missions") return this.createMission(body);
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
     if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
