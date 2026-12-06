@@ -405,7 +405,7 @@ function normalizeEvidenceHandoff(input) {
 }
 
 const MODEL_KEYS = new Set([
-  "schemaVersion", "contractId", "kind", "sourceRuntime", "providerRuntime,
+  "schemaVersion", "contractId", "kind", "sourceRuntime", "providerRuntime",
   "invocationRef", "taskRef", "stepRef", "agentId", "providerId", "providerKind",
   "modelId", "modelVersion", "executionLocation", "promptTemplateId", "promptHash",
   "inputContractId", "outputContractId", "status", "outputHash", "durationMs",
