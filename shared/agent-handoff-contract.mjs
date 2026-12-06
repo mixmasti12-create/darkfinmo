@@ -354,10 +354,17 @@ function normalizeEvidenceHandoff(input) {
   const sourceRefRow = object(row.sourceRef, "sourceRef", new Set(["kind", "value"]));
   const sourceKind = oneOf(sourceRefRow.kind, "sourceRef.kind", EVIDENCE_SOURCE_KINDS);
   const sourceValue = text(sourceRefRow.value, "sourceRef.value", 2048);
-  if (sourceKind === "public_url" && !/^https:\/\/[^\s]+$/i.test(sourceValue)) {
-    fail("sourceRef.value", "must be an HTTPS source URL.");
+  if (sourceKind === "public_url") {
+    let url;
+    try { url = new URL(sourceValue); } catch { fail("sourceRef.value", "must be a valid HTTPS source URL."); }
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
+      fail("sourceRef.value", "must be HTTPS and cannot contain embedded credentials.");
+    }
+    if ([...url.searchParams.keys()].some((key) => /(?:token|secret|password|credential|authorization|api[_-]?key|signature|^sig$)/i.test(key))) {
+      fail("sourceRef.value", "cannot contain credential-bearing query parameters.");
+    }
   }
-  if (sourceKind !== "public_url" && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,239}$/.test(sourceValue)) {
+  if (sourceKind !== "public_url" && !/^[A-Za-z0-9][A-Za-z0-9._:/_-]{0,239}$/.test(sourceValue)) {
     fail("sourceRef.value", "must be an opaque local reference, not query text or source content.");
   }
   const retrievedAtUtc = timestamp(row.retrievedAtUtc, "retrievedAtUtc", true);
@@ -399,7 +406,11 @@ function normalizeEvidenceHandoff(input) {
   if (ttlSeconds !== undefined) result.ttlSeconds = ttlSeconds;
   if (expiresAtUtc) result.expiresAtUtc = expiresAtUtc;
   if (reviewerAgentId) result.reviewerAgentId = reviewerAgentId;
-  if (row.reviewRef !== undefined) result.reviewRef = normalizeReference(row.reviewRef, "reviewRef", "review");
+  if (row.reviewRef !== undefined) {
+    const reviewRef = normalizeReference(row.reviewRef, "reviewRef", undefined);
+    if (!["review", "task"].includes(reviewRef.kind)) fail("reviewRef.kind", "must identify a review record or review task.");
+    result.reviewRef = reviewRef;
+  }
   if (row.vetoRef !== undefined) result.vetoRef = normalizeReference(row.vetoRef, "vetoRef", "veto");
   return Object.freeze(result);
 }
