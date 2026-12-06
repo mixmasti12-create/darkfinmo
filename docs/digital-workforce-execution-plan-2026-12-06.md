@@ -188,7 +188,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW MERGED; END-TO-END ACCEPTANCE REMAINS]
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW AND STRICT CHECKPOINT ISOLATION MERGED; END-TO-END ACCEPTANCE REMAINS]
 
 **Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
 
@@ -249,7 +249,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 - Adds a metadata-only Entity Core capability-tool invocation ledger at the real role-bound executor boundary, after the Universal Agent Runtime authorization check and immutable specialist binding. Records bind invocation, task, trace, execution run, step, agent, tool/capability/contract and permission-key snapshot.
 - Records start/end timestamps, duration, terminal status, bounded safe error codes and SHA-256 hashes. Raw tool inputs, outputs and executor diagnostics are not persisted in this ledger.
-- Adds stable Entity Core agent checkpoint IDs and binds checkpoint history to the exact execution run. A prior-run checkpoint can still be read as a controlled resume fallback; receipts only reference checkpoints belonging to the exact run.
+- Adds stable Entity Core agent checkpoint IDs and binds checkpoint history to the execution run. PR #230 hardens lookup: when a concrete executionRunId is supplied, only a checkpoint from that exact run is returned; an unknown, empty or whitespace-only ID returns null instead of falling back across runs. The legacy latest-checkpoint lookup remains available only when the run ID is omitted or null. Receipts continue to reference only checkpoints belonging to the exact run.
 - Persists a separate Risk Auditor source-provenance verification for the supported Data Scout public-research and finance-news collection steps. It records the different reviewer/worker identities, reviewed step, evidence references and output hashes. It explicitly records that publisher claims were **not** independently fact-verified.
 - Extends Entity Core execution receipts to emit per-step records for correlated multi-agent runs. Receipts link only source-owned tool/model/checkpoint/evidence/verification records matching the exact task/run/step/agent and timestamps. A completed step requires a trusted terminal tool output hash; unsupported rows are skipped rather than synthesized as successful work.
 - Preserves the conservative legacy single-agent receipt projection for older sessions without step-level orchestration events. Direct legacy paths outside the plan-bound Universal Agent Runtime are not retroactively represented as role-bound tool invocations.
@@ -264,7 +264,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED on `9d6091034ab49d4e66c64a5ccac39b7951630fb4`]:** GitHub Actions full CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396) passed TypeScript, 1,331/1,331 tests, production build, built-server/API smoke and full Playwright browser regression. The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Function artifact was not deployed or activated.
 
-**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model assignment/fallback policy, evidence freshness, private-memory isolation, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
+**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 now prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run, while full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model assignment/fallback policy, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
 
 **Architecture and release boundary:** These phases add source-owned ledgers and projections, not a shared mutable ledger or common executor. They do not activate a recurring scheduler, worker, autonomous department manager or L3/L4 organization. Human owner approval remains the final authority. Autonomous real-money trading remains prohibited.
 
@@ -292,6 +292,28 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - GitHub Actions full CI [47690218304](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218304) passed **1,343/1,343 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
 - Extended browser/auth [47690218379](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218379), Android Companion [47690218368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218368), and CircleCI `ci/circleci: verify` passed.
 - The post-merge isolated Agent OS Function bundle/standalone-entry test and artifact publication also passed. The Function was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
+#### Phase 3A.5 follow-up — strict Entity Core checkpoint run isolation [MERGED]
+
+**PR #230 [MERGED]:** [Isolate checkpoint lookup by execution run](https://github.com/mixmasti12-create/darkfinmo/pull/230)  
+**Merge commit:** `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f`  
+**Exact validated PR head:** `a3ffeb4a8f02decee9745150b7c6b20c06b59589`
+
+- Fixes a recovery-isolation flaw: an explicit executionRunId previously preferred a matching checkpoint but, when none existed, silently returned the latest checkpoint for the same agent/task/step from another run.
+- A non-null executionRunId is now a strict boundary. The lookup returns only the matching run's checkpoint; unknown, empty or whitespace-only run IDs return null. Legacy behavior is preserved only when callers omit the run ID or pass null.
+- Adds regression coverage for exact run matching, unknown-run rejection, empty/whitespace-only rejection and legacy compatibility.
+- The change is limited to the Entity Core checkpoint lookup and its unit test. No schema, permission, tool, provider, worker, scheduler or deployment behavior changed.
+
+**Exact PR-head validation [PASSED on `a3ffeb4a8f02decee9745150b7c6b20c06b59589`]:**
+- GitHub push [47691741651](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691741651) passed the full repository suite, build, API smoke and Playwright regression.
+- GitHub PR [47691759405](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691759405) passed on retry attempt 2: **1,344/1,344 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
+- Extended browser/auth [47691759389](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691759389) and CircleCI passed on the exact head.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed on the PR workflow. It did not deploy or activate a Function.
+
+**Post-merge acceptance [PASSED on `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f`]:**
+- GitHub Actions full CI [47692369715](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369715) passed TypeScript, **1,344/1,344 tests**, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth [47692369765](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369765) and CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
 ## Resume and release protocol
 
