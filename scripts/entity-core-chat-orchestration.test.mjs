@@ -645,7 +645,7 @@ test("Commander rejection receipts close the originating Entity Core approval ta
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
   ]);
   const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
-  const syncEnd = chat.indexOf("// Read-only bridge: mirror mission progress", syncStart);
+  const syncEnd = chat.indexOf("\n  const persist = useCallback", syncStart);
   assert.ok(syncStart >= 0 && syncEnd > syncStart, "Expected the source-owned Commander handoff reconciliation block.");
   const sync = chat.slice(syncStart, syncEnd);
 
