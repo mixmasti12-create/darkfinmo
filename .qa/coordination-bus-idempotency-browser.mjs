@@ -153,6 +153,18 @@ try {
       actorId: "commander",
       missionRef: "commander-approved-mission-42",
     });
+    let terminalDecisionMutationRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: first.messageId,
+        status: "rejected",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+    } catch (error) {
+      terminalDecisionMutationRejected = /terminal coordination message cannot change status/.test(String(error?.message ?? error));
+    }
+
     const duplicateAfterAcceptance = await right.sendMessage(draft);
     const messages = await left.listMessages("entity-core");
     const persisted = messages.find((item) => item.messageId === first.messageId);
@@ -165,6 +177,7 @@ try {
       idempotencyKeyPresent: typeof first.idempotencyKey === "string" && first.idempotencyKey.length > 0,
       changedPayloadRejected,
       wrongRecipientRejected,
+      terminalDecisionMutationRejected,
       acceptedStatus: accepted.status,
       duplicateAfterAcceptanceMessageId: duplicateAfterAcceptance.messageId,
       persistedStatus: persisted?.status,
@@ -180,6 +193,7 @@ try {
   assert.equal(firstPass.idempotencyKeyPresent, true);
   assert.equal(firstPass.changedPayloadRejected, true, "The same key must not be reused for different content.");
   assert.equal(firstPass.wrongRecipientRejected, true, "Only the addressed Commander may accept this handoff.");
+  assert.equal(firstPass.terminalDecisionMutationRejected, true, "A completed handoff decision must be immutable.");
   assert.equal(firstPass.acceptedStatus, "completed");
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
