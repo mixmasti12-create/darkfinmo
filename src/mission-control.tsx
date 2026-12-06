@@ -101,6 +101,8 @@ interface AgentTask {
   taskId: string;
   missionId: string;
   agentId: AgentId;
+  requestedByAgentId?: AgentId | null;
+  parentTaskId?: string | null;
   taskType: string;
   objective: string;
   status: string;
@@ -311,6 +313,7 @@ function statusClass(value?: string | null): string {
   const status = String(value ?? "").toLowerCase();
   if (["live", "ok", "connected", "completed", "passed", "approved_for_staging", "active", "workflow_observed"].includes(status)) return "is-good";
   if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review", "needs_setup"].includes(status)) return "is-warn";
+  if (status === "waiting_children") return "is-neutral";
   return "is-neutral";
 }
 
@@ -910,6 +913,8 @@ export function MissionControl() {
         } else {
           setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " completed task " + shortId(result.taskId) + ". Result and private memory were saved locally.");
         }
+      } else if (result.status === "waiting_for_children") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " paused parent task " + shortId(result.taskId) + " until delegated children pass Risk Auditor verification.");
       } else if (result.status === "needs_review") {
         setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " handed task " + shortId(result.taskId) + " to Commander for review.");
       } else if (result.status === "idle") {
@@ -1081,6 +1086,7 @@ export function MissionControl() {
       tasks: tasks.length,
       completed: tasks.filter(task => task.status === "completed").length,
       queued: tasks.filter(task => task.status === "queued").length,
+      waitingChildren: tasks.filter(task => task.status === "waiting_children").length,
       blocked: tasks.filter(task => task.status === "blocked").length,
     };
   }, [missions]);
@@ -1179,6 +1185,7 @@ export function MissionControl() {
                 <Metric label="Tasks" value={missionCounts.tasks}/>
                 <Metric label="Completed" value={missionCounts.completed}/>
                 <Metric label="Queued" value={missionCounts.queued}/>
+                <Metric label="Waiting on child review" value={missionCounts.waitingChildren}/>
                 <Metric label="Blocked" value={missionCounts.blocked}/>
                 <Metric label="Open critical vetoes" value={snapshot?.metrics?.openCriticalVetoes ?? 0}/>
               </div>
@@ -1916,21 +1923,34 @@ function Empty({ text }: { text: string }) {
   return <div className="mc-empty">{text}</div>;
 }
 function TaskList({ tasks }: { tasks: AgentTask[] }) {
-  return <div className="mc-task-list">{tasks.map(task => <div key={task.taskId}>
-    <span className={"mc-pill " + statusClass(task.status)}>{task.status}</span>
-    <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
-    <p>{task.objective}</p>
-    <small>{shortId(task.taskId)} · {task.taskType} · attempt {Number(task.attempts ?? 0)} · verification: {task.verificationStatus}</small>
-    {task.recoveryBlockReason === "lease-attempt-limit" ? (
-      <p className="mc-task-recovery-note" role="note">
-        The task was interrupted {Number(task.attempts ?? 0)} times and reached the lease-recovery limit.
-        It is paused for Commander review; it will not be requeued automatically.
-      </p>
-    ) : task.status === "blocked" ? (
-      <p className="mc-task-recovery-note" role="note">Blocked for review. Check the task evidence and run history before assigning follow-up work.</p>
-    ) : null}
-    {task.outputHash && <code>{task.outputHash}</code>}
-  </div>)}</div>;
+  return <div className="mc-task-list">{tasks.map(task => {
+    const children = tasks.filter(item => item.parentTaskId === task.taskId);
+    return <div key={task.taskId}>
+      <span className={"mc-pill " + statusClass(task.status)}>{task.status === "waiting_children" ? "waiting for delegated children" : task.status.replace(/_/g, " ")}</span>
+      <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
+      <p>{task.objective}</p>
+      <small>{shortId(task.taskId)} · {task.taskType} · attempt {Number(task.attempts ?? 0)} · verification: {task.verificationStatus}</small>
+      {task.parentTaskId && <small>Delegated child of {shortId(task.parentTaskId)} · requested by {task.requestedByAgentId ?? "specialist"}</small>}
+      {task.status === "waiting_children" && <p className="mc-task-waiting-note" role="status">This parent is suspended. It will return to the queue after every delegated child completes and passes Risk Auditor verification.</p>}
+      {children.length > 0 && <div className="mc-task-children">
+        <strong>Delegated work · {children.filter(child => child.status === "completed" && child.verificationStatus === "passed").length}/{children.length} Risk-verified</strong>
+        {children.map(child => <div key={child.taskId}>
+          <span className={"mc-pill " + statusClass(child.status)}>{child.status.replace(/_/g, " ")}</span>
+          <span>{AGENTS.find(agent => agent.id === child.agentId)?.name ?? child.agentId} · {child.taskType}</span>
+          <small>{shortId(child.taskId)} · verification: {child.verificationStatus}</small>
+        </div>)}
+      </div>}
+      {task.recoveryBlockReason === "lease-attempt-limit" ? (
+        <p className="mc-task-recovery-note" role="note">
+          The task was interrupted {Number(task.attempts ?? 0)} times and reached the lease-recovery limit.
+          It is paused for Commander review; it will not be requeued automatically.
+        </p>
+      ) : task.status === "blocked" ? (
+        <p className="mc-task-recovery-note" role="note">Blocked for review. Check the task evidence and run history before assigning follow-up work.</p>
+      ) : null}
+      {task.outputHash && <code>{task.outputHash}</code>}
+    </div>;
+  })}</div>;
 }
 function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
   agent: { id: TaskAgentId; name: string };

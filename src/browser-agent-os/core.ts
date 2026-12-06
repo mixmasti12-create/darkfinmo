@@ -1,6 +1,8 @@
+import { validateTaskInputs } from "./runtime-contract.mjs";
+
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 6;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -107,7 +109,7 @@ const STORES = Object.freeze({
   meta: { keyPath: "key", indexes: [] },
   agents: { keyPath: "agentId", indexes: [["status", "status"]] },
   missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"], ["sourceCoordinationMessageId", "sourceCoordinationMessageId"]] },
-  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"], ["parentTaskId", "parentTaskId"]] },
   messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"], ["memoryType", "memoryType"], ["missionId", "missionId"], ["taskId", "taskId"]] },
   evidence: { keyPath: "factId", indexes: [["missionId", "missionId"], ["domain", "domain"], ["createdAt", "createdAt"]] },
@@ -145,6 +147,10 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
+const EXECUTABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "ux-intelligence"]);
+const MAX_TASK_DELEGATION_DEPTH = 2;
+const MAX_CHILD_TASKS_PER_PARENT = 3;
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
@@ -194,6 +200,96 @@ function sortedNewest<T extends { createdAt?: string; startedAt?: string }>(item
 function makeTrace(eventType: string, summary: string, agentId: string | null = null, missionId: string | null = null, details: Record<string, unknown> = {}) {
   return { traceId: makeId("trc"), eventType, summary: cleanText(summary, "trace summary", 500), agentId, missionId, details, createdAt: nowIso() };
 }
+
+function delegationDepth(parentTaskId: string, tasks: Array<Record<string, unknown>>): number {
+  let depth = 0;
+  let current = tasks.find((item) => item.taskId === parentTaskId);
+  const visited = new Set([parentTaskId]);
+  while (current && typeof current.parentTaskId === "string" && current.parentTaskId) {
+    const nextId = current.parentTaskId;
+    if (visited.has(nextId)) throw new Error("Task delegation lineage contains a cycle.");
+    visited.add(nextId);
+    depth += 1;
+    current = tasks.find((item) => item.taskId === nextId);
+  }
+  if (!current) throw new Error("The parent task lineage is incomplete.");
+  return depth;
+}
+
+/** Writes parent-chain blocking and Commander escalation into the caller's active IndexedDB transaction. */
+function blockDelegationAncestors(
+  tx: IDBTransaction,
+  allTasks: Array<Record<string, unknown>>,
+  allRuns: Array<Record<string, unknown>>,
+  failedTask: Record<string, unknown>,
+  senderAgentId: string,
+  reason: string,
+  timestamp: string,
+): string | null {
+  let currentChild = failedTask;
+  let parentTaskId = typeof currentChild.parentTaskId === "string" ? currentChild.parentTaskId : null;
+  let firstMessageId: string | null = null;
+  while (parentTaskId) {
+    const parent = allTasks.find((item) => item.taskId === parentTaskId);
+    if (!parent) break;
+    const parentStatus = String(parent.status ?? "");
+    if (parentStatus === "running" || parentStatus === "waiting_children") {
+      const updatedParent = { ...parent, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+      tx.objectStore("tasks").put(updatedParent);
+      parent.status = "blocked";
+      for (const run of allRuns.filter((item) => item.taskId === parentTaskId && item.status === "running")) {
+        tx.objectStore("runs").put({
+          ...run, status: "needs_review", finishedAt: timestamp, leaseUntil: null,
+          summary: "Parent task blocked because delegated descendant work failed or requested review.",
+        });
+      }
+      const failedDescendantTaskId = String(failedTask.taskId ?? "");
+      const messageId = makeId("msg");
+      const message = {
+        messageId,
+        missionId: parent.missionId,
+        senderAgentId,
+        recipientAgentId: "commander",
+        messageType: "review_request",
+        payload: {
+          taskId: parentTaskId,
+          parentTaskId,
+          childTaskId: currentChild.taskId,
+          childAgentId: currentChild.agentId,
+          childStatus: currentChild.status,
+          verificationStatus: currentChild.verificationStatus ?? "pending",
+          failedDescendantTaskId,
+          failedDescendantAgentId: failedTask.agentId,
+          failedDescendantStatus: failedTask.status,
+          failedDescendantVerificationStatus: failedTask.verificationStatus ?? null,
+          reason,
+          reviewScope: "delegated_child_failure",
+        },
+        status: "pending",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(makeTrace(
+        "delegated_parent_blocked",
+        "Parent task was blocked after a delegated descendant failed or requested review.",
+        senderAgentId,
+        String(parent.missionId),
+        { parentTaskId, childTaskId: currentChild.taskId, failedDescendantTaskId, messageId, reason },
+      ));
+      if (!firstMessageId) firstMessageId = messageId;
+      const missionRequest = tx.objectStore("missions").get(String(parent.missionId));
+      missionRequest.onsuccess = () => {
+        const mission = missionRequest.result as Record<string, unknown> | undefined;
+        if (mission) tx.objectStore("missions").put({ ...mission, status: "blocked", updatedAt: timestamp });
+      };
+    }
+    currentChild = parent;
+    parentTaskId = typeof parent.parentTaskId === "string" ? parent.parentTaskId : null;
+  }
+  return firstMessageId;
+}
+
 
 async function sha256Json(value: unknown): Promise<string> {
   if (!globalThis.crypto?.subtle) throw new Error("Secure browser hashing is unavailable on this device.");
@@ -439,7 +535,12 @@ export class BrowserAgentOSCore {
     taskId: string,
     runId: string,
     additionalStores: Array<keyof typeof STORES>,
-    operation: (transaction: IDBTransaction, task: Record<string, unknown>, run: Record<string, unknown>) => void,
+    operation: (
+      transaction: IDBTransaction,
+      task: Record<string, unknown>,
+      run: Record<string, unknown>,
+      abort: (error: unknown) => void,
+    ) => void,
   ): Promise<void> {
     const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
     let tx: IDBTransaction;
@@ -472,7 +573,7 @@ export class BrowserAgentOSCore {
           return;
         }
         try {
-          operation(tx, task, run);
+          operation(tx, task, run, fail);
         } catch (error) {
           fail(error);
         }
@@ -555,6 +656,53 @@ export class BrowserAgentOSCore {
     }
   }
 
+  async listChildTasks(parentTaskIdInput: string, viewerAgentIdInput: string): Promise<Array<Record<string, unknown>>> {
+    const parentTaskId = cleanText(parentTaskIdInput, "parentTaskId", 120);
+    const viewerAgentId = normalizeAgentId(viewerAgentIdInput);
+    const [parent, viewer, tasks, artifacts] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", parentTaskId),
+      this.getOne<Record<string, unknown>>("agents", viewerAgentId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+    ]);
+    if (!parent || !viewer || viewer.status === "paused") throw new Error("Parent task or viewer is unavailable.");
+    const permissions = Array.isArray(viewer.permissions) ? viewer.permissions as string[] : [];
+    if (viewerAgentId === "commander") {
+      if (!permissions.includes("tasks.review")) throw new Error("Commander requires tasks.review to inspect delegated task trees.");
+    } else {
+      if (!permissions.includes("tasks.request") || parent.agentId !== viewerAgentId) {
+        throw new Error("Only the parent specialist or Commander can inspect delegated child tasks.");
+      }
+    }
+    return tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === parent.missionId)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((child) => {
+        const artifact = child.verificationStatus === "passed"
+          ? artifacts.find((item) => item.taskId === child.taskId && item.missionId === parent.missionId)
+          : null;
+        const content = artifact && artifact.content && typeof artifact.content === "object"
+          ? artifact.content as Record<string, unknown>
+          : null;
+        return {
+          taskId: child.taskId, parentTaskId: parentTaskId, missionId: child.missionId,
+          agentId: child.agentId, requestedByAgentId: child.requestedByAgentId,
+          taskType: child.taskType, objective: child.objective, status: child.status,
+          verificationStatus: child.verificationStatus ?? "pending",
+          attempts: child.attempts, createdAt: child.createdAt, updatedAt: child.updatedAt,
+          completedAt: child.completedAt,
+          verifiedArtifact: content ? {
+            artifactId: artifact?.artifactId, artifactType: artifact?.artifactType,
+            contentHash: artifact?.contentHash,
+            summary: typeof content.summary === "string" ? content.summary.slice(0, 900) : null,
+            findings: Array.isArray(content.findings) ? content.findings.slice(0, 8) : [],
+            limitations: Array.isArray(content.limitations) ? content.limitations.slice(0, 8) : [],
+            evidenceFactIds: Array.isArray(content.evidenceFactIds) ? content.evidenceFactIds.slice(0, 20) : [],
+            calculationIds: Array.isArray(content.calculationIds) ? content.calculationIds.slice(0, 20) : [],
+          } : null,
+        };
+      });
+  }
+
   async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
     const [missions, tasks] = await Promise.all([
       this.getAll<Record<string, unknown>>("missions"),
@@ -576,14 +724,16 @@ export class BrowserAgentOSCore {
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = normalizeAgentId(input.agentId);
-    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
-    if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
-    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
-    if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
-    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
-    if (!mission) throw new Error("Mission not found.");
+    if (!EXECUTABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
+    const allowedTypes: Record<string, string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "ux_audit"],
+    };
+    if (!allowedTypes[agentId]?.includes(taskType)) throw new Error("Task type " + taskType + " is not permitted for " + agentId + ".");
     if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
     const objective = cleanText(input.objective, "task objective", 500);
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
@@ -591,19 +741,284 @@ export class BrowserAgentOSCore {
     if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
     const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
-    const task = {
-      taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
-      status: "queued", priority: Number.isInteger(input.priority) ? Number(input.priority) : Number(mission.priority ?? 3),
-      input: taskInput, output: null, outputHash: null,
-      verificationStatus: "pending", attempts: 0, leaseUntil: null, createdAt: nowIso(), updatedAt: nowIso(), completedAt: null,
-    };
-    const trace = makeTrace("task_queued", "Commander queued a task for " + agent.displayName + ".", requestedByAgentId, missionId, { taskId: task.taskId, assignedAgentId: agentId });
-    await this.write(["tasks", "trace", "missions"], (tx) => {
-      tx.objectStore("tasks").add(task);
-      tx.objectStore("trace").add(trace);
-      tx.objectStore("missions").put({ ...mission, status: "queued", updatedAt: nowIso() });
+    if (requestedByAgentId !== "commander" && !DELEGABLE_SPECIALIST_IDS.has(agentId)) {
+      throw new Error("Specialists may delegate only to Data Scout, Quant Strategist or UX Intelligence; Risk Auditor remains an independent reviewer.");
+    }
+    const parentTaskIdInput = typeof input.parentTaskId === "string" ? cleanText(input.parentTaskId, "parentTaskId", 120) : null;
+    if (requestedByAgentId === "commander" && parentTaskIdInput) throw new Error("Commander mission assignments cannot impersonate a specialist parent task.");
+    if (requestedByAgentId !== "commander" && !parentTaskIdInput) throw new Error("A specialist task request must identify its active parent task.");
+    if (requestedByAgentId === agentId) throw new Error("An agent cannot delegate a child task to itself.");
+    const priority = Number.isInteger(input.priority) ? Number(input.priority) : 3;
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db().transaction(["agents", "missions", "tasks", "messages", "trace"], "readwrite");
+      const requesterRequest = tx.objectStore("agents").get(requestedByAgentId);
+      const targetRequest = tx.objectStore("agents").get(agentId);
+      const missionRequest = tx.objectStore("missions").get(missionId);
+      const taskRequest = tx.objectStore("tasks").getAll();
+      let remaining = 4;
+      let requester: Record<string, unknown> | undefined;
+      let target: Record<string, unknown> | undefined;
+      let mission: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let settled = false;
+      let result: Record<string, unknown> | null = null;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Task delegation could not be committed."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!requester || !target || !mission) throw new Error("The requesting agent, target specialist or mission was not found.");
+          if (requester.status === "paused" || target.status === "paused") throw new Error("Paused agents cannot create or receive tasks.");
+          const permissions = Array.isArray(requester.permissions) ? requester.permissions as string[] : [];
+          if (requestedByAgentId === "commander") {
+            if (!permissions.includes("tasks.assign")) throw new Error("Commander requires the tasks.assign permission to create mission work.");
+          } else if (!permissions.includes("tasks.request")) {
+            throw new Error("The requesting specialist does not have tasks.request permission.");
+          }
+          if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
+          let parent: Record<string, unknown> | null = null;
+          if (parentTaskIdInput) {
+            parent = tasks.find((item) => item.taskId === parentTaskIdInput) ?? null;
+            if (!parent) throw new Error("The parent task was not found.");
+            if (parent.agentId !== requestedByAgentId) throw new Error("A specialist can delegate only from its own task.");
+            if (parent.status !== "running") throw new Error("Delegation is allowed only while the parent task is running.");
+            if (parent.missionId !== missionId) throw new Error("Parent and child tasks must belong to the same mission.");
+            if (!DELEGABLE_SPECIALIST_IDS.has(String(parent.agentId))) throw new Error("The parent task owner is not an executable finance specialist.");
+            if (delegationDepth(parentTaskIdInput, tasks) >= MAX_TASK_DELEGATION_DEPTH) {
+              throw new Error("Delegation is limited to two levels below the original specialist task.");
+            }
+            const duplicate = tasks.find((item) =>
+              item.parentTaskId === parentTaskIdInput &&
+              item.missionId === missionId &&
+              item.agentId === agentId &&
+              item.taskType === taskType &&
+              item.objective === objective &&
+              !["failed", "blocked", "cancelled"].includes(String(item.status)) &&
+              item.verificationStatus !== "failed" &&
+              JSON.stringify(item.input ?? {}) === JSON.stringify(taskInput)
+            );
+            if (duplicate) {
+              result = { ...duplicate, reused: true };
+              return;
+            }
+            const childCount = tasks.filter((item) => item.parentTaskId === parentTaskIdInput).length;
+            if (childCount >= MAX_CHILD_TASKS_PER_PARENT) throw new Error("A parent task may delegate at most three child tasks.");
+          } else if (requestedByAgentId !== "commander") {
+            throw new Error("Specialist delegation requires an active parent task.");
+          }
+
+          const timestamp = nowIso();
+          const taskId = makeId("tsk");
+          const handoffMessageId = parent ? makeId("msg") : null;
+          const task = {
+            taskId, missionId, parentTaskId: parent?.taskId ?? null, handoffMessageId,
+            agentId, requestedByAgentId, taskType, objective,
+            status: "queued", priority: Math.min(5, Math.max(1, priority)),
+            input: taskInput, output: null, outputHash: null,
+            verificationStatus: "pending", attempts: 0, leaseUntil: null,
+            createdAt: timestamp, updatedAt: timestamp, completedAt: null,
+          };
+          const taskTrace = makeTrace(
+            parent ? "task_delegated" : "task_queued",
+            parent ? BROWSER_AGENT_PROFILES.find((item) => item.agentId === requestedByAgentId)!.displayName + " delegated a bounded child task to " + target.displayName + "." : "Commander queued a task for " + target.displayName + ".",
+            requestedByAgentId, missionId,
+            { taskId, assignedAgentId: agentId, parentTaskId: parent?.taskId ?? null, taskType, priority: task.priority, handoffMessageId },
+          );
+          tx.objectStore("tasks").add(task);
+          tx.objectStore("trace").add(taskTrace);
+          if (parent && handoffMessageId) {
+            tx.objectStore("messages").add({
+              messageId: handoffMessageId,
+              missionId, senderAgentId: requestedByAgentId, recipientAgentId: agentId,
+              messageType: "task_request",
+              payload: { taskId, parentTaskId: parent.taskId, taskType, objective, priority: task.priority, handoffKind: "delegated_child_task" },
+              status: "pending", createdAt: timestamp, updatedAt: timestamp,
+            });
+          }
+          tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: timestamp });
+          result = task;
+        } catch (error) { fail(error); }
+      };
+      requesterRequest.onsuccess = () => { requester = requesterRequest.result as Record<string, unknown> | undefined; ready(); };
+      targetRequest.onsuccess = () => { target = targetRequest.result as Record<string, unknown> | undefined; ready(); };
+      missionRequest.onsuccess = () => { mission = missionRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { tasks = taskRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [requesterRequest, targetRequest, missionRequest, taskRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Task delegation validation read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result ?? {}); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task delegation transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task delegation transaction was aborted.")); } };
     });
-    return task;
+  }
+
+  async enqueueDelegatedTasks(missionIdInput: string, input: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const requesterAgentId = normalizeAgentId(input.requestedByAgentId, "requestedByAgentId");
+    const parentTaskId = cleanText(input.parentTaskId, "parentTaskId", 120);
+    if (!DELEGABLE_SPECIALIST_IDS.has(requesterAgentId)) throw new Error("Only Data Scout, Quant Strategist or UX Intelligence may request child tasks.");
+    if (!Array.isArray(input.delegations) || input.delegations.length < 1 || input.delegations.length > MAX_CHILD_TASKS_PER_PARENT) {
+      throw new Error("A delegation batch must contain one through three child requests.");
+    }
+    const allowedTypes: Record<string, string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "ux-intelligence": ["news_research", "ux_audit"],
+    };
+    const requests = input.delegations.map((value, index) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delegation " + (index + 1) + " must be an object.");
+      const item = value as Record<string, unknown>;
+      const agentId = normalizeAgentId(item.agentId, "delegatedAgentId");
+      if (!DELEGABLE_SPECIALIST_IDS.has(agentId) || agentId === requesterAgentId) throw new Error("A specialist may delegate only to a different Data Scout, Quant Strategist or UX Intelligence agent.");
+      const taskType = cleanText(item.taskType, "delegatedTaskType", 60);
+      if (!allowedTypes[agentId]?.includes(taskType) || !SAFE_TASK_TYPES.has(taskType)) throw new Error("Delegated task type " + taskType + " is not permitted for " + agentId + ".");
+      const objective = cleanText(item.objective, "delegatedTaskObjective", 500);
+      if (FORBIDDEN_TEXT.test(objective)) throw new Error("Delegated objective contains a prohibited action.");
+      const taskInput = jsonObject(item.input ?? {}, "delegatedTaskInput", 12_000);
+      if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Delegated task input contains a prohibited action.");
+      validateTaskInputs(agentId, taskInput, taskType);
+      return {
+        agentId, taskType, objective, input: taskInput,
+        priority: Number.isInteger(item.priority) ? Math.min(5, Math.max(1, Number(item.priority))) : 3,
+      };
+    });
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db().transaction(["agents", "missions", "tasks", "messages", "trace"], "readwrite");
+      const requesterRequest = tx.objectStore("agents").get(requesterAgentId);
+      const missionRequest = tx.objectStore("missions").get(missionId);
+      const parentRequest = tx.objectStore("tasks").get(parentTaskId);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const targetRequests = requests.map((request) => tx.objectStore("agents").get(request.agentId));
+      let remaining = 4 + targetRequests.length;
+      let requester: Record<string, unknown> | undefined;
+      let mission: Record<string, unknown> | undefined;
+      let parent: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let settled = false;
+      let result: Array<Record<string, unknown>> = [];
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Delegated task batch could not be committed."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!requester || !mission || !parent) throw new Error("The requesting agent, mission or parent task was not found.");
+          if (requester.status === "paused" || !Array.isArray(requester.permissions) || !(requester.permissions as string[]).includes("tasks.request")) {
+            throw new Error("The requesting specialist does not have active tasks.request permission.");
+          }
+          if (parent.agentId !== requesterAgentId || parent.status !== "running" || parent.missionId !== missionId) {
+            throw new Error("A specialist may delegate only from its own running task in the same mission.");
+          }
+          if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
+          if (delegationDepth(parentTaskId, tasks) >= MAX_TASK_DELEGATION_DEPTH) throw new Error("Delegation is limited to two levels below the original task.");
+          for (let index = 0; index < targetRequests.length; index += 1) {
+            const target = targetRequests[index].result as Record<string, unknown> | undefined;
+            const request = requests[index];
+            if (!target || target.status === "paused") throw new Error("Delegated specialist " + request.agentId + " is unavailable or paused.");
+
+          }
+
+          const existingChildren = tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === missionId);
+          const planned: Array<Record<string, unknown>> = [];
+          let projectedChildCount = existingChildren.length;
+          const sameRequest = (item: Record<string, unknown>, request: typeof requests[number]) =>
+            item.agentId === request.agentId &&
+            item.taskType === request.taskType &&
+            item.objective === request.objective &&
+            JSON.stringify(item.input ?? {}) === JSON.stringify(request.input);
+          for (const request of requests) {
+            const duplicate = existingChildren.find((item) =>
+              sameRequest(item, request) &&
+              !["failed", "blocked", "cancelled"].includes(String(item.status)) &&
+              item.verificationStatus !== "failed"
+            ) ?? planned.find((item) => item.task && sameRequest(item.task as Record<string, unknown>, request))?.task as Record<string, unknown> | undefined;
+            if (duplicate) {
+              planned.push({ ...duplicate, reused: true });
+              continue;
+            }
+            if (projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT) {
+              throw new Error("The parent task may delegate at most three child tasks, including previously queued children.");
+            }
+            const timestamp = nowIso();
+            const taskId = makeId("tsk");
+            const handoffMessageId = makeId("msg");
+            const task = {
+              taskId, missionId, parentTaskId, handoffMessageId,
+              agentId: request.agentId, requestedByAgentId: requesterAgentId,
+              taskType: request.taskType, objective: request.objective,
+              status: "queued", priority: request.priority,
+              input: request.input, output: null, outputHash: null,
+              verificationStatus: "pending", attempts: 0, leaseUntil: null,
+              createdAt: timestamp, updatedAt: timestamp, completedAt: null,
+            };
+            const message = {
+              messageId: handoffMessageId, missionId,
+              senderAgentId: requesterAgentId, recipientAgentId: request.agentId,
+              messageType: "task_request",
+              payload: {
+                taskId, parentTaskId, taskType: request.taskType,
+                objective: request.objective, priority: request.priority,
+                handoffKind: "delegated_child_task",
+              },
+              status: "pending", createdAt: timestamp, updatedAt: timestamp,
+            };
+            const trace = makeTrace(
+              "task_delegated",
+              BROWSER_AGENT_PROFILES.find((item) => item.agentId === requesterAgentId)!.displayName
+                + " delegated a bounded child task to "
+                + BROWSER_AGENT_PROFILES.find((item) => item.agentId === request.agentId)!.displayName + ".",
+              requesterAgentId, missionId,
+              { taskId, parentTaskId, assignedAgentId: request.agentId, taskType: request.taskType, handoffMessageId },
+            );
+            planned.push({ task, message, trace });
+            projectedChildCount += 1;
+          }
+
+          const createdAt = nowIso();
+          for (const item of planned) {
+            if (item.task) {
+              tx.objectStore("tasks").add(item.task);
+              tx.objectStore("messages").add(item.message);
+              tx.objectStore("trace").add(item.trace);
+              result.push(item.task as Record<string, unknown>);
+            } else {
+              result.push(item);
+            }
+          }
+          tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: createdAt });
+          tx.objectStore("trace").add(makeTrace(
+            "delegation_batch_committed",
+            "Validated all requested child tasks and inbox handoffs in one atomic IndexedDB transaction.",
+            requesterAgentId, missionId,
+            { parentTaskId, requestedCount: requests.length, createdCount: planned.filter(item => Boolean(item.task)).length, reusedCount: planned.filter(item => !item.task).length },
+          ));
+        } catch (error) { fail(error); }
+      };
+      requesterRequest.onsuccess = () => { requester = requesterRequest.result as Record<string, unknown> | undefined; ready(); };
+      missionRequest.onsuccess = () => { mission = missionRequest.result as Record<string, unknown> | undefined; ready(); };
+      parentRequest.onsuccess = () => { parent = parentRequest.result as Record<string, unknown> | undefined; ready(); };
+      tasksRequest.onsuccess = () => { tasks = tasksRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (let index = 0; index < targetRequests.length; index += 1) {
+        targetRequests[index].onsuccess = () => { ready(); };
+      }
+      for (const request of [requesterRequest, missionRequest, parentRequest, tasksRequest, ...targetRequests]) {
+        request.onerror = () => fail(request.error ?? new Error("Delegation batch validation read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Delegation batch transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Delegation batch transaction was aborted.")); } };
+    });
   }
 
   async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -999,7 +1414,7 @@ export class BrowserAgentOSCore {
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
-    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills] = await Promise.all([
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills, allTasks, allMessages] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
       this.getAll<Record<string, unknown>>("missions"),
@@ -1011,14 +1426,83 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("workspaces"),
       this.getOne<Record<string, unknown>>("assignments", agentId),
       this.listSkills(agentId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("messages"),
     ]);
     if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
     const mission = missions.find((item) => item.missionId === task.missionId);
     if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
     const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
-    const missionEvidence = evidence.filter((item) => item.missionId === task.missionId);
-    const missionCalculations = calculations.filter((item) => item.missionId === task.missionId);
+    const missionTasks = allTasks.filter((item) => item.missionId === task.missionId);
+    const tasksById = new Map<string, Record<string, unknown>>(
+      missionTasks.map((item) => [String(item.taskId), item] as const)
+    );
+    const riskTargetTaskId = agentId === "risk-auditor" && task.taskType === "risk_review"
+      && task.input && typeof task.input === "object"
+      && typeof (task.input as Record<string, unknown>).targetTaskId === "string"
+      ? String((task.input as Record<string, unknown>).targetTaskId)
+      : null;
+    // Delegated records stay private to their specialist until Risk Auditor
+    // verifies them. Risk Auditor gets one narrowly scoped exception: the
+    // exact child task it has been assigned to review.
+    const isRecordVisible = (recordTaskId: unknown): boolean => {
+      if (typeof recordTaskId !== "string" || !recordTaskId) return true;
+      if (recordTaskId === taskId || recordTaskId === riskTargetTaskId) return true;
+      let lineageTask = tasksById.get(recordTaskId);
+      if (!lineageTask) return false;
+      const visitedTaskIds = new Set<string>([recordTaskId]);
+      while (typeof lineageTask.parentTaskId === "string" && lineageTask.parentTaskId) {
+        if (lineageTask.verificationStatus !== "passed") return false;
+        const parentTaskId = lineageTask.parentTaskId;
+        if (parentTaskId === taskId) return true;
+        if (visitedTaskIds.has(parentTaskId)) return false;
+        visitedTaskIds.add(parentTaskId);
+        const parentTask = tasksById.get(parentTaskId);
+        if (!parentTask) return false;
+        lineageTask = parentTask;
+      }
+      return true;
+    };
+    const missionEvidence = evidence.filter((item) =>
+      item.missionId === task.missionId && isRecordVisible(item.taskId)
+    );
+    const missionCalculations = calculations.filter((item) =>
+      item.missionId === task.missionId && isRecordVisible(item.taskId)
+    );
     const missionArtifacts = artifacts.filter((item) => item.missionId === task.missionId);
+    const visibleArtifacts = missionArtifacts.filter((item) => isRecordVisible(item.taskId));
+    const children = allTasks.filter((item) => item.parentTaskId === taskId && item.missionId === task.missionId);
+    const delegatedChildren = children.map((child) => {
+      const artifact = child.verificationStatus === "passed"
+        ? missionArtifacts.find((item) => item.taskId === child.taskId && item.missionId === task.missionId)
+        : null;
+      const content = artifact && artifact.content && typeof artifact.content === "object"
+        ? artifact.content as Record<string, unknown>
+        : null;
+      return {
+        taskId: child.taskId, parentTaskId: taskId, agentId: child.agentId,
+        taskType: child.taskType, objective: child.objective, status: child.status,
+        verificationStatus: child.verificationStatus ?? "pending",
+        verifiedArtifact: content ? {
+          artifactId: artifact?.artifactId,
+          contentHash: artifact?.contentHash,
+          summary: typeof content.summary === "string" ? content.summary.slice(0, 900) : null,
+          findings: Array.isArray(content.findings) ? content.findings.slice(0, 8) : [],
+          limitations: Array.isArray(content.limitations) ? content.limitations.slice(0, 8) : [],
+          evidenceFactIds: Array.isArray(content.evidenceFactIds) ? content.evidenceFactIds.slice(0, 20) : [],
+          calculationIds: Array.isArray(content.calculationIds) ? content.calculationIds.slice(0, 20) : [],
+        } : null,
+      };
+    });
+    const inboxMessages = allMessages
+      .filter((message) => message.recipientAgentId === agentId && message.missionId === task.missionId
+        && message.status === "pending" && (message.payload as Record<string, unknown> | undefined)?.taskId === taskId)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .slice(0, 8)
+      .map((message) => ({
+        messageId: message.messageId, senderAgentId: message.senderAgentId,
+        messageType: message.messageType, payload: message.payload, createdAt: message.createdAt,
+      }));
     const visibleTools = tools.filter((tool) => tool.executable === true && tool.status === "enabled");
     if (!assignment?.modelName) throw new Error("Assign the shared browser model to this agent before running tasks.");
     return {
@@ -1029,6 +1513,8 @@ export class BrowserAgentOSCore {
         scope: mission.scope, priority: mission.priority,
       },
       task,
+      delegatedChildren,
+      inboxMessages,
       privateMemories: memories.map((item) => ({
         memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
         content: String(item.content).slice(0, 1400), evidenceIds: item.evidenceIds ?? [],
@@ -1036,7 +1522,7 @@ export class BrowserAgentOSCore {
       })),
       evidence: missionEvidence.slice(-20),
       calculations: missionCalculations.slice(-20),
-      priorArtifacts: missionArtifacts.slice(-10).map((item) => ({
+      priorArtifacts: visibleArtifacts.slice(-10).map((item) => ({
         artifactId: item.artifactId, taskId: item.taskId, artifactType: item.artifactType,
         contentHash: item.contentHash, content: item.content,
       })),
@@ -1216,6 +1702,101 @@ export class BrowserAgentOSCore {
     return calc;
   }
 
+  async waitForChildren(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = normalizeAgentId(input.agentId);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Only an executable finance specialist may wait for delegated children.");
+    return new Promise((resolve, reject) => {
+      const tx = this.db().transaction(["agents", "tasks", "runs", "messages", "trace", "missions"], "readwrite");
+      const agentRequest = tx.objectStore("agents").get(agentId);
+      const taskRequest = tx.objectStore("tasks").get(taskId);
+      const runRequest = tx.objectStore("runs").get(runId);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const allRunsRequest = tx.objectStore("runs").getAll();
+      let remaining = 5;
+      let agent: Record<string, unknown> | undefined;
+      let parent: Record<string, unknown> | undefined;
+      let run: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let allRuns: Array<Record<string, unknown>> = [];
+      let result: Record<string, unknown> = { waiting: false, blocked: false, childCount: 0, pendingChildTaskIds: [], failedChildTaskIds: [] };
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Delegated child status could not be checked."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!agent || agent.status === "paused" || !Array.isArray(agent.permissions) || !(agent.permissions as string[]).includes("tasks.execute")) {
+            throw new Error("The assigned specialist does not have active task execution permission.");
+          }
+          if (!parent || parent.agentId !== agentId || parent.status !== "running") {
+            throw new Error("Only the assigned specialist can yield its own running parent task.");
+          }
+          if (!run || run.taskId !== taskId || run.agentId !== agentId || run.missionId !== parent.missionId || run.status !== "running") {
+            throw new Error("The parent task run is not the active run.");
+          }
+          const children = tasks.filter((item) => item.parentTaskId === taskId && item.missionId === parent!.missionId);
+          const failed = children.filter((child) =>
+            ["failed", "blocked"].includes(String(child.status)) || child.verificationStatus === "failed"
+          );
+          if (failed.length) {
+            const failedChild = failed[0];
+            const reason = "Delegated child task(s) failed or failed Risk verification: " + failed.map((child) => child.taskId).join(", ");
+            const messageId = blockDelegationAncestors(tx, tasks, allRuns, failedChild, agentId, reason, nowIso());
+            result = {
+              waiting: false, blocked: true, reason,
+              childCount: children.length,
+              failedChildTaskIds: failed.map((child) => child.taskId),
+              messageId,
+            };
+            return;
+          }
+          const pending = children.filter((child) => child.status !== "completed" || child.verificationStatus !== "passed");
+          if (!pending.length) {
+            result = { waiting: false, blocked: false, childCount: children.length, pendingChildTaskIds: [], failedChildTaskIds: [] };
+            return;
+          }
+          const timestamp = nowIso();
+          const updatedParent = { ...parent, status: "waiting_children", leaseUntil: null, updatedAt: timestamp };
+          const updatedRun = {
+            ...run, status: "completed", finishedAt: timestamp, leaseUntil: null,
+            summary: "Parent task yielded and is waiting for all delegated child tasks to complete and pass independent Risk verification.",
+          };
+          tx.objectStore("tasks").put(updatedParent);
+          tx.objectStore("runs").put(updatedRun);
+          tx.objectStore("trace").add(makeTrace(
+            "task_waiting_for_children",
+            "Parent task yielded until every delegated child is completed and independently verified.",
+            agentId, String(parent.missionId),
+            { taskId, runId, childCount: children.length, pendingChildTaskIds: pending.map((child) => child.taskId) },
+          ));
+          result = {
+            waiting: true, blocked: false, childCount: children.length,
+            pendingChildTaskIds: pending.map((child) => child.taskId),
+            failedChildTaskIds: [],
+          };
+        } catch (error) { fail(error); }
+      };
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { parent = taskRequest.result as Record<string, unknown> | undefined; ready(); };
+      runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; ready(); };
+      tasksRequest.onsuccess = () => { tasks = tasksRequest.result as Array<Record<string, unknown>>; ready(); };
+      allRunsRequest.onsuccess = () => { allRuns = allRunsRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [agentRequest, taskRequest, runRequest, tasksRequest, allRunsRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Delegated child status read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Parent wait transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Parent wait transaction was aborted.")); } };
+    });
+  }
+
   async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
@@ -1246,16 +1827,92 @@ export class BrowserAgentOSCore {
       agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId,
       createdAt: timestamp,
     };
-    const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
-    const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
+    let completedTask: Record<string, unknown> = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+    let completedRun: Record<string, unknown> = { ...run, status: "completed", finishedAt: timestamp, summary };
     const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
-    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx) => {
-      tx.objectStore("tasks").put(updatedTask);
-      tx.objectStore("runs").put(updatedRun);
-      tx.objectStore("artifacts").add(artifact);
-      tx.objectStore("trace").add(trace);
+    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace", "messages"], (tx, activeTask, activeRun, abort) => {
+      const childRequest = tx.objectStore("tasks").getAll();
+      childRequest.onsuccess = () => {
+        const children = (childRequest.result as Array<Record<string, unknown>>)
+          .filter((item) => item.parentTaskId === taskId && item.missionId === task.missionId);
+        if (children.some((child) => child.status !== "completed" || child.verificationStatus !== "passed")) {
+          abort(new Error("Parent task cannot complete until every delegated child is completed and independently Risk-verified. Use waitForChildren to yield while child work remains."));
+          return;
+        }
+        completedTask = { ...activeTask, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+        completedRun = { ...activeRun, status: "completed", finishedAt: timestamp, summary };
+        tx.objectStore("tasks").put(completedTask);
+        tx.objectStore("runs").put(completedRun);
+        tx.objectStore("artifacts").add(artifact);
+        tx.objectStore("trace").add(trace);
+
+        // Delegated children always receive a distinct top-level Risk task.
+        // Risk Auditor is not created as the child itself and cannot self-verify.
+        if (typeof activeTask.parentTaskId === "string" && activeTask.parentTaskId) {
+          const existingReview = (childRequest.result as Array<Record<string, unknown>>).find((item) =>
+            item.taskId !== taskId &&
+            item.missionId === activeTask.missionId &&
+            item.agentId === "risk-auditor" &&
+            item.taskType === "risk_review" &&
+            item.input && typeof item.input === "object" &&
+            (item.input as Record<string, unknown>).targetTaskId === taskId &&
+            !["failed", "blocked", "cancelled"].includes(String(item.status))
+          );
+          if (!existingReview) {
+            const reviewTaskId = makeId("tsk");
+            const handoffMessageId = makeId("msg");
+            const reviewObjective = "Independently verify delegated child task " + taskId + ": " + String(activeTask.objective ?? "").slice(0, 360);
+            const reviewTask = {
+              taskId: reviewTaskId,
+              handoffMessageId,
+              missionId: activeTask.missionId,
+              parentTaskId: null,
+              agentId: "risk-auditor",
+              requestedByAgentId: "commander",
+              taskType: "risk_review",
+              objective: reviewObjective,
+              status: "queued",
+              priority: Math.min(5, Math.max(1, Number(activeTask.priority ?? 3))),
+              input: { targetTaskId: taskId },
+              output: null,
+              outputHash: null,
+              verificationStatus: "pending",
+              attempts: 0,
+              leaseUntil: null,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              completedAt: null,
+            };
+            tx.objectStore("tasks").add(reviewTask);
+            tx.objectStore("messages").add({
+              messageId: handoffMessageId,
+              missionId: activeTask.missionId,
+              senderAgentId: "commander",
+              recipientAgentId: "risk-auditor",
+              messageType: "task_request",
+              payload: {
+                taskId: reviewTaskId,
+                targetTaskId: taskId,
+                parentTaskId: activeTask.parentTaskId,
+                handoffKind: "delegated_child_risk_review",
+              },
+              status: "pending",
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            });
+            tx.objectStore("trace").add(makeTrace(
+              "delegated_child_risk_review_queued",
+              "Commander queued an independent Risk Auditor task for the completed delegated child.",
+              "commander",
+              String(activeTask.missionId),
+              { childTaskId: taskId, riskReviewTaskId: reviewTaskId, parentTaskId: activeTask.parentTaskId },
+            ));
+          }
+        }
+      };
+      childRequest.onerror = () => abort(childRequest.error ?? new Error("Delegated child task check failed."));
     });
-    return { status: "completed", task: updatedTask, run: updatedRun, artifact };
+    return { status: "completed", task: completedTask, run: completedRun, artifact };
   }
 
   async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -1275,7 +1932,7 @@ export class BrowserAgentOSCore {
       messageId: makeId("msg"), missionId: task.missionId, senderAgentId: agentId, recipientAgentId: "commander",
       messageType: "review_request", payload: { taskId, runId, reason }, status: "pending", createdAt: timestamp, updatedAt: timestamp,
     };
-    const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
     await this.writeForActiveRun(agentId, taskId, runId, ["messages", "trace", "missions"], (tx) => {
@@ -1283,6 +1940,30 @@ export class BrowserAgentOSCore {
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("messages").add(message);
       tx.objectStore("trace").add(trace);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let remaining = 2;
+      const escalate = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        const riskTargetTaskId = updatedTask.agentId === "risk-auditor"
+          && updatedTask.input && typeof updatedTask.input === "object"
+          && typeof (updatedTask.input as Record<string, unknown>).targetTaskId === "string"
+          ? String((updatedTask.input as Record<string, unknown>).targetTaskId)
+          : null;
+        const escalationSource: Record<string, unknown> | undefined = updatedTask.parentTaskId
+          ? updatedTask
+          : riskTargetTaskId
+            ? taskRows.find((item) => item.taskId === riskTargetTaskId)
+            : undefined;
+        if (escalationSource?.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, escalationSource, agentId, reason, timestamp);
+        }
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
     });
     return { status: "needs_review", task: updatedTask, run: updatedRun, message };
   }
@@ -1299,13 +1980,37 @@ export class BrowserAgentOSCore {
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can fail its running task.");
     if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
     const timestamp = nowIso();
-    const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
-    await this.writeForActiveRun(agentId, taskId, runId, ["trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["trace", "messages", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("trace").add(trace);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let remaining = 2;
+      const escalate = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        const riskTargetTaskId = updatedTask.agentId === "risk-auditor"
+          && updatedTask.input && typeof updatedTask.input === "object"
+          && typeof (updatedTask.input as Record<string, unknown>).targetTaskId === "string"
+          ? String((updatedTask.input as Record<string, unknown>).targetTaskId)
+          : null;
+        const escalationSource = updatedTask.parentTaskId
+          ? updatedTask
+          : riskTargetTaskId
+            ? taskRows.find((item) => item.taskId === riskTargetTaskId)
+            : undefined;
+        if (escalationSource?.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, escalationSource, agentId, reason, timestamp);
+        }
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
     });
     return { status: "failed", task: updatedTask, run: updatedRun };
   }
@@ -1389,7 +2094,7 @@ export class BrowserAgentOSCore {
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
     };
-    const updatedTask = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
     const veto = !passed && critical ? {
       vetoId: makeId("veto"), missionId: targetTask.missionId, taskId: targetTaskId,
       issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
@@ -1420,7 +2125,7 @@ export class BrowserAgentOSCore {
       summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
       durationMs: null, createdAt: timestamp,
     };
-    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace", "messages", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("tasks").put(reviewerUpdatedTask);
       tx.objectStore("runs").put(reviewerUpdatedRun);
@@ -1429,6 +2134,54 @@ export class BrowserAgentOSCore {
       if (veto) tx.objectStore("riskVetoes").add(veto);
       tx.objectStore("toolInvocations").add(invocation);
       tx.objectStore("trace").add(verifyTrace);
+
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      const vetoesRequest = tx.objectStore("riskVetoes").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let vetoRows: Array<Record<string, unknown>> = [];
+      let remaining = 3;
+      const settleDelegation = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        if (!passed && updatedTask.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, updatedTask, reviewerAgentId, verification.reason, timestamp);
+          return;
+        }
+        if (!passed || typeof updatedTask.parentTaskId !== "string" || !updatedTask.parentTaskId) return;
+        const parent = taskRows.find((item) => item.taskId === updatedTask.parentTaskId);
+        if (!parent || parent.status !== "waiting_children") return;
+        const siblings = taskRows.filter((item) => item.parentTaskId === parent.taskId && item.missionId === parent.missionId);
+        if (!siblings.length || !siblings.every((child) => child.status === "completed" && child.verificationStatus === "passed")) return;
+        const openCriticalVeto = vetoRows.some((item) => item.missionId === parent.missionId && item.critical === true && item.status === "open");
+        const otherBlockedTasks = taskRows.some((item) =>
+          item.missionId === parent.missionId &&
+          item.taskId !== targetTaskId &&
+          ["blocked", "failed"].includes(String(item.status))
+        );
+        if (openCriticalVeto || otherBlockedTasks) return;
+        const queuedParent = { ...parent, status: "queued", leaseUntil: null, updatedAt: timestamp };
+        tx.objectStore("tasks").put(queuedParent);
+        tx.objectStore("trace").add(makeTrace(
+          "delegated_parent_requeued",
+          "All delegated child tasks passed Risk verification and no open critical mission veto remains; parent returned to the queue for checkpoint-based resumption.",
+          reviewerAgentId, String(parent.missionId),
+          { parentTaskId: parent.taskId, childTaskId: targetTaskId, childCount: siblings.length },
+        ));
+        const missionRequest = tx.objectStore("missions").get(String(parent.missionId));
+        missionRequest.onsuccess = () => {
+          const mission = missionRequest.result as Record<string, unknown> | undefined;
+          if (mission && mission.status === "blocked") {
+            tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: timestamp });
+          } else if (mission) {
+            tx.objectStore("missions").put({ ...mission, updatedAt: timestamp });
+          }
+        };
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
+      vetoesRequest.onsuccess = () => { vetoRows = vetoesRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
     });
     return { ...verification, veto };
   }
@@ -2199,6 +2952,8 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/missions") return this.createMission(body);
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
     if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
+    const delegatedTaskMatch = route.match(/^\/missions\/([^/]+)\/delegated-tasks$/);
+    if (method === "POST" && delegatedTaskMatch) return this.enqueueDelegatedTasks(decodeURIComponent(delegatedTaskMatch[1]), body);
     if (method === "GET" && route === "/runs") return { runs: await this.listRuns({ agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
     if (method === "GET" && route === "/verifications") return { verifications: await this.listStored("verifications", { missionId: url.searchParams.get("missionId"), taskId: url.searchParams.get("taskId"), limit: limit(100) }) };
     if (method === "GET" && route === "/risk-vetoes") return { vetoes: await this.listStored("riskVetoes", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
@@ -2259,6 +3014,13 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
     if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
+    if (method === "POST" && route === "/runtime/wait-children") return this.waitForChildren(body);
+    const childTasksMatch = route.match(/^\/tasks\/([^/]+)\/children$/);
+    if (method === "GET" && childTasksMatch) {
+      const viewerAgentId = url.searchParams.get("agentId");
+      if (!viewerAgentId) throw new Error("Child task inspection requires agentId.");
+      return { parentTaskId: decodeURIComponent(childTasksMatch[1]), children: await this.listChildTasks(decodeURIComponent(childTasksMatch[1]), viewerAgentId) };
+    }
     if (method === "GET" && route === "/runtime/context") {
       const agentId = url.searchParams.get("agentId");
       const taskId = url.searchParams.get("taskId");
