@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.3 Node Agent OS tool-invocation ledger merged (PR #218); complete cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `3b4d1620660b8a39869f0a8c70bed03d27dbdcfd`  
+**Status:** Phase 3A.3 Node Agent OS ledger merged (PR #218); Phase 3A.4 Entity Core run-scoped evidence is implemented on an unmerged branch; complete cross-runtime acceptance remains in progress  
+**Baseline main commit:** `a2ec69995e44eb2e68ade6daa2895e98a1b28f4a`  
 **Updated:** 6 December 2026
 
 ## Purpose and acceptance rule
@@ -42,7 +42,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
-| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes. PR #218 adds a durable Node Agent OS tool-invocation ledger and run-scoped receipt references. | Merged. Node records only calls made through the trusted Node Agent Runtime; direct/legacy calls outside that runtime are not inferred. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records; these remain omitted. Entity Core emits only unambiguous single-agent run receipts. |
+| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes. PR #218 adds a durable Node Agent OS tool-invocation ledger. | Merged baseline: Node records only calls made through the trusted Node Agent Runtime; legacy direct calls are not inferred. Phase 3A.4 adds Entity Core run-scoped tool invocation IDs and unique Universal Agent Runtime checkpoint IDs on an unmerged branch. Dedicated independent-verification records and per-agent receipts for multi-agent sessions remain open. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -68,8 +68,9 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 
 - Receipt correlation requires a persisted unique execution run ID and explicit task start/end transitions owned by one unambiguous agent.
 - Result hashes and model/evidence references are projected only where source correlation is established.
-- Capability snapshots do not have unique persisted checkpoint IDs; tool calls do not yet have distinct persisted tool-invocation IDs; Risk review checkpoints are not independent verification records. The projection reports these as omitted/unrecorded.
-- A multi-agent Entity Core session is not divided into invented per-agent receipts. A per-subrun ownership and persistence model is still required.
+- Entity Core's existing capability snapshots still have no unique checkpoint IDs and are not repurposed as runtime-agent checkpoint records. Phase 3A.4 (unmerged) adds run-scoped IDs for Universal Agent Runtime checkpoints and metadata-only tool invocations around role-owned capability calls; the receipt projection filters by exact task/trace/run/agent and time window. Legacy rows without IDs, stale or incomplete records remain omitted.
+- Risk review checkpoints remain distinct from independent verification records; no dedicated verification record is implemented in this branch.
+- A multi-agent Entity Core session is still not divided into invented per-agent receipts. Per-subrun ownership and persistence remains required.
 
 ## Autonomy-level assessment
 
@@ -80,7 +81,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2 / 3A.3
+## Acceptance gates for Phase 3A.2–3A.4
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
