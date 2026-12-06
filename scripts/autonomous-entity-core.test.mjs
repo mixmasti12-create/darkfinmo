@@ -1014,7 +1014,7 @@ test("Entity Core assigns a distinct persisted run ID to each task execution att
   assert.equal(completed.taskTrace.at(-1).executionRunId, secondRunId);
   assert.deepEqual(
     completed.taskTrace.filter((event) => event.eventType === "status_changed").map((event) => event.executionRunId),
-    [undefined, firstRunId, firstRunId, secondRunId, secondRunId],
+    [firstRunId, firstRunId, secondRunId, secondRunId],
   );
 });
 
