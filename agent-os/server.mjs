@@ -247,10 +247,12 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "GET" && path === "/tool-contracts") {
+        const agentId = url.searchParams.get("agentId") ?? undefined;
         send(res, 200, {
           schemaVersion: 1,
           runtime: "node-agent-os",
-          contracts: agentRuntime.listToolContracts(),
+          agentId: agentId ?? null,
+          contracts: agentRuntime.listToolContracts(agentId),
         });
         return;
       }
