@@ -87,23 +87,100 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
       entityCoreCapabilityExecutorId: _internalBinding,
       ...userContext
     } = context;
-    return capabilityExecutor({
-      task: input.task,
-      step: { ...input.step, agentId, executorId: binding.executorId },
-      context: {
-        ...userContext,
-        entityAgent: {
+    const priorOutputs = Array.isArray(input.priorOutputs) ? input.priorOutputs : [];
+    const toolContract = (Array.isArray(input.skills) ? input.skills : [])
+      .flatMap((skill) => Array.isArray(skill?.requiredToolContracts) ? skill.requiredToolContracts : [])
+      .find((contract) => contract?.executorId === binding.executorId);
+    const invocation = typeof input.task?.executionRunId === "string" && input.task.executionRunId
+      ? await stateAdapters.toolInvocations.start({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          stepId: input.step.stepId,
           agentId,
-          identity: input.identity,
-          privateMemory: input.privateMemory,
-          resumeCheckpoint: input.resumeCheckpoint,
-          skills: input.skills,
-          workspace: input.workspace,
-          modelCentre: input.modelCentre,
+          toolId: binding.executorId,
+          capabilityId,
+          contractId: typeof toolContract?.contractId === "string" ? toolContract.contractId : null,
+          permissionKeys: Array.isArray(toolContract?.permissionKeys) ? toolContract.permissionKeys : [],
+          inputManifest: {
+            priorOutputs: priorOutputs.map((item) => ({
+              stepId: item?.stepId,
+              agentId: item?.agentId,
+              summary: typeof item?.output?.summary === "string" ? item.output.summary : "",
+              evidenceRefs: Array.isArray(item?.output?.evidenceRefs) ? item.output.evidenceRefs : [],
+            })),
+          },
+        })
+      : null;
+    let invocationFinished = false;
+    try {
+      const output = await capabilityExecutor({
+        task: input.task,
+        step: { ...input.step, agentId, executorId: binding.executorId },
+        context: {
+          ...userContext,
+          entityAgent: {
+            agentId,
+            identity: input.identity,
+            privateMemory: input.privateMemory,
+            resumeCheckpoint: input.resumeCheckpoint,
+            skills: input.skills,
+            workspace: input.workspace,
+            modelCentre: input.modelCentre,
+          },
         },
-      },
-      priorOutputs: Array.isArray(input.priorOutputs) ? input.priorOutputs : [],
-    });
+        priorOutputs,
+      });
+      if (invocation) {
+        await stateAdapters.toolInvocations.finish({
+          invocationId: invocation.invocationId,
+          status: "succeeded",
+          output,
+        });
+        invocationFinished = true;
+      }
+
+      const reviewedStepId = ({
+        "entity-core-public-research-risk-audit": "collect-public-evidence",
+        "entity-core-finance-news-risk-audit": "collect-finance-evidence",
+      })[binding.executorId];
+      if (agentId === "risk-auditor" && reviewedStepId && output?.taskDisposition === "completed") {
+        const reviewed = priorOutputs.find((item) =>
+          item?.stepId === reviewedStepId && item?.agentId === "data-scout"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        if (!reviewed) {
+          throw new Error("Risk Auditor completed without a matching Data Scout step output to review.");
+        }
+        const evidenceRefs = Array.isArray(output.evidenceRefs)
+          ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        await stateAdapters.verifications.record({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "data-scout",
+          reviewedStepId,
+          reviewedOutput: reviewed.output,
+          reviewSummary: output.summary,
+          evidenceRefs,
+          verificationStatus: evidenceRefs.length ? "passed" : "failed",
+        });
+      }
+      return output;
+    } catch (error) {
+      if (invocation && !invocationFinished) {
+        try {
+          await stateAdapters.toolInvocations.finish({
+            invocationId: invocation.invocationId,
+            status: "failed",
+            error,
+          });
+        } catch {
+          // Keep the original executor error; an unfinished ledger row remains visibly non-terminal.
+        }
+      }
+      throw error;
+    }
   }]));
 
   const runtime = createEntityCoreAgentRuntime({
