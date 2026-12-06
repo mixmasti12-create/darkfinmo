@@ -153,6 +153,12 @@ export function createAgentRuntime(options = {}) {
     };
   }
 
+  function availableSkills(agentId) {
+    return core.listExecutableSkills(agentId).filter(skill => skill.toolIds.length > 0
+      && skill.toolIds.every(toolId => typeof executors.get(toolId) === "function"
+        && core.listTools(agentId).some(tool => tool.toolId === toolId && tool.enabled)));
+  }
+
   function taskContext(agentId, task, state) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
@@ -160,9 +166,9 @@ export function createAgentRuntime(options = {}) {
     const mission = core.getMission(task.missionId);
     const tools = core.listTools(agentId).filter(item =>
       item.enabled && typeof executors.get(item.toolId) === "function");
-    const skills = core.listExecutableSkills(agentId)
-      .filter(skill => skill.toolIds.every(toolId =>
-        typeof executors.get(toolId) === "function" && tools.some(tool => tool.toolId === toolId)))
+    const enabledToolIds = new Set(tools.map(tool => tool.toolId));
+    const skills = availableSkills(agentId)
+      .filter(skill => skill.toolIds.every(toolId => enabledToolIds.has(toolId)))
       .map(skill => ({
         skillId: skill.skillId, name: skill.name, version: skill.version,
         description: skill.description, toolIds: skill.toolIds,
@@ -415,6 +421,7 @@ export function createAgentRuntime(options = {}) {
     runNext,
     executeClaimedTask,
     listTools,
+    availableSkills,
     testSkill,
     availableTools: agentId => core.listTools(agentId).filter(item =>
       item.enabled && typeof executors.get(item.toolId) === "function"),
