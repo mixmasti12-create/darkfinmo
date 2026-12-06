@@ -416,6 +416,13 @@ export function createLocalAgentOSModelProvider(options = {}) {
         format: responseSchema,
         temperature: request.temperature,
         numPredict: request.maxTokens,
+        sourceRuntime: request.sourceRuntime,
+        sourceTaskId: request.sourceTaskId,
+        sourceStepId: request.sourceStepId,
+        promptTemplateId: request.promptTemplateId,
+        inputContractId: request.inputContractId,
+        outputContractId: request.outputContractId,
+        safetyDisposition: request.safetyDisposition,
       }));
       if (!response || typeof response.content !== "string" || !response.content.trim()
         || !objectValue(response.output)
