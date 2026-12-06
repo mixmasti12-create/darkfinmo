@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAgentOS, DEFAULT_AGENT_PROFILES } from "../agent-os/core.mjs";
-import { BROWSER_AGENT_PROFILES } from "../src/browser-agent-os/core.ts";
+import { BROWSER_AGENT_PROFILES, BROWSER_AGENT_WORKSPACES } from "../src/browser-agent-os/core.ts";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
   getBrowserAgentToolContracts,
@@ -168,6 +168,7 @@ test("Evolution Agent remains advisory-only and has no task-execution tools in e
   const core = withNodeAgentOS(t);
   const node = core.listAgents().find((agent) => agent.agentId === "evolution-agent");
   const browser = BROWSER_AGENT_PROFILES.find((agent) => agent.agentId === "evolution-agent");
+  const workspace = BROWSER_AGENT_WORKSPACES.find((agent) => agent.agentId === "evolution-agent");
   const entity = ENTITY_CORE_AGENT_PROFILES["evolution-agent"];
 
   assert.ok(node.permissions.includes("learning.review"));
@@ -175,9 +176,10 @@ test("Evolution Agent remains advisory-only and has no task-execution tools in e
   assert.ok(!node.permissions.includes("tasks.execute"));
   assert.deepEqual(core.listTools("evolution-agent"), []);
 
-  assert.equal(browser.executionEnabled, false);
-  assert.equal(browser.automaticExecutionEnabled, false);
-  assert.equal(browser.executionMode, "governed-review-only");
+  assert.ok(workspace, "Evolution Agent must have an explicit browser workspace record");
+  assert.equal(workspace.executionEnabled, false);
+  assert.equal(workspace.automaticExecutionEnabled, false);
+  assert.equal(workspace.executionMode, "governed-review-only");
   assert.ok(!browser.permissions.includes("tasks.execute"));
   assert.ok(!browser.permissions.includes("tools.execute"));
   assert.deepEqual(getBrowserAgentToolContracts("evolution-agent"), []);
