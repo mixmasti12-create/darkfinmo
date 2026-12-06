@@ -87,23 +87,80 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
       entityCoreCapabilityExecutorId: _internalBinding,
       ...userContext
     } = context;
-    return capabilityExecutor({
-      task: input.task,
-      step: { ...input.step, agentId, executorId: binding.executorId },
-      context: {
-        ...userContext,
-        entityAgent: {
-          agentId,
-          identity: input.identity,
-          privateMemory: input.privateMemory,
-          resumeCheckpoint: input.resumeCheckpoint,
-          skills: input.skills,
-          workspace: input.workspace,
-          modelCentre: input.modelCentre,
-        },
+    const task = input.task;
+    const step = input.step;
+    const priorOutputs = Array.isArray(input.priorOutputs) ? input.priorOutputs : [];
+    const invocation = await stateAdapters.toolInvocations.start({
+      agentId,
+      taskId: task.taskId,
+      traceId: task.traceId,
+      executionRunId: task.executionRunId,
+      stepId: binding.stepId,
+      toolId: binding.executorId,
+      executorId: AGENT_EXECUTOR_PREFIX + agentId,
+      permissionKeys: Array.isArray(input.identity?.permissions) ? [...input.identity.permissions] : [],
+      attempt: Number.isInteger(step.attempt) && step.attempt > 0 ? step.attempt : 1,
+      payload: {
+        task,
+        step: { ...step, agentId, executorId: binding.executorId },
+        context: userContext,
+        priorOutputs,
       },
-      priorOutputs: Array.isArray(input.priorOutputs) ? input.priorOutputs : [],
     });
+    try {
+      const output = await capabilityExecutor({
+        task,
+        step: { ...step, agentId, executorId: binding.executorId },
+        context: {
+          ...userContext,
+          entityAgent: {
+            agentId,
+            identity: input.identity,
+            privateMemory: input.privateMemory,
+            resumeCheckpoint: input.resumeCheckpoint,
+            skills: input.skills,
+            workspace: input.workspace,
+            modelCentre: input.modelCentre,
+          },
+        },
+        priorOutputs,
+      });
+      if (!output || typeof output !== "object" || Array.isArray(output)) {
+        throw new Error("Entity Core capability executor returned no structured result.");
+      }
+      await stateAdapters.toolInvocations.finish({
+        invocationId: invocation.invocationId,
+        agentId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+        executionRunId: task.executionRunId,
+        status: "succeeded",
+        output,
+      });
+      return {
+        ...output,
+        agentToolInvocationRef: {
+          runtime: "entity-core",
+          kind: "tool-invocation",
+          id: invocation.invocationId,
+        },
+      };
+    } catch (error) {
+      try {
+        await stateAdapters.toolInvocations.finish({
+          invocationId: invocation.invocationId,
+          agentId,
+          taskId: task.taskId,
+          traceId: task.traceId,
+          executionRunId: task.executionRunId,
+          status: "failed",
+          errorCode: "capability_executor_failed",
+        });
+      } catch {
+        // Preserve the capability failure; an unfinished source record remains visibly incomplete.
+      }
+      throw error;
+    }
   }]));
 
   const runtime = createEntityCoreAgentRuntime({
