@@ -853,14 +853,31 @@ The isolated Function job built and published an artifact only; it did not deplo
 - The separate Agent OS Function packaging job passed bundle and standalone-entry validation and published to `automation/agent-os-worker-build`. Its log identifies the source as the separately designated verified-main commit `e375a360f1f235b4b797d65d966264051910dab8`, not the PR head.
 - No Neon Function, Render service, worker or recurring schedule was deployed or activated. No production DB mutation/migration, secret/permission change, external write or trading action occurred.
 
-**Remaining limitation:** This ledger covers calls through the trusted Node Agent Runtime only; it does not automatically audit legacy direct calls outside that runtime. Browser Agent OS has its own tool-invocation store. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records.
+**Remaining Node Agent OS limitation:** Its invocation ledger covers calls made through the trusted Node Agent Runtime; direct legacy calls outside that runtime are not automatically audited. Browser Agent OS retains its own source-native tool-invocation store. Entity Core's separate ledger and per-step receipt capabilities are implemented in PR #223 below.
+
+#### Phase 3A.4 — Entity Core source-owned tool, checkpoint and verification evidence [MERGED]
+
+- **Merged PR:** #223, [Run-bound Entity Core execution evidence](https://github.com/mixmasti12-create/darkfinmo/pull/223).
+- **Merge commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`.
+- **Exact validated PR head:** `522ab24a219186aa9da571c710807f45ccc09ca3`.
+- Adds a metadata-only Entity Core execution-tool ledger at the real plan-bound capability executor boundary after Universal Agent Runtime authorization and immutable specialist binding. Each record carries task, trace, execution run, step, role, tool/capability/contract, permission-key snapshot, timestamps, terminal status, safe error code and SHA-256 hashes. Raw inputs, outputs and executor diagnostics are excluded.
+- Adds stable checkpoint IDs and binds Entity Core agent checkpoints to the exact execution run. Prior-run state remains available only as an explicit resume fallback; receipt projection includes exact-run checkpoint references.
+- Adds a separate Risk Auditor source-provenance verification record for supported Data Scout public-research and finance-news collection steps. The source record identifies the reviewer, different worker, reviewed step, evidence references and hashes. It explicitly records `claimsIndependentlyVerified: false`; URL/timestamp/duplicate checks do not prove publisher claims.
+- Extends read-only Entity Core receipt projection to emit per-step receipts for correlated multi-agent runs. It includes matching tool, model, checkpoint, evidence and verification references. A completed step requires a terminal trusted-tool output hash; ambiguous or unsupported records are not synthesized. Legacy single-agent receipts remain supported when older runs lack step-level orchestration events.
+- Entity Core's local IndexedDB remains its source of truth; these changes do not create a shared mutable ledger or cross-device durability guarantee. They do not add permissions, providers, workers, schedulers or a deployment path.
+
+**Exact PR-head validation [PASSED on `522ab24a219186aa9da571c710807f45ccc09ca3`]:**
+- GitHub PR run [47686650344](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650344) and push run [47686645362](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686645362) passed. The push run passed on attempt 2 after the first full-browser attempt timed out waiting for the interrupted-task recovery panel; the same-head retry passed the full Playwright regression including task recovery.
+- Extended browser/auth run [47686650312](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650312) passed. CircleCI `ci/circleci: verify` passed on the exact head.
+- Full repository suite: **1,331/1,331 tests passed**. TypeScript, production build, built-server/API smoke and full browser regression passed.
+- The PR workflow's isolated Agent OS Function package build/standalone-entry/artifact publication passed. No Neon Function was deployed or activated.
 
 #### Remaining Phase 3A acceptance
 
-- Prove each role's authorised task-to-deliverable path where real tools exist, including assigned model, execution, provenance, checkpoints and a source-owned receipt.
-- Prove independent Risk Auditor review; tool success is not verification.
-- Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing and restart/resume acceptance.
-- Entity Core's distinct tool-invocation, unique checkpoint and independent-verification source records remain open gaps.
+- Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt.
+- The newly persisted Entity Core Risk Auditor record currently verifies Data Scout source provenance for supported research steps. Independent fact-level review of material Quant Strategist outputs remains a separate acceptance requirement.
+- Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
+- Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
 
 #### Release boundary
 
