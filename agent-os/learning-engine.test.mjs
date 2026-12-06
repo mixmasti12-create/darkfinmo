@@ -138,6 +138,7 @@ test("automatic learning review respects the 24-hour cadence after a completed r
   const modelCentre = {
     listAssignments: () => [],
     generate: async () => { throw new Error("The model should not run before the daily interval expires."); },
+    generateLearningReview: async () => { throw new Error("The learning model should not run before the daily interval expires."); },
   };
   const engine = createLearningEngine({ core, modelCentre, now: () => new Date(clock) });
   assert.equal((await engine.runIfDue()).status, "not_due");
