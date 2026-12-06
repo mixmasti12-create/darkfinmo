@@ -1,16 +1,20 @@
 import {
   createTaskHandoffEnvelope,
   createEvidenceHandoffEnvelope,
+  createModelInvocationEnvelope,
 } from "../../shared/agent-handoff-contract.mjs";
 
 export const BROWSER_AGENT_OS_HANDOFF_PROJECTION_VERSION = 1;
 export const BROWSER_AGENT_OS_TASK_INPUT_CONTRACT_ID =
   "browser-agent-os_task-input_bounded-json-object_16kb_v1";
+export const BROWSER_AGENT_OS_MODEL_INPUT_CONTRACT_ID =
+  "browser-agent-os.model-inference.input.v1";
 
 const SOURCE_RUNTIME = "browser-agent-os";
 const MAX_MISSIONS = 200;
 const MAX_TASKS = 1_000;
 const MAX_EVIDENCE = 500;
+const MAX_MODEL_INVOCATIONS = 500;
 
 const TASK_HANDOFF_STATES = Object.freeze({
   queued: "requested",
@@ -209,6 +213,61 @@ function projectRows(rows, idField, projector) {
   }));
 }
 
+async function projectModelInvocation(row, sourceTasks, missionIds) {
+  if (!isPlainObject(row)) fail("invalid_source_record", "Model invocation row is not an object.");
+  const missionId = requiredText(row.missionId, "missionId");
+  if (!missionIds.has(missionId)) fail("unsupported_mission_scope", "Model invocation belongs to a mission outside the selected finance-only set.");
+  const agentId = requiredText(row.agentId, "agentId");
+  const taskId = typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null;
+  const taskRunId = typeof row.taskRunId === "string" && row.taskRunId.trim() ? row.taskRunId.trim() : null;
+  if (Boolean(taskId) !== Boolean(taskRunId)) fail("invalid_task_correlation", "Model invocation task and run references must be recorded together.");
+  const task = taskId ? sourceTasks.get(taskId) : null;
+  if (taskId && (!task || task.missionId !== missionId || task.agentId !== agentId)) {
+    fail("source_correlation_mismatch", "Model invocation task, mission and agent do not match the Browser Agent OS task ledger.");
+  }
+  const status = row.status === "succeeded" || row.status === "failed" ? row.status : null;
+  if (!status) fail("unsupported_source_status", "Model invocation status is not supported by the shared handoff contract.");
+  const recordedAt = sourceTimestamp(row.createdAt);
+  if (!recordedAt) fail("invalid_source_timestamp", "Model invocation timestamp is not timezone-qualified.");
+  const executionLocation = row.executionLocation === "browser" ? "browser" : null;
+  if (!executionLocation) fail("invalid_source_metadata", "Browser Agent OS invocation has an unsupported execution location.");
+  const usageSource = isPlainObject(row.usage) ? row.usage : {};
+  const usage = {};
+  if (Number.isSafeInteger(usageSource.promptTokens) && usageSource.promptTokens >= 0) usage.promptTokens = usageSource.promptTokens;
+  if (Number.isSafeInteger(usageSource.generatedTokens) && usageSource.generatedTokens >= 0) usage.generatedTokens = usageSource.generatedTokens;
+  const durationMs = typeof row.durationMs === "number" && Number.isSafeInteger(row.durationMs)
+    && row.durationMs >= 0 && row.durationMs <= 3_600_000 ? row.durationMs : undefined;
+  const input = {
+    sourceRuntime: SOURCE_RUNTIME,
+    providerRuntime: SOURCE_RUNTIME,
+    invocationRef: { runtime: SOURCE_RUNTIME, kind: "model-invocation", id: requiredText(row.runId, "runId") },
+    agentId,
+    providerId: requiredText(row.providerId, "providerId"),
+    providerKind: requiredText(row.providerKind, "providerKind"),
+    modelId: requiredText(row.modelId, "modelId"),
+    executionLocation,
+    inputContractId: requiredText(row.inputContractId, "inputContractId"),
+    status,
+    safetyDisposition: row.safetyDisposition === "permitted" || row.safetyDisposition === "blocked" || row.safetyDisposition === "requires_review"
+      ? row.safetyDisposition : "not_evaluated",
+    recordedAt,
+  };
+  if (taskId) {
+    input.taskRef = { runtime: SOURCE_RUNTIME, kind: "task", id: taskId };
+    if (typeof row.stepId === "string" && row.stepId.trim()) {
+      input.stepRef = { runtime: SOURCE_RUNTIME, kind: "step", id: row.stepId.trim() };
+    }
+  }
+  if (typeof row.promptTemplateId === "string" && row.promptTemplateId.trim()) input.promptTemplateId = row.promptTemplateId.trim();
+  if (typeof row.promptHash === "string" && row.promptHash.trim()) input.promptHash = row.promptHash;
+  if (typeof row.outputHash === "string" && row.outputHash.trim()) input.outputHash = row.outputHash;
+  if (durationMs !== undefined) input.durationMs = durationMs;
+  if (Object.keys(usage).length) input.usage = usage;
+  if (status === "failed") input.errorCode = "inference_failed";
+  return createModelInvocationEnvelope(input);
+}
+
+
 /**
  * Projects Browser Agent OS IndexedDB records into metadata-only shared handoffs.
  * The runtime's local IndexedDB records remain authoritative; this adapter performs
@@ -216,8 +275,9 @@ function projectRows(rows, idField, projector) {
  */
 export function createBrowserAgentOSHandoffProjection(options = {}) {
   const core = options.core;
-  if (!core || typeof core.listMissions !== "function" || typeof core.listStored !== "function") {
-    throw new Error("Browser Agent OS projection requires mission and read-only stored-record adapters.");
+  if (!core || typeof core.listMissions !== "function" || typeof core.listStored !== "function"
+    || typeof core.listModelInvocations !== "function") {
+    throw new Error("Browser Agent OS projection requires mission, evidence and read-only model-invocation adapters.");
   }
   const now = options.now ?? (() => new Date());
   if (typeof now !== "function") throw new Error("Browser Agent OS projection clock must be a function.");
@@ -226,13 +286,15 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
     const missionLimit = boundedLimit(input.missionLimit, 80, MAX_MISSIONS);
     const taskLimit = boundedLimit(input.taskLimit, 250, MAX_TASKS);
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
+    const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, MAX_MODEL_INVOCATIONS);
 
-    const [missions, evidenceRows] = await Promise.all([
+    const [missions, evidenceRows, invocationRows] = await Promise.all([
       core.listMissions(missionLimit),
       core.listStored("evidence", { limit: evidenceLimit }),
+      core.listModelInvocations({ limit: modelInvocationLimit }),
     ]);
-    if (!Array.isArray(missions) || !Array.isArray(evidenceRows)) {
-      throw new Error("Browser Agent OS returned an invalid mission or evidence list.");
+    if (!Array.isArray(missions) || !Array.isArray(evidenceRows) || !Array.isArray(invocationRows)) {
+      throw new Error("Browser Agent OS returned an invalid mission, evidence or model-invocation list.");
     }
 
     const financeMissions = missions.filter((mission) =>
@@ -250,6 +312,14 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       evidenceRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))),
       "factId",
       (row) => projectEvidence(row, sourceTasks, missionIds),
+    );
+    const scopedInvocations = invocationRows.filter((row) =>
+      isPlainObject(row) && missionIds.has(String(row.missionId))
+    );
+    const modelInvocations = await projectRows(
+      scopedInvocations,
+      "runId",
+      (row) => projectModelInvocation(row, sourceTasks, missionIds),
     );
 
     const clockValue = now();
@@ -270,10 +340,11 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       readOnly: true,
       tasks: tasks.projected,
       evidence: evidence.projected,
-      modelInvocations: Object.freeze([]),
+      modelInvocations: modelInvocations.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
+        modelInvocations: modelInvocations.skipped,
       }),
       summary: Object.freeze({
         missions: Object.freeze({
@@ -295,9 +366,10 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
           skipped: evidence.skipped.length,
         }),
         modelInvocations: Object.freeze({
-          sourceRows: 0,
-          projected: 0,
-          skipped: 0,
+          sourceRows: scopedInvocations.length,
+          examinedRows: scopedInvocations.length,
+          projected: modelInvocations.projected.length,
+          skipped: modelInvocations.skipped.length,
         }),
       }),
       metadataCoverage: Object.freeze({
@@ -308,7 +380,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
         evidencePublicationAndEventDates: dateOnlySourceFieldsPresent
           ? "date_only_source_values_omitted_until_shared_contract_supports_day_precision"
           : "projected_only_when_timezone_qualified_timestamps_are_stored",
-        modelInvocations: "no_model_invocation_writer_found_in_current_browser_runtime; tool_invocations_are_not_model_invocations",
+        modelInvocations: "source_native_browser_local_model_calls_hashes_and_metadata_only; tool_invocations_are_excluded",
       }),
     });
   }
