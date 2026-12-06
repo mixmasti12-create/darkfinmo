@@ -92,9 +92,12 @@ BEGIN
     ) latest;
   IF NOT FOUND OR v_latest_consent.event_type IS DISTINCT FROM 'granted'
     OR v_latest_consent.expires_at <= clock_timestamp()
-    OR v_latest_consent.objective_hash IS DISTINCT FROM public.agent_os_job_objective_hash(
-      v_job.task_type, v_job.requested_agent_id, v_job.objective, v_job.input_json
-    ) THEN
+    OR v_latest_consent.objective_hash IS DISTINCT FROM encode(sha256(convert_to(jsonb_build_object(
+      'taskType', v_job.task_type,
+      'requestedAgentId', v_job.requested_agent_id,
+      'objective', v_job.objective,
+      'input', v_job.input_json
+    )::text, 'UTF8')), 'hex') THEN
     RETURN jsonb_build_object('saved', false, 'reason', 'consent_or_lease_lost');
   END IF;
 
@@ -280,9 +283,12 @@ BEGIN
     ) latest;
   IF NOT FOUND OR v_latest_consent.event_type IS DISTINCT FROM 'granted'
     OR v_latest_consent.expires_at <= clock_timestamp()
-    OR v_latest_consent.objective_hash IS DISTINCT FROM public.agent_os_job_objective_hash(
-      v_job.task_type, v_job.requested_agent_id, v_job.objective, v_job.input_json
-    ) THEN
+    OR v_latest_consent.objective_hash IS DISTINCT FROM encode(sha256(convert_to(jsonb_build_object(
+      'taskType', v_job.task_type,
+      'requestedAgentId', v_job.requested_agent_id,
+      'objective', v_job.objective,
+      'input', v_job.input_json
+    )::text, 'UTF8')), 'hex') THEN
     RAISE EXCEPTION 'The Agent OS worker consent is no longer active.'
       USING ERRCODE = '42501';
   END IF;

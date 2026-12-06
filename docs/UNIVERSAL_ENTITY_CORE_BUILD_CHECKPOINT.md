@@ -624,3 +624,11 @@ A feature is not complete merely because its UI renders, a task row exists, or a
 - Updated the Node Agent OS worker to load prior checkpoint history, persist execution and result-validation checkpoints, and pass a checkpoint callback/history to the task adapter. Deterministic calculations can reuse a completed artifact checkpoint. Data Scout source collection can reuse a completed source checkpoint only when the complete extracted source state fits the safe checkpoint size; larger/unsafe source state is recorded as non-resumable metadata and is fetched again on retry.
 - Added migration contract tests and worker tests for save/read calls, step checkpoints, resumed calculation state, and rejection of stale checkpoint writes. This is source/test implementation only until applied and exercised on a disposable Neon child. Candidate and production databases remain unchanged; no worker/trigger/scheduler is enabled by this change.
 - Remaining validation for this unit: exact-head GitHub CI/CircleCI; apply migration 0022 to the disposable PR test child only; verify worker-only RPC ACLs and run synthetic first-attempt/retry/stale-generation checkpoint acceptance; recheck integrated PR mergeability and candidate release gates.
+
+### Checkpoint implementation follow-up — 2026-12-06
+
+- Checkpoint writes are serialized inside the worker to support concurrent multi-source Data Scout collection without duplicate source sequence allocation.
+- Worker regression tests use the actual restricted-Function harness and cover checkpoint ordering, previous-attempt handoff, and fail-closed completion.
+- The SQL checkpoint RPC computes the canonical consent fingerprint inline to avoid an additional helper EXECUTE grant.
+- Unsafe/oversized source payloads can fall back to a non-resumable metadata checkpoint after state-validation rejection; lease loss is never converted into a successful fallback checkpoint.
+- Direct Data Scout and Quant Strategist adapter tests cover reuse of completed saved step state without repeating source retrieval or deterministic calculation.

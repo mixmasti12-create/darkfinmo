@@ -146,7 +146,7 @@ function sourceCheckpointState(source) {
 }
 
 async function collectResearchSource(job, query, sourceUrl, index, fetchImpl, context) {
-  const stepId = \`research.source.\${index + 1}\`;
+  const stepId = "research.source." + String(index + 1);
   const prior = latestCompletedCheckpoint(context, stepId);
   if (prior?.sourceUrl === sourceUrl && prior.source) {
     return { ...prior.source };
@@ -161,12 +161,17 @@ async function collectResearchSource(job, query, sourceUrl, index, fetchImpl, co
     sourceUrl,
   }, { fetchImpl });
   if (typeof context?.checkpoint === "function") {
-    await context.checkpoint(
-      stepId,
-      "completed",
-      100,
-      sourceCheckpointState(source),
-    );
+    try {
+      await context.checkpoint(stepId, "completed", 100, sourceCheckpointState(source));
+    } catch (error) {
+      if (error?.code !== "22023" && error?.code !== "output_invalid") throw error;
+      await context.checkpoint(stepId, "completed", 100, {
+        sourceUrl: source.url,
+        resumable: false,
+        sourceSha256: source.sourceSha256,
+        extractedTextChars: source.text.length,
+      });
+    }
   }
   return source;
 }
@@ -752,7 +757,9 @@ export function createPersistentAgentOSWorker({
       );
       const previousCheckpoints = Array.isArray(checkpointHistory.rows) ? checkpointHistory.rows : [];
       let checkpointSequence = 0;
-      const saveCheckpoint = async (stepId, phase, progress, stateJson = {}) => {
+      let checkpointWriteQueue = Promise.resolve();
+      const saveCheckpoint = (stepId, phase, progress, stateJson = {}) => {
+        const write = checkpointWriteQueue.then(async () => {
         const nextSequence = checkpointSequence + 1;
         if (nextSequence > 100) throw makeError("output_invalid", "The task exceeded its per-attempt checkpoint limit.");
         if (typeof stepId !== "string" || stepId.trim().length < 1 || stepId.trim().length > 120) {
@@ -781,6 +788,9 @@ export function createPersistentAgentOSWorker({
         }
         checkpointSequence = nextSequence;
         return outcome;
+        });
+        checkpointWriteQueue = write;
+        return write;
       };
 
       await saveCheckpoint("worker.execution", "started", 0, {
