@@ -1,0 +1,114 @@
+# Digital Workforce Employee Acceptance Matrix
+
+**Status:** Phase 3A.2 active — role identity and authority preflight  
+**Baseline main commit:** `a592cb15a078e990f9f54ce4d19c08c2c9eec703`  
+**Updated:** 6 December 2026
+
+## Purpose and acceptance rule
+
+This matrix records what each DarkFinMo agent can demonstrably do through each existing runtime. It is not a claim of human-equivalent judgment or unrestricted autonomy.
+
+An agent is operational for a particular job only when the applicable runtime can demonstrate all required stages:
+
+1. An authorised task is assigned to the stable agent identity.
+2. The runtime rechecks that agent's permissions and current tool binding.
+3. The assigned model is invoked and the invocation is recorded where that runtime supports model history.
+4. A real registered tool adapter executes the requested operation; a plan, model response or skill description alone is not execution evidence.
+5. The source runtime persists the relevant tool result, evidence, checkpoint and deliverable reference/hash.
+6. Material conclusions receive independent Risk Auditor review. The worker cannot self-certify.
+7. A source-owned execution receipt records the actual outcome and verifiable references.
+8. Cancellation, retries, stale-run fencing and restart/resume preserve the last verified state.
+
+A missing stage is a capability gap, not a successful simulation. Runtime-local records remain authoritative. The shared handoff envelopes and receipts carry bounded metadata and references; they do not create a common executor or merge private memory.
+
+## Role-by-role capability matrix
+
+| Canonical role | Node Agent OS | Browser Agent OS | Entity Core | Current assessment |
+|---|---|---|---|---|
+| **Commander** | Mission inspection, finance-mission creation and specialist assignment. Coordinates; specialist task tools belong to the specialist roles. | Mission router/inspection contract. Workspace runs are user-triggered; Commander does not claim specialist execution tasks. | Task coordination and synthesis through explicitly registered host executors. | Coordination foundation exists. Autonomous department management, resource allocation and recurring scheduling are not accepted. |
+| **Data Scout** | Owns public finance search, source fetch and timestamped evidence-record tools. | Owns `public-web-search`, but this adapter reviews user-supplied captures; it does not perform a remote search or external API request. | Research, document-read and evidence-record permissions; execution depends on explicit host adapters. | Partial. Node has real source-retrieval adapters; Browser and Entity Core boundaries must not be described as live web retrieval unless a remote adapter is actually invoked and recorded. |
+| **Quant Strategist** | Owns deterministic decimal calculation and bounded scenario-building tools. | Owns deterministic finance calculator for supplied inputs. | Owns quantitative calculation and scenario-model permissions through registered capability executors. | Partial. Calculation paths exist; outputs still need source-linked inputs, reproducibility, explicit uncertainty and independent review. No trading authority. |
+| **Risk Auditor** | Owns independent artifact verification and has audit-verify/audit-veto permissions. | Owns the evidence-validator tool for another agent's artifact, evidence links and deterministic calculations. | Has evidence-review and risk-veto permissions. | Partial but important. Distinct review is supported in parts of the stack; a missing independent verification record must remain `not_recorded`, not be treated as a pass. |
+| **UX Intelligence** | Canonical identity is `ux-intelligence`. The active Node tool is news-source triage; legacy UX telemetry and feedback tools remain disabled. There is no dedicated Node UX-review tool. | Owns first-party UX observation review and user-supplied news-source triage. The UX adapter does not inspect the live DOM, query telemetry or access customer records. | Has experience-review permission and role-scoped review executor. | Partial and runtime-specific. UX review is available in Browser Agent OS and Entity Core; Node Agent OS currently exposes news triage rather than dedicated UX review. |
+| **Evolution Agent** | Can review bounded learning evidence and invoke a model for `learning.review`; has no task-execution permission or task tools. | Execution and automatic execution are disabled; mode is `governed-review-only`; it owns no tool contract. | Can propose improvements and evaluate agents. Advisory only; cannot change code, permissions, deployments or model weights. | Bounded advisory foundation only. It cannot execute normal tasks or autonomously modify the organization. |
+
+## Cross-runtime controls and evidence
+
+| Control | Verified implementation | Remaining acceptance gap |
+|---|---|---|
+| Stable identity | Six stable IDs exist in Node Agent OS, Browser Agent OS and Entity Core. This branch aligns Node's historical `ux-intelligence` display name/role with the canonical UX Intelligence identity while preserving the SQLite key and linked records. | Run the new cross-runtime identity test in CI; verify no legacy record is detached. |
+| Role-specific permissions | Node permissions and tool bindings, Browser profiles/manifest/contracts and Entity Core profile permissions are separate and explicit. Runtime authorizers remain the final gate. | Prove actual allowed and denied tool invocations for every role in a combined acceptance path, including permission revocation during work. |
+| Skill commissioning | Node skills require a trusted contract preflight, live tool bindings and Commander approval. Browser skills are registered against owner-matched tools. | Skill registration or a passing contract preflight is not proof that the skill completed a real task. Test complete execution for each accepted skill. |
+| Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
+| Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
+| Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
+| Execution receipts | PR #216 adds read-only source-owned receipts in all three runtimes. | Node has no distinct persisted tool-invocation ledger, so tool refs are empty. Entity Core has no distinct tool-invocation IDs, unique checkpoint IDs or dedicated independent-verification records; these are omitted. Entity Core currently emits only unambiguous single-agent run receipts. |
+| Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
+| Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
+
+## Receipt-source limitations that must remain visible
+
+### Node Agent OS
+
+- Receipt correlation uses the persisted task, run, assigned agent and terminal trace with matching run ID and end timestamp.
+- Receipts can reference a result artifact or task output hash, matching model invocations, run checkpoints and evidence explicitly linked by the task output.
+- Verification can reference a distinct non-worker trace event when the source records one.
+- There is no distinct Node tool-invocation ledger today. The receipt therefore exports an empty tool-invocation reference list. This is an explicit coverage gap, not a claim that every Node tool call is already auditable.
+
+### Browser Agent OS
+
+- Receipt correlation uses the local mission, task, run and agent records.
+- The adapter can reference the separate artifact, checkpoint, tool-invocation, model-invocation, evidence and verification stores.
+- A verifier must differ from the worker. Missing or mismatched source records are not promoted to successful verification.
+
+### Entity Core
+
+- Receipt correlation requires a persisted unique execution run ID and explicit task start/end transitions owned by one unambiguous agent.
+- Result hashes and model/evidence references are projected only where source correlation is established.
+- Capability snapshots do not have unique persisted checkpoint IDs; tool calls do not yet have distinct persisted tool-invocation IDs; Risk review checkpoints are not independent verification records. The projection reports these as omitted/unrecorded.
+- A multi-agent Entity Core session is not divided into invented per-agent receipts. A per-subrun ownership and persistence model is still required.
+
+## Autonomy-level assessment
+
+| Level | Meaning | DarkFinMo assessment |
+|---|---|---|
+| L1 — Assisted employee | Research, planning, analysis and recommendations on request. | Present in several finance workflows, with runtime-specific limits. |
+| L2 — Operational employee | Uses permitted tools, persists outcomes, verifies work and resumes bounded tasks. | Partially present. Some Node and Browser paths execute real tools; the six roles do not yet pass one complete cross-runtime acceptance suite. |
+| L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
+| L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
+
+## Acceptance gates for Phase 3A.2
+
+- [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
+- [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
+- [ ] Commander can delegate and inspect; it cannot bypass specialist permissions or Risk Auditor vetoes.
+- [ ] Data Scout can collect source-backed evidence, and provenance/timestamps survive to the deliverable and receipt.
+- [ ] Quant Strategist calculations are deterministic/reproducible from persisted inputs and distinguish scenarios from forecasts.
+- [ ] Risk Auditor independently reviews another worker's artifact; self-review is rejected; verification records link to the receipt.
+- [ ] UX Intelligence can execute only the UX/news tasks supported by the selected runtime's real tools; no telemetry/DOM access is inferred.
+- [ ] Evolution Agent remains advisory-only and cannot claim normal task execution, acquire tools, change permissions, edit code or deploy.
+- [ ] Model assignment is enforced at invocation time; failed/unavailable models do not silently select an unapproved fallback.
+- [ ] Memory/workspace reads and writes remain agent-scoped, permissions are rechecked, and private records do not leak through handoffs.
+- [ ] Every supported tool execution, checkpoint, evidence item and result is linked to the correct task/run/agent; unsupported references remain absent.
+- [ ] Distinct Risk Auditor verification is represented separately from worker completion and Commander/owner approval.
+- [ ] Cancellation, bounded retries, stale-run fencing and restart/resume preserve only the last verified checkpoint.
+- [ ] Candidate/production deployments, Android physical pairing and restricted worker activation have separate acceptance records.
+
+## New executable preflight in this phase
+
+`scripts/digital-workforce-acceptance-matrix.test.mjs` is included in the full `npm test` suite. It checks:
+
+- the same six canonical IDs and role display names across all three registries;
+- preservation of the Node UX Intelligence identity and disabled legacy telemetry tools;
+- Commander coordination-only tool ownership;
+- distinct Data Scout, Quant Strategist and Risk Auditor tool ownership and permission boundaries;
+- runtime-specific UX Intelligence capability boundaries; and
+- Evolution Agent's no-task/no-tool advisory-only restriction.
+
+This preflight verifies registry consistency and authority declarations. It **does not** substitute for the full task-to-receipt acceptance flow above.
+
+## Validation baseline
+
+PR #216 was merged as `a592cb15a078e990f9f54ce4d19c08c2c9eec703`. Exact PR-head and post-merge validation passed: 1,319/1,319 repository tests, TypeScript, production build, built-server/API smoke, full browser regression, extended browser/account-isolation acceptance, CircleCI, and isolated Agent OS Function bundle/standalone-entry test plus artifact publication. The Function artifact was not deployed or activated.
+
+**Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
