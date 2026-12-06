@@ -254,7 +254,7 @@ function normalizeContractVersion(value) {
 const TASK_KEYS = new Set([
   "schemaVersion", "contractId", "kind", "sourceRuntime", "targetRuntime",
   "taskRef", "missionRef", "parentTaskRef", "requestRef", "checkpointRef",
-  "payloadRef", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
+  "payloadRef", "requesterKind", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
   "inputContractId", "inputHash", "idempotencyHash", "status", "handoffState",
   "approvalGate", "approvalState", "executionPolicy", "version", "eventSequence",
   "createdAt", "updatedAt", "deadlineAt", "leaseExpiresAt", "expiresAt",
@@ -293,9 +293,6 @@ function normalizeTaskHandoff(input) {
   if (approvalGate !== "none" && approvalGate !== "not_recorded" && approvalState === "not-required") {
     fail("approvalState", "must reflect the required approval gate.");
   }
-  if (approvalGate !== "not_recorded" && approvalState === "unknown") {
-    fail("approvalState", "may be unknown only when the source runtime does not record an approval gate.");
-  }
   const createdAt = timestamp(row.createdAt, "createdAt");
   const updatedAt = timestamp(row.updatedAt, "updatedAt");
   const deadlineAt = timestamp(row.deadlineAt, "deadlineAt", false, true);
@@ -305,13 +302,19 @@ function normalizeTaskHandoff(input) {
   sameOrLater(deadlineAt, createdAt, "deadlineAt");
   sameOrLater(leaseExpiresAt, createdAt, "leaseExpiresAt");
   sameOrLater(expiresAt, createdAt, "expiresAt");
+  const requesterKind = oneOf(row.requesterKind ?? "agent", "requesterKind", new Set(["agent", "user"]));
+  const requesterAgentId = requesterKind === "agent"
+    ? agent(row.requesterAgentId, "requesterAgentId")
+    : undefined;
+  if (requesterKind === "user" && row.requesterAgentId !== undefined) {
+    fail("requesterAgentId", "must be omitted when requesterKind is user.");
+  }
   const result = {
     schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
     contractId,
     kind: "task_handoff",
     sourceRuntime,
     taskRef,
-    requesterAgentId: agent(row.requesterAgentId, "requesterAgentId"),
     assignedAgentIds: Object.freeze(normalizedAgents),
     inputContractId: text(row.inputContractId, "inputContractId", 180),
     status: oneOf(row.status, "status", TASK_STATUSES),
@@ -321,6 +324,8 @@ function normalizeTaskHandoff(input) {
     createdAt,
     updatedAt,
   };
+  if (requesterKind === "agent") result.requesterAgentId = requesterAgentId;
+  else result.requesterKind = "user";
   if (row.targetRuntime !== undefined) result.targetRuntime = runtime(row.targetRuntime, "targetRuntime");
   if (row.missionRef !== undefined) result.missionRef = normalizeReference(row.missionRef, "missionRef", "mission", sourceRuntime);
   if (row.parentTaskRef !== undefined) result.parentTaskRef = normalizeReference(row.parentTaskRef, "parentTaskRef", "task", sourceRuntime);
