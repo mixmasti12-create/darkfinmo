@@ -279,9 +279,9 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(toolManifest, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
   assert.match(toolManifest, /inputContractId/);
   assert.match(toolManifest, /executionAdapterId/);
-  assert.match(core, /executable: true/);
-  assert.match(core, /status: "enabled"/);
-  assert.match(core, /executionPhase: 4/);
+  assert.match(toolManifest, /executable: true/);
+  assert.match(toolManifest, /status: "enabled"/);
+  assert.match(toolManifest, /executionPhase: 4/);
   assert.match(core, /manual_user_triggered/);
   assert.ok(core.includes('if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };'));
   assert.match(mission, /Save workspace entry/);
