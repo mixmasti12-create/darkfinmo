@@ -277,6 +277,11 @@ test("runtime exposes approved skills to specialists and records the skill used 
         const prompt = input.messages.at(-1).content;
         const payload = JSON.parse(prompt.slice(prompt.indexOf("{")));
         assert.equal(payload.availableSkills.some(skill => skill.skillId === candidate.skillId), true);
+        assert.deepEqual(payload.availableToolContracts.map(contract => contract.toolId), ["finance.public_search"]);
+        assert.ok(payload.availableToolContracts.every(contract =>
+          contract.executableAgentIds.includes("data-scout")
+            && contract.ownerAgentIds.every(ownerAgentId => ownerAgentId === "data-scout")),
+        "each specialist receives only its own executable tool contracts");
         if (modelCalls === 1) {
           return {
             output: action("call_tool", {
