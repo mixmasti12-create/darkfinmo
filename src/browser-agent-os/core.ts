@@ -237,7 +237,7 @@ function blockDelegationAncestors(
       parent.status = "blocked";
       for (const run of allRuns.filter((item) => item.taskId === parentTaskId && item.status === "running")) {
         tx.objectStore("runs").put({
-          ...run, status: "needs_review", finishedAt: timestamp,
+          ...run, status: "needs_review", finishedAt: timestamp, leaseUntil: null,
           summary: "Parent task blocked because delegated descendant work failed or requested review.",
         });
       }
@@ -1559,7 +1559,7 @@ export class BrowserAgentOSCore {
           const timestamp = nowIso();
           const updatedParent = { ...parent, status: "waiting_children", leaseUntil: null, updatedAt: timestamp };
           const updatedRun = {
-            ...run, status: "completed", finishedAt: timestamp,
+            ...run, status: "completed", finishedAt: timestamp, leaseUntil: null,
             summary: "Parent task yielded and is waiting for all delegated child tasks to complete and pass independent Risk verification.",
           };
           tx.objectStore("tasks").put(updatedParent);
@@ -1843,9 +1843,11 @@ export class BrowserAgentOSCore {
 
       const tasksRequest = tx.objectStore("tasks").getAll();
       const runsRequest = tx.objectStore("runs").getAll();
+      const vetoesRequest = tx.objectStore("riskVetoes").getAll();
       let taskRows: Array<Record<string, unknown>> = [];
       let runRows: Array<Record<string, unknown>> = [];
-      let remaining = 2;
+      let vetoRows: Array<Record<string, unknown>> = [];
+      let remaining = 3;
       const settleDelegation = () => {
         remaining -= 1;
         if (remaining !== 0) return;
@@ -1858,11 +1860,13 @@ export class BrowserAgentOSCore {
         if (!parent || parent.status !== "waiting_children") return;
         const siblings = taskRows.filter((item) => item.parentTaskId === parent.taskId && item.missionId === parent.missionId);
         if (!siblings.length || !siblings.every((child) => child.status === "completed" && child.verificationStatus === "passed")) return;
+        const openCriticalVeto = vetoRows.some((item) => item.missionId === parent.missionId && item.critical === true && item.status === "open");
+        if (openCriticalVeto) return;
         const queuedParent = { ...parent, status: "queued", leaseUntil: null, updatedAt: timestamp };
         tx.objectStore("tasks").put(queuedParent);
         tx.objectStore("trace").add(makeTrace(
           "delegated_parent_requeued",
-          "All delegated child tasks passed Risk verification; parent returned to the queue for checkpoint-based resumption.",
+          "All delegated child tasks passed Risk verification and no open critical mission veto remains; parent returned to the queue for checkpoint-based resumption.",
           reviewerAgentId, String(parent.missionId),
           { parentTaskId: parent.taskId, childTaskId: targetTaskId, childCount: siblings.length },
         ));
@@ -1878,6 +1882,7 @@ export class BrowserAgentOSCore {
       };
       tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
       runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
+      vetoesRequest.onsuccess = () => { vetoRows = vetoesRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
     });
     return { ...verification, veto };
   }
