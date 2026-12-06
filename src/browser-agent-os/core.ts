@@ -1818,7 +1818,7 @@ export class BrowserAgentOSCore {
       summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
       durationMs: null, createdAt: timestamp,
     };
-    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace", "messages", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("tasks").put(reviewerUpdatedTask);
       tx.objectStore("runs").put(reviewerUpdatedRun);
@@ -1827,6 +1827,44 @@ export class BrowserAgentOSCore {
       if (veto) tx.objectStore("riskVetoes").add(veto);
       tx.objectStore("toolInvocations").add(invocation);
       tx.objectStore("trace").add(verifyTrace);
+
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let remaining = 2;
+      const settleDelegation = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        if (!passed && updatedTask.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, updatedTask, reviewerAgentId, verification.reason, timestamp);
+          return;
+        }
+        if (!passed || typeof updatedTask.parentTaskId !== "string" || !updatedTask.parentTaskId) return;
+        const parent = taskRows.find((item) => item.taskId === updatedTask.parentTaskId);
+        if (!parent || parent.status !== "waiting_children") return;
+        const siblings = taskRows.filter((item) => item.parentTaskId === parent.taskId && item.missionId === parent.missionId);
+        if (!siblings.length || !siblings.every((child) => child.status === "completed" && child.verificationStatus === "passed")) return;
+        const queuedParent = { ...parent, status: "queued", leaseUntil: null, updatedAt: timestamp };
+        tx.objectStore("tasks").put(queuedParent);
+        tx.objectStore("trace").add(makeTrace(
+          "delegated_parent_requeued",
+          "All delegated child tasks passed Risk verification; parent returned to the queue for checkpoint-based resumption.",
+          reviewerAgentId, String(parent.missionId),
+          { parentTaskId: parent.taskId, childTaskId: targetTaskId, childCount: siblings.length },
+        ));
+        const missionRequest = tx.objectStore("missions").get(parent.missionId);
+        missionRequest.onsuccess = () => {
+          const mission = missionRequest.result as Record<string, unknown> | undefined;
+          if (mission && mission.status === "blocked") {
+            tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: timestamp });
+          } else if (mission) {
+            tx.objectStore("missions").put({ ...mission, updatedAt: timestamp });
+          }
+        };
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; settleDelegation(); };
     });
     return { ...verification, veto };
   }
