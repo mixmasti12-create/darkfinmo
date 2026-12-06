@@ -1,9 +1,10 @@
 import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from "./autonomous-entity-core";
-import type { EntityState } from "./autonomous-entity-core";
+import type { EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = "entity-state";
+const MODEL_INVOCATION_STORE = "model-invocations";
 const ENTITY_AGENT_MEMORY_OWNERS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -39,6 +40,12 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: "key" });
+      const invocations = db.objectStoreNames.contains(MODEL_INVOCATION_STORE)
+        ? request.transaction!.objectStore(MODEL_INVOCATION_STORE)
+        : db.createObjectStore(MODEL_INVOCATION_STORE, { keyPath: "invocationId" });
+      if (!invocations.indexNames.contains("agentId")) invocations.createIndex("agentId", "agentId");
+      if (!invocations.indexNames.contains("taskId")) invocations.createIndex("taskId", "taskId");
+      if (!invocations.indexNames.contains("recordedAt")) invocations.createIndex("recordedAt", "recordedAt");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open private entity memory."));
@@ -108,15 +115,125 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
   }
   return result;
 }
+const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
+const SHA256 = /^sha256:[a-f0-9]{64}$/;
+const SENSITIVE_INVOCATION_TEXT = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
+
+function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityModelInvocationRecord {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Model invocation must be a structured record.");
+  const text = (value: unknown, field: string, max: number): string => {
+    if (typeof value !== "string") throw new Error(field + " must be text.");
+    const result = value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    if (!result || result.length > max || SENSITIVE_INVOCATION_TEXT.test(result)) throw new Error(field + " is invalid or sensitive.");
+    return result;
+  };
+  const invocationId = text(input.invocationId, "invocationId", 180);
+  if (!ENTITY_MODEL_INVOCATION_AGENTS.has(input.agentId)) throw new Error("Model invocation agent is not registered.");
+  if (input.providerId !== "browser-webgpu" || input.providerKind !== "browser_webllm" || input.executionLocation !== "browser") {
+    throw new Error("Entity Core may persist only its browser-local WebLLM invocation records in this store.");
+  }
+  const modelId = text(input.modelId, "modelId", 180);
+  const promptTemplateId = text(input.promptTemplateId, "promptTemplateId", 180);
+  const inputContractId = text(input.inputContractId, "inputContractId", 180);
+  const promptHash = text(input.promptHash, "promptHash", 80);
+  if (!SHA256.test(promptHash)) throw new Error("Model promptHash must be a SHA-256 digest.");
+  const taskId = input.taskId == null ? null : text(input.taskId, "taskId", 240);
+  const stepId = input.stepId == null ? null : text(input.stepId, "stepId", 240);
+  if (stepId && !taskId) throw new Error("Model step reference requires its source task reference.");
+  if (input.status !== "succeeded" && input.status !== "failed") throw new Error("Model invocation status is invalid.");
+  const outputHash = input.outputHash == null ? null : text(input.outputHash, "outputHash", 80);
+  if (outputHash && !SHA256.test(outputHash)) throw new Error("Model outputHash must be a SHA-256 digest.");
+  if (!Number.isSafeInteger(input.durationMs) || input.durationMs < 0 || input.durationMs > 3_600_000) {
+    throw new Error("Model invocation duration is outside the supported range.");
+  }
+  const recordedAt = text(input.recordedAt, "recordedAt", 40);
+  if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$/.test(recordedAt)
+    || !Number.isFinite(Date.parse(recordedAt))) throw new Error("Model invocation recordedAt must be an explicit UTC timestamp.");
+  if (!["permitted", "blocked", "requires_review", "not_evaluated"].includes(input.safetyDisposition)) {
+    throw new Error("Model invocation safety disposition is invalid.");
+  }
+  const usage = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage : {};
+  const promptTokens = usage.promptTokens;
+  const generatedTokens = usage.generatedTokens;
+  return {
+    invocationId,
+    agentId: input.agentId,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId,
+    executionLocation: "browser",
+    ...(taskId ? { taskId } : {}),
+    ...(stepId ? { stepId } : {}),
+    promptTemplateId,
+    promptHash,
+    inputContractId,
+    ...(input.outputContractId == null ? {} : { outputContractId: text(input.outputContractId, "outputContractId", 180) }),
+    status: input.status,
+    ...(outputHash ? { outputHash } : {}),
+    durationMs: input.durationMs,
+    usage: {
+      ...(Number.isSafeInteger(promptTokens) && Number(promptTokens) >= 0 ? { promptTokens: Number(promptTokens) } : {}),
+      ...(Number.isSafeInteger(generatedTokens) && Number(generatedTokens) >= 0 ? { generatedTokens: Number(generatedTokens) } : {}),
+    },
+    safetyDisposition: input.safetyDisposition,
+    recordedAt: new Date(recordedAt).toISOString(),
+  };
+}
+
+export async function recordEntityModelInvocation(input: EntityModelInvocationRecord): Promise<boolean> {
+  const record = normalizeModelInvocation(input);
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(MODEL_INVOCATION_STORE, "readwrite");
+    const store = transaction.objectStore(MODEL_INVOCATION_STORE);
+    const request = store.get(record.invocationId);
+    let inserted = false;
+    request.onsuccess = () => {
+      if (request.result) return;
+      store.add(record);
+      inserted = true;
+    };
+    request.onerror = () => {
+      try { transaction.abort(); } catch { /* transaction already inactive */ }
+    };
+    transaction.oncomplete = () => resolve(inserted);
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not persist the browser model invocation."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Browser model invocation transaction was aborted."));
+  });
+}
+
+export async function listEntityModelInvocations(input: { agentId?: string | null; taskId?: string | null; limit?: number } = {}): Promise<EntityModelInvocationRecord[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(MODEL_INVOCATION_STORE, "readonly");
+    const request = transaction.objectStore(MODEL_INVOCATION_STORE).getAll();
+    request.onsuccess = () => {
+      const agentId = input.agentId ?? null;
+      const taskId = input.taskId ?? null;
+      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 200;
+      const rows = (request.result as EntityModelInvocationRecord[])
+        .filter((item) => (!agentId || item.agentId === agentId) && (!taskId || item.taskId === taskId))
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+        .slice(0, limit);
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read browser model invocation history."));
+  });
+}
+
 export async function clearEntityState(): Promise<void> {
   memoryFallback = null;
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const transaction = db.transaction([STORE_NAME, MODEL_INVOCATION_STORE], "readwrite");
       transaction.objectStore(STORE_NAME).delete(PRIMARY_KEY);
+      transaction.objectStore(MODEL_INVOCATION_STORE).clear();
       transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear entity memory."));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear entity memory and model invocation history."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Entity memory clear transaction was aborted."));
     });
   } catch { /* local memory is cleared even when IndexedDB is unavailable */ }
 }
