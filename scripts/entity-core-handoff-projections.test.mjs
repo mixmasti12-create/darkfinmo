@@ -226,6 +226,21 @@ test("Entity Core skips evidence whose retrieval time or source owner cannot be 
   }).project();
   assert.equal(second.evidence.length, 0);
   assert.equal(second.skipped.evidence[0].reasonCode, "ambiguous_evidence_owner");
+
+  const riskOnlyTask = task({
+    capabilityCheckpoints: [{
+      stageId: "risk-review", stageIndex: 4, status: "completed",
+      inputFingerprint: hash("private task"), agentId: "risk-auditor",
+      executorId: "entity-evidence-ledger", summary: "Checked provenance",
+      evidenceMemoryIds: ["memory-01"], attempt: 1, recordedAt: at,
+    }],
+  });
+  const third = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [riskOnlyTask], memories: [memory()] }),
+    now: () => at,
+  }).project();
+  assert.equal(third.evidence.length, 0, "Risk Auditor review is not evidence-source ownership");
+  assert.equal(third.skipped.evidence[0].reasonCode, "ambiguous_evidence_owner");
 });
 
 test("Entity Core skips a deduplicated memory linked to multiple tasks rather than choosing one task", async () => {
