@@ -243,8 +243,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (input.reviewChecks !== undefined && !Array.isArray(input.reviewChecks)) {
           throw new TypeError("Entity Core verification checks must be an array.");
         }
-        if (Array.isArray(input.reviewChecks) && input.reviewChecks.length > 16) {
-          throw new RangeError("Entity Core verification is limited to sixteen deterministic checks.");
+        if (Array.isArray(input.reviewChecks) && input.reviewChecks.length > 32) {
+          throw new RangeError("Entity Core verification is limited to thirty-two deterministic checks.");
         }
         const reviewChecks = [];
         for (const item of input.reviewChecks ?? []) {
