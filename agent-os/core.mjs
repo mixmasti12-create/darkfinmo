@@ -588,26 +588,28 @@ export function createAgentOS(options = {}) {
     const status = input.status;
     if (!["passed", "failed"].includes(status)) throw fail("invalid_skill_test_status", "Skill contract test status must be passed or failed.");
     const report = input.report;
-    if (!report || typeof report !== "object" || Array.isArray(report) || report.testKind !== "tool_contract_preflight"
-      || report.toolsInvoked !== false || report.remoteCallsMade !== false || !Array.isArray(report.checks)
-      || report.checks.length !== context.tools.length) {
-      throw fail("invalid_skill_test_report", "A skill test attestation must contain a bounded non-executing tool-contract report.");
+    if (!report || typeof report !== "object" || Array.isArray(report)
+      || report.schemaVersion !== 1 || report.testKind !== "tool_contract_preflight"
+      || report.toolsInvoked !== false || report.remoteCallsMade !== false
+      || report.executionLocation !== "node_local_agent_os"
+      || !Array.isArray(report.checks) || report.checks.length !== context.tools.length) {
+      throw fail("invalid_skill_test_report", "A skill test attestation must contain a bounded non-executing Node Agent OS contract report.");
     }
     const checksByTool = new Map();
     for (const check of report.checks) {
       if (!check || typeof check !== "object" || Array.isArray(check)
         || typeof check.toolId !== "string" || checksByTool.has(check.toolId)
-        || !["registered","toolEnabled","bindingEnabled","permissionGranted","schemaValid","executorAvailable","passed"].every(key => typeof check[key] === "boolean")) {
+        || !["registered","toolEnabled","bindingEnabled","permissionGranted","schemaValid","executorAvailable","authorizationAllowed","passed"].every(key => typeof check[key] === "boolean")) {
         throw fail("invalid_skill_test_report", "Each skill test check must contain one unique tool ID and explicit boolean contract results.");
       }
       const passed = check.registered && check.toolEnabled && check.bindingEnabled
-        && check.permissionGranted && check.schemaValid && check.executorAvailable;
+        && check.permissionGranted && check.schemaValid && check.executorAvailable && check.authorizationAllowed;
       if (check.passed !== passed) throw fail("invalid_skill_test_report", "A skill test check has an inconsistent pass result.");
       checksByTool.set(check.toolId, check);
     }
     const expectedIds = context.tools.map(tool => tool.toolId).sort();
     if (JSON.stringify([...checksByTool.keys()].sort()) !== JSON.stringify(expectedIds)) {
-      throw fail("invalid_skill_test_report", "Skill test checks must cover every registered tool in the skill exactly once.");
+      throw fail("invalid_skill_test_report", "Skill test checks must cover every tool in the skill exactly once.");
     }
     const checksPassed = context.tools.every(tool => {
       const check = checksByTool.get(tool.toolId);
