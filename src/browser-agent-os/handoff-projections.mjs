@@ -290,16 +290,14 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
   if (run.status === "failed") {
     outcome = "failed";
     errorCode = "task_failed";
+  } else if (run.status === "needs_review" || task.recoveryBlockReason === "lease-attempt-limit"
+    || runTraces.some((item) => item.eventType === "task_review_requested")) {
+    outcome = "needs_review";
   } else if (run.status === "recovered") {
     outcome = "interrupted";
     errorCode = "lease_expired";
-  } else if (run.status === "needs_review" || runTraces.some((item) => item.eventType === "task_review_requested"
-    || item.eventType === "task_lease_recovery_exhausted")) {
-    outcome = "needs_review";
   } else if (runTraces.some((item) => item.eventType === "task_waiting_for_children")) {
     outcome = "waiting_for_children";
-  } else if (runTraces.some((item) => item.eventType === "task_lease_recovery_exhausted")) {
-    outcome = "needs_review";
   } else if (run.status === "completed" && task.status === "completed"
     && task.completedAt === run.finishedAt
     && runTraces.some((item) => item.eventType === "task_completed")) {
