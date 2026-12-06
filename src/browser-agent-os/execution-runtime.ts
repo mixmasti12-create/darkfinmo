@@ -611,6 +611,7 @@ export async function runBrowserAgentTask(
     if (normalized.delegations.length) {
       onStage?.("Creating bounded specialist handoffs");
       for (const delegation of normalized.delegations) {
+        validateTaskInputs(delegation.agentId, delegation.input, delegation.taskType);
         const created = await api<JsonObject>(
           "/missions/" + encodeURIComponent(task.missionId) + "/tasks",
           "POST",
