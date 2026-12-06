@@ -100,6 +100,38 @@ test("the universal runtime exposes six stable agent identities with separated r
   }
 });
 
+test("run-scoped checkpoint records are unwrapped for resume and their stable ref is exposed", async () => {
+  let received;
+  const { runtime } = makeRuntime({
+    handlers: {
+      "data-scout": async (input) => {
+        received = input;
+        return { summary: "Resumed with the saved task state." };
+      },
+    },
+    checkpoints: {
+      load: async () => ({
+        checkpointId: "checkpoint-resume-1",
+        executionRunId: "run-1",
+        taskId: "task-1",
+        traceId: "trace-1",
+        agentId: "data-scout",
+        stepId: "research",
+        phase: "failed",
+        attempt: 1,
+        recordedAt: "2026-12-06T10:00:00.000Z",
+        state: { checkpointOwner: "data-scout", resume: true },
+      }),
+      save: async () => undefined,
+    },
+  });
+  await runtime.getExecutors()["entity-core-agent:data-scout"](invocation());
+  assert.deepEqual(received.resumeCheckpoint, { checkpointOwner: "data-scout", resume: true });
+  assert.deepEqual(received.resumeCheckpointRef, {
+    runtime: "entity-core", kind: "checkpoint", id: "checkpoint-resume-1",
+  });
+});
+
 test("a role-scoped executor receives only its own private memory and saves agent checkpoints", async () => {
   const { runtime, calls } = makeRuntime();
   const output = await runtime.getExecutors()["entity-core-agent:data-scout"](invocation());
