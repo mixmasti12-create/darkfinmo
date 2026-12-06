@@ -78,7 +78,7 @@ BEGIN
    WHERE task_id = p_task_id AND user_id = v_user_id
    FOR UPDATE;
   IF FOUND THEN
-    v_was_active := v_claim.lease_expires_at > now();
+    v_was_active := v_claim.lease_expires_at > clock_timestamp();
     IF v_was_active AND v_claim.claimant_id <> p_claimant_id THEN
       RETURN jsonb_build_object(
         'acquired', false, 'reason', 'already_claimed',
@@ -97,7 +97,7 @@ BEGIN
     v_generation := 1;
   END IF;
 
-  v_expires_at := now() + make_interval(secs => p_lease_seconds);
+  v_expires_at := clock_timestamp() + make_interval(secs => p_lease_seconds);
   INSERT INTO public.entity_core_task_execution_claims (
     task_id, user_id, claimant_id, claim_generation, lease_expires_at, created_at, updated_at
   ) VALUES (
@@ -171,13 +171,13 @@ BEGIN
   END IF;
 
   UPDATE public.entity_core_task_execution_claims
-     SET lease_expires_at = now() + make_interval(secs => p_lease_seconds),
+     SET lease_expires_at = clock_timestamp() + make_interval(secs => p_lease_seconds),
          updated_at = now()
    WHERE task_id = p_task_id
      AND user_id = v_user_id
      AND claimant_id = p_claimant_id
      AND claim_generation = p_generation
-     AND lease_expires_at > now()
+     AND lease_expires_at > clock_timestamp()
    RETURNING lease_expires_at INTO v_expires_at;
 
   RETURN jsonb_build_object(
@@ -214,7 +214,7 @@ BEGIN
   -- Keep an expired tombstone. A delayed former owner must not regain write
   -- authority merely because a newer owner released its lease.
   UPDATE public.entity_core_task_execution_claims
-     SET lease_expires_at = LEAST(lease_expires_at, now()),
+     SET lease_expires_at = LEAST(lease_expires_at, clock_timestamp()),
          updated_at = now()
    WHERE task_id = p_task_id
      AND user_id = v_user_id
