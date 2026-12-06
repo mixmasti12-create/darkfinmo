@@ -95,7 +95,7 @@ function normalizeContract(input) {
   }
   if (typeof input.executable !== "boolean") throw new Error("executable must be a boolean.");
   if (input.executable && !["enabled", "session-only"].includes(registrationStatus)) {
-    throw new Error("Only an enabled tool contract can be executable.");
+    throw new Error("Only an enabled or session-only tool contract can be executable.");
   }
   if (input.executable !== (executableAgentIds.length > 0)) {
     throw new Error("executable must match whether any owner is currently executable.");
