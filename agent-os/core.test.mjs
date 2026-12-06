@@ -63,7 +63,7 @@ test("Evolution permission migration grants only scoped learning inference", (t)
   assert.ok(evolution.permissions.includes("learning.review"));
   assert.ok(evolution.permissions.includes("learning.model.invoke"));
   assert.ok(evolution.permissions.includes("memory.write"));
-  assert.equal(evolution.permissions.includes("tasks.execute"), false);
+  assert.deepEqual(evolution.permissions, ["learning.review", "learning.model.invoke", "memory.write"]);
   core.close();
 });
 
