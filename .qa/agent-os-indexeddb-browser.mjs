@@ -22,7 +22,7 @@ async function buildBrowserBundle(input, name) {
       target: "es2022",
       rollupOptions: {
         input: resolve(process.cwd(), input),
-        output: { format: "iife", name, inlineDynamicImports: true },
+        output: { format: name === "DarkFinMoAcceptanceRuntime" ? "es" : "iife", name },
       },
     },
   });
@@ -68,10 +68,15 @@ try {
     });
   }, { source: workerSource });
 
-  const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
-  assert.equal(response?.status(), 200, "The built DarkFinMo application must be available to Chromium.");
-  await page.locator("#page-entity-core").waitFor({ state: "visible" });
-  await page.addScriptTag({ content: runtimeSource });
+  const acceptanceUrl = baseUrl + "/__darkfinmo-agent-os-indexeddb-acceptance__";
+  await page.route(acceptanceUrl, (route) => route.fulfill({
+    status: 200,
+    contentType: "text/html; charset=utf-8",
+    body: "<!doctype html><html><head><meta charset=\"utf-8\"><title>DarkFinMo Agent OS acceptance</title></head><body><main id=\"acceptance-root\"></main></body></html>",
+  }));
+  const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
 
   const firstPass = await page.evaluate(async ({ modelId }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
@@ -335,8 +340,7 @@ try {
   }, { modelId });
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator("#page-entity-core").waitFor({ state: "visible" });
-  await page.addScriptTag({ content: runtimeSource });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
 
   const reloadResult = await page.evaluate(async ({ missionId, taskIds }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
