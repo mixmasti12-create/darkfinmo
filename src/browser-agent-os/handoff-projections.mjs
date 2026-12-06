@@ -328,7 +328,10 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
     .filter((item) => item.runId === runId && item.taskId === taskId)
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "checkpoint", id: requiredText(item.checkpointId, "checkpointId") }));
   const evidenceRefs = evidenceRows
-    .filter((item) => item.taskId === taskId && item.missionId === task.missionId)
+    .filter((item) => item.taskId === taskId && item.missionId === task.missionId
+      && typeof item.createdAt === "string"
+      && Date.parse(item.createdAt) >= Date.parse(startedAtUtc)
+      && Date.parse(item.createdAt) <= Date.parse(endedAtUtc))
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "evidence factId") }));
 
   const verification = outcome === "completed" && task.completedAt === run.finishedAt ? verifications
