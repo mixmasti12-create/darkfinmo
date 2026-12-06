@@ -1,4 +1,5 @@
 import { validateToolInput, validateToolSchema } from "./tool-contracts.mjs";
+import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 
 export const AGENT_RUNTIME_VERSION = 1;
 export const AGENT_RUNTIME_MAX_STEPS = 6;
@@ -78,6 +79,66 @@ export function createAgentRuntime(options = {}) {
       ...tool,
       executorAvailable: typeof executors.get(tool.toolId) === "function",
       executionLocation: "node_local_agent_os",
+    }));
+  }
+
+  function listToolContracts() {
+    const tools = core.listTools();
+    return createSharedAgentToolContractRegistry(tools.map(tool => {
+      const executorAvailable = typeof executors.get(tool.toolId) === "function";
+      const ownerAgentIds = tool.agentIds.slice();
+      const executableAgentIds = executorAvailable && tool.enabled
+        ? ownerAgentIds.filter(ownerAgentId =>
+            core.listTools(ownerAgentId).some(boundTool =>
+              boundTool.toolId === tool.toolId && boundTool.enabled))
+        : [];
+      const registrationStatus = !tool.enabled
+        ? "disabled"
+        : !executorAvailable
+          ? "unavailable"
+          : executableAgentIds.length > 0
+            ? "enabled"
+            : "registered";
+      const availabilityReason = !tool.enabled
+        ? "Tool definition is disabled in the persistent registry."
+        : !executorAvailable
+          ? "No trusted local executor is registered for this tool."
+          : executableAgentIds.length === 0
+            ? "No owner currently has an enabled binding and required permission."
+            : undefined;
+      const deterministic = tool.toolId.startsWith("quant.") || tool.toolId === "risk.artifact.verify";
+      const coordination = tool.toolId.startsWith("commander.") || tool.toolId.startsWith("agent.task.");
+      const evidencePolicy = tool.toolId === "finance.evidence.record"
+        ? "timestamped-evidence-ledger"
+        : tool.toolId === "risk.artifact.verify"
+          ? "independent-audit"
+          : tool.toolId.startsWith("quant.")
+            ? "reproducible-calculation"
+            : tool.toolId.startsWith("finance.") || tool.toolId.startsWith("news.")
+              ? "source-linked"
+              : tool.toolId.startsWith("agent.task.")
+                ? "task-ledger-handoff"
+                : "mission-ledger";
+      return {
+        runtime: "node-agent-os",
+        toolId: tool.toolId,
+        version: tool.version,
+        name: tool.name,
+        description: tool.description,
+        ownerAgentIds,
+        executableAgentIds,
+        permissionKey: tool.permissionKey,
+        inputContractId: "node-agent-os." + tool.toolId + ".input.v" + tool.version,
+        outputContractId: "node-agent-os." + tool.toolId + ".output.v1",
+        executorId: tool.toolId,
+        executionMode: deterministic ? "deterministic" : coordination ? "coordination" : "read-only",
+        dataBoundary: tool.domain === "finance" ? "finance-only" : "first-party-website",
+        approvalGate: coordination ? "user-action" : "approved-task",
+        evidencePolicy,
+        registrationStatus,
+        executable: executableAgentIds.length > 0,
+        availabilityReason,
+      };
     }));
   }
 
@@ -421,6 +482,7 @@ export function createAgentRuntime(options = {}) {
     runNext,
     executeClaimedTask,
     listTools,
+    listToolContracts,
     availableSkills,
     testSkill,
     availableTools: agentId => core.listTools(agentId).filter(item =>
