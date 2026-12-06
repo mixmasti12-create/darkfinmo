@@ -1,7 +1,10 @@
-import { loadEntityState } from "./autonomous-entity-store";
+import { loadEntityState, listEntityModelInvocations } from "./autonomous-entity-store";
 import { createEntityCoreHandoffProjection } from "./entity-core-handoff-projections.mjs";
 
-const projection = createEntityCoreHandoffProjection({ loadState: loadEntityState });
+const projection = createEntityCoreHandoffProjection({
+  loadState: loadEntityState,
+  listModelInvocations: listEntityModelInvocations,
+});
 
 /**
  * Read-only browser-local handoff snapshot for Entity Core. This is an internal
