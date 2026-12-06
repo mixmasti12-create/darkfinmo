@@ -820,7 +820,7 @@ The isolated Function job built and published an artifact only; it did not deplo
 - **Merged PR:** #216, [Source-owned execution receipt adapters](https://github.com/mixmasti12-create/darkfinmo/pull/216).
 - **Merge commit:** `a592cb15a078e990f9f54ce4d19c08c2c9eec703`; exact validated PR head: `51fd1868bc7740895e66f1b4b9a285fe7c0ce564`.
 - Adds read-only receipt projections in Node Agent OS, Browser Agent OS and Entity Core. Runtime-local ledgers remain authoritative; the shared envelope is not a new mutable ledger.
-- Node Agent OS originally lacked a distinct tool-call ledger. Browser Agent OS has separate browser-local tool invocation rows. Entity Core still lacks distinct tool invocation IDs, unique checkpoint IDs and dedicated independent-verification records; those fields remain omitted rather than inferred.
+- Node Agent OS originally lacked a distinct tool-call ledger. Browser Agent OS has separate browser-local tool invocation rows. At that Phase 3A.1 point, Entity Core also lacked run-scoped tool invocation IDs and unique checkpoint IDs; Phase 3A.4 below adds those source-owned records. Dedicated independent-verification records remain a separate open gap.
 - Entity Core emits receipts only for unambiguous single-agent runs with explicit persisted run IDs and task start/end transitions. It does not invent per-agent receipts from multi-agent sessions.
 - Exact PR and post-merge checks passed: 1,319/1,319 tests, TypeScript, production build, built-server/API smoke, browser regression, extended browser/account-isolation acceptance, CircleCI and isolated Agent OS Function bundle/standalone-entry/artifact publication. No Function or worker was deployed or activated.
 
@@ -854,6 +854,19 @@ The isolated Function job built and published an artifact only; it did not deplo
 - No Neon Function, Render service, worker or recurring schedule was deployed or activated. No production DB mutation/migration, secret/permission change, external write or trading action occurred.
 
 **Remaining limitation:** This ledger covers calls through the trusted Node Agent Runtime only; it does not automatically audit legacy direct calls outside that runtime. Browser Agent OS has its own tool-invocation store. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records.
+
+#### Phase 3A.4 — Entity Core run-scoped execution evidence [IMPLEMENTED ON FEATURE BRANCH; NOT MERGED]
+
+**Branch:** `feat/entity-core-run-scoped-evidence-ledger`  
+**Base:** `a2ec69995e44eb2e68ade6daa2895e98a1b28f4a`
+
+- Propagates the canonical task's persisted `executionRunId` into the Universal Entity task envelope and each role-bound Entity Core agent checkpoint.
+- Adds source-owned Entity Core tool-invocation records around actual capability executor calls. Records contain agent/task/trace/run/step/tool/executor identity, permission-key snapshot, attempt, UTC timestamps, terminal state, safe error code and SHA-256 input/output hashes. Raw prompts, task text, capability inputs/outputs and private memory are not stored in the invocation ledger.
+- Gives each Universal Agent Runtime checkpoint a stable ID and run identity. Failed attempts remain as separate records; retries do not overwrite earlier attempts; legacy rows without IDs remain readable but are not promoted into new receipt references.
+- Extends the read-only Entity Core receipt projection to include only terminal tool invocations and checkpoint IDs that match the exact task, trace, run, agent and execution time window. Malformed, stale-run, incomplete and legacy-without-ID records are omitted.
+- Adds tests for actual capability-call lifecycle, hash-only persistence, run/agent isolation, checkpoint retry identity, exact receipt refs and rejection of stale/incomplete/malformed records.
+
+**Not yet accepted:** This change has not been merged or CI-validated. It does not create a dedicated independent-verification record. The existing Risk Auditor source-provenance checkpoint still does not prove source claims or independently certify the final deliverable. Multi-agent Entity Core sessions still do not receive synthetic per-agent receipts; a per-subrun identity/authority model is required first.
 
 #### Remaining Phase 3A acceptance
 
