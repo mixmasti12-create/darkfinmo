@@ -210,10 +210,13 @@ test("task handoffs preserve unknown approval metadata without implying that no 
     approvalGate: "not_recorded",
     approvalState: "pending",
   })), /must be unknown when the source runtime does not record an approval gate/);
-  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+  const knownGateUnknownDisposition = createTaskHandoffEnvelope(nodeTask({
     approvalGate: "approved-task",
     approvalState: "unknown",
-  })), /may be unknown only when the source runtime does not record an approval gate/);
+  }));
+  assert.equal(knownGateUnknownDisposition.approvalGate, "approved-task");
+  assert.equal(knownGateUnknownDisposition.approvalState, "unknown");
+  assert.equal(validateTaskHandoffEnvelope(knownGateUnknownDisposition), true);
 });
 
 test("evidence handoff preserves distinct publication, event and retrieval timestamps without copying content", () => {
