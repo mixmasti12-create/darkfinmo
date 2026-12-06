@@ -548,7 +548,7 @@ test("Entity Core projects per-step multi-agent receipts with tool, checkpoint a
   assert.equal(result.summary.executionReceipts.projected, 3);
   assert.equal(JSON.stringify(result).includes("PRIVATE TASK SUMMARY MUST NOT LEAK"), false);
   assert.match(result.metadataCoverage.executionTools, /source-owned capability invocation records/);
-  assert.match(result.metadataCoverage.independentVerification, /source claim truth remains explicitly unverified/);
+  assert.match(result.metadataCoverage.independentVerification, /neither verifies underlying publisher or market claims/);
 });
 
 test("Entity Core does not fabricate receipts for multi-agent sessions or tasks without a persisted session ID", async () => {
@@ -639,4 +639,93 @@ test("Entity Core task projection skips Evolution Agent execution assignments", 
   }).project();
   assert.equal(result.tasks.length, 0);
   assert.equal(result.skipped.tasks[0].reasonCode, "contract_validation_failed");
+});
+
+
+test("Entity Core projects Quantitative-output integrity verification onto the Quant Strategist step receipt", async () => {
+  const taskRow = task({
+    status: "completed",
+    executionRunId: "finance-run-quant-review",
+    createdAt: "2026-12-07T12:00:00.000Z",
+    updatedAt: "2026-12-07T12:13:00.000Z",
+    completedAt: "2026-12-07T12:13:00.000Z",
+    evidenceMemoryIds: ["finance-memory-01"],
+  });
+  const runId = "finance-run-quant-review";
+  const taskTrace = [
+    { eventId: "finance-run-start", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "status_changed", fromStatus: "created", status: "running", occurredAt: "2026-12-07T12:00:00.000Z", summary: "Started", evidenceMemoryIds: [] },
+    { eventId: "finance-scout-start", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_started", stepId: "collect-finance-evidence", agentId: "data-scout", toolId: "entity-core-finance-news", occurredAt: "2026-12-07T12:01:00.000Z", summary: "Data Scout started", evidenceMemoryIds: [] },
+    { eventId: "finance-scout-end", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_completed", stepId: "collect-finance-evidence", agentId: "data-scout", toolId: "entity-core-finance-news", occurredAt: "2026-12-07T12:03:00.000Z", summary: "Data Scout completed", evidenceMemoryIds: ["finance-memory-01"] },
+    { eventId: "finance-quant-start", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_started", stepId: "analyze-finance-instrument", agentId: "quant-strategist", toolId: "entity-core-finance-news-quant", occurredAt: "2026-12-07T12:04:00.000Z", summary: "Quant started", evidenceMemoryIds: [] },
+    { eventId: "finance-quant-end", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_completed", stepId: "analyze-finance-instrument", agentId: "quant-strategist", toolId: "entity-core-finance-news-quant", occurredAt: "2026-12-07T12:06:00.000Z", summary: "Quant completed", evidenceMemoryIds: [] },
+    { eventId: "finance-risk-start", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_started", stepId: "audit-finance-evidence", agentId: "risk-auditor", toolId: "entity-core-finance-news-risk-audit", occurredAt: "2026-12-07T12:07:00.000Z", summary: "Risk started", evidenceMemoryIds: [] },
+    { eventId: "finance-risk-end", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_completed", stepId: "audit-finance-evidence", agentId: "risk-auditor", toolId: "entity-core-finance-news-risk-audit", occurredAt: "2026-12-07T12:09:00.000Z", summary: "Risk completed", evidenceMemoryIds: ["finance-memory-01"] },
+    { eventId: "finance-commander-start", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_started", stepId: "synthesize-finance-report", agentId: "commander", toolId: "entity-core-finance-news-synthesis", occurredAt: "2026-12-07T12:10:00.000Z", summary: "Commander started", evidenceMemoryIds: [] },
+    { eventId: "finance-commander-end", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "execution_event", orchestrationEventType: "step_completed", stepId: "synthesize-finance-report", agentId: "commander", toolId: "entity-core-finance-news-synthesis", occurredAt: "2026-12-07T12:12:00.000Z", summary: "Commander completed", evidenceMemoryIds: [] },
+    { eventId: "finance-run-end", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, eventType: "status_changed", fromStatus: "running", status: "completed", occurredAt: "2026-12-07T12:13:00.000Z", summary: "Run completed", evidenceMemoryIds: ["finance-memory-01"] },
+  ];
+  const executionToolInvocations = [
+    ["finance-tool-scout", "collect-finance-evidence", "data-scout", "entity-core-finance-news", "2026-12-07T12:01:00.000Z", "2026-12-07T12:03:00.000Z"],
+    ["finance-tool-quant", "analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", "2026-12-07T12:04:00.000Z", "2026-12-07T12:06:00.000Z"],
+    ["finance-tool-risk", "audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", "2026-12-07T12:07:00.000Z", "2026-12-07T12:09:00.000Z"],
+    ["finance-tool-commander", "synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", "2026-12-07T12:10:00.000Z", "2026-12-07T12:12:00.000Z"],
+  ].map(([invocationId, stepId, agentId, toolId, startedAtUtc, endedAtUtc]) => ({
+    invocationId, taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId,
+    stepId, agentId, toolId, capabilityId: "finance-news.direct-research",
+    permissionKeys: ["entity.evidence.review"], inputHash: hash(invocationId), outputHash: hash(invocationId + "-output"),
+    status: "succeeded", startedAtUtc, endedAtUtc, durationMs: 2000, resultDisposition: "completed",
+  }));
+  const agentCheckpoints = [
+    { checkpointId: "finance-checkpoint-scout", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, agentId: "data-scout", stepId: "collect-finance-evidence", phase: "completed", attempt: 1, recordedAt: "2026-12-07T12:03:00.000Z", state: {} },
+    { checkpointId: "finance-checkpoint-quant", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, agentId: "quant-strategist", stepId: "analyze-finance-instrument", phase: "completed", attempt: 1, recordedAt: "2026-12-07T12:06:00.000Z", state: {} },
+    { checkpointId: "finance-checkpoint-risk", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, agentId: "risk-auditor", stepId: "audit-finance-evidence", phase: "completed", attempt: 1, recordedAt: "2026-12-07T12:09:00.000Z", state: {} },
+    { checkpointId: "finance-checkpoint-commander", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId, agentId: "commander", stepId: "synthesize-finance-report", phase: "completed", attempt: 1, recordedAt: "2026-12-07T12:12:00.000Z", state: {} },
+  ];
+  const executionVerifications = [
+    {
+      verificationId: "finance-verification-scout",
+      taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId,
+      reviewerAgentId: "risk-auditor", reviewedAgentId: "data-scout",
+      reviewedStepId: "collect-finance-evidence", reviewScope: "source-provenance",
+      verificationStatus: "passed", reviewedOutputHash: hash("scout-output"),
+      reviewOutputHash: hash("scout-review"), claimsIndependentlyVerified: false,
+      evidenceRefs: ["finance-memory-01"], recordedAtUtc: "2026-12-07T12:09:00.000Z",
+    },
+    {
+      verificationId: "finance-verification-quant",
+      taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: runId,
+      reviewerAgentId: "risk-auditor", reviewedAgentId: "quant-strategist",
+      reviewedStepId: "analyze-finance-instrument", reviewScope: "quantitative-output-integrity",
+      verificationStatus: "passed", reviewedOutputHash: hash("quant-output"),
+      reviewOutputHash: hash("quant-review"), claimsIndependentlyVerified: false,
+      reviewChecks: [{ checkId: "forecast_horizon_integrity", status: "not_applicable" }],
+      evidenceRefs: [], recordedAtUtc: "2026-12-07T12:09:00.000Z",
+    },
+  ];
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({
+      tasks: [taskRow],
+      taskTrace,
+      memories: [memory({ id: "finance-memory-01", recordedAt: "2026-12-07T12:02:00.000Z" })],
+      executionToolInvocations,
+      agentCheckpoints,
+      executionVerifications,
+    }),
+    now: () => at,
+  }).project();
+
+  assert.equal(result.executionReceipts.length, 4);
+  const scout = result.executionReceipts.find((item) => item.agentId === "data-scout");
+  const quant = result.executionReceipts.find((item) => item.agentId === "quant-strategist");
+  const risk = result.executionReceipts.find((item) => item.agentId === "risk-auditor");
+  const commander = result.executionReceipts.find((item) => item.agentId === "commander");
+  assert.equal(scout.verificationStatus, "passed");
+  assert.deepEqual(scout.verificationRef, { runtime: "entity-core", kind: "verification", id: "finance-verification-scout" });
+  assert.equal(quant.verificationStatus, "passed");
+  assert.equal(quant.reviewerAgentId, "risk-auditor");
+  assert.deepEqual(quant.verificationRef, { runtime: "entity-core", kind: "verification", id: "finance-verification-quant" });
+  assert.equal(quant.verificationAtUtc, "2026-12-07T12:09:00.000Z");
+  assert.equal(risk.verificationStatus, "not_recorded");
+  assert.equal(commander.verificationStatus, "not_recorded");
+  for (const receipt of result.executionReceipts) assert.equal(validateExecutionReceiptEnvelope(receipt), true);
 });

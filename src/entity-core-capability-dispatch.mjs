@@ -371,7 +371,25 @@ function capabilityOutput(outcome) {
   const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
     ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
     : [];
-  if (status === "completed") return { taskDisposition: "completed", summary, evidenceRefs };
+  const rawReviewMaterial = outcome.quantitativeReviewMaterial;
+  const reviewMaterial = rawReviewMaterial && typeof rawReviewMaterial === "object"
+    && !Array.isArray(rawReviewMaterial)
+    && rawReviewMaterial.materialVersion === 1
+    && Object.keys(rawReviewMaterial).every((key) => [
+      "materialVersion", "generatedAt", "queryType", "resolution", "research",
+      "marketData", "fiveYearHistory", "fundamentals", "scenarios", "investmentPlan", "forecast",
+    ].includes(key))
+    && (() => {
+      try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
+    })()
+    ? rawReviewMaterial : null;
+  const output = {
+    taskDisposition: "completed",
+    summary,
+    evidenceRefs,
+    ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
+  };
+  if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
   if (status === "waiting-for-approval") return { taskDisposition: "waiting-for-approval", summary, evidenceRefs };
   if (status === "delegated") return { taskDisposition: "delegated", summary, evidenceRefs };

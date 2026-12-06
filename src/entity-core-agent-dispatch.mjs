@@ -1,5 +1,6 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
+import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 
@@ -131,15 +132,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         },
         priorOutputs,
       });
-      if (invocation) {
-        await stateAdapters.toolInvocations.finish({
-          invocationId: invocation.invocationId,
-          status: "succeeded",
-          output,
-        });
-        invocationFinished = true;
-      }
-
+      let finalOutput = output;
       const reviewedStepId = ({
         "entity-core-public-research-risk-audit": "collect-public-evidence",
         "entity-core-finance-news-risk-audit": "collect-finance-evidence",
@@ -160,13 +153,84 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId: "data-scout",
           reviewedStepId,
+          reviewScope: "source-provenance",
           reviewedOutput: reviewed.output,
           reviewSummary: output.summary,
           evidenceRefs,
           verificationStatus: evidenceRefs.length ? "passed" : "failed",
         });
       }
-      return output;
+
+      const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+        && bindings.has("analyze-finance-instrument");
+      if (agentId === "risk-auditor" && quantStepExpected) {
+        const reviewedQuant = priorOutputs.find((item) =>
+          item?.stepId === "analyze-finance-instrument"
+          && item?.agentId === "quant-strategist"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
+        const review = reviewEntityCoreQuantitativeOutput(material);
+        const quantVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedQuant)
+          && review.verificationStatus === "passed";
+        const reviewSummary = !reviewedQuant
+          ? "Quantitative-output integrity review failed: the planned Quant Strategist step output was missing from Risk Auditor's dependency evidence."
+          : output?.taskDisposition !== "completed"
+            ? "Quantitative-output integrity review failed because Risk Auditor's own source audit did not complete."
+            : review.summary;
+        const reviewChecks = [
+          ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
+          ...(output?.taskDisposition === "completed" ? review.checks : [
+            { checkId: "risk_audit_step_completed", status: "failed" },
+          ]),
+        ];
+        const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
+          ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        await stateAdapters.verifications.record({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "quant-strategist",
+          reviewedStepId: "analyze-finance-instrument",
+          reviewScope: "quantitative-output-integrity",
+          reviewedOutput: reviewedQuant?.output ?? {
+            summary: "The planned Quant Strategist output was not available.",
+            evidenceRefs: [],
+            quantitativeReviewMaterial: null,
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs: quantEvidenceRefs,
+          verificationStatus: quantVerified ? "passed" : "failed",
+        });
+        if (output?.taskDisposition === "completed" && !quantVerified) {
+          finalOutput = {
+            ...output,
+            taskDisposition: "blocked",
+            summary: "Risk Auditor blocked Commander synthesis because the Quant Strategist output did not pass the quantitative-output integrity review.",
+            error: "Quantitative-output integrity review failed or its review material was missing.",
+            quantitativeReviewStatus: "failed",
+          };
+        } else if (output?.taskDisposition === "completed") {
+          finalOutput = {
+            ...output,
+            summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the finance evidence review.")
+              + " Quantitative-output integrity checks passed; underlying publisher and market claims were not independently verified.",
+            quantitativeReviewStatus: "passed",
+          };
+        }
+      }
+
+      if (invocation) {
+        await stateAdapters.toolInvocations.finish({
+          invocationId: invocation.invocationId,
+          status: "succeeded",
+          output: finalOutput,
+        });
+        invocationFinished = true;
+      }
+      return finalOutput;
     } catch (error) {
       if (invocation && !invocationFinished) {
         try {

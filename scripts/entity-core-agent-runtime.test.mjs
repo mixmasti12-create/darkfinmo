@@ -7,6 +7,7 @@ import {
 } from "../src/entity-core-agent-runtime.mjs";
 import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentCapabilityExecutors } from "../src/entity-core-agent-dispatch.mjs";
+import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -634,4 +635,210 @@ test("chat agent bridge rejects a capability step whose role or executor does no
     }),
     /outside its planned specialist binding/,
   );
+});
+
+
+function validQuantitativeReviewMaterial() {
+  return {
+    materialVersion: 1,
+    generatedAt: "2026-12-07T08:00:00.000Z",
+    queryType: "instrument",
+    resolution: {
+      status: "matched_reference_catalog",
+      catalogStatus: "reference_only_unverified",
+      pricesIncluded: false,
+      instrument: {
+        symbol: "AAPL",
+        exchangeId: "nasdaq-equity",
+        currency: "USD",
+        assetClass: "equity",
+        metadataStatus: "reference_only_unverified",
+      },
+    },
+    research: {
+      status: "evidence_found",
+      retrievedAt: "2026-12-07T08:00:01.000Z",
+      publicationDatesVerified: false,
+      resultCount: 2,
+    },
+    marketData: {
+      status: "available",
+      rawCandlesReturned: false,
+      realTimeQuote: false,
+      summary: {
+        retrievedAt: "2026-12-07T07:59:00.000Z",
+        checkedAt: "2026-12-07T07:59:00.000Z",
+        rawBarsReturnedToClient: false,
+        rawSeriesIncluded: false,
+        forecastGenerated: false,
+        decision: "abstain",
+        sample: { barsAnalyzed: 100 },
+        metrics: { windowReturnPct: 12, dailyReturnStdDevPct: 1.2, maxDrawdownPct: -8, windowRangePct: 22 },
+        modelResearch: {
+          status: "blocked_incomplete_trial_inventory",
+          directionalDecisionEnabled: false,
+          selectionBiasAuditStatus: "missing_trial_count",
+          horizons: [{
+            horizonBars: 1,
+            stance: "ABSTAIN",
+            decisionEligibilityStatus: "blocked_incomplete_trial_inventory",
+            sampleCount: 90,
+          }],
+        },
+      },
+    },
+    fiveYearHistory: { status: "not_connected" },
+    fundamentals: { status: "issuer_filings_reference_only" },
+    scenarios: { status: "not_generated" },
+    investmentPlan: { status: "not_generated" },
+    forecast: { generated: false, status: "abstain", validationStatus: "not_validated", horizons: [] },
+  };
+}
+
+test("Risk Auditor records a distinct Quant integrity review and blocks Commander when Quant output is missing review material", async () => {
+  async function executeFinanceGraph({ includeQuantMaterial }) {
+    let state = createInitialEntityState();
+    let commanderCalls = 0;
+    let commanderPriorOutputs = [];
+    const executionPlan = {
+      version: 1,
+      route: "finance-news-direct-research",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "user-action",
+      steps: [
+        {
+          stepId: "collect-finance-evidence",
+          instruction: "Collect timestamped public finance evidence.",
+          expectedOutcome: "A bounded source set.",
+          agentId: "data-scout",
+          executorId: "entity-core-finance-news",
+          dependsOn: [],
+        },
+        {
+          stepId: "analyze-finance-instrument",
+          instruction: "Resolve an instrument and return bounded quantitative metadata.",
+          expectedOutcome: "A structured instrument research result or explicit limitation.",
+          agentId: "quant-strategist",
+          executorId: "entity-core-finance-news-quant",
+          dependsOn: ["collect-finance-evidence"],
+        },
+        {
+          stepId: "audit-finance-evidence",
+          instruction: "Review Data Scout provenance and Quant output integrity.",
+          expectedOutcome: "Two separate review records and a fail-closed downstream disposition.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-finance-news-risk-audit",
+          dependsOn: ["analyze-finance-instrument"],
+        },
+        {
+          stepId: "synthesize-finance-report",
+          instruction: "Synthesize only after Risk review.",
+          expectedOutcome: "A report carrying the review outcome.",
+          agentId: "commander",
+          executorId: "entity-core-finance-news-synthesis",
+          dependsOn: ["audit-finance-evidence"],
+        },
+      ],
+    };
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        "entity-core-finance-news": async () => ({
+          taskDisposition: "completed",
+          summary: "Data Scout collected two timestamped source leads.",
+          evidenceRefs: ["memory-finance-1"],
+        }),
+        "entity-core-finance-news-quant": async () => ({
+          taskDisposition: "completed",
+          summary: "Quant Strategist returned instrument research and quantitative status.",
+          evidenceRefs: [],
+          ...(includeQuantMaterial ? { quantitativeReviewMaterial: validQuantitativeReviewMaterial() } : {}),
+        }),
+        "entity-core-finance-news-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: "Risk Auditor completed source provenance checks.",
+          evidenceRefs: ["memory-finance-1"],
+        }),
+        "entity-core-finance-news-synthesis": async (input) => {
+          commanderCalls += 1;
+          commanderPriorOutputs = input.priorOutputs;
+          return {
+            taskDisposition: "completed",
+            summary: "Commander synthesized the reviewed finance result.",
+            evidenceRefs: ["memory-finance-1"],
+          };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => {
+        state = next;
+        return { supported: true, backend: "indexeddb" };
+      },
+      authorize: async () => true,
+      loadSkills: async ({ agentId, capabilityId }) => [{
+        agentId,
+        capabilityId,
+        skillId: capabilityId,
+        requiredToolContracts: [{
+          executorId: ({
+            "data-scout": "entity-core-finance-news",
+            "quant-strategist": "entity-core-finance-news-quant",
+            "risk-auditor": "entity-core-finance-news-risk-audit",
+            commander: "entity-core-finance-news-synthesis",
+          })[agentId],
+          contractId: "entity-core:" + agentId,
+          permissionKeys: ({
+            "data-scout": ["entity.research.read", "entity.evidence.record"],
+            "quant-strategist": ["entity.analysis.calculate", "entity.scenario.model"],
+            "risk-auditor": ["entity.evidence.review", "entity.risk.veto"],
+            commander: ["entity.task.synthesize"],
+          })[agentId],
+        }],
+      }],
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const planned = orchestrator.plan({
+      query: "Analyze AAPL and review source and quantitative integrity.",
+      taskId: includeQuantMaterial ? "finance-task-valid-quant" : "finance-task-missing-quant",
+      traceId: includeQuantMaterial ? "finance-trace-valid-quant" : "finance-trace-missing-quant",
+      executionRunId: includeQuantMaterial ? "finance-run-valid-quant" : "finance-run-missing-quant",
+      conversationId: "finance-conversation",
+    });
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { state, result, commanderCalls, commanderPriorOutputs };
+  }
+
+  const passed = await executeFinanceGraph({ includeQuantMaterial: true });
+  assert.equal(passed.result.status, "completed");
+  assert.equal(passed.commanderCalls, 1);
+  assert.equal(passed.state.executionVerifications.length, 2);
+  const sourceReview = passed.state.executionVerifications.find((item) => item.reviewScope === "source-provenance");
+  const quantReview = passed.state.executionVerifications.find((item) => item.reviewScope === "quantitative-output-integrity");
+  assert.equal(sourceReview.reviewedAgentId, "data-scout");
+  assert.equal(sourceReview.verificationStatus, "passed");
+  assert.equal(quantReview.reviewedAgentId, "quant-strategist");
+  assert.equal(quantReview.reviewedStepId, "analyze-finance-instrument");
+  assert.equal(quantReview.verificationStatus, "passed");
+  assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "investment_plan_not_fabricated" && item.status === "passed"));
+  assert.equal(quantReview.claimsIndependentlyVerified, false);
+  const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-evidence");
+  assert.equal(riskOutput.output.quantitativeReviewStatus, "passed");
+  assert.match(riskOutput.output.summary, /underlying publisher and market claims were not independently verified/);
+
+  const blocked = await executeFinanceGraph({ includeQuantMaterial: false });
+  assert.equal(blocked.result.status, "blocked");
+  assert.equal(blocked.commanderCalls, 0, "Commander cannot synthesize when Quant integrity review fails.");
+  const failedQuantReview = blocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "quantitative-output-integrity");
+  assert.equal(failedQuantReview.reviewedAgentId, "quant-strategist");
+  assert.equal(failedQuantReview.verificationStatus, "failed");
+  assert.ok(failedQuantReview.reviewChecks.some((item) => item.checkId === "review_material_present" && item.status === "failed"));
+  const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
+    item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
+  assert.equal(riskInvocation.status, "succeeded", "the Risk tool executed, but its disposition blocks dependent synthesis");
+  assert.equal(riskInvocation.resultDisposition, "blocked");
 });

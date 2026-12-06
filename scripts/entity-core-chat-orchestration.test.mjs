@@ -229,7 +229,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability();"));
   assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability();"));
+  assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability(input.priorOutputs);"));
   assert.ok(chat.includes("query: userText"));
   assert.ok(dispatch.includes('capabilityId: "finance-news.direct-research"'));
   assert.ok(dispatch.includes("entity-core-finance-news-quant"));
@@ -262,7 +262,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
 
   for (const item of [
     "researchAuditResult",
-    "buildFinanceResearchAnswer(userText, research)",
+    "buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary)",
     "requestsCommanderHandoff(userText)",
     'messageType: "handoff"',
     'taskStatus: "waiting-for-approval"',

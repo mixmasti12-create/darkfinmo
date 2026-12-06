@@ -218,25 +218,64 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const reviewerAgentId = requiredText(input.reviewerAgentId, "Reviewer agent ID", 80);
         const reviewedAgentId = requiredText(input.reviewedAgentId, "Reviewed agent ID", 80);
         const reviewedStepId = requiredText(input.reviewedStepId, "Reviewed step ID", 120);
+        const reviewScope = input.reviewScope ?? "source-provenance";
+        if (!["source-provenance", "quantitative-output-integrity"].includes(reviewScope)) {
+          throw new TypeError("Entity Core verification scope is invalid.");
+        }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
           throw new Error("Independent Entity Core verification requires Risk Auditor reviewing a different agent.");
         }
         if (!["data-scout", "quant-strategist", "commander", "ux-intelligence"].includes(reviewedAgentId)) {
           throw new Error("Entity Core verification target role is not eligible for this review record.");
         }
-        const verificationStatus = input.verificationStatus === "failed" ? "failed" : "passed";
+        if (reviewScope === "source-provenance" && reviewedAgentId !== "data-scout") {
+          throw new Error("Entity Core source-provenance records currently accept Data Scout source-collection steps only.");
+        }
+        if (reviewScope === "quantitative-output-integrity" && reviewedAgentId !== "quant-strategist") {
+          throw new Error("Entity Core quantitative-output-integrity records require a Quant Strategist output.");
+        }
+        if (input.verificationStatus !== undefined
+          && !["passed", "failed"].includes(input.verificationStatus)) {
+          throw new TypeError("Entity Core verification status is invalid.");
+        }
+        const verificationStatus = input.verificationStatus ?? "passed";
         const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
+        if (input.reviewChecks !== undefined && !Array.isArray(input.reviewChecks)) {
+          throw new TypeError("Entity Core verification checks must be an array.");
+        }
+        if (Array.isArray(input.reviewChecks) && input.reviewChecks.length > 32) {
+          throw new RangeError("Entity Core verification is limited to thirty-two deterministic checks.");
+        }
+        const reviewChecks = [];
+        for (const item of input.reviewChecks ?? []) {
+          if (!item || typeof item !== "object" || Array.isArray(item)
+            || typeof item.checkId !== "string"
+            || !/^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+            || !["passed", "failed", "not_applicable"].includes(item.status)) {
+            throw new TypeError("Entity Core verification check is malformed.");
+          }
+          reviewChecks.push({ checkId: item.checkId, status: item.status });
+        }
+        if (reviewScope === "quantitative-output-integrity" && !reviewChecks.length) {
+          throw new Error("Quantitative-output-integrity verification requires deterministic review checks.");
+        }
+        if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
+          throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
+        }
         const reviewedOutputHash = await sha256(stableJson({
           stepId: reviewedStepId,
           agentId: reviewedAgentId,
           summary: typeof input.reviewedOutput?.summary === "string" ? input.reviewedOutput.summary : "",
           evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
+          quantitativeReviewMaterial: reviewScope === "quantitative-output-integrity"
+            ? input.reviewedOutput?.quantitativeReviewMaterial ?? null : null,
         }), "reviewed output");
         const reviewOutputHash = await sha256(stableJson({
           summary: typeof input.reviewSummary === "string" ? input.reviewSummary : "",
           evidenceRefs,
           verificationStatus,
-          reviewScope: "source-provenance",
+          reviewScope,
+          reviewChecks,
           claimsIndependentlyVerified: false,
         }), "verification output");
         const record = {
@@ -245,10 +284,11 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId,
           reviewedStepId,
-          reviewScope: "source-provenance",
+          reviewScope,
           verificationStatus,
           reviewedOutputHash,
           reviewOutputHash,
+          ...(reviewChecks.length ? { reviewChecks } : {}),
           claimsIndependentlyVerified: false,
           evidenceRefs,
           recordedAtUtc: now().toISOString(),
@@ -259,7 +299,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             && item.executionRunId === executionRunId
             && item.reviewedStepId === reviewedStepId
             && item.reviewedAgentId === reviewedAgentId
-            && item.reviewerAgentId === reviewerAgentId);
+            && item.reviewerAgentId === reviewerAgentId
+            && (item.reviewScope ?? "source-provenance") === reviewScope);
           if (duplicate) {
             if (duplicate.reviewedOutputHash === reviewedOutputHash
               && duplicate.reviewOutputHash === reviewOutputHash) return state;

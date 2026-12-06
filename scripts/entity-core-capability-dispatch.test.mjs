@@ -391,3 +391,56 @@ test("capability executor surfaces handler exceptions to the universal orchestra
     /research source timed out/,
   );
 });
+
+
+test("finance Quant capability output preserves only bounded versioned integrity-review metadata", async () => {
+  const material = {
+    materialVersion: 1,
+    generatedAt: "2026-12-07T08:00:00.000Z",
+    resolution: { status: "matched_reference_catalog" },
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant output is ready.",
+      quantitativeReviewMaterial: material,
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: {
+      stepId: "analyze-finance-instrument",
+      executorId: "entity-core-finance-news-quant",
+      agentId: "quant-strategist",
+    },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.quantitativeReviewMaterial, material);
+
+  const oversized = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant output is ready.",
+      quantitativeReviewMaterial: {
+        materialVersion: 1,
+        resolution: { status: "matched_reference_catalog" },
+        privatePayload: "x".repeat(25_000),
+      },
+    }),
+  });
+  const bounded = await oversized({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: {
+      stepId: "analyze-finance-instrument",
+      executorId: "entity-core-finance-news-quant",
+      agentId: "quant-strategist",
+    },
+  });
+  assert.equal(Object.hasOwn(bounded, "quantitativeReviewMaterial"), false);
+});
