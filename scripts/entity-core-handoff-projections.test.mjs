@@ -353,7 +353,8 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   const taskRow = task({
     status: "completed",
     summary: "PRIVATE COMPLETED RESULT SUMMARY MUST NOT LEAK",
-    executionSessionId: "entity-session-01",
+    executionSessionId: "shared-browser-tab-session-01",
+    executionRunId: "entity-run-01",
     createdAt: "2026-12-06T12:00:00.000Z",
     updatedAt: "2026-12-06T12:20:00.000Z",
     completedAt: "2026-12-06T12:20:00.000Z",
@@ -368,12 +369,12 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   const taskTrace = [
     {
       eventId: "event-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
-      eventType: "status_changed", fromStatus: "created", status: "running",
+      executionRunId: "entity-run-01", eventType: "status_changed", fromStatus: "created", status: "running",
       occurredAt: "2026-12-06T12:05:00.000Z", summary: "Execution started", evidenceMemoryIds: [],
     },
     {
       eventId: "event-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
-      eventType: "status_changed", fromStatus: "running", status: "completed",
+      executionRunId: "entity-run-01", eventType: "status_changed", fromStatus: "running", status: "completed",
       occurredAt: "2026-12-06T12:20:00.000Z", summary: "Task completed", evidenceMemoryIds: ["memory-01"],
     },
   ];
@@ -391,7 +392,8 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   assert.equal(validateExecutionReceiptEnvelope(receipt), true);
   assert.equal(receipt.sourceRuntime, "entity-core");
   assert.deepEqual(receipt.taskRef, { runtime: "entity-core", kind: "task", id: taskRow.taskId });
-  assert.deepEqual(receipt.runRef, { runtime: "entity-core", kind: "run", id: "entity-session-01" });
+  assert.deepEqual(receipt.runRef, { runtime: "entity-core", kind: "run", id: "entity-run-01" });
+  assert.notEqual(receipt.runRef.id, "shared-browser-tab-session-01");
   assert.equal(receipt.agentId, "data-scout");
   assert.equal(receipt.outcome, "completed");
   assert.match(receipt.resultHash, /^sha256:[a-f0-9]{64}$/);
@@ -411,7 +413,8 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
 
 test("Entity Core does not fabricate receipts for multi-agent sessions or tasks without a persisted session ID", async () => {
   const multi = task({
-    executionSessionId: "entity-session-multi",
+    executionSessionId: "shared-browser-tab-session-multi",
+    executionRunId: "entity-run-multi",
     status: "completed",
     summary: "Multi-agent completion",
     completedAt: "2026-12-06T12:20:00.000Z",
@@ -430,8 +433,8 @@ test("Entity Core does not fabricate receipts for multi-agent sessions or tasks 
   });
   const noSession = task({ taskId: "entity-task-no-session", status: "completed", summary: "No session" });
   const taskTrace = [
-    { eventId: "start", taskId: multi.taskId, traceId: multi.traceId, eventType: "status_changed", fromStatus: "created", status: "running", occurredAt: "2026-12-06T12:05:00.000Z", summary: "Started", evidenceMemoryIds: [] },
-    { eventId: "end", taskId: multi.taskId, traceId: multi.traceId, eventType: "status_changed", fromStatus: "running", status: "completed", occurredAt: "2026-12-06T12:20:00.000Z", summary: "Completed", evidenceMemoryIds: [] },
+    { eventId: "start", taskId: multi.taskId, traceId: multi.traceId, executionRunId: "entity-run-multi", eventType: "status_changed", fromStatus: "created", status: "running", occurredAt: "2026-12-06T12:05:00.000Z", summary: "Started", evidenceMemoryIds: [] },
+    { eventId: "end", taskId: multi.taskId, traceId: multi.traceId, executionRunId: "entity-run-multi", eventType: "status_changed", fromStatus: "running", status: "completed", occurredAt: "2026-12-06T12:20:00.000Z", summary: "Completed", evidenceMemoryIds: [] },
   ];
   const result = await createEntityCoreHandoffProjection({
     loadState: async () => state({ tasks: [multi, noSession], memories: [], taskTrace }),
