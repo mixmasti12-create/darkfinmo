@@ -319,6 +319,12 @@ export function createAgentRuntime(options = {}) {
       format: NEXT_ACTION_SCHEMA,
       temperature: 0.1,
       numPredict: 700,
+      sourceRuntime: "node-agent-os",
+      sourceTaskId: task.taskId,
+      sourceStepId: "agent-action-" + (state.stepCount + 1),
+      promptTemplateId: "node-agent-os.specialist-action.v1",
+      inputContractId: "node-agent-os.specialist-action.input.v1",
+      outputContractId: "node-agent-os.specialist-action.output.v1",
     });
     return object(result.output, "agent_action");
   }

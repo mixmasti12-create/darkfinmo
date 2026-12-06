@@ -403,8 +403,23 @@ export function createModelCentre(options = {}) {
     const format = input.format;
     const encoded = JSON.stringify(format);
     if (Buffer.byteLength(encoded, "utf8") > 16_000 || format.type !== "object") throw fail("invalid_output_schema", "Model output schema must be a JSON object under 16 KiB.");
+    const sourceRuntime = input.sourceRuntime ?? "node-agent-os";
+    const sourceTaskId = input.sourceTaskId ?? null;
+    const sourceStepId = input.sourceStepId ?? null;
+    const providerId = sourceRuntime === "entity-core" ? "local-agent-os-companion" : "node-agent-os.local-model-centre";
+    const providerKind = sourceRuntime === "entity-core"
+      ? "local_agent_os"
+      : provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+    const executionLocation = sourceRuntime === "entity-core" ? "paired-local-device" : "node-local";
+    const promptHash = "sha256:" + createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+    const promptTemplateId = input.promptTemplateId ?? (purpose === "learning.review"
+      ? "node-agent-os.evolution-review.v1" : "node-agent-os.agent-task.v1");
+    const inputContractId = input.inputContractId ?? "node-agent-os_model-centre_structured-chat_v1";
+    const outputContractId = input.outputContractId ?? null;
+    const safetyDisposition = input.safetyDisposition ?? "not_evaluated";
     return withModelLock(assignment.modelName, async () => {
       let result;
+      const startedAt = performance.now();
       try {
         result = await postChat(assignment.modelName, messages, format, {
           temperature: input.temperature, numPredict: input.numPredict, timeoutMs: input.timeoutMs,
@@ -416,7 +431,10 @@ export function createModelCentre(options = {}) {
         try {
           core.recordModelInvocation({
             agentId, modelName: assignment.modelName, status: "failed", purpose,
-            usage: {}, error: String(error?.message ?? error).slice(0, 500),
+            sourceRuntime, sourceTaskId, sourceStepId, providerId, providerKind, executionLocation,
+            promptTemplateId, promptHash, inputContractId, outputContractId,
+            durationMs: performance.now() - startedAt, safetyDisposition, errorCode: "inference_failed",
+            usage: {},
           });
         } catch { /* logging failure must not hide the actual inference error */ }
         throw error;
@@ -424,12 +442,15 @@ export function createModelCentre(options = {}) {
       const outputHash = "sha256:" + createHash("sha256").update(JSON.stringify(result.parsed)).digest("hex");
       const invocation = core.recordModelInvocation({
         agentId, modelName: assignment.modelName, status: "succeeded", purpose,
+        sourceRuntime, sourceTaskId, sourceStepId, providerId, providerKind, executionLocation,
+        promptTemplateId, promptHash, inputContractId, outputContractId,
+        durationMs: performance.now() - startedAt, safetyDisposition,
         usage: result.usage, outputHash,
       });
       return {
         runId: invocation.runId, agentId, modelName: assignment.modelName, content: result.content,
         output: result.parsed, usage: result.usage, outputHash, provider: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
-        cloudFallbackUsed: false, toolsProvidedToModel: false,
+        invocation, cloudFallbackUsed: false, toolsProvidedToModel: false,
       };
     });
   }

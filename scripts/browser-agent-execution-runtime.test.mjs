@@ -53,6 +53,15 @@ test("Commander previews a draft and cannot bypass an open critical veto", async
   assert.ok(!commander.includes("/tasks"), "Commander may preview but cannot queue specialist tasks automatically.");
 });
 
+test("Commander records every explicit planning inference as a distinct invocation attempt", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /planAttemptId = globalThis\.crypto\?\.randomUUID\?\(\)/);
+  assert.match(runtime, /planIdempotencyKey = "commander-plan:" \+ missionId \+ ":" \+ planAttemptId/);
+  assert.match(runtime, /idempotencyKey: planIdempotencyKey/);
+  assert.match(runtime, /\/runtime\/model-invocations/);
+  assert.match(runtime, /outputHash: await sha256Text\(response\.content\)/);
+});
+
 test("Specialist execution is one-task-per-click; no background worker is started", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const core = await read("src/browser-agent-os/core.ts");

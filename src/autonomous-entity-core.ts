@@ -324,6 +324,26 @@ export interface EntityModelUsage {
   lastCallAt: string | null;
   lastModelName: string | null;
 }
+export interface EntityModelInvocationRecord {
+  invocationId: string;
+  agentId: EntityCoreAgentId;
+  providerId: string;
+  providerKind: "browser_webllm";
+  modelId: string;
+  executionLocation: "browser";
+  taskId?: string | null;
+  stepId?: string | null;
+  promptTemplateId: string;
+  promptHash: string;
+  inputContractId: string;
+  outputContractId?: string | null;
+  status: "succeeded" | "failed";
+  outputHash?: string | null;
+  durationMs: number;
+  usage: { promptTokens?: number; generatedTokens?: number };
+  safetyDisposition: "permitted" | "blocked" | "requires_review" | "not_evaluated";
+  recordedAt: string;
+}
 export function createInitialEntityModelUsage(): EntityModelUsage {
   return {
     goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,

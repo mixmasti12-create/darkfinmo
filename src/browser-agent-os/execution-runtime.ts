@@ -16,7 +16,7 @@ export interface RuntimeModelKernel {
   generate(
     messages: Array<{ role: "system" | "user"; content: string }>,
     options: { temperature: number; maxTokens: number; system: "agent-os" },
-  ): Promise<{ content: string; inferenceTimeMs?: number | null }>;
+  ): Promise<{ content: string; promptTokens?: number | null; generatedTokens?: number | null; inferenceTimeMs?: number | null }>;
 }
 
 export interface AgentExecutionResult {
@@ -101,6 +101,11 @@ function requireUtc(value: unknown, field: string): string {
     throw new Error(field + " must be an explicit UTC timestamp ending in Z. Do not invent the retrieval time.");
   }
   return new Date(value).toISOString();
+}
+async function sha256Text(value: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) throw new Error("Web Crypto is unavailable for model invocation hashes.");
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 function getToolId(agentId: RuntimeAgentId, taskType: string): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
@@ -589,8 +594,46 @@ export async function runBrowserAgentTask(
     });
 
     onStage?.("Running the shared local model");
-    const modelResult = await modelKernel.generate(buildMessages(activeContext, tool), {
-      temperature: 0.15, maxTokens: 260, system: "agent-os",
+    const modelMessages = buildMessages(activeContext, tool);
+    const promptHash = await sha256Text(JSON.stringify(modelMessages));
+    const modelStatus = modelKernel.getStatus();
+    if (!modelStatus.loaded || !modelStatus.modelId) {
+      throw new Error("The assigned browser model became unavailable before inference; no model invocation was recorded.");
+    }
+    const modelStartedAt = performance.now();
+    let modelResult: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
+    try {
+      modelResult = await modelKernel.generate(modelMessages, {
+        temperature: 0.15, maxTokens: 260, system: "agent-os",
+      });
+    } catch (error) {
+      await api("/runtime/model-invocations", "POST", {
+        agentId, taskId: task.taskId, taskRunId: runId, missionId: task.missionId,
+        stepId: "agent-model-action",
+        idempotencyKey: "task:" + task.taskId + ":" + runId + ":agent-model-action:v1",
+        providerId: "browser-webgpu", providerKind: "browser_webllm",
+        modelId: modelStatus.modelId, executionLocation: "browser",
+        promptTemplateId: "browser-agent-os.specialist-action.v1",
+        inputContractId: "browser-agent-os.specialist-action.input.v1",
+        outputContractId: "browser-agent-os.specialist-action.output.v1",
+        promptHash, durationMs: performance.now() - modelStartedAt,
+        status: "failed", safetyDisposition: "not_evaluated",
+      }).catch(() => undefined);
+      throw error;
+    }
+    const outputHash = await sha256Text(modelResult.content);
+    await api("/runtime/model-invocations", "POST", {
+      agentId, taskId: task.taskId, taskRunId: runId, missionId: task.missionId,
+      stepId: "agent-model-action",
+      idempotencyKey: "task:" + task.taskId + ":" + runId + ":agent-model-action:v1",
+      providerId: "browser-webgpu", providerKind: "browser_webllm",
+      modelId: modelStatus.modelId, executionLocation: "browser",
+      promptTemplateId: "browser-agent-os.specialist-action.v1",
+      inputContractId: "browser-agent-os.specialist-action.input.v1",
+      outputContractId: "browser-agent-os.specialist-action.output.v1",
+      promptHash, outputHash, durationMs: performance.now() - modelStartedAt,
+      usage: { promptTokens: modelResult.promptTokens, generatedTokens: modelResult.generatedTokens },
+      status: "succeeded", safetyDisposition: "not_evaluated",
     });
     const normalized = normalizeAgentResponse(parseAgentJson(modelResult.content));
     const availableEvidence = listStrings([
@@ -756,13 +799,13 @@ export async function planMissionWithCommander(
   if (vetoes.vetoes.some((item) => item.critical && item.status === "open")) {
     throw new Error("Commander cannot plan or accept further mission work while an open critical Risk Auditor veto exists.");
   }
-  const response = await modelKernel.generate([
+  const planMessages = [
     {
-      role: "system",
+      role: "system" as const,
       content: "You are Commander, the finance-only mission coordinator. Produce a bounded work breakdown for specialist agents. Use only these lanes: data-scout with finance_research, quant-strategist with finance_calculation, ux-intelligence with ux_audit. Risk Auditor verification is assigned separately after specialist tasks complete. Do not invent source text, prices, dates, numeric inputs, evidence IDs or calculations. Return JSON only with tasks array of 1 to 4 items, each with agentId, taskType, objective and requiredInput. Do not propose trading, shell access, credentials or production changes.",
     },
     {
-      role: "user",
+      role: "user" as const,
       content: JSON.stringify({
         mission: { missionId: mission.missionId, objective: mission.objective },
         existingTaskCount: mission.tasks.length,
@@ -770,7 +813,39 @@ export async function planMissionWithCommander(
         returnSchema: { tasks: [{ agentId: "data-scout | quant-strategist | ux-intelligence", taskType: "finance_research | finance_calculation | ux_audit", objective: "string", requiredInput: "Describe the exact user-supplied JSON fields needed. Do not fabricate their values." }] },
       }),
     },
-  ], { temperature: 0.1, maxTokens: 320, system: "agent-os" });
+  ];
+  const promptHash = await sha256Text(JSON.stringify(planMessages));
+  const planAttemptId = globalThis.crypto?.randomUUID?.();
+  if (!planAttemptId) throw new Error("Secure invocation identity is unavailable; Commander did not start inference.");
+  const planIdempotencyKey = "commander-plan:" + missionId + ":" + planAttemptId;
+  const planStartedAt = performance.now();
+  let response: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
+  try {
+    response = await modelKernel.generate(planMessages, { temperature: 0.1, maxTokens: 320, system: "agent-os" });
+  } catch (error) {
+    await api("/runtime/model-invocations", "POST", {
+      agentId: "commander", missionId, idempotencyKey: planIdempotencyKey,
+      providerId: "browser-webgpu", providerKind: "browser_webllm",
+      modelId: status.modelId, executionLocation: "browser",
+      promptTemplateId: "browser-agent-os.commander-plan.v1",
+      inputContractId: "browser-agent-os.commander-plan.input.v1",
+      outputContractId: "browser-agent-os.commander-plan.output.v1",
+      promptHash, durationMs: performance.now() - planStartedAt,
+      status: "failed", safetyDisposition: "not_evaluated",
+    }).catch(() => undefined);
+    throw error;
+  }
+  await api("/runtime/model-invocations", "POST", {
+    agentId: "commander", missionId, idempotencyKey: planIdempotencyKey,
+    providerId: "browser-webgpu", providerKind: "browser_webllm",
+    modelId: status.modelId, executionLocation: "browser",
+    promptTemplateId: "browser-agent-os.commander-plan.v1",
+    inputContractId: "browser-agent-os.commander-plan.input.v1",
+    outputContractId: "browser-agent-os.commander-plan.output.v1",
+    promptHash, outputHash: await sha256Text(response.content),
+    durationMs: performance.now() - planStartedAt,
+    status: "succeeded", safetyDisposition: "not_evaluated",
+  });
   const raw = parseAgentJson(response.content);
   if (!Array.isArray(raw.tasks) || raw.tasks.length < 1 || raw.tasks.length > 4) throw new Error("Commander returned an invalid specialist task plan.");
   const allowed = new Map<string, string>([

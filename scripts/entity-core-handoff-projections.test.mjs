@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createEntityCoreHandoffProjection } from "../src/entity-core-handoff-projections.mjs";
+import { validateModelInvocationEnvelope } from "../shared/agent-handoff-contract.mjs";
 
 const at = "2026-12-06T13:00:00.000Z";
 const hash = (value) => "sha256:" + createHash("sha256").update(value).digest("hex");
@@ -257,6 +258,93 @@ test("Entity Core skips a deduplicated memory linked to multiple tasks rather th
   assert.equal(result.skipped.evidence[0].reasonCode, "ambiguous_task_linkage");
 });
 
+function modelInvocation(overrides = {}) {
+  return {
+    invocationId: "entity-infer-01",
+    agentId: "commander",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "qwen3.5-0.5b",
+    executionLocation: "browser",
+    taskId: "entity-task-01",
+    stepId: "model-synthesis",
+    promptTemplateId: "entity-core.chat-response.v1",
+    promptHash: hash("PRIVATE MODEL PROMPT MUST NOT LEAK"),
+    inputContractId: "entity-core.chat-response.input.v1",
+    outputContractId: "entity-core.chat-response.output.v1",
+    status: "succeeded",
+    outputHash: hash("PRIVATE MODEL RESPONSE MUST NOT LEAK"),
+    durationMs: 123,
+    usage: { promptTokens: 42, generatedTokens: 18 },
+    safetyDisposition: "not_evaluated",
+    recordedAt: at,
+    privatePrompt: "PRIVATE MODEL PROMPT MUST NOT LEAK",
+    privateResponse: "PRIVATE MODEL RESPONSE MUST NOT LEAK",
+    ...overrides,
+  };
+}
+
+test("Entity Core projects durable browser-local model invocation metadata without prompt or response content", async () => {
+  const invocation = modelInvocation();
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state(),
+    listModelInvocations: async ({ limit }) => {
+      assert.equal(limit, 200);
+      return [invocation];
+    },
+    now: () => at,
+  }).project();
+  assert.equal(result.modelInvocations.length, 1);
+  const projected = result.modelInvocations[0];
+  assert.equal(validateModelInvocationEnvelope(projected), true);
+  assert.equal(projected.sourceRuntime, "entity-core");
+  assert.equal(projected.providerRuntime, "entity-core");
+  assert.deepEqual(projected.invocationRef, {
+    runtime: "entity-core", kind: "model-invocation", id: "entity-infer-01",
+  });
+  assert.deepEqual(projected.taskRef, {
+    runtime: "entity-core", kind: "task", id: "entity-task-01",
+  });
+  assert.deepEqual(projected.stepRef, {
+    runtime: "entity-core", kind: "step", id: "model-synthesis",
+  });
+  assert.equal(projected.agentId, "commander");
+  assert.equal(projected.providerId, "browser-webgpu");
+  assert.equal(projected.providerKind, "browser_webllm");
+  assert.equal(projected.modelId, "qwen3.5-0.5b");
+  assert.equal(projected.promptHash, invocation.promptHash);
+  assert.equal(projected.outputHash, invocation.outputHash);
+  assert.equal(projected.inputContractId, "entity-core.chat-response.input.v1");
+  assert.equal(projected.outputContractId, "entity-core.chat-response.output.v1");
+  assert.equal(projected.durationMs, 123);
+  assert.deepEqual(projected.usage, { promptTokens: 42, generatedTokens: 18 });
+  assert.equal(projected.safetyDisposition, "not_evaluated");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("PRIVATE MODEL PROMPT MUST NOT LEAK"), false);
+  assert.equal(serialized.includes("PRIVATE MODEL RESPONSE MUST NOT LEAK"), false);
+  assert.equal(serialized.includes("privatePrompt"), false);
+  assert.equal(serialized.includes("privateResponse"), false);
+  assert.equal(result.summary.modelInvocations.projected, 1);
+  assert.equal(result.skipped.modelInvocations.length, 0);
+});
+
+test("Entity Core skips model invocation records with unsupported providers or unresolved task references", async () => {
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state(),
+    listModelInvocations: async () => [
+      modelInvocation({ providerId: "local-agent-os-companion", providerKind: "local_agent_os" }),
+      modelInvocation({ taskId: "missing-task" }),
+      modelInvocation({ modelId: "browser-model-not-reported" }),
+      modelInvocation({ status: "unknown" }),
+    ],
+    now: () => at,
+  }).project();
+  assert.equal(result.modelInvocations.length, 0);
+  assert.equal(result.skipped.modelInvocations.length, 4);
+  assert.ok(result.skipped.modelInvocations.every((row) => row.reasonCode));
+  assert.equal(JSON.stringify(result.skipped).includes("PRIVATE MODEL"), false);
+});
+
 test("Entity Core does not fabricate model invocation records from aggregate usage", async () => {
   const result = await createEntityCoreHandoffProjection({
     loadState: async () => state({
@@ -266,7 +354,7 @@ test("Entity Core does not fabricate model invocation records from aggregate usa
   }).project();
   assert.deepEqual(result.modelInvocations, []);
   assert.equal(result.summary.modelInvocations.sourceRows, 0);
-  assert.match(result.metadataCoverage.modelInvocations, /no_entity_core_per_invocation_persistence_writer/);
+  assert.match(result.metadataCoverage.modelInvocations, /browser_local_webllm_metadata_and_hashes_only/);
 });
 
 test("Entity Core projection is read-only, bounded and safe when browser state is unavailable", async () => {

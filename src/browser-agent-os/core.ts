@@ -1247,6 +1247,165 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 100);
   }
 
+  async listModelInvocations(input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("invocations");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
+    const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 100;
+    return sortedNewest(all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId) &&
+      (!input.taskId || item.taskId === input.taskId) &&
+      (!agentId || item.agentId === agentId)
+    ), limit);
+  }
+
+  async recordModelInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = normalizeAgentId(input.agentId);
+    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "evolution-agent") {
+      throw new Error("Browser Agent OS model invocation must belong to an executable registered agent.");
+    }
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const stepId = input.stepId === undefined || input.stepId === null
+      ? null : cleanText(input.stepId, "model stepId", 120);
+    const taskId = input.taskId === undefined || input.taskId === null
+      ? null : cleanText(input.taskId, "model taskId", 120);
+    const taskRunId = input.taskRunId === undefined || input.taskRunId === null
+      ? null : cleanText(input.taskRunId, "taskRunId", 120);
+    if (Boolean(taskId) !== Boolean(taskRunId)) {
+      throw new Error("A task-correlated model invocation requires both taskId and active taskRunId.");
+    }
+    if (stepId && !taskId) throw new Error("A model step reference requires its source task reference.");
+    const status = input.status;
+    if (status !== "succeeded" && status !== "failed") throw new Error("Model invocation status must be succeeded or failed.");
+    const hash = (value: unknown, field: string, required = false): string | null => {
+      if (value === undefined || value === null || value === "") {
+        if (required) throw new Error(field + " must be a SHA-256 hash.");
+        return null;
+      }
+      if (typeof value !== "string" || !/^(?:sha256:)?[a-f0-9]{64}$/i.test(value)) throw new Error(field + " must be a SHA-256 hash.");
+      return "sha256:" + value.replace(/^sha256:/i, "").toLowerCase();
+    };
+    const promptHash = hash(input.promptHash, "promptHash", true)!;
+    const outputHash = hash(input.outputHash, "outputHash");
+    if (status === "succeeded" && !outputHash) throw new Error("A successful model invocation requires an output SHA-256 hash.");
+    const modelId = cleanText(input.modelId, "modelId", 180);
+    if (modelId === "unknown-local-model" || modelId === "browser-model-not-reported") {
+      throw new Error("A model invocation requires the observed browser model identity.");
+    }
+    const providerId = cleanText(input.providerId, "providerId", 100);
+    const providerKind = input.providerKind;
+    if (providerId !== "browser-webgpu" || providerKind !== "browser_webllm" || input.executionLocation !== "browser") {
+      throw new Error("Browser Agent OS invocations must identify the browser-local WebLLM provider and execution location.");
+    }
+    const promptTemplateId = cleanText(input.promptTemplateId, "promptTemplateId", 180);
+    const inputContractId = cleanText(input.inputContractId, "inputContractId", 180);
+    const outputContractId = input.outputContractId === undefined || input.outputContractId === null
+      ? null : cleanText(input.outputContractId, "outputContractId", 180);
+    const durationMs = Number.isFinite(Number(input.durationMs))
+      ? Math.max(0, Math.min(3_600_000, Math.round(Number(input.durationMs))))
+      : null;
+    const usageInput = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage as Record<string, unknown> : {};
+    const usage = {
+      ...(Number.isSafeInteger(usageInput.promptTokens) && Number(usageInput.promptTokens) >= 0 ? { promptTokens: Number(usageInput.promptTokens) } : {}),
+      ...(Number.isSafeInteger(usageInput.generatedTokens) && Number(usageInput.generatedTokens) >= 0 ? { generatedTokens: Number(usageInput.generatedTokens) } : {}),
+    };
+    const errorCode = status === "failed" ? "inference_failed" : null;
+    const safetyDisposition = input.safetyDisposition === "permitted" || input.safetyDisposition === "blocked" || input.safetyDisposition === "requires_review"
+      ? input.safetyDisposition : "not_evaluated";
+    const executionLocation = "browser" as const;
+    const idempotencyKey = cleanText(input.idempotencyKey, "idempotencyKey", 220);
+    const timestamp = nowIso();
+    const assignment = (await this.listAssignments()).find((item) => item.agentId === agentId);
+    if (!assignment?.modelName || assignment.modelName !== modelId) {
+      throw new Error("Model invocation does not match the model assigned to this agent.");
+    }
+    const invocation = {
+      runId: makeId("infer"),
+      taskRunId,
+      taskId,
+      missionId,
+      agentId,
+      providerId,
+      providerKind,
+      modelId,
+      executionLocation,
+      promptTemplateId,
+      promptHash,
+      inputContractId,
+      outputContractId,
+      status,
+      outputHash,
+      durationMs,
+      usage,
+      errorCode,
+      safetyDisposition,
+      idempotencyKey,
+      createdAt: timestamp,
+    };
+    let result = invocation as Record<string, unknown>;
+    const persist = (tx: IDBTransaction, task: Record<string, unknown> | null = null) => {
+      const store = tx.objectStore("invocations");
+      const existingRequest = store.getAll();
+      existingRequest.onsuccess = () => {
+        const existing = (existingRequest.result as Array<Record<string, unknown>>)
+          .find((row) => row.idempotencyKey === idempotencyKey && row.agentId === agentId);
+        if (existing) {
+          const sameContent = existing.missionId === missionId
+            && existing.taskId === taskId
+            && existing.taskRunId === taskRunId
+            && existing.agentId === agentId
+            && existing.providerId === providerId
+            && existing.modelId === modelId
+            && existing.providerKind === providerKind
+            && existing.executionLocation === executionLocation
+            && existing.promptTemplateId === promptTemplateId
+            && existing.promptHash === promptHash
+            && existing.inputContractId === inputContractId
+            && existing.outputContractId === outputContractId
+            && existing.status === status
+            && existing.outputHash === outputHash
+            && existing.errorCode === errorCode
+            && existing.safetyDisposition === safetyDisposition
+            && existing.durationMs === durationMs
+            && JSON.stringify(existing.usage ?? {}) === JSON.stringify(usage);
+          if (!sameContent) {
+            try { tx.abort(); } catch { /* transaction already completed */ }
+            return;
+          }
+          result = existing;
+          return;
+        }
+        if (task && task.missionId !== missionId) {
+          try { tx.abort(); } catch { /* transaction already completed */ }
+          return;
+        }
+        store.add(invocation);
+        tx.objectStore("trace").add(makeTrace(
+          "model_invocation_" + status,
+          "Recorded a metadata-only browser-local model invocation.",
+          agentId,
+          missionId,
+          { invocationId: invocation.runId, taskId, stepId, taskRunId, promptHash, outputHash, modelId, providerId, status },
+        ));
+      };
+      existingRequest.onerror = () => { try { tx.abort(); } catch { /* transaction already completed */ } };
+    };
+    if (taskId && taskRunId) {
+      await this.writeForActiveRun(agentId, taskId, taskRunId, ["invocations", "trace"], (tx, task) => persist(tx, task));
+    } else {
+      const [mission, agent] = await Promise.all([
+        this.getOne<Record<string, unknown>>("missions", missionId),
+        this.getOne<Record<string, unknown>>("agents", agentId),
+      ]);
+      if (!mission || mission.scope !== "finance_only") throw new Error("Model invocation mission must exist in the finance-only ledger.");
+      if (!agent || agent.status === "paused" || !Array.isArray(agent.permissions) || !(agent.permissions as string[]).includes("tasks.execute")) {
+        throw new Error("Agent is not permitted to invoke the browser-local model.");
+      }
+      await this.write(["invocations", "trace"], (tx) => persist(tx));
+    }
+    return result;
+  }
+
+
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
@@ -3001,7 +3160,13 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/models/benchmarks") return this.recordModelBenchmark(body);
     if (method === "POST" && route === "/commissioning/reports") return this.recordCommissioningReport(body);
     if (method === "POST" && route === "/models/assign") return this.assignModel(body);
-    if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
+    if (method === "GET" && route === "/models/invocations") return { invocations: await this.listModelInvocations({
+      missionId: url.searchParams.get("missionId"),
+      taskId: url.searchParams.get("taskId"),
+      agentId: url.searchParams.get("agentId"),
+      limit: limit(100),
+    }) };
+    if (method === "POST" && route === "/runtime/model-invocations") return this.recordModelInvocation(body);
     if (method === "GET" && route === "/worker/status") {
       const history = await this.listStored("workerTicks", { limit: limit(15) });
       const latest = history[0];
