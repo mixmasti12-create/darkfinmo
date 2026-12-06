@@ -164,10 +164,16 @@ test("adapter lists are read-only, bounded, filtered and independently projected
     },
     listModelInvocations(input) {
       calls.push(["models", input]);
-      return [{
-        runId: "infer_01", agentId: "quant-strategist", modelName: "local-finance-model",
-        status: "succeeded", usage: { promptTokens: 2, generatedTokens: 3 }, outputHash: hash("result"), createdAt: at,
-      }];
+      return [
+        {
+          runId: "infer_01", agentId: "quant-strategist", modelName: "local-finance-model",
+          status: "succeeded", usage: { promptTokens: 2, generatedTokens: 3 }, outputHash: hash("result"), createdAt: at,
+        },
+        {
+          runId: "infer_02", agentId: "data-scout", modelName: "local-research-model",
+          status: "succeeded", usage: { promptTokens: 4, generatedTokens: 5 }, outputHash: hash("research"), createdAt: at,
+        },
+      ];
     },
   };
   const adapter = createNodeAgentOSHandoffAdapter(core);
@@ -177,6 +183,7 @@ test("adapter lists are read-only, bounded, filtered and independently projected
   assert.equal(result.evidence.length, 1);
   assert.equal(result.evidence[0].ownerAgentId, "data-scout");
   assert.equal(result.modelInvocations.length, 1);
+  assert.equal(result.modelInvocations[0].agentId, "data-scout");
   assert.deepEqual(calls[0], ["missions", 100]);
   assert.deepEqual(calls[1], ["evidence", null, 200]);
   assert.deepEqual(calls[2], ["models", { agentId: "data-scout", limit: 200 }]);
