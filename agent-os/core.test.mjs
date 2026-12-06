@@ -209,6 +209,11 @@ test("specialist delegation records parent lineage and caps children", (t) => {
   assert.equal(child.requestedByAgentId, "data-scout");
   assert.equal(child.agentId, "quant-strategist");
   assert.equal(child.status, "queued");
+  assert.ok(child.handoffMessageId);
+  const handoff = core.listMessages("quant-strategist").find(message => message.messageId === child.handoffMessageId);
+  assert.equal(handoff.messageType, "task_request");
+  assert.equal(handoff.payload.taskId, child.taskId);
+  assert.equal(handoff.payload.parentTaskId, parentTask.taskId);
 
   assert.throws(() => core.enqueueTask({
     missionId: mission.missionId, parentTaskId: parentTask.taskId,
