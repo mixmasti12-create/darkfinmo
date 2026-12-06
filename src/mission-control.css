@@ -233,3 +233,11 @@
 .mc-review-request>p{margin:0;color:var(--text);font-size:10px;line-height:1.5}
 .mc-review-request>small{color:var(--muted);font-size:9px;overflow-wrap:anywhere}
 .mc-review-request>.btn{justify-self:start}
+
+
+.mc-task-waiting-note{margin:4px 0!important;padding:8px 10px;border-left:2px solid var(--accent);border-radius:0 7px 7px 0;background:var(--panel2);color:var(--muted);font-size:10px;line-height:1.5}
+.mc-task-children{display:grid;gap:6px;margin-top:5px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.mc-task-children>strong{color:var(--text);font-size:10px}
+.mc-task-children>div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 7px;padding-top:5px;border-top:1px solid var(--line)}
+.mc-task-children>div>span:nth-child(2){color:var(--text);font-size:10px}
+.mc-task-children>div>small{grid-column:1/-1;color:var(--muted);font-size:9px}
