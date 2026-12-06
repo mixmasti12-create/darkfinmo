@@ -3110,6 +3110,8 @@ export class BrowserAgentOSCore {
         missionLimit: limit(80),
         taskLimit: Math.max(1, Math.min(1000, Number(url.searchParams.get("taskLimit") ?? 250) || 250)),
         evidenceLimit: limit(100),
+        modelInvocationLimit: limit(200),
+        executionReceiptLimit: limit(200),
       });
     }
     if (method === "POST" && route === "/missions") return this.createMission(body);
