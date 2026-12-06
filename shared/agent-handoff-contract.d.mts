@@ -6,6 +6,7 @@ export type HandoffAgentId =
   | "risk-auditor"
   | "ux-intelligence"
   | "evolution-agent";
+export type TaskHandoffAssigneeId = Exclude<HandoffAgentId, "evolution-agent">;
 
 export type HandoffReferenceKind =
   | "mission"
@@ -43,7 +44,7 @@ export interface TaskHandoffEnvelope {
   readonly checkpointRef?: LocalHandoffReference;
   readonly payloadRef?: LocalHandoffReference;
   readonly requesterAgentId: HandoffAgentId;
-  readonly assignedAgentIds: readonly HandoffAgentId[];
+  readonly assignedAgentIds: readonly TaskHandoffAssigneeId[];
   readonly taskType?: string;
   readonly capabilityId?: string;
   readonly inputContractId: string;
