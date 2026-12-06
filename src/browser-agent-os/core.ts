@@ -648,6 +648,53 @@ export class BrowserAgentOSCore {
     }
   }
 
+  async listChildTasks(parentTaskIdInput: string, viewerAgentIdInput: string): Promise<Array<Record<string, unknown>>> {
+    const parentTaskId = cleanText(parentTaskIdInput, "parentTaskId", 120);
+    const viewerAgentId = normalizeAgentId(viewerAgentIdInput);
+    const [parent, viewer, tasks, artifacts] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", parentTaskId),
+      this.getOne<Record<string, unknown>>("agents", viewerAgentId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+    ]);
+    if (!parent || !viewer || viewer.status === "paused") throw new Error("Parent task or viewer is unavailable.");
+    const permissions = Array.isArray(viewer.permissions) ? viewer.permissions as string[] : [];
+    if (viewerAgentId === "commander") {
+      if (!permissions.includes("tasks.review")) throw new Error("Commander requires tasks.review to inspect delegated task trees.");
+    } else {
+      if (!permissions.includes("tasks.request") || parent.agentId !== viewerAgentId) {
+        throw new Error("Only the parent specialist or Commander can inspect delegated child tasks.");
+      }
+    }
+    return tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === parent.missionId)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((child) => {
+        const artifact = child.verificationStatus === "passed"
+          ? artifacts.find((item) => item.taskId === child.taskId && item.missionId === parent.missionId)
+          : null;
+        const content = artifact && artifact.content && typeof artifact.content === "object"
+          ? artifact.content as Record<string, unknown>
+          : null;
+        return {
+          taskId: child.taskId, parentTaskId: parentTaskId, missionId: child.missionId,
+          agentId: child.agentId, requestedByAgentId: child.requestedByAgentId,
+          taskType: child.taskType, objective: child.objective, status: child.status,
+          verificationStatus: child.verificationStatus ?? "pending",
+          attempts: child.attempts, createdAt: child.createdAt, updatedAt: child.updatedAt,
+          completedAt: child.completedAt,
+          verifiedArtifact: content ? {
+            artifactId: artifact?.artifactId, artifactType: artifact?.artifactType,
+            contentHash: artifact?.contentHash,
+            summary: typeof content.summary === "string" ? content.summary.slice(0, 900) : null,
+            findings: Array.isArray(content.findings) ? content.findings.slice(0, 8) : [],
+            limitations: Array.isArray(content.limitations) ? content.limitations.slice(0, 8) : [],
+            evidenceFactIds: Array.isArray(content.evidenceFactIds) ? content.evidenceFactIds.slice(0, 20) : [],
+            calculationIds: Array.isArray(content.calculationIds) ? content.calculationIds.slice(0, 20) : [],
+          } : null,
+        };
+      });
+  }
+
   async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
     const [missions, tasks] = await Promise.all([
       this.getAll<Record<string, unknown>>("missions"),
@@ -1178,7 +1225,7 @@ export class BrowserAgentOSCore {
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
-    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills] = await Promise.all([
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills, allTasks, allMessages] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
       this.getAll<Record<string, unknown>>("missions"),
@@ -1190,6 +1237,8 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("workspaces"),
       this.getOne<Record<string, unknown>>("assignments", agentId),
       this.listSkills(agentId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("messages"),
     ]);
     if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
     const mission = missions.find((item) => item.missionId === task.missionId);
@@ -1198,6 +1247,38 @@ export class BrowserAgentOSCore {
     const missionEvidence = evidence.filter((item) => item.missionId === task.missionId);
     const missionCalculations = calculations.filter((item) => item.missionId === task.missionId);
     const missionArtifacts = artifacts.filter((item) => item.missionId === task.missionId);
+    const children = allTasks.filter((item) => item.parentTaskId === taskId && item.missionId === task.missionId);
+    const delegatedChildren = children.map((child) => {
+      const artifact = child.verificationStatus === "passed"
+        ? missionArtifacts.find((item) => item.taskId === child.taskId && item.missionId === task.missionId)
+        : null;
+      const content = artifact && artifact.content && typeof artifact.content === "object"
+        ? artifact.content as Record<string, unknown>
+        : null;
+      return {
+        taskId: child.taskId, parentTaskId: taskId, agentId: child.agentId,
+        taskType: child.taskType, objective: child.objective, status: child.status,
+        verificationStatus: child.verificationStatus ?? "pending",
+        verifiedArtifact: content ? {
+          artifactId: artifact?.artifactId,
+          contentHash: artifact?.contentHash,
+          summary: typeof content.summary === "string" ? content.summary.slice(0, 900) : null,
+          findings: Array.isArray(content.findings) ? content.findings.slice(0, 8) : [],
+          limitations: Array.isArray(content.limitations) ? content.limitations.slice(0, 8) : [],
+          evidenceFactIds: Array.isArray(content.evidenceFactIds) ? content.evidenceFactIds.slice(0, 20) : [],
+          calculationIds: Array.isArray(content.calculationIds) ? content.calculationIds.slice(0, 20) : [],
+        } : null,
+      };
+    });
+    const inboxMessages = allMessages
+      .filter((message) => message.recipientAgentId === agentId && message.missionId === task.missionId
+        && message.status === "pending" && message.payload?.taskId === taskId)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .slice(0, 8)
+      .map((message) => ({
+        messageId: message.messageId, senderAgentId: message.senderAgentId,
+        messageType: message.messageType, payload: message.payload, createdAt: message.createdAt,
+      }));
     const visibleTools = tools.filter((tool) => tool.executable === true && tool.status === "enabled");
     if (!assignment?.modelName) throw new Error("Assign the shared browser model to this agent before running tasks.");
     return {
@@ -1208,6 +1289,8 @@ export class BrowserAgentOSCore {
         scope: mission.scope, priority: mission.priority,
       },
       task,
+      delegatedChildren,
+      inboxMessages,
       privateMemories: memories.map((item) => ({
         memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
         content: String(item.content).slice(0, 1400), evidenceIds: item.evidenceIds ?? [],
