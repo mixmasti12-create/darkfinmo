@@ -41,6 +41,7 @@ test("one universal task envelope preserves chat ownership, route and ordered st
   assert.equal(task.status, "planned");
   assert.equal(task.conversationId, "conversation-1");
   assert.equal(task.ownerId, "account-1");
+  assert.equal(task.executionRunId, null, "planned tasks carry an explicit run field before Core binds the active run");
   assert.deepEqual(task.selectedAgentIds, ["commander", "data-scout", "quant-strategist", "risk-auditor"]);
   assert.deepEqual(task.steps.map((step) => step.dependsOn), [[], ["search-public-sources"], ["calculate-scenarios"], ["verify-evidence"]]);
   assert.deepEqual(ENTITY_CORE_AGENT_IDS, [
@@ -91,9 +92,11 @@ test("planner is the one entry point and emits a durable task-planned event", ()
     query: "Analyse the company.",
     conversationId: "chat-22",
     ownerId: "user-7",
+    executionRunId: "entity-run-22",
   });
   assert.equal(planned.task.objective, "Analyse the company.");
   assert.equal(planned.task.conversationId, "chat-22");
+  assert.equal(planned.task.executionRunId, "entity-run-22");
   assert.equal(planned.events[0].type, "task_planned");
   assert.equal(observed.length, 1);
   assert.equal(observed[0].taskId, planned.task.taskId);
