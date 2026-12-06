@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.5 Quant integrity review and strict Entity Core checkpoint run isolation merged (PRs #228 and #230); complete six-role cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f`  
+**Status:** Phase 3A.6 inference-boundary model-assignment guards merged (PR #233), following Phase 3A.5 Quant integrity review and strict Entity Core checkpoint isolation (PRs #228 and #230); complete six-role cross-runtime operational acceptance remains in progress  
+**Baseline main commit:** `a4915bc86f0ebe676660227e9dd1117a47be6f14`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -39,7 +39,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Stable identity | Six stable IDs exist in Node Agent OS, Browser Agent OS and Entity Core. This branch aligns Node's historical `ux-intelligence` display name/role with the canonical UX Intelligence identity while preserving the SQLite key and linked records. | Run the new cross-runtime identity test in CI; verify no legacy record is detached. |
 | Role-specific permissions | Node permissions and tool bindings, Browser profiles/manifest/contracts and Entity Core profile permissions are separate and explicit. Runtime authorizers remain the final gate. | Prove actual allowed and denied tool invocations for every role in a combined acceptance path, including permission revocation during work. |
 | Skill commissioning | Node skills require a trusted contract preflight, live tool bindings and Commander approval. Browser skills are registered against owner-matched tools. | Skill registration or a passing contract preflight is not proof that the skill completed a real task. Test complete execution for each accepted skill. |
-| Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
+| Model Centre | Node Agent OS rechecks the assigned installed model after acquiring the per-model inference lock; a queued call is rejected if the agent's assignment changed. Browser Agent OS refreshes the specialist or Commander assignment immediately before WebLLM inference. Entity Core's explicitly paired local companion routes through the Node Model Gateway and inherits its assignment recheck. Each runtime retains its own invocation ledger. | A unified cross-runtime routing policy for model eligibility, provider selection/fallback, health, capability, cost and reliability is not yet proven end-to-end. Browser-local WebLLM and paired Node-local inference remain distinct execution locations; all role/provider combinations still require acceptance. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
 | Execution receipts | PR #216 added source-owned receipts in all three runtimes; PR #218 added Node tool-call records; PR #223 added Entity Core role-bound tool invocations, run-bound checkpoint IDs and Data Scout provenance reviews; PR #228 adds Quant integrity verification references; PR #230 makes explicit run-ID checkpoint reads strict. | The ledgers remain runtime-local. Node records only trusted Node Agent Runtime calls; Entity Core records plan-bound capability calls through its Universal Agent Runtime. Direct/legacy calls outside those boundaries are not inferred. Explicit Entity Core run IDs now resolve only checkpoints from that exact run; absent/blank matches fail closed. Quant review covers whitelisted response structure and guardrails only, not underlying market or publisher claims. Full six-role acceptance and cross-device durability remain open. |
@@ -85,7 +85,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2–3A.5
+## Acceptance gates for Phase 3A.2–3A.6
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -95,7 +95,10 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 - [ ] Risk Auditor independently reviews another worker's artifact; self-review is rejected; verification records link to the receipt.
 - [ ] UX Intelligence can execute only the UX/news tasks supported by the selected runtime's real tools; no telemetry/DOM access is inferred.
 - [ ] Evolution Agent remains advisory-only and cannot claim normal task execution, acquire tools, change permissions, edit code or deploy.
-- [ ] Model assignment is enforced at invocation time; failed/unavailable models do not silently select an unapproved fallback.
+- [x] Node Agent OS revalidates an agent's installed model assignment after acquiring its per-model inference lock; a queued request whose assignment changed fails before sending inference.
+- [x] Browser Agent OS rechecks the specialist's assignment after local tool/checkpoint work and immediately before model inference; Commander planning also refreshes its assignment and loaded model before planning inference.
+- [x] Entity Core's explicitly paired local companion inherits the Node Model Gateway assignment recheck.
+- [ ] A unified cross-runtime routing policy covers model eligibility, capability, provider selection/fallback, health, cost and reliability across all supported agent/runtime combinations.
 - [ ] Memory/workspace reads and writes remain agent-scoped, permissions are rechecked, and private records do not leak through handoffs.
 - [ ] Every supported tool execution, checkpoint, evidence item and result is linked to the correct task/run/agent; unsupported references remain absent.
 - [ ] A supplied executionRunId never resumes from another run's checkpoint; unknown/blank explicit run IDs fail closed, while legacy no-run-ID callers remain compatible.
@@ -138,5 +141,14 @@ PR #230 was merged as `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f` from exact vali
 - GitHub Actions full CI [47692369715](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369715) passed TypeScript, **1,344/1,344 tests**, production build, built-server/API smoke and full Playwright browser regression.
 - Extended browser/auth [47692369765](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369765) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
+
+
+PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact validated head `dfc6aadd09bfb61aace1bb30150045f75bebc0f9`. It closes a stale model-assignment window at inference start: Node Agent OS rechecks the assignment after acquiring the per-model inference lock; Browser Agent OS refreshes specialist and Commander assignments immediately before inference; the explicitly paired Entity Core local companion inherits the Node gateway guard. Added regressions hold one Node inference while reassigning the queued agent, complete a real user-supplied Browser Data Scout capture before reassigning its model, and change Commander assignment before planning inference. All assert the stale-model generation is not started and no successful model-invocation record is produced. Exact-head push [47693890504](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693890504) passed **1,347/1,347 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression. PR workflow [47693985536](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985536), extended browser/auth [47693985611](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985611), and CircleCI passed. The isolated Agent OS Function bundle/standalone-entry/artifact publication passed on the PR workflow; no Function was deployed or activated. This does not establish a unified cross-runtime routing or fallback policy.
+
+**Post-merge acceptance [PASSED on `a4915bc86f0ebe676660227e9dd1117a47be6f14`]:**
+- GitHub Actions full CI [47694351997](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351997) passed TypeScript, **1,347/1,347 tests**, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.

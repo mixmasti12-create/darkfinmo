@@ -188,7 +188,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW AND STRICT CHECKPOINT ISOLATION MERGED; END-TO-END ACCEPTANCE REMAINS]
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW, STRICT CHECKPOINT ISOLATION AND INFERENCE-BOUNDARY MODEL ASSIGNMENT GUARDS MERGED; END-TO-END ACCEPTANCE REMAINS]
 
 **Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
 
@@ -264,7 +264,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED on `9d6091034ab49d4e66c64a5ccac39b7951630fb4`]:** GitHub Actions full CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396) passed TypeScript, 1,331/1,331 tests, production build, built-server/API smoke and full Playwright browser regression. The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Function artifact was not deployed or activated.
 
-**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 now prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run, while full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model assignment/fallback policy, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
+**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run. PR #233 closes the Node queued-inference and Browser pre-inference stale-assignment windows, but it does not create a unified cross-runtime model-routing, eligibility or fallback policy. Full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model capability/availability and provider fallback, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
 
 **Architecture and release boundary:** These phases add source-owned ledgers and projections, not a shared mutable ledger or common executor. They do not activate a recurring scheduler, worker, autonomous department manager or L3/L4 organization. Human owner approval remains the final authority. Autonomous real-money trading remains prohibited.
 
@@ -314,6 +314,29 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - GitHub Actions full CI [47692369715](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369715) passed TypeScript, **1,344/1,344 tests**, production build, built-server/API smoke and full Playwright browser regression.
 - Extended browser/auth [47692369765](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369765) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
+#### Phase 3A.6 — inference-boundary model-assignment revalidation [MERGED]
+
+**PR #233 [MERGED]:** [Revalidate model assignment at inference boundary](https://github.com/mixmasti12-create/darkfinmo/pull/233)  
+**Merge commit:** `a4915bc86f0ebe676660227e9dd1117a47be6f14`  
+**Exact validated PR head:** `dfc6aadd09bfb61aace1bb30150045f75bebc0f9`
+
+- Closes a time-of-check/time-of-use window in Node Agent OS. The Model Gateway now re-reads the target agent's installed assignment only after acquiring the per-model inference lock. If Commander changed the assignment while the request was queued, the call fails before sending inference to the stale model.
+- Browser Agent OS specialist execution refreshes the assignment after the local tool/checkpoint phase and immediately before browser-model inference. It also refreshes the loaded model and Commander assignment immediately before Commander planning inference.
+- Entity Core's explicitly paired local-companion provider routes through the Node Model Gateway and inherits the Node recheck. Browser-local Entity Core WebLLM remains a separate provider/location and is not conflated with that companion path.
+- Adds an executable Node concurrency regression: hold the first inference, queue a second request, change the assigned model, then prove the queued request is rejected without a second local model request.
+- Adds Browser regressions that complete a user-supplied Data Scout local source-capture tool before changing assignment and prove the model is not invoked, plus a Commander planning regression proving changed assignment blocks generation. Successful model-invocation evidence is not written for these blocked stale-assignment attempts.
+- No model provider, permission, schema, database, tool contract, worker, scheduler or deployment capability was added. The guard closes assignment staleness at invocation start; it does not make all provider/runtime routing policy uniform.
+
+**Exact PR-head validation [PASSED on `dfc6aadd09bfb61aace1bb30150045f75bebc0f9`]:**
+- GitHub push [47693890504](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693890504) and PR [47693985536](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985536) passed **1,347/1,347 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth [47693985611](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985611) and CircleCI `ci/circleci: verify` passed on the exact head.
+- The PR workflow's isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. It did not deploy or activate a Function.
+
+**Post-merge acceptance [PASSED on `a4915bc86f0ebe676660227e9dd1117a47be6f14`]:**
+- GitHub Actions full CI [47694351997](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351997) passed TypeScript, **1,347/1,347 tests**, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged as an artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
 ## Resume and release protocol
 
