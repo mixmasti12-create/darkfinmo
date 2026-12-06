@@ -55,6 +55,116 @@ test("shared Model Centre exposes the browser provider without loading it or con
   assert.equal(calls.generate, 1);
 });
 
+test("browser-local Model Centre persists only invocation hashes and bounded metadata", async () => {
+  const records = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({
+      loaded: true, modelId: "qwen3.5-0.5b", cloudFallbackEnabled: false,
+    }),
+    generate: async () => ({
+      content: JSON.stringify({ summary: "PRIVATE MODEL RESPONSE MUST NOT BE STORED" }),
+      modelId: "qwen3.5-0.5b",
+      promptTokens: 42,
+      generatedTokens: 18,
+      inferenceTimeMs: 123,
+    }),
+    generateStreaming: async (_messages, _options, onPartialText) => {
+      const content = JSON.stringify({ summary: "PRIVATE STREAM RESPONSE MUST NOT BE STORED" });
+      onPartialText(content);
+      return { content, modelId: "qwen3.5-0.5b", promptTokens: 43, generatedTokens: 19, inferenceTimeMs: 124 };
+    },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { records.push(record); return true; },
+  });
+  const privateMessages = [
+    { role: "system", content: "PRIVATE MODEL PROMPT MUST NOT BE STORED" },
+    { role: "user", content: "PRIVATE USER INPUT MUST NOT BE STORED" },
+  ];
+  const result = await centre.generate(privateMessages, {
+    agentId: "commander",
+    sourceTaskId: "entity-task-private",
+    sourceStepId: "chat-response",
+    promptTemplateId: "entity-core.chat-response.v1",
+    inputContractId: "entity-core.chat-response.input.v1",
+    outputContractId: "entity-core.chat-response.output.v1",
+    safetyDisposition: "requires_review",
+  });
+  assert.equal(result.invocationRecorded, true);
+  assert.equal(records.length, 1);
+  const record = records[0];
+  assert.equal(record.agentId, "commander");
+  assert.equal(record.providerId, BROWSER_WEBLLM_PROVIDER_ID);
+  assert.equal(record.providerKind, "browser_webllm");
+  assert.equal(record.modelId, "qwen3.5-0.5b");
+  assert.equal(record.executionLocation, "browser");
+  assert.equal(record.taskId, "entity-task-private");
+  assert.equal(record.stepId, "chat-response");
+  assert.equal(record.status, "succeeded");
+  assert.match(record.promptHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(record.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(record.durationMs, 123);
+  assert.deepEqual(record.usage, { promptTokens: 42, generatedTokens: 18 });
+  assert.equal(record.safetyDisposition, "requires_review");
+  const serialized = JSON.stringify(records);
+  for (const privateValue of [
+    "PRIVATE MODEL PROMPT",
+    "PRIVATE USER INPUT",
+    "PRIVATE MODEL RESPONSE",
+    "content",
+    "messages",
+  ]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+});
+
+test("browser-local Model Centre records failed inference with a safe status and no response hash", async () => {
+  const records = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId: "qwen3.5-0.5b", cloudFallbackEnabled: false }),
+    generate: async () => { throw new Error("Private provider diagnostic must not enter invocation history."); },
+    generateStreaming: async () => { throw new Error("Private provider diagnostic must not enter invocation history."); },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { records.push(record); return true; },
+  });
+  await assert.rejects(
+    () => centre.generate(messages, {
+      agentId: "data-scout",
+      promptTemplateId: "entity-core.source-review.v1",
+      inputContractId: "entity-core.source-review.input.v1",
+    }),
+    /Private provider diagnostic/,
+  );
+  assert.equal(records.length, 1);
+  assert.equal(records[0].status, "failed");
+  assert.equal(records[0].outputHash, undefined);
+  assert.match(records[0].promptHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(Object.hasOwn(records[0], "error"), false);
+  assert.equal(JSON.stringify(records).includes("Private provider diagnostic"), false);
+});
+
+test("Entity Core does not invent a browser model identity when the provider reports none", async () => {
+  const records = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: false, modelId: null, cloudFallbackEnabled: false }),
+    generate: async () => ({ content: JSON.stringify({ summary: "result" }) }),
+    generateStreaming: async () => ({ content: JSON.stringify({ summary: "result" }) }),
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { records.push(record); return true; },
+  });
+  const result = await centre.generate(messages, { agentId: "commander" });
+  assert.equal(result.invocationRecorded, false);
+  assert.deepEqual(records, []);
+});
+
 test("Model Centre requires unique, known providers and never silently reroutes an explicit provider selection", async () => {
   const calls = {};
   assert.throws(() => createEntityCoreModelCentre({
