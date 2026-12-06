@@ -401,11 +401,8 @@ export function createAgentRuntime(options = {}) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
     if (agent.status === "paused") return { status: "blocked", agentId, reasonCode: "agent_paused", reason: "This agent is paused." };
-    if (!core.listTools(agentId).some(tool => tool.enabled && typeof executors.get(tool.toolId) === "function")) {
-      if (typeof core.hasRunnableTask === "function" && !core.hasRunnableTask(agentId)) {
-        return { status: "idle", agentId };
-      }
-      return { status: "blocked", agentId, reasonCode: "no_enabled_trusted_tools", reason: "Queued work exists, but no enabled tool has a registered trusted executor for this agent." };
+    if (!agent.permissions.includes("tasks.execute")) {
+      return { status: "idle", agentId, reasonCode: "task_execution_not_permitted" };
     }
     if (typeof modelCentre.listAssignments === "function") {
       const assignment = modelCentre.listAssignments().find(item => item.agentId === agentId);
