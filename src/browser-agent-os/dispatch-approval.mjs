@@ -55,7 +55,7 @@ export function getEntityCoreMissionDispatchBlockReason(mission, acceptedMessage
   }
   const liveTasks = mission.tasks.filter((task) =>
     task && typeof task === "object" && !Array.isArray(task)
-      && (task.status === "queued" || task.status === "running")
+      && ["queued", "running", "waiting_children"].includes(task.status)
   );
   const uncorrelatedTask = liveTasks.find((task) =>
     textId(task.sourceEntityTaskId) !== sourceEntityTaskId
