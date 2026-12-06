@@ -94,6 +94,54 @@ test("per-agent task-step checkpoints preserve attempts and do not downgrade com
   assert.equal(getEntityAgentCheckpoint(state, "risk-auditor", "task-1", "source-collection"), null);
 });
 
+test("checkpoint lookup never falls back across an explicitly requested execution run", () => {
+  let state = createInitialEntityState();
+  let checkpointIndex = 0;
+  const makeId = (prefix) => prefix + "-test-" + (++checkpointIndex);
+  const base = {
+    agentId: "data-scout",
+    taskId: "task-isolated",
+    traceId: "trace-isolated",
+    stepId: "research",
+    phase: "completed",
+  };
+
+  state = recordEntityAgentCheckpoint(state, {
+    ...base,
+    executionRunId: "run-one",
+    state: { cursor: "run-one" },
+  }, now, makeId);
+  state = recordEntityAgentCheckpoint(state, {
+    ...base,
+    executionRunId: "run-two",
+    state: { cursor: "run-two" },
+  }, now, makeId);
+
+  assert.equal(
+    getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", "run-one").state.cursor,
+    "run-one",
+  );
+  assert.equal(
+    getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", "run-two").state.cursor,
+    "run-two",
+  );
+  assert.equal(
+    getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", "run-three"),
+    null,
+    "an unknown explicit run ID must not return the latest checkpoint from another run",
+  );
+  assert.equal(
+    getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", ""),
+    null,
+    "an explicitly empty run ID must fail closed",
+  );
+  assert.equal(
+    getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", null).state.cursor,
+    "run-two",
+    "legacy callers without a run ID retain latest-checkpoint compatibility",
+  );
+});
+
 test("agent checkpoint records reject invalid phases and oversized or non-object state", () => {
   const state = createInitialEntityState();
   const base = {
