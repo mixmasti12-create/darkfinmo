@@ -1238,46 +1238,41 @@ export class BrowserAgentOSCore {
       failed: "failed",
       cancelled: "cancelled",
     };
-    const records = tasks
+    const selected = tasks
       .filter((task) => (!input.missionId || task.missionId === input.missionId)
         && (!agentId || task.agentId === agentId || task.requestedByAgentId === agentId))
-      .slice(0, Math.max(1, Math.min(200, input.limit ?? 100)))
-      .map((task) => {
-        const latestRun = runs.filter((run) => run.taskId === task.taskId)
-          .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")))[0];
-        const latestCheckpoint = checkpoints.filter((item) => item.taskId === task.taskId)
-          .sort((a, b) => Number(b.sequence ?? 0) - Number(a.sequence ?? 0))[0];
-        return {
-          handoffId: "browser-agent-os:" + String(task.taskId),
-          sourceRuntime: "browser-agent-os",
-          targetRuntime: "browser-agent-os",
-          missionId: task.missionId ?? null,
-          taskId: task.taskId,
-          parentTaskId: task.parentTaskId ?? null,
-          requestingAgentId: task.requestedByAgentId ?? null,
-          assignedAgentId: task.agentId ?? null,
-          taskType: task.taskType,
-          status: statusMap[String(task.status)] ?? "blocked",
-          inputContractId: "browser-agent-os.task." + String(task.taskType) + ".input.v1",
-          inputHash: task.input && typeof task.input === "object" ? undefined : undefined,
-          outputContractId: "browser-agent-os.task-result.v1",
-          outputHash: typeof task.outputHash === "string" ? task.outputHash : null,
-          executionPolicy: "foreground_user_initiated",
-          approvalGate: "user-action",
-          idempotencyKey: typeof task.idempotencyKey === "string" ? task.idempotencyKey : null,
-          correlationId: typeof latestRun?.runId === "string" ? latestRun.runId : null,
-          checkpointRef: typeof latestCheckpoint?.checkpointId === "string" ? latestCheckpoint.checkpointId : null,
-          leaseExpiresAt: typeof task.leaseUntil === "string" ? task.leaseUntil : null,
-          createdAt: task.createdAt,
-          updatedAt: task.updatedAt,
-        };
-      });
-    const completed = await Promise.all(records.map(async (record, index) => ({
-      ...record,
-      inputHash: tasks[index]?.input && typeof tasks[index].input === "object"
-        ? await sha256Json(tasks[index].input) : null,
-    })));
-    return createTaskHandoffRegistry(completed);
+      .slice(0, Math.max(1, Math.min(200, input.limit ?? 100)));
+    const records = await Promise.all(selected.map(async (task) => {
+      const latestRun = runs.filter((run) => run.taskId === task.taskId)
+        .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")))[0];
+      const latestCheckpoint = checkpoints.filter((item) => item.taskId === task.taskId)
+        .sort((a, b) => Number(b.sequence ?? 0) - Number(a.sequence ?? 0))[0];
+      return {
+        handoffId: "browser-agent-os:" + String(task.taskId),
+        sourceRuntime: "browser-agent-os",
+        targetRuntime: "browser-agent-os",
+        missionId: task.missionId ?? null,
+        taskId: task.taskId,
+        parentTaskId: task.parentTaskId ?? null,
+        requestingAgentId: task.requestedByAgentId ?? null,
+        assignedAgentId: task.agentId ?? null,
+        taskType: task.taskType,
+        status: statusMap[String(task.status)] ?? "blocked",
+        inputContractId: "browser-agent-os.task." + String(task.taskType) + ".input.v1",
+        inputHash: task.input && typeof task.input === "object" ? await sha256Json(task.input) : null,
+        outputContractId: "browser-agent-os.task-result.v1",
+        outputHash: typeof task.outputHash === "string" ? task.outputHash : null,
+        executionPolicy: "foreground_user_initiated",
+        approvalGate: "user-action",
+        idempotencyKey: typeof task.idempotencyKey === "string" ? task.idempotencyKey : null,
+        correlationId: typeof latestRun?.runId === "string" ? latestRun.runId : null,
+        checkpointRef: typeof latestCheckpoint?.checkpointId === "string" ? latestCheckpoint.checkpointId : null,
+        leaseExpiresAt: typeof task.leaseUntil === "string" ? task.leaseUntil : null,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+      };
+    }));
+    return createTaskHandoffRegistry(records);
   }
 
   async listEvidenceArtifactHandoffs(input: { missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
