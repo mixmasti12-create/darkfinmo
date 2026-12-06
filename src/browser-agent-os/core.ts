@@ -163,6 +163,21 @@ function cleanText(value: unknown, field: string, max = 1000): string {
   if (!text || text.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
   return text;
 }
+
+function getEntityCoreMissionOrigin(mission: Record<string, unknown>): Record<string, string> {
+  const sourceEntityTaskId = typeof mission.sourceEntityTaskId === "string" ? mission.sourceEntityTaskId.trim() : "";
+  const sourceCoordinationMessageId = typeof mission.sourceCoordinationMessageId === "string"
+    ? mission.sourceCoordinationMessageId.trim() : "";
+  const entityCoreHandoff = mission.intakeSource === "entity-core-handoff";
+  if (Boolean(sourceEntityTaskId) !== Boolean(sourceCoordinationMessageId) || (entityCoreHandoff && !sourceEntityTaskId)) {
+    throw new Error("An Entity Core-origin mission must retain both its exact source task and accepted coordination message IDs.");
+  }
+  if (!sourceEntityTaskId) return {};
+  return {
+    sourceEntityTaskId: cleanText(sourceEntityTaskId, "Entity Core source task ID", 180),
+    sourceCoordinationMessageId: cleanText(sourceCoordinationMessageId, "Entity Core coordination message ID", 180),
+  };
+}
 const CANONICAL_AGENT_ID_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   "news-intelligence": "ux-intelligence",
 });
@@ -782,6 +797,7 @@ export class BrowserAgentOSCore {
         if (remaining !== 0 || settled) return;
         try {
           if (!requester || !target || !mission) throw new Error("The requesting agent, target specialist or mission was not found.");
+          const entityCoreOrigin = getEntityCoreMissionOrigin(mission);
           if (requester.status === "paused" || target.status === "paused") throw new Error("Paused agents cannot create or receive tasks.");
           const permissions = Array.isArray(requester.permissions) ? requester.permissions as string[] : [];
           if (requestedByAgentId === "commander") {
@@ -829,6 +845,7 @@ export class BrowserAgentOSCore {
           const handoffMessageId = parent ? makeId("msg") : null;
           const task = {
             taskId, missionId, parentTaskId: parent?.taskId ?? null, handoffMessageId,
+            ...entityCoreOrigin,
             agentId, requestedByAgentId, taskType, objective,
             status: "queued", priority: Math.min(5, Math.max(1, priority)),
             input: taskInput, output: null, outputHash: null,
@@ -925,6 +942,7 @@ export class BrowserAgentOSCore {
         if (remaining !== 0 || settled) return;
         try {
           if (!requester || !mission || !parent) throw new Error("The requesting agent, mission or parent task was not found.");
+          const entityCoreOrigin = getEntityCoreMissionOrigin(mission);
           if (requester.status === "paused" || !Array.isArray(requester.permissions) || !(requester.permissions as string[]).includes("tasks.request")) {
             throw new Error("The requesting specialist does not have active tasks.request permission.");
           }
@@ -968,6 +986,7 @@ export class BrowserAgentOSCore {
             const handoffMessageId = makeId("msg");
             const task = {
               taskId, missionId, parentTaskId, handoffMessageId,
+              ...entityCoreOrigin,
               agentId: request.agentId, requestedByAgentId: requesterAgentId,
               taskType: request.taskType, objective: request.objective,
               status: "queued", priority: request.priority,
