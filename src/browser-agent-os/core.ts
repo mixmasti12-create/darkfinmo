@@ -1432,9 +1432,32 @@ export class BrowserAgentOSCore {
     const mission = missions.find((item) => item.missionId === task.missionId);
     if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
     const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
-    const missionEvidence = evidence.filter((item) => item.missionId === task.missionId);
-    const missionCalculations = calculations.filter((item) => item.missionId === task.missionId);
+    const missionTasks = allTasks.filter((item) => item.missionId === task.missionId);
+    const tasksById = new Map(missionTasks.map((item) => [String(item.taskId), item]));
+    const riskTargetTaskId = agentId === "risk-auditor" && task.taskType === "risk_review"
+      && task.input && typeof task.input === "object"
+      && typeof (task.input as Record<string, unknown>).targetTaskId === "string"
+      ? String((task.input as Record<string, unknown>).targetTaskId)
+      : null;
+    // Delegated records stay private to their specialist until Risk Auditor
+    // verifies them. Risk Auditor gets one narrowly scoped exception: the
+    // exact child task it has been assigned to review.
+    const isRecordVisible = (recordTaskId: unknown): boolean => {
+      if (typeof recordTaskId !== "string" || !recordTaskId) return true;
+      if (recordTaskId === taskId || recordTaskId === riskTargetTaskId) return true;
+      const sourceTask = tasksById.get(recordTaskId);
+      if (!sourceTask) return false;
+      if (sourceTask.parentTaskId) return sourceTask.verificationStatus === "passed";
+      return true;
+    };
+    const missionEvidence = evidence.filter((item) =>
+      item.missionId === task.missionId && isRecordVisible(item.taskId)
+    );
+    const missionCalculations = calculations.filter((item) =>
+      item.missionId === task.missionId && isRecordVisible(item.taskId)
+    );
     const missionArtifacts = artifacts.filter((item) => item.missionId === task.missionId);
+    const visibleArtifacts = missionArtifacts.filter((item) => isRecordVisible(item.taskId));
     const children = allTasks.filter((item) => item.parentTaskId === taskId && item.missionId === task.missionId);
     const delegatedChildren = children.map((child) => {
       const artifact = child.verificationStatus === "passed"
@@ -1486,7 +1509,7 @@ export class BrowserAgentOSCore {
       })),
       evidence: missionEvidence.slice(-20),
       calculations: missionCalculations.slice(-20),
-      priorArtifacts: missionArtifacts.slice(-10).map((item) => ({
+      priorArtifacts: visibleArtifacts.slice(-10).map((item) => ({
         artifactId: item.artifactId, taskId: item.taskId, artifactType: item.artifactType,
         contentHash: item.contentHash, content: item.content,
       })),
