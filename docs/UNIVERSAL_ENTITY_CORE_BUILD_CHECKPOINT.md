@@ -59,10 +59,11 @@ The workforce must tolerate service restarts and intermittent execution. Use dur
    - Evolution Agent / Meta-Improver — studies failures and proposes evaluated improvements.
 5. **Shared Core / Event Bus:** routes tasks and approved evidence between agents without merging their identities or private memories.
 6. **Model Centre:** one provider-neutral registry and gateway for browser-local WebLLM, compatible Android-local runtimes where supported, Ollama, llama.cpp and optional compatible remote providers. Every model has capabilities, hardware requirements, cost/privacy classification, permissions, availability, assignment, usage and fallback. No frontend API-key exposure. Free-first default; no paid dependency without explicit approval.
-7. **Tool and Skill Registry:** all current and future adapters registered with schema, executor, permissions, data boundary, execution location, health, rate/cost limits and evidence requirements. A capability is not marked available merely because it appears in a registry.
-8. **Shared persistence:** one canonical account-owned task/evidence/event record. IndexedDB is a browser cache/offline workspace, not a competing master ledger. Neon/Postgres may be the shared persistence layer after exact candidate-branch binding and migration validation.
-9. **Website + Android:** same Core APIs, task lifecycle, permissions, task IDs, event stream, evidence and conversation linkage. Android becomes an execution companion after secure pairing, session-renewal design, approved task executor and real-device testing.
-10. **Safety boundary:** no autonomous real-money trading or paper trading. No arbitrary shell, unrestricted device access, credential disclosure, unapproved repository writes, merges, deployments, service changes or production database mutation. External write actions require least-privilege permissions and per-action approval. Evolution cannot change its own permissions or silently deploy changes.
+7. **Business Capability Layer:** the governed catalogue of business outcomes and executable workflows across finance, research, software engineering, data management, operations, compliance/quality, product, customer operations, monitoring and reporting. Capabilities are delivered as scoped workflow packs backed by the six Core agents, approved domain specialists and registered tools—not as additional chat personas or independent operating systems. A domain capability is commissioned only when its owner, task contract, actual executors, data boundaries, permissions, approval gates, evidence rules, failure/recovery path and measurable outcome criteria are defined and tested. Finance remains DarkFinMo's primary product identity; other business domains expand through separately commissioned capabilities.
+8. **Tool and Skill Registry:** all current and future adapters registered with schema, executor, permissions, data boundary, execution location, health, rate/cost limits and evidence requirements. A capability is not marked available merely because it appears in a registry.
+9. **Shared persistence:** one canonical account-owned task/evidence/event record. IndexedDB is a browser cache/offline workspace, not a competing master ledger. Neon/Postgres may be the shared persistence layer after exact candidate-branch binding and migration validation.
+10. **Website + Android:** same Core APIs, task lifecycle, permissions, task IDs, event stream, evidence and conversation linkage. Android becomes an execution companion after secure pairing, session-renewal design, approved task executor and real-device testing.
+11. **Safety boundary:** no autonomous real-money trading or paper trading. No arbitrary shell, unrestricted device access, credential disclosure, unapproved repository writes, merges, deployments, service changes or production database mutation. External write actions require least-privilege permissions and per-action approval. Evolution cannot change its own permissions or silently deploy changes.
 
 ## Standard task lifecycle
 
@@ -551,6 +552,51 @@ Each Core agent must have its own persistent identity, objectives, reasoning loo
 - **RedTeam:** adversarial challenge, hidden assumptions, model risk and failure hunting.
 
 These 12 are domain specialists under the Agent OS, not 12 new top-level operating systems. They should be independently addressable and executable through the shared runtime. Activate only relevant specialists for a task; do not run all 12 by default. Their identity, tools, model, private memory, permissions, output and review status must be traceable.
+
+### Business Capability Layer
+
+The Business Capability Layer converts an approved business objective into an executable workflow with accountable ownership. It is separate from the Agent OS role hierarchy: a workflow may involve multiple existing agents and domain specialists without creating a new top-level agent or merging their identities.
+
+**Capability domains**
+
+- **Research and intelligence:** discover accessible sources, retrieve permitted material, compare evidence, retain provenance and identify unresolved questions.
+- **Financial analysis:** inspect financial information, run reproducible calculations, build bounded scenarios and explain risk. This domain does not grant trading or broker authority.
+- **Software engineering:** inspect repositories, review code, identify defects, propose changes, run approved tests and prepare a reviewable change. Repository writes, merges and deployments remain separately permissioned and approval-gated.
+- **Data and knowledge management:** parse approved files, validate structured records, manage evidence and maintain owner/agent-scoped knowledge.
+- **Workflow automation and operations:** coordinate approved tasks, monitor bounded status signals, investigate failures and resume work after interruption. Recurring or background execution requires a separately approved worker/scheduler release gate.
+- **Compliance and quality:** inspect policy conformance, source provenance, calculation integrity, permissions and acceptance criteria; independent Risk Auditor review remains distinct from worker completion.
+- **Product and customer operations:** evaluate product experience, accessibility and approved support workflows. Access to customer records or external communications is not implied by this capability label.
+- **Monitoring and reporting:** summarize execution health, task outcomes, evidence freshness, service signals and performance metrics without inventing measurements or claiming continuous monitoring where no monitor is active.
+
+**Capability contract**
+
+Every capability pack must specify: business owner and desired outcome; eligible agent roles; task and input/output schemas; actual tool/connector executors; model requirements and deterministic controls; permission keys and data boundaries; approval gates for external side effects; source/evidence requirements; success and failure criteria; timestamps and source-owned receipts; cancellation, idempotency, bounded retries and recovery; and free-tier resource constraints. Performance reporting should use measured completion quality, verification pass/fail, evidence coverage/freshness, latency, error rate and resource use—not synthetic readiness scores.
+
+**Commissioning states**
+
+1. **Proposed:** documented objective only; not executable.
+2. **Registered:** contracts, tools, permissions and owners are declared; not yet proof of execution.
+3. **Validated:** tests prove schema, authorization, denial, data-boundary and failure behavior.
+4. **Available:** required connector/model is actually reachable and its current scope/health is verified.
+5. **Operational:** a real task has executed, the result has been checked, and source-owned evidence/receipt is persisted.
+6. **Autonomy-approved:** recurring or delegated operation has an explicit owner-approved purpose, scope, budget, stop control, lease, recovery policy and audit trail.
+
+The user interface must display the true commissioning state. A registered or tested capability must not be presented as available or operational until its later gates pass.
+
+**Current capability baseline (December 2026)**
+
+| Capability domain | Current evidence | Assessment |
+| --- | --- | --- |
+| Research and intelligence | Node Agent OS has real public-search/source-fetch adapters; Browser Agent OS's `public-web-search` path records user-supplied captures rather than performing remote search; Entity Core has supported plan-bound research handlers. | Partial and runtime-specific |
+| Financial analysis | Stock Intelligence, timestamped source records, deterministic Quant calculations, scenario tools and bounded forecast controls exist. | Partial; no trading authority |
+| Software engineering | Entity Core offers bounded read-only source-code review and connected repository review capabilities; repository writes, autonomous code changes, merges and deployments are not commissioned as workforce actions. | Limited/read-only |
+| Data and knowledge management | Bounded local document parsing, evidence/calculation records, private-memory stores and task artifacts exist. | Partial; no general cross-device canonical memory guarantee |
+| Workflow automation and operations | User-triggered tasks, delegation, task queues, checkpoints and recovery code exist. | Partial; active recurring worker/scheduler operation is not released |
+| Compliance and quality | Risk Auditor performs independent checks on supported artifacts; Entity Core records Data Scout provenance and Quant structural-integrity reviews. | Partial; publisher/issuer/market fact verification remains open |
+| Product and customer operations | UX Intelligence reviews bounded user-supplied observations; no general customer-record or support-operation access is commissioned. | Limited UX capability; customer operations not commissioned |
+| Monitoring and reporting | Task traces, execution ledgers, model records and selected read-only service diagnostics exist. | Partial; no always-on monitoring service is claimed |
+
+These assessments are capability-specific, not percentages. Availability in one runtime does not prove the same capability is available in Node, Browser, Entity Core or Android. The six Core agents, Universal Agent Runtime, Entity Core and Model Centre remain the organizational foundation; this layer defines the approved work those components may perform.
 
 ## Governed orchestration
 
