@@ -1,4 +1,5 @@
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
@@ -538,7 +539,7 @@ export class BrowserAgentOSCore {
       abort: (error: unknown) => void,
     ) => void,
   ): Promise<void> {
-    const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
+    const stores = [...new Set<keyof typeof STORES>(["agents", "tasks", "runs", ...additionalStores])];
     let tx: IDBTransaction;
     try {
       tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
@@ -548,8 +549,10 @@ export class BrowserAgentOSCore {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let agentReady = false;
       let taskReady = false;
       let runReady = false;
+      let agent: Record<string, unknown> | undefined;
       let task: Record<string, unknown> | undefined;
       let run: Record<string, unknown> | undefined;
       const fail = (error: unknown) => {
@@ -559,7 +562,11 @@ export class BrowserAgentOSCore {
         reject(error instanceof Error ? error : new Error("The active task run could not be verified."));
       };
       const apply = () => {
-        if (settled || !taskReady || !runReady) return;
+        if (settled || !agentReady || !taskReady || !runReady) return;
+        if (!agent || agent.agentId !== agentId) {
+          fail(new Error("The active agent identity is not registered; task writes are rejected."));
+          return;
+        }
         if (!task || task.taskId !== taskId || task.agentId !== agentId || task.status !== "running") {
           fail(new Error("The task is no longer running for this agent; stale run writes are rejected."));
           return;
@@ -569,15 +576,20 @@ export class BrowserAgentOSCore {
           return;
         }
         try {
+          assertAgentTaskAuthorization(agent, agentId, String(task.taskType),
+            task.input && typeof task.input === "object" && !Array.isArray(task.input) ? task.input as Record<string, unknown> : {});
           operation(tx, task, run, fail);
         } catch (error) {
           fail(error);
         }
       };
+      const agentRequest = tx.objectStore("agents").get(agentId);
       const taskRequest = tx.objectStore("tasks").get(taskId);
       const runRequest = tx.objectStore("runs").get(runId);
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; agentReady = true; apply(); };
       taskRequest.onsuccess = () => { task = taskRequest.result as Record<string, unknown> | undefined; taskReady = true; apply(); };
       runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; runReady = true; apply(); };
+      agentRequest.onerror = () => fail(agentRequest.error ?? new Error("Active agent read failed."));
       taskRequest.onerror = () => fail(taskRequest.error ?? new Error("Active task read failed."));
       runRequest.onerror = () => fail(runRequest.error ?? new Error("Active run read failed."));
       tx.oncomplete = () => { if (!settled) { settled = true; resolve(); } };
@@ -777,6 +789,7 @@ export class BrowserAgentOSCore {
           } else if (!permissions.includes("tasks.request")) {
             throw new Error("The requesting specialist does not have tasks.request permission.");
           }
+          assertAgentTaskAuthorization(target, agentId, taskType, taskInput);
           if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
           let parent: Record<string, unknown> | null = null;
           if (parentTaskIdInput) {
@@ -785,6 +798,8 @@ export class BrowserAgentOSCore {
             if (parent.agentId !== requestedByAgentId) throw new Error("A specialist can delegate only from its own task.");
             if (parent.status !== "running") throw new Error("Delegation is allowed only while the parent task is running.");
             if (parent.missionId !== missionId) throw new Error("Parent and child tasks must belong to the same mission.");
+            assertAgentTaskAuthorization(requester, requestedByAgentId, String(parent.taskType),
+              parent.input && typeof parent.input === "object" && !Array.isArray(parent.input) ? parent.input as Record<string, unknown> : {});
             if (!DELEGABLE_SPECIALIST_IDS.has(String(parent.agentId))) throw new Error("The parent task owner is not an executable finance specialist.");
             if (delegationDepth(parentTaskIdInput, tasks) >= MAX_TASK_DELEGATION_DEPTH) {
               throw new Error("Delegation is limited to two levels below the original specialist task.");
@@ -917,12 +932,14 @@ export class BrowserAgentOSCore {
             throw new Error("A specialist may delegate only from its own running task in the same mission.");
           }
           if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
+          assertAgentTaskAuthorization(requester, requesterAgentId, String(parent.taskType),
+            parent.input && typeof parent.input === "object" && !Array.isArray(parent.input) ? parent.input as Record<string, unknown> : {});
           if (delegationDepth(parentTaskId, tasks) >= MAX_TASK_DELEGATION_DEPTH) throw new Error("Delegation is limited to two levels below the original task.");
           for (let index = 0; index < targetRequests.length; index += 1) {
             const target = targetRequests[index].result as Record<string, unknown> | undefined;
             const request = requests[index];
             if (!target || target.status === "paused") throw new Error("Delegated specialist " + request.agentId + " is unavailable or paused.");
-
+            assertAgentTaskAuthorization(target, request.agentId, request.taskType, request.input);
           }
 
           const existingChildren = tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === missionId);
@@ -1529,6 +1546,8 @@ export class BrowserAgentOSCore {
             result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
             return;
           }
+          assertAgentTaskAuthorization(agent, agentId, String(next.taskType ?? ""),
+            next.input && typeof next.input === "object" && !Array.isArray(next.input) ? next.input as Record<string, unknown> : {});
           const updatedTask = {
             ...next,
             status: "running",
@@ -1585,6 +1604,8 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("messages"),
     ]);
     if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
+    assertAgentTaskAuthorization(agent, agentId, String(task.taskType),
+      task.input && typeof task.input === "object" && !Array.isArray(task.input) ? task.input as Record<string, unknown> : {});
     const mission = missions.find((item) => item.missionId === task.missionId);
     if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
     const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
@@ -1728,7 +1749,9 @@ export class BrowserAgentOSCore {
       this.getOne<Record<string, unknown>>("agents", agentId),
     ]);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
-    if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
+    const authorization = assertAgentTaskAuthorization(agent, agentId, String(task.taskType),
+      task.input && typeof task.input === "object" && !Array.isArray(task.input) ? task.input as Record<string, unknown> : {});
+    if (authorization.toolId !== toolId) throw new Error("The requested tool does not match the tool commissioned for this task type.");
     const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
     const output = jsonObject(input.output ?? {}, "tool output", 24_000);
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
@@ -2188,6 +2211,9 @@ export class BrowserAgentOSCore {
         reviewerRun.status !== "running" || reviewerRun.missionId !== targetTask.missionId) {
       throw new Error("Risk Auditor verification requires its own active run in the target mission.");
     }
+    const reviewerAgent = await this.getOne<Record<string, unknown>>("agents", reviewerAgentId);
+    assertAgentTaskAuthorization(reviewerAgent, reviewerAgentId, String(reviewerTask.taskType),
+      reviewerTask.input && typeof reviewerTask.input === "object" && !Array.isArray(reviewerTask.input) ? reviewerTask.input as Record<string, unknown> : {});
     const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
     const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
     const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
