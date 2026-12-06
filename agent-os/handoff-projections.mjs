@@ -306,7 +306,8 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     throw error;
   }
   const exactEndEvents = traces.filter((item) =>
-    item.taskId === taskId && item.agentId === agentId && item.createdAt === endedAtUtc
+    item.taskId === taskId && item.agentId === agentId
+    && item.details?.runId === runId && item.createdAt === endedAtUtc
   );
   const terminalEvent = exactEndEvents.find((item) => [
     "task.completed", "task.waiting_for_children", "task.review_requested",
@@ -336,8 +337,13 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     throw error;
   }
 
-  const artifact = artifacts.find((item) => item.taskId === taskId
-    && item.missionId === task.missionId && item.createdAt === endedAtUtc);
+  const traceArtifactId = typeof terminalEvent?.details?.artifactId === "string"
+    ? terminalEvent.details.artifactId : null;
+  const artifact = traceArtifactId
+    ? artifacts.find((item) => item.artifactId === traceArtifactId
+      && item.taskId === taskId && item.missionId === task.missionId)
+    : artifacts.find((item) => item.taskId === taskId
+      && item.missionId === task.missionId && item.createdAt === endedAtUtc);
   const resultHash = outcome === "completed" && typeof task.outputHash === "string"
     && task.completedAt === endedAtUtc ? task.outputHash : undefined;
   if (outcome === "completed" && !artifact && !resultHash) {
@@ -362,7 +368,7 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "factId") }));
 
   const verificationEvent = outcome === "completed" ? traces
-    .filter((item) => item.taskId === taskId
+    .filter((item) => item.taskId === taskId && item.details?.runId === runId
       && ["task.verified", "risk.veto_issued"].includes(item.eventType)
       && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
       && item.agentId !== agentId)
