@@ -814,7 +814,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null; executionRunId?: string | null } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -1125,6 +1125,7 @@ export function appendEntityTaskExecutionEvents(
     agentId?: string | null;
     stepId?: string | null;
     toolId?: string | null;
+    executionRunId?: string | null;
     evidenceRefs?: readonly string[];
   }[],
   makeId: (prefix: string) => string = defaultId,
