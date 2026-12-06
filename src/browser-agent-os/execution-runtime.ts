@@ -597,6 +597,9 @@ export async function runBrowserAgentTask(
     const modelMessages = buildMessages(activeContext, tool);
     const promptHash = await sha256Text(JSON.stringify(modelMessages));
     const modelStatus = modelKernel.getStatus();
+    if (!modelStatus.loaded || !modelStatus.modelId) {
+      throw new Error("The assigned browser model became unavailable before inference; no model invocation was recorded.");
+    }
     const modelStartedAt = performance.now();
     let modelResult: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
     try {
@@ -609,7 +612,7 @@ export async function runBrowserAgentTask(
         stepId: "agent-model-action",
         idempotencyKey: "task:" + task.taskId + ":" + runId + ":agent-model-action:v1",
         providerId: "browser-webgpu", providerKind: "browser_webllm",
-        modelId: modelStatus.modelId ?? "unknown-local-model", executionLocation: "browser",
+        modelId: modelStatus.modelId, executionLocation: "browser",
         promptTemplateId: "browser-agent-os.specialist-action.v1",
         inputContractId: "browser-agent-os.specialist-action.input.v1",
         outputContractId: "browser-agent-os.specialist-action.output.v1",
@@ -624,7 +627,7 @@ export async function runBrowserAgentTask(
       stepId: "agent-model-action",
       idempotencyKey: "task:" + task.taskId + ":" + runId + ":agent-model-action:v1",
       providerId: "browser-webgpu", providerKind: "browser_webllm",
-      modelId: modelStatus.modelId ?? "unknown-local-model", executionLocation: "browser",
+      modelId: modelStatus.modelId, executionLocation: "browser",
       promptTemplateId: "browser-agent-os.specialist-action.v1",
       inputContractId: "browser-agent-os.specialist-action.input.v1",
       outputContractId: "browser-agent-os.specialist-action.output.v1",
