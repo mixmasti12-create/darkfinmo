@@ -256,6 +256,29 @@ export function createLocalAgentOsServer(options = {}) {
         });
         return;
       }
+      if (req.method === "GET" && path === "/handoffs/tasks") {
+        send(res, 200, {
+          schemaVersion: 1,
+          runtime: "node-agent-os",
+          handoffs: agentRuntime.listTaskHandoffEnvelopes({
+            missionId: url.searchParams.get("missionId") ?? undefined,
+            agentId: url.searchParams.get("agentId") ?? undefined,
+            limit: Number(url.searchParams.get("limit") ?? 100),
+          }),
+        });
+        return;
+      }
+      if (req.method === "GET" && path === "/handoffs/evidence") {
+        send(res, 200, {
+          schemaVersion: 1,
+          runtime: "node-agent-os",
+          handoffs: agentRuntime.listEvidenceArtifactHandoffs({
+            missionId: url.searchParams.get("missionId") ?? undefined,
+            limit: Number(url.searchParams.get("limit") ?? 200),
+          }),
+        });
+        return;
+      }
       if (req.method === "POST" && path === "/tools") { send(res, 201, core.registerTool(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/enabled") { send(res, 200, core.setToolEnabled(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/bind") { send(res, 200, core.bindTool(await readBody(req))); return; }
