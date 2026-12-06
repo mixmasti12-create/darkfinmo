@@ -24,7 +24,7 @@ export interface SharedAgentToolContract {
   description: string;
   ownerAgentIds: readonly string[];
   executableAgentIds: readonly string[];
-  permissionKey: string;
+  permissionKeys: readonly string[];
   inputContractId: string;
   outputContractId: string;
   executorId: string;
