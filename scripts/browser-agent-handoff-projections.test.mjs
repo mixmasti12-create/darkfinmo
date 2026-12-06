@@ -205,7 +205,7 @@ test("Browser Agent OS projection rejects invalid status, Evolution assignment a
 test("Browser Agent OS projection is bounded and reports rows omitted by task and evidence limits", async () => {
   const core = fixtureCore({
     missions: [mission({ tasks: [
-      task({ taskId: "tsk_first" }),
+      task(),
       task({ taskId: "tsk_second" }),
     ] })],
     evidenceRows: [evidence(), evidence({ factId: "fact_second" })],
