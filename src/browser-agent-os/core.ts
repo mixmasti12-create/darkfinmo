@@ -980,7 +980,7 @@ export class BrowserAgentOSCore {
               tx.objectStore("tasks").add(item.task);
               tx.objectStore("messages").add(item.message);
               tx.objectStore("trace").add(item.trace);
-              result.push(item.task);
+              result.push(item.task as Record<string, unknown>);
             } else {
               result.push(item);
             }
