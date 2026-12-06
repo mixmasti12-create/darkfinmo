@@ -1447,9 +1447,19 @@ export class BrowserAgentOSCore {
     const isRecordVisible = (recordTaskId: unknown): boolean => {
       if (typeof recordTaskId !== "string" || !recordTaskId) return true;
       if (recordTaskId === taskId || recordTaskId === riskTargetTaskId) return true;
-      const sourceTask = tasksById.get(recordTaskId);
-      if (!sourceTask) return false;
-      if (sourceTask.parentTaskId) return sourceTask.verificationStatus === "passed";
+      let lineageTask = tasksById.get(recordTaskId);
+      if (!lineageTask) return false;
+      const visitedTaskIds = new Set<string>([recordTaskId]);
+      while (typeof lineageTask.parentTaskId === "string" && lineageTask.parentTaskId) {
+        if (lineageTask.verificationStatus !== "passed") return false;
+        const parentTaskId = lineageTask.parentTaskId;
+        if (parentTaskId === taskId) return true;
+        if (visitedTaskIds.has(parentTaskId)) return false;
+        visitedTaskIds.add(parentTaskId);
+        const parentTask = tasksById.get(parentTaskId);
+        if (!parentTask) return false;
+        lineageTask = parentTask;
+      }
       return true;
     };
     const missionEvidence = evidence.filter((item) =>
