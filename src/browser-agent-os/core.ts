@@ -1250,7 +1250,7 @@ export class BrowserAgentOSCore {
   async listModelInvocations(input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("invocations");
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
-    const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(200, Number(input.limit))) : 100;
+    const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 100;
     return sortedNewest(all.filter((item) =>
       (!input.missionId || item.missionId === input.missionId) &&
       (!input.taskId || item.taskId === input.taskId) &&
