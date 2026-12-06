@@ -274,6 +274,9 @@ test("projection bounds source reads and reports task rows omitted by the select
     ["listMissions", 100],
     ["listEvidence", null, 1],
     ["listModelInvocations", { limit: 200 }],
+    ["listRuns", { limit: 200 }],
+    ["listTrace", { missionId: "mis_private_001", limit: 200 }],
+    ["listArtifacts", "mis_private_001"],
   ]);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.summary.tasks.sourceRows, 2);
@@ -343,23 +346,27 @@ test("Node Agent OS creates a completed receipt only from the matching persisted
 
 test("Node Agent OS distinguishes failed, interrupted and waiting runs and skips active or uncorrelated runs", () => {
   const task = sourceTask({ status: "queued", completedAt: null });
+  const waitAt = "2026-12-06T11:02:00.000Z";
+  const noTraceAt = "2026-12-06T11:03:00.000Z";
   const runs = [
     { runId: "run-failed", taskId: task.taskId, agentId: task.agentId, status: "failed", startedAt: createdAt, finishedAt: futureAt },
-    { runId: "run-recovered", taskId: task.taskId, agentId: task.agentId, status: "recovered", startedAt: createdAt, finishedAt: futureAt },
+    { runId: "run-recovered", taskId: task.taskId, agentId: task.agentId, status: "recovered", startedAt: createdAt, finishedAt: "2026-12-06T11:01:00.000Z" },
+    { runId: "run-waiting", taskId: task.taskId, agentId: task.agentId, status: "completed", startedAt: createdAt, finishedAt: waitAt },
     { runId: "run-active", taskId: task.taskId, agentId: task.agentId, status: "running", startedAt: createdAt, finishedAt: null },
-    { runId: "run-missing-trace", taskId: task.taskId, agentId: task.agentId, status: "completed", startedAt: createdAt, finishedAt: futureAt },
+    { runId: "run-missing-trace", taskId: task.taskId, agentId: task.agentId, status: "completed", startedAt: createdAt, finishedAt: noTraceAt },
   ];
   const core = fixtureCore({
     missions: [{ missionId: task.missionId, tasks: [task] }],
     runs,
     traces: [
-      { traceId: "trace-wait", taskId: task.taskId, agentId: task.agentId, eventType: "task.waiting_for_children", createdAt: futureAt },
+      { traceId: "trace-wait", taskId: task.taskId, agentId: task.agentId, eventType: "task.waiting_for_children", createdAt: waitAt },
     ],
   });
-  const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date(futureAt) }).project();
+  const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date(noTraceAt) }).project();
   assert.deepEqual(result.executionReceipts.map((item) => [item.runRef.id, item.outcome, item.errorCode]), [
     ["run-failed", "failed", "task_failed"],
     ["run-recovered", "interrupted", "lease_expired"],
+    ["run-waiting", "waiting_for_children", undefined],
   ]);
   assert.equal(result.skipped.executionReceipts.length, 2);
 });
