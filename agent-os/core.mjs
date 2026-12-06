@@ -369,7 +369,7 @@ export function createAgentOS(options = {}) {
       ? null : clean(input.sourceStepId, 240, "source_step_id");
     if (sourceStepId && !sourceTaskId) throw fail("invalid_source_step", "A model step reference requires its source task reference.");
     const providerId = clean(input.providerId ?? "node-agent-os.local-model-centre", 100, "provider_id");
-    const providerKind = input.providerKind ?? (provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama");
+    const providerKind = input.providerKind ?? "other_local";
     if (!["local_ollama", "local_llama_cpp", "browser_webllm", "local_agent_os", "browser-local", "local-companion", "other_local"].includes(providerKind)) {
       throw fail("invalid_provider_kind", "Model invocation provider kind is not registered.");
     }
