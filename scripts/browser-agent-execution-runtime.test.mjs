@@ -279,6 +279,14 @@ test("specialist model assignment is refreshed after local tool work and before 
       assignmentReads.push(next);
       return { assignments: [{ agentId: "data-scout", modelName: next }] };
     }
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId: task.missionId,
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: [{ ...task }],
+      }] };
+    }
     if (path === "/runtime/claim-next") {
       return { status: "claimed", agentId: "data-scout", task, runId: "run-model-race", latestCheckpoint: null };
     }
@@ -631,6 +639,15 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
       return {
         assignments: Object.keys(tasks).map((agentId) => ({ agentId, modelName: modelId })),
       };
+    }
+
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId,
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: taskRecords.map((item) => ({ ...item })),
+      }] };
     }
 
     if (path === "/runtime/claim-next") {
