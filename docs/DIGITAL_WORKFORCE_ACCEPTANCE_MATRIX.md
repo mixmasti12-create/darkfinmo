@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10a durable idempotent Entity Core → Commander handoff acceptance merged (PR #241); full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
-**Baseline main commit:** `e0cfdf5dac60244ca79b229033cc1df7e92f5588`  
+**Status:** Phase 3A.10a durable idempotent Entity Core → Commander handoff merged (PR #241); first Browser Agent OS recipient-side authorization slice is under review in PR #244; full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
+**Baseline main commit:** `4d3c63fcdff45731b87553d186000f79118d95c4`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -197,6 +197,20 @@ The test asserts the exact task/run/agent references across tool calls, checkpoi
 - The Function package was published as a CI artifact only; no hosted Function, worker, scheduler, Render service or production database was deployed or activated.
 
 **Post-merge validation:** main workflows were triggered on merge commit `e0cfdf5dac60244ca79b229033cc1df7e92f5588`; final post-merge status is tracked separately.
+
+## Phase 3A.10b.1 — Browser Agent OS recipient-side task authorization [PR #244 — PENDING]
+
+**Pull request:** [#244 — enforce recipient-side task authorization](https://github.com/mixmasti12-create/darkfinmo/pull/244)  
+**Base commit:** `4d3c63fcdff45731b87553d186000f79118d95c4`
+
+- `src/browser-agent-os/task-authorization.mjs` binds a recipient identity and task type to the commissioned Browser Agent OS tool registry, validates the task input contract, and requires `tasks.execute`, `tools.execute`, the exact tool permission and, for research evidence tools, `evidence.create`.
+- `BrowserAgentOSCore` applies this check before Commander task assignment and delegated child-task creation. Specialist delegation also revalidates the parent's own task authority and every receiving specialist's authority before the atomic task/inbox write.
+- The same authority is rechecked when a task is claimed, when execution context is released, during Risk Auditor verification, and inside the active-run write transaction. The transaction now reads the agent row alongside the task and run so a permission change before a write fails closed.
+- `scripts/browser-agent-os.test.mjs` covers all four executable role families, tool bindings, malformed input, paused agents, missing base/tool/evidence permissions and the advisory-only Evolution boundary.
+- `.qa/agent-os-indexeddb-browser.mjs` uses the real browser Worker and IndexedDB to prove malformed input and removed recipient permissions reject enqueue, and that removing Quant Strategist's tool permission after enqueue rejects claim. The original permission set is restored before the six-task synthetic end-to-end acceptance continues.
+- **Security boundary:** these are application-level least-privilege checks over browser-local state. They are not a server-side security boundary against an owner who can directly edit their own browser profile's IndexedDB.
+- **Validation:** CI and CircleCI are pending on the exact PR head. Do not treat this slice as merged or accepted until the exact-head and post-merge tests pass.
+- **Boundary:** this closes only the Browser Agent OS recipient-side authorization gap. It does not create a source-message-to-target-task atomic transaction, implement complete cross-runtime payload/model/approval acceptance, create correlated accepted/rejected/expired receipts in both ledgers, or complete six-role three-runtime execution. Browser Data Scout remains user-capture-only.
 
 ## Validation baseline
 
