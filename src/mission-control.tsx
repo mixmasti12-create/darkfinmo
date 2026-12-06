@@ -913,6 +913,8 @@ export function MissionControl() {
         } else {
           setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " completed task " + shortId(result.taskId) + ". Result and private memory were saved locally.");
         }
+      } else if (result.status === "waiting_for_children") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " paused parent task " + shortId(result.taskId) + " until delegated children pass Risk Auditor verification.");
       } else if (result.status === "needs_review") {
         setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " handed task " + shortId(result.taskId) + " to Commander for review.");
       } else if (result.status === "idle") {
