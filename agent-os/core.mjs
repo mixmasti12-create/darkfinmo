@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 1;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -151,7 +152,7 @@ export function createAgentOS(options = {}) {
   const builtinTools = [
     ["commander.mission.inspect", "Mission inspection", "Inspect mission progress, specialist tasks, evidence IDs and risk state.", "tasks.review", "finance"],
     ["commander.mission.create", "Finance mission creation", "Create a new finance-only mission with a bounded objective.", "missions.create", "finance"],
-    ["commander.assign.specialist", "Specialist task assignment", "Assign a bounded task to one of the four specialist agents.", "tasks.assign", "finance"],
+    ["commander.assign.specialist", "Specialist task assignment", "Assign a bounded task to a specialist agent.", "tasks.assign", "finance"],
     ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
     ["finance.source_fetch", "Public source fetch", "Fetch a permitted public financial source for inspection.", "finance.research", "finance"],
     ["finance.evidence.record", "Evidence recording", "Record a timestamped finance evidence item with provenance.", "evidence.create", "finance"],
@@ -162,9 +163,14 @@ export function createAgentOS(options = {}) {
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"]
   ];
+  const builtinToolVersion = "1.1.0";
   const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+  const upgradeTool = db.prepare("UPDATE agent_tools SET input_schema_json=?,version=?,updated_at=? WHERE tool_id=? AND version='1.0.0'");
   for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
-    insertTool.run(toolId, name, description, JSON.stringify({ type: "object", additionalProperties: true }), permissionKey, domain, "1.0.0", 1, now, now);
+    const inputSchema = BUILTIN_TOOL_SCHEMAS[toolId] ?? { type: "object", properties: {}, required: [], additionalProperties: false };
+    validateToolSchema(inputSchema);
+    insertTool.run(toolId, name, description, JSON.stringify(inputSchema), permissionKey, domain, builtinToolVersion, 1, now, now);
+    upgradeTool.run(JSON.stringify(inputSchema), builtinToolVersion, now, toolId);
   }
   const builtinBindings = {
     "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist"],
@@ -173,7 +179,7 @@ export function createAgentOS(options = {}) {
     "risk-auditor": ["risk.artifact.verify"],
     "ux-intelligence": ["news.source.triage"]
   };
-  const insertBinding = db.prepare("INSERT INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=1,bound_by_agent_id='commander'");
+  const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
     for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
   }
@@ -380,9 +386,15 @@ export function createAgentOS(options = {}) {
   }
   function listTools(agentId) {
     if (agentId) {
-      agentRow(agentId);
+      const agent = parseAgent(agentRow(agentId));
+      const permissions = new Set(agent.permissions);
       return db.prepare("SELECT t.*,b.enabled AS binding_enabled FROM agent_tools t JOIN agent_tool_bindings b ON b.tool_id=t.tool_id WHERE b.agent_id=? ORDER BY t.tool_id")
-        .all(agentId).map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, agentIds: [agentId], inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled && row.binding_enabled) }));
+        .all(agentId).map(row => ({
+          toolId: row.tool_id, name: row.name, description: row.description, agentIds: [agentId],
+          inputSchema: json(row.input_schema_json), permissionKey: row.permission_key,
+          domain: row.domain, version: row.version,
+          enabled: Boolean(agent.status !== "paused" && row.enabled && row.binding_enabled && permissions.has(row.permission_key)),
+        }));
     }
     const agentsByTool = new Map();
     for (const binding of db.prepare("SELECT agent_id,tool_id FROM agent_tool_bindings ORDER BY agent_id,tool_id").all()) {
@@ -397,6 +409,26 @@ export function createAgentOS(options = {}) {
       domain: row.domain, version: row.version, enabled: Boolean(row.enabled),
     }));
   }
+  function authorizeToolInvocation(agentId, toolId) {
+    const agent = agentRow(clean(agentId, 80, "agent_id"));
+    if (agent.status === "paused") throw fail("agent_paused", "Paused agents cannot invoke tools.", 409);
+    const tool = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(clean(toolId, 100, "tool_id"));
+    if (!tool) throw fail("tool_not_found", "The requested tool is not registered.", 404);
+    const permissions = json(agent.permissions_json) ?? [];
+    if (!permissions.includes(tool.permission_key)) {
+      throw fail("permission_denied", "The agent no longer has the permission required by this tool.", 403);
+    }
+    if (!tool.enabled) throw fail("tool_not_enabled_for_agent", "The registered tool is disabled.", 403);
+    const binding = db.prepare("SELECT enabled FROM agent_tool_bindings WHERE agent_id=? AND tool_id=?").get(agentId, tool.tool_id);
+    if (!binding || !binding.enabled) throw fail("tool_not_enabled_for_agent", "The tool is not actively bound to this agent.", 403);
+    const inputSchema = json(tool.input_schema_json);
+    validateToolSchema(inputSchema);
+    return {
+      toolId: tool.tool_id, name: tool.name, description: tool.description,
+      agentIds: [agentId], inputSchema, permissionKey: tool.permission_key,
+      domain: tool.domain, version: tool.version, enabled: true,
+    };
+  }
   function registerTool(input = {}) {
     hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
     const toolId = clean(input.toolId, 100, "tool_id");
@@ -405,7 +437,8 @@ export function createAgentOS(options = {}) {
     const permissionKey = clean(input.permissionKey, 80, "permission_key");
     const domain = input.domain;
     if (!["finance", "website"].includes(domain)) throw fail("tool_domain_not_allowed", "Tools must belong to the finance or first-party website domain.");
-    const inputSchemaJson = objectJson(input.inputSchema ?? { type: "object", additionalProperties: false }, "tool_input_schema", 12_000);
+    const inputSchema = validateToolSchema(input.inputSchema ?? { type: "object", properties: {}, required: [], additionalProperties: false });
+    const inputSchemaJson = objectJson(inputSchema, "tool_input_schema", 12_000);
     const version = clean(input.version ?? "1.0.0", 32, "tool_version");
     const now = iso(options.now ? options.now() : new Date(), "created_at");
     db.prepare("INSERT INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)")
@@ -1213,7 +1246,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,

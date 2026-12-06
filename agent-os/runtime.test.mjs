@@ -98,6 +98,69 @@ test("an agent cannot select a tool outside its own enabled binding", async (t) 
   assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
 });
 
+test("runtime rejects tool inputs that violate the registered JSON schema before adapter execution", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  let executorCalled = false;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      generate: async () => ({
+        output: action("call_tool", {
+          toolId: "finance.public_search",
+          toolInput: { query: "", limit: 99, unregisteredField: "must be rejected" },
+        }),
+      }),
+    },
+    toolExecutors: {
+      "finance.public_search": async () => {
+        executorCalled = true;
+        return { summary: "Should not execute.", result: {} };
+      },
+    },
+  });
+
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "invalid_tool_input");
+  assert.equal(executorCalled, false);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+});
+
+test("runtime rechecks tool permission immediately before executing an already planned action", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  let executorCalled = false;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      generate: async () => {
+        const agent = core.listAgents().find(item => item.agentId === "data-scout");
+        core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='data-scout'")
+          .run(JSON.stringify(agent.permissions.filter(permission => permission !== "finance.research")));
+        return {
+          output: action("call_tool", {
+            toolId: "finance.public_search",
+            toolInput: { query: "RBI monetary policy official release" },
+          }),
+        };
+      },
+    },
+    toolExecutors: {
+      "finance.public_search": async () => {
+        executorCalled = true;
+        return { summary: "Must not execute after permission revocation.", result: {} };
+      },
+    },
+  });
+
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "permission_denied");
+  assert.equal(executorCalled, false);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+});
+
 test("a specialist can request Commander review without inventing a successful artifact", async (t) => {
   const { core } = fixture(t);
   const { task } = missionAndTask(core);
