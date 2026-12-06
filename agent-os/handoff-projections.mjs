@@ -7,9 +7,9 @@ import {
 
 export const NODE_AGENT_OS_HANDOFF_PROJECTION_VERSION = 1;
 export const NODE_AGENT_OS_TASK_INPUT_CONTRACT_ID =
-  "node-agent-os.task-input.bounded-json-object.48kb.v1";
+  "node-agent-os_task-input_bounded-json-object_48kb_v1";
 export const NODE_AGENT_OS_MODEL_INPUT_CONTRACT_ID =
-  "node-agent-os.model-centre.structured-chat.v1";
+  "node-agent-os_model-centre_structured-chat_v1";
 
 const SOURCE_RUNTIME = "node-agent-os";
 const LOCAL_MODEL_PROVIDER_ID = "node-agent-os.local-model-centre";
