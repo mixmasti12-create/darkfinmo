@@ -118,6 +118,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             identity: input.identity,
             privateMemory: input.privateMemory,
             resumeCheckpoint: input.resumeCheckpoint,
+            resumeCheckpointRef: input.resumeCheckpointRef ?? null,
             skills: input.skills,
             workspace: input.workspace,
             modelCentre: input.modelCentre,
