@@ -100,7 +100,7 @@ function calculationJob(overrides = {}) {
   };
 }
 
-function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, fetchImpl = globalThis.fetch } = {}) {
+function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, checkpoints = [], checkpointSaved = true, fetchImpl = globalThis.fetch } = {}) {
   const calls = [];
   const released = [];
   let stopIndex = 0;
@@ -117,6 +117,10 @@ function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = []
         return { rows: [{ should_stop: shouldStop }], rowCount: 1 };
       }
       if (sql.includes("public.renew_agent_os_job_lease")) return { rows: [{ renewed }], rowCount: 1 };
+      if (sql.includes("public.list_agent_os_job_checkpoints")) return { rows: checkpoints, rowCount: checkpoints.length };
+      if (sql.includes("public.save_agent_os_job_checkpoint")) {
+        return { rows: [{ result: { saved: checkpointSaved, duplicate: false } }], rowCount: 1 };
+      }
       if (sql.includes("public.acknowledge_agent_os_job_cancel")) return { rows: [{ acknowledged }], rowCount: 1 };
       if (sql.includes("public.fail_agent_os_job")) return { rows: [{ failed: true }], rowCount: 1 };
       if (sql.includes("sha256(convert_to($1::jsonb::text")) return { rows: [{ digest: "a".repeat(64) }], rowCount: 1 };
