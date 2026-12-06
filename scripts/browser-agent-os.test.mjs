@@ -590,7 +590,7 @@ test("browser parent context exposes only Risk-verified child artifacts and task
   const context = core.slice(contextStart, contextEnd);
   assert.match(context, /item\.parentTaskId === taskId/);
   assert.match(context, /child\.verificationStatus === "passed"/);
-  assert.match(context, /message\.payload\?\.taskId === taskId/);
+  assert.match(context, /\(message\.payload as Record<string, unknown> \| undefined\)\?\.taskId === taskId/);
   assert.match(context, /verifiedArtifact/);
   assert.match(context, /inboxMessages/);
   const childListStart = core.indexOf("async listChildTasks(");
