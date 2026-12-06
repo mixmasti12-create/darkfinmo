@@ -163,6 +163,8 @@ export function createAgentOS(options = {}) {
     ["commander.mission.inspect", "Mission inspection", "Inspect mission progress, specialist tasks, evidence IDs and risk state.", "tasks.review", "finance"],
     ["commander.mission.create", "Finance mission creation", "Create a new finance-only mission with a bounded objective.", "missions.create", "finance"],
     ["commander.assign.specialist", "Specialist task assignment", "Assign a bounded task to a specialist agent.", "tasks.assign", "finance"],
+    ["agent.task.request", "Specialist task delegation", "Request a bounded child task from another finance specialist under the current running task.", "tasks.request", "finance"],
+    ["agent.task.children.inspect", "Delegated task inspection", "Inspect child task status and independently verified result artifacts for the current parent task.", "tasks.request", "finance"],
     ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
     ["finance.source_fetch", "Public source fetch", "Fetch a permitted public financial source for inspection.", "finance.research", "finance"],
     ["finance.evidence.record", "Evidence recording", "Record a timestamped finance evidence item with provenance.", "evidence.create", "finance"],
@@ -173,9 +175,9 @@ export function createAgentOS(options = {}) {
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"]
   ];
-  const builtinToolVersion = "1.1.0";
+  const builtinToolVersion = "1.2.0";
   const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
-  const upgradeTool = db.prepare("UPDATE agent_tools SET input_schema_json=?,version=?,updated_at=? WHERE tool_id=? AND version='1.0.0'");
+  const upgradeTool = db.prepare("UPDATE agent_tools SET input_schema_json=?,version=?,updated_at=? WHERE tool_id=? AND version IN ('1.0.0','1.1.0')");
   for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
     const inputSchema = BUILTIN_TOOL_SCHEMAS[toolId] ?? { type: "object", properties: {}, required: [], additionalProperties: false };
     validateToolSchema(inputSchema);
@@ -184,10 +186,10 @@ export function createAgentOS(options = {}) {
   }
   const builtinBindings = {
     "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist"],
-    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
-    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create"],
-    "risk-auditor": ["risk.artifact.verify"],
-    "ux-intelligence": ["news.source.triage"]
+    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect"],
+    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect"],
+    "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect"],
+    "ux-intelligence": ["news.source.triage", "agent.task.request", "agent.task.children.inspect"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
