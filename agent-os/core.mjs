@@ -19,6 +19,9 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
+const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+const MAX_TASK_DELEGATION_DEPTH = 2;
+const MAX_CHILD_TASKS_PER_PARENT = 3;
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -54,7 +57,8 @@ function parseAgent(row) {
 }
 function parseTask(row) {
   return {
-    taskId: row.task_id, missionId: row.mission_id, agentId: row.agent_id, requestedByAgentId: row.requested_by_agent_id,
+    taskId: row.task_id, missionId: row.mission_id, parentTaskId: row.parent_task_id ?? null,
+    agentId: row.agent_id, requestedByAgentId: row.requested_by_agent_id,
     taskType: row.task_type, objective: row.objective, status: row.status, priority: row.priority,
     input: json(row.input_json) ?? {}, output: json(row.output_json), outputHash: row.output_hash,
     verificationStatus: row.verification_status, attempts: row.attempts, leaseUntil: row.lease_until,
@@ -114,6 +118,12 @@ export function createAgentOS(options = {}) {
 
 
   ].join("\n"));
+
+  const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(column => column.name));
+  if (!taskColumns.has("parent_task_id")) {
+    db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_parent_idx ON agent_tasks(parent_task_id)");
 
   const now = iso(options.now ? options.now() : new Date(), "now");
   db.prepare("INSERT OR IGNORE INTO agent_os_control(singleton,enabled,interval_seconds,max_tasks_per_tick,next_agent_index,last_tick_at,last_tick_status,last_tick_summary_json,updated_at) VALUES(1,0,60,1,0,NULL,'disabled','{}',?)").run(now);
@@ -568,6 +578,18 @@ export function createAgentOS(options = {}) {
     const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
     return db.prepare("SELECT mission_id FROM missions ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => getMission(row.mission_id));
   }
+  function taskDelegationDepth(parentTaskId) {
+    let depth = 0;
+    let current = taskRow(parentTaskId);
+    const visited = new Set([parentTaskId]);
+    while (current.parent_task_id) {
+      if (visited.has(current.parent_task_id)) throw fail("task_lineage_cycle", "Task delegation lineage contains a cycle.", 409);
+      visited.add(current.parent_task_id);
+      depth += 1;
+      current = taskRow(current.parent_task_id);
+    }
+    return depth;
+  }
   function enqueueTask(input = {}) {
     const requestedByAgentId = input.requestedByAgentId ?? "commander";
     const actor = agentRow(requestedByAgentId);
@@ -575,11 +597,36 @@ export function createAgentOS(options = {}) {
     if (actor.status === "paused" || (!actorPermissions.includes("tasks.assign") && !actorPermissions.includes("tasks.request"))) {
       throw fail("permission_denied", "The requesting agent cannot assign or request tasks.", 403);
     }
-    const target = agentRow(input.agentId);
+    const targetAgentId = clean(input.agentId, 80, "agent_id");
+    const target = agentRow(targetAgentId);
     if (target.status === "paused") throw fail("target_agent_paused", "The target agent is paused.", 409);
     const missionId = clean(input.missionId, 100, "mission_id");
     const mission = missionRow(missionId);
     if (mission.status === "completed" || mission.status === "cancelled") throw fail("mission_closed", "Tasks cannot be added to a closed mission.", 409);
+
+    let parentTaskId = null;
+    if (requestedByAgentId !== "commander" || input.parentTaskId) {
+      if (!actorPermissions.includes("tasks.request")) {
+        throw fail("permission_denied", "Only a specialist with tasks.request can create a delegated child task.", 403);
+      }
+      if (!input.parentTaskId) throw fail("parent_task_required", "A specialist task request must identify its running parent task.");
+      parentTaskId = clean(input.parentTaskId, 100, "parent_task_id");
+      const parent = taskRow(parentTaskId);
+      if (parent.agent_id !== requestedByAgentId) throw fail("parent_task_owner_mismatch", "A specialist can delegate only from its own task.", 403);
+      if (parent.status !== "running") throw fail("parent_task_not_running", "Delegation is allowed only while the parent task is running.", 409);
+      if (parent.mission_id !== missionId) throw fail("parent_mission_mismatch", "Parent and child tasks must belong to the same mission.", 409);
+      if (targetAgentId === requestedByAgentId) throw fail("self_delegation_not_allowed", "A specialist cannot delegate a child task to itself.", 409);
+      if (!DELEGABLE_SPECIALIST_IDS.has(targetAgentId)) throw fail("delegation_target_invalid", "Delegated tasks can target only the four executable finance specialists.", 403);
+      const parentDepth = taskDelegationDepth(parentTaskId);
+      if (parentDepth >= MAX_TASK_DELEGATION_DEPTH) {
+        throw fail("delegation_depth_exceeded", "Delegation is limited to two levels below the original task.", 409);
+      }
+      const childCount = db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE parent_task_id=?").get(parentTaskId).count;
+      if (childCount >= MAX_CHILD_TASKS_PER_PARENT) {
+        throw fail("delegation_child_limit_exceeded", "A parent task may delegate at most three child tasks.", 409);
+      }
+    }
+
     const objective = clean(input.objective, 500, "objective");
     const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
     const priority = Number.isInteger(input.priority) ? input.priority : mission.priority;
@@ -588,12 +635,45 @@ export function createAgentOS(options = {}) {
     const taskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
     transaction(() => {
-      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-        .run(taskId, missionId, input.agentId, requestedByAgentId, taskType, objective, "queued", priority, inputJson, createdAt, createdAt);
+      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(taskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, "queued", priority, inputJson, createdAt, createdAt);
       db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='queued'").run(createdAt, missionId);
-      writeTrace({ missionId, taskId, agentId: requestedByAgentId, eventType: "task.queued", summary: "Queued work for a specialist agent.", details: { assignedAgentId: input.agentId, taskType, priority }, createdAt });
+      writeTrace({
+        missionId, taskId, agentId: requestedByAgentId,
+        eventType: parentTaskId ? "task.delegated" : "task.queued",
+        summary: parentTaskId ? "Created a bounded child task under an active specialist task." : "Queued work for a specialist agent.",
+        details: { assignedAgentId: targetAgentId, taskType, priority, parentTaskId },
+        createdAt,
+      });
     });
     return parseTask(taskRow(taskId));
+  }
+  function listChildTasks(parentTaskId, requestedByAgentId) {
+    const ownerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
+    hasPermission(ownerId, "tasks.request");
+    const parent = taskRow(clean(parentTaskId, 100, "parent_task_id"));
+    if (parent.agent_id !== ownerId) throw fail("parent_task_owner_mismatch", "Only the parent task owner can inspect its delegated work.", 403);
+    const rows = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=? ORDER BY created_at").all(parent.task_id);
+    return rows.map(row => {
+      const verifiedRow = row.verification_status === "passed"
+        ? db.prepare("SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?").get(row.task_id, row.mission_id)
+        : null;
+      const verifiedArtifact = verifiedRow ? {
+        artifactId: verifiedRow.artifact_id,
+        artifactType: verifiedRow.artifact_type,
+        content: json(verifiedRow.content_json) ?? {},
+        contentHash: verifiedRow.content_hash,
+        createdAt: verifiedRow.created_at,
+      } : null;
+      return {
+        taskId: row.task_id, missionId: row.mission_id, parentTaskId: row.parent_task_id,
+        agentId: row.agent_id, requestedByAgentId: row.requested_by_agent_id,
+        taskType: row.task_type, objective: row.objective, status: row.status, priority: row.priority,
+        verificationStatus: row.verification_status, outputHash: row.output_hash,
+        attempts: row.attempts, createdAt: row.created_at, updatedAt: row.updated_at,
+        completedAt: row.completed_at, verifiedArtifact,
+      };
+    });
   }
   function claimNextTask(agentId) {
     hasPermission(agentId, "tasks.execute");
@@ -1270,7 +1350,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
