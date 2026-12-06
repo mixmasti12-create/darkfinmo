@@ -1584,9 +1584,17 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     const flushCanonicalOutbox = async () => {
-      const state = await loadEntityState();
-      if (!state) return;
-      let nextState = state;
+      let outboxLock: { release: () => Promise<void> } | null = null;
+      try {
+        outboxLock = await acquireEntityTaskExecutionLock(
+          { taskId: "entity-core-canonical-outbox", traceId: executionSessionId },
+          undefined,
+          { waitForAvailable: true },
+        );
+        const state = await loadEntityState();
+        if (!state) return;
+        entityStateRef.current = state;
+        let nextState = state;
       for (const task of state.tasks ?? []) {
         if (task.canonicalTaskId || !task.canonicalAccountId || !task.canonicalCreateIdempotencyKey) continue;
         const plan = task.executionPlan;
@@ -1700,9 +1708,18 @@ export function EntityCoreChat() {
         setEntityTasks(nextState.tasks ?? []);
         await saveEntityState(nextState);
       }
-      if (!canonicalTaskSyncDisabledRef.current) {
-        try { await persistSharedEntityState(nextState); }
-        catch { /* Keep the account-bound outbox for the next authenticated retry. */ }
+        if (!canonicalTaskSyncDisabledRef.current) {
+          try { await persistSharedEntityState(nextState); }
+          catch { /* Keep the account-bound outbox for the next authenticated retry. */ }
+        }
+      } catch (caught) {
+        setTaskStorageNotice("Account task outbox recovery is paused: "
+          + (caught instanceof Error ? caught.message.slice(0, 120) : "profile storage coordination unavailable"));
+      } finally {
+        if (outboxLock) {
+          try { await outboxLock.release(); }
+          catch { setTaskStorageNotice("Account task outbox recovery finished, but its profile lock release was not confirmed."); }
+        }
       }
     };
     const onSignedIn = () => { void flushCanonicalOutbox(); };
@@ -1872,13 +1889,20 @@ export function EntityCoreChat() {
     void (async () => {
       let recoveryLock: { release: () => Promise<void> } | null = null;
       try {
-        // Startup recovery and mission reconciliation mutate the shared Entity
-        // Core snapshot, so they must not run alongside another tab's task.
-        recoveryLock = await acquireEntityTaskExecutionLock({
-          taskId: "entity-core-startup-recovery",
-          traceId: executionSessionId,
-        });
+        // Read-only hydration can render while another tab is active. Reload
+        // under the profile lock before any recovery or reconciliation write.
+        const visibleState = await loadEntityState().catch(() => null);
+        applyEntityState(visibleState);
+        recoveryLock = await acquireEntityTaskExecutionLock(
+          {
+            taskId: "entity-core-startup-recovery",
+            traceId: executionSessionId,
+          },
+          undefined,
+          { waitForAvailable: true },
+        );
         const state = await loadEntityState();
+        entityStateRef.current = state;
         let recovered = state;
         if (state) {
           const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
