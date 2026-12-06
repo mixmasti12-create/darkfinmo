@@ -536,10 +536,38 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
   assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)/);
-  assert.match(lock, /mode: "exclusive", ifAvailable: true/);
+  assert.match(lock, /waitForAvailable \? \{\} : \{ ifAvailable: true \}/);
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
   assert.match(lock, /already_running/);
+});
+
+test("canonical outbox recovery and startup hydration serialize all snapshot writes through the profile lock", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const outboxStart = chat.indexOf("const flushCanonicalOutbox = async");
+  const outboxEnd = chat.indexOf("const onSignedIn = () =>", outboxStart);
+  assert.ok(outboxStart >= 0 && outboxEnd > outboxStart);
+  const outbox = chat.slice(outboxStart, outboxEnd);
+  const outboxLock = outbox.indexOf("await acquireEntityTaskExecutionLock");
+  const outboxLoad = outbox.indexOf("await loadEntityState()");
+  assert.ok(outboxLock >= 0 && outboxLoad > outboxLock,
+    "Canonical outbox recovery must claim the shared profile lock before loading a writable snapshot.");
+  assert.match(outbox, /waitForAvailable: true/);
+  assert.match(outbox, /entityStateRef\.current = state/);
+  assert.match(outbox, /await outboxLock\.release\(\)/);
+  assert.match(outbox, /finally/);
+
+  const startupStart = chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT");
+  const startupEnd = chat.indexOf("void listEntityChatConversations()", startupStart);
+  const startup = chat.slice(startupStart, startupEnd);
+  const visibleHydration = startup.indexOf("const visibleState = await loadEntityState()");
+  const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
+  const recoveryRead = startup.indexOf("const state = await loadEntityState()", startupLock);
+  const recoveryMutation = startup.indexOf("interruptUnfinishedEntityTasks(state", recoveryRead);
+  assert.ok(visibleHydration >= 0 && startupLock > visibleHydration
+    && recoveryRead > startupLock && recoveryMutation > recoveryRead,
+    "Startup may hydrate read-only state before waiting, but must reload under the profile lock before recovery writes.");
+  assert.match(startup, /waitForAvailable: true/);
 });
 
 test("startup recovery, stale-task repair, mission sync and Evolution reviews share the profile lock", async () => {
