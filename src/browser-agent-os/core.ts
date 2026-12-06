@@ -1494,11 +1494,13 @@ export class BrowserAgentOSCore {
       const taskRequest = tx.objectStore("tasks").get(taskId);
       const runRequest = tx.objectStore("runs").get(runId);
       const tasksRequest = tx.objectStore("tasks").getAll();
-      let remaining = 4;
+      const allRunsRequest = tx.objectStore("runs").getAll();
+      let remaining = 5;
       let agent: Record<string, unknown> | undefined;
       let parent: Record<string, unknown> | undefined;
       let run: Record<string, unknown> | undefined;
       let tasks: Array<Record<string, unknown>> = [];
+      let allRuns: Array<Record<string, unknown>> = [];
       let result: Record<string, unknown> = { waiting: false, blocked: false, childCount: 0, pendingChildTaskIds: [], failedChildTaskIds: [] };
       let settled = false;
       const fail = (error: unknown) => {
@@ -1527,7 +1529,7 @@ export class BrowserAgentOSCore {
           if (failed.length) {
             const failedChild = failed[0];
             const reason = "Delegated child task(s) failed or failed Risk verification: " + failed.map((child) => child.taskId).join(", ");
-            const messageId = blockDelegationAncestors(tx, tasks, [run, ...[]], failedChild, agentId, reason, nowIso());
+            const messageId = blockDelegationAncestors(tx, tasks, allRuns, failedChild, agentId, reason, nowIso());
             result = {
               waiting: false, blocked: true, reason,
               childCount: children.length,
@@ -1566,7 +1568,8 @@ export class BrowserAgentOSCore {
       taskRequest.onsuccess = () => { parent = taskRequest.result as Record<string, unknown> | undefined; ready(); };
       runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; ready(); };
       tasksRequest.onsuccess = () => { tasks = tasksRequest.result as Array<Record<string, unknown>>; ready(); };
-      for (const request of [agentRequest, taskRequest, runRequest, tasksRequest]) {
+      allRunsRequest.onsuccess = () => { allRuns = allRunsRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [agentRequest, taskRequest, runRequest, tasksRequest, allRunsRequest]) {
         request.onerror = () => fail(request.error ?? new Error("Delegated child status read failed."));
       }
       tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
@@ -1605,16 +1608,28 @@ export class BrowserAgentOSCore {
       agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId,
       createdAt: timestamp,
     };
-    const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
-    const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
+    let completedTask: Record<string, unknown> = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+    let completedRun: Record<string, unknown> = { ...run, status: "completed", finishedAt: timestamp, summary };
     const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
-    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx) => {
-      tx.objectStore("tasks").put(updatedTask);
-      tx.objectStore("runs").put(updatedRun);
-      tx.objectStore("artifacts").add(artifact);
-      tx.objectStore("trace").add(trace);
+    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx, activeTask, activeRun, abort) => {
+      const childRequest = tx.objectStore("tasks").getAll();
+      childRequest.onsuccess = () => {
+        const children = (childRequest.result as Array<Record<string, unknown>>)
+          .filter((item) => item.parentTaskId === taskId && item.missionId === task.missionId);
+        if (children.some((child) => child.status !== "completed" || child.verificationStatus !== "passed")) {
+          abort(new Error("Parent task cannot complete until every delegated child is completed and independently Risk-verified. Use waitForChildren to yield while child work remains."));
+          return;
+        }
+        completedTask = { ...activeTask, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+        completedRun = { ...activeRun, status: "completed", finishedAt: timestamp, summary };
+        tx.objectStore("tasks").put(completedTask);
+        tx.objectStore("runs").put(completedRun);
+        tx.objectStore("artifacts").add(artifact);
+        tx.objectStore("trace").add(trace);
+      };
+      childRequest.onerror = () => abort(childRequest.error ?? new Error("Delegated child task check failed."));
     });
-    return { status: "completed", task: updatedTask, run: updatedRun, artifact };
+    return { status: "completed", task: completedTask, run: completedRun, artifact };
   }
 
   async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -1642,6 +1657,18 @@ export class BrowserAgentOSCore {
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("messages").add(message);
       tx.objectStore("trace").add(trace);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let remaining = 2;
+      const escalate = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        if (updatedTask.parentTaskId) blockDelegationAncestors(tx, taskRows, runRows, updatedTask, agentId, reason, timestamp);
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
     });
     return { status: "needs_review", task: updatedTask, run: updatedRun, message };
   }
@@ -1661,10 +1688,22 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
-    await this.writeForActiveRun(agentId, taskId, runId, ["trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["trace", "messages", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("trace").add(trace);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      const runsRequest = tx.objectStore("runs").getAll();
+      let taskRows: Array<Record<string, unknown>> = [];
+      let runRows: Array<Record<string, unknown>> = [];
+      let remaining = 2;
+      const escalate = () => {
+        remaining -= 1;
+        if (remaining !== 0) return;
+        if (updatedTask.parentTaskId) blockDelegationAncestors(tx, taskRows, runRows, updatedTask, agentId, reason, timestamp);
+      };
+      tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
+      runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
     });
     return { status: "failed", task: updatedTask, run: updatedRun };
   }
