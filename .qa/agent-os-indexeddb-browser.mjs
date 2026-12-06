@@ -79,6 +79,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
 
   const firstPass = await page.evaluate(async ({ modelId }) => {
+    const modelName = modelId;
     const runtime = window.__darkfinmoAcceptanceRuntime;
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
 
