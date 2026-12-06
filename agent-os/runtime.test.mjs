@@ -50,6 +50,12 @@ test("Node Agent Runtime exposes shared contracts without replacing runtime auth
     },
   });
   const contracts = runtime.listToolContracts();
+  const dataScoutContracts = runtime.listToolContracts("data-scout");
+  assert.ok(dataScoutContracts.length > 0);
+  assert.ok(dataScoutContracts.every(item => item.ownerAgentIds.includes("data-scout")));
+  assert.ok(dataScoutContracts.every(item => item.executableAgentIds.every(owner => owner === "data-scout")));
+  assert.equal(runtime.listToolContracts("evolution-agent").length, 0,
+    "Evolution has no Node tool ownership or task-execution grants");
   const sourceSearch = contracts.find(item => item.toolId === "finance.public_search");
   const sourceFetch = contracts.find(item => item.toolId === "finance.source_fetch");
 
