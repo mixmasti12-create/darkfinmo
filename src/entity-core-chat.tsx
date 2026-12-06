@@ -1718,6 +1718,9 @@ export function EntityCoreChat() {
         getBrowserCoordinationBusClient().request<{ messages: Array<{
           messageId: string;
           senderSystem: string;
+          recipientSystem: string;
+          recipientId: string;
+          messageType: string;
           status: string;
           entityTaskRef?: string | null;
           missionRef?: string | null;
@@ -1727,16 +1730,29 @@ export function EntityCoreChat() {
       let next = loadedState;
       let hasUnsavedChanges = false;
       for (const message of inbox.messages ?? []) {
-        if (message.senderSystem !== "entity-core" || message.status !== "completed"
-          || !message.entityTaskRef || !message.missionRef) continue;
+        if (message.senderSystem !== "entity-core"
+          || message.recipientSystem !== "agent-os"
+          || message.recipientId !== "commander"
+          || message.messageType !== "handoff"
+          || !message.entityTaskRef) continue;
         const task = (next.tasks ?? []).find((item) => item.taskId === message.entityTaskRef);
         if (!task || task.status !== "waiting-for-approval") continue;
-        next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
-          summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
-          evidenceMemoryIds: task.evidenceMemoryIds,
-          coordinationMessageId: message.messageId,
-          linkedMissionId: message.missionRef,
-        });
+
+        if (message.status === "completed" && message.missionRef) {
+          next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
+            summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
+            evidenceMemoryIds: task.evidenceMemoryIds,
+            coordinationMessageId: message.messageId,
+            linkedMissionId: message.missionRef,
+          });
+        } else if (message.status === "rejected") {
+          next = transitionEntityTaskRecord(next, task.taskId, "failed", {
+            summary: "Commander declined this Finance & News handoff. No Agent OS mission was created and no specialist work started.",
+            evidenceMemoryIds: task.evidenceMemoryIds,
+            coordinationMessageId: message.messageId,
+            linkedMissionId: null,
+          });
+        }
       }
       hasUnsavedChanges = next !== loadedState;
       if (hasUnsavedChanges) {

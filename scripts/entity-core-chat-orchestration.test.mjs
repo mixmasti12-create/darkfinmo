@@ -605,3 +605,28 @@ test("the legacy Autonomous Entity Console uses the same profile lock for all sh
   assert.match(consoleSource, /shouldRetrySoon \? 1_000 : CYCLE_INTERVAL/,
     "A transient profile-lock conflict must retry without waiting for the five-minute autonomy interval.");
 });
+
+
+test("Commander rejection receipts close the originating Entity Core approval task", async () => {
+  const [chat, entityCore] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const syncEnd = chat.indexOf("// Read-only bridge: mirror mission progress", syncStart);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart, "Expected the source-owned Commander handoff reconciliation block.");
+  const sync = chat.slice(syncStart, syncEnd);
+
+  assert.match(sync, /message\.senderSystem !== "entity-core"/);
+  assert.match(sync, /message\.recipientSystem !== "agent-os"/);
+  assert.match(sync, /message\.recipientId !== "commander"/);
+  assert.match(sync, /message\.messageType !== "handoff"/);
+  assert.match(sync, /message\.status === "completed" && message\.missionRef/);
+  assert.match(sync, /message\.status === "rejected"/);
+  assert.match(sync, /transitionEntityTaskRecord\(next, task\.taskId, "failed"/);
+  assert.match(sync, /Commander declined this Finance & News handoff/);
+  assert.match(sync, /No Agent OS mission was created and no specialist work started/);
+  assert.match(sync, /coordinationMessageId: message\.messageId/);
+  assert.match(sync, /linkedMissionId: null/);
+  assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted"\]/);
+});
