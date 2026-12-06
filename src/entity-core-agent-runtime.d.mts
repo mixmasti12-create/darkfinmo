@@ -56,11 +56,18 @@ export interface EntityCoreAgentRuntimeOptions {
     append(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string; entries: Array<{ title: string; content: string; source: string; evidenceRefs: string[] }> }): Promise<unknown>;
   };
   checkpoints: {
-    load(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string; stepId: string }): Promise<Record<string, unknown> | null>;
+    load(input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+      executionRunId: string;
+      stepId: string;
+    }): Promise<Record<string, unknown> | null>;
     save(input: {
       agentId: EntityCoreAgentId;
       taskId: string;
       traceId: string;
+      executionRunId: string;
       stepId: string;
       phase: "started" | "completed" | "failed";
       recordedAt: string;
