@@ -1,8 +1,8 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.2 Entity Core maintenance snapshot serialization merged (PR #245); Phase 3A.10b.3 target-runtime execution receipt correlation is in progress; full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
-**Baseline main commit:** `41b9e451a6f97eb8c42b7beeecd1547261088e96`  
-**Runtime verification commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`  
+**Status:** Phase 3A.10b.3 Browser Agent OS execution receipt correlation merged (PR #246); target-side cross-runtime task dispatch and six-role cross-runtime operational acceptance remain in progress  
+**Baseline main commit:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`  
+**Runtime verification commit:** `951470b5c8590c952aff099f03937d28b0e57c34`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -229,6 +229,21 @@ The test asserts the exact task/run/agent references across tool calls, checkpoi
 - **Post-merge validation:** main CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), extended browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI, and the isolated Agent OS Function packaging/standalone-entry artifact job all passed. The Function was packaged as a build artifact only; it was not deployed or activated.
 - No database migration, Render change/deployment, worker or scheduler activation, credential access, trading authority or paid service was introduced.
 
+## Phase 3A.10b.3 — Browser Agent OS execution receipt correlation [MERGED]
+
+**Pull request:** [#246 — correlate Browser Agent OS execution receipts](https://github.com/mixmasti12-create/darkfinmo/pull/246)  
+**Merge commit:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`  
+**Exact validated PR head:** `951470b5c8590c952aff099f03937d28b0e57c34`
+
+- Entity Core now performs a read-only, metadata-only join across the accepted source task, Coordination Bus handoff, Browser Agent OS finance mission, projected target tasks and terminal execution receipts.
+- Correlation requires exact source Entity Core task ID, Coordination Bus message ID and target mission origin, plus target task/run/receipt references that satisfy the shared contracts. Target receipts must match the assigned executable finance specialist.
+- Only bounded identifiers, execution outcome, timestamps, Risk Auditor integrity-review state, SHA-256 result hash and result artifact reference are persisted on the source task. Raw task inputs/outputs, objectives, private memory, workspaces, artifacts, prompts and model responses remain in their owning runtime.
+- Partial target task/receipt projections are marked partial. A mismatched or unavailable projection does not get promoted to correlated receipts; basic linked mission progress remains available.
+- The source Entity Core task remains delegated. A target runtime receipt does not itself complete the original source request.
+- **Exact PR-head validation:** GitHub CI [47713262255](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262255), browser smoke/account isolation [47713262119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262119), Android shell-security/debug APK [47713262117](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262117), and CircleCI passed.
+- **Post-merge validation:** main CI [47713513787](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513787), browser smoke [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android companion [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761) and CircleCI were triggered; post-merge results were pending at the time of this checkpoint update.
+- The Android debug APK was built and uploaded as a CI artifact only; it was not installed on a physical device. No production deployment, Render/Neon/database migration, background worker activation, permission expansion or trading capability was added.
+
 ## Validation baseline
 
 PR #216 was merged as `a592cb15a078e990f9f54ce4d19c08c2c9eec703`. Exact PR-head and post-merge validation passed: 1,319/1,319 repository tests, TypeScript, production build, built-server/API smoke, full browser regression, extended browser/account-isolation acceptance, CircleCI, and isolated Agent OS Function bundle/standalone-entry test plus artifact publication. The Function artifact was not deployed or activated.
@@ -259,6 +274,6 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
-**Latest main verification:** PR #245 post-merge GitHub CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI and isolated Agent OS Function package/standalone-entry verification all passed on `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
+**Latest main verification:** PR #246 exact-head GitHub CI [47713262255](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262255), browser smoke [47713262119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262119), Android shell-security/debug APK [47713262117](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262117), and CircleCI all passed. Post-merge checks on `f0e72529783f0b0294de3a8e802bc7a3b4250e0b` are tracked in the Phase 3A.10b.3 section above.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
