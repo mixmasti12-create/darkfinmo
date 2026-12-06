@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-authorization.mjs";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
@@ -815,4 +816,95 @@ test("Commander inbox renders lease recovery requests with task context and a mi
   assert.doesNotMatch(inbox, /setSelectedMissionId\(item\.missionId/);
   assert.doesNotMatch(inbox, /void selectMission\(item\.missionId/);
   assert.match(mission, /className="mc-review-request"/);
+});
+
+
+test("specialist task authorization fails closed on missing role, tool and evidence permissions", async () => {
+  const profile = (agentId, permissions) => ({ agentId, status: "active", permissions });
+  const inputs = {
+    "data-scout": {
+      taskType: "finance_research",
+      input: { sources: [{ claim: "supplied source claim" }] },
+      permission: "finance.research.readonly",
+      toolId: "public-web-search",
+    },
+    "quant-strategist": {
+      taskType: "finance_calculation",
+      input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+      permission: "finance.calculate",
+      toolId: "finance-calculator",
+    },
+    "risk-auditor": {
+      taskType: "risk_review",
+      input: { targetTaskId: "task-1" },
+      permission: "audit.verify",
+      toolId: "evidence-validator",
+    },
+    "ux-intelligence": {
+      taskType: "news_research",
+      input: { newsArticles: [{
+        publisher: "RBI",
+        title: "Policy statement",
+        claim: "The supplied article reports a policy decision.",
+        sourceLocation: "https://www.rbi.org.in/",
+        excerpt: "User-supplied source excerpt.",
+      }] },
+      permission: "news.intelligence.readonly",
+      toolId: "news-source-triage",
+    },
+  };
+
+  for (const [agentId, spec] of Object.entries(inputs)) {
+    const permissions = ["tasks.execute", "tools.execute", spec.permission];
+    if (agentId === "data-scout" || agentId === "ux-intelligence") permissions.push("evidence.create");
+    const authorization = assertAgentTaskAuthorization(
+      profile(agentId, permissions), agentId, spec.taskType, spec.input,
+    );
+    assert.deepEqual(authorization, { toolId: spec.toolId, permission: spec.permission });
+  }
+
+  const dataScout = inputs["data-scout"];
+  const basePermissions = ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"];
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("data-scout", ["tools.execute", "finance.research.readonly", "evidence.create"]), "data-scout", dataScout.taskType, dataScout.input),
+    /tasks.execute/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("data-scout", ["tasks.execute", "finance.research.readonly", "evidence.create"]), "data-scout", dataScout.taskType, dataScout.input),
+    /tools.execute/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("data-scout", ["tasks.execute", "tools.execute", "evidence.create"]), "data-scout", dataScout.taskType, dataScout.input),
+    /finance.research.readonly/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("data-scout", basePermissions.filter((value) => value !== "evidence.create")), "data-scout", dataScout.taskType, dataScout.input),
+    /evidence.create/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization({ ...profile("data-scout", basePermissions), status: "paused" }, "data-scout", dataScout.taskType, dataScout.input),
+    /Paused agents/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("quant-strategist", ["tasks.execute", "tools.execute", "finance.calculate"]), "data-scout", dataScout.taskType, dataScout.input),
+    /identity is not registered/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("data-scout", basePermissions), "data-scout", dataScout.taskType, { sources: [] }),
+    /user-supplied official source records/,
+  );
+  assert.throws(
+    () => assertAgentTaskAuthorization(profile("evolution-agent", ["learning.review"]), "evolution-agent", "finance_research", dataScout.input),
+    /tasks.execute|No enabled executable tool/,
+  );
+
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /assertAgentTaskAuthorization\(target, agentId, taskType, taskInput\)/);
+  assert.match(core, /assertAgentTaskAuthorization\(target, request\.agentId, request\.taskType, request\.input\)/);
+  assert.match(core, /assertAgentTaskAuthorization\(requester, requesterAgentId/);
+  assert.match(core, /assertAgentTaskAuthorization\(agent, agentId, String\(next\.taskType/);
+  assert.match(core, /assertAgentTaskAuthorization\(agent, agentId, String\(task\.taskType/);
+  assert.match(core, /assertAgentTaskAuthorization\(reviewerAgent, reviewerAgentId/);
+  assert.match(core, /\["agents", "tasks", "runs", \.\.\.additionalStores\]/);
+  assert.match(core, /assertAgentTaskAuthorization\(agent, agentId, String\(task\.taskType\)/);
 });
