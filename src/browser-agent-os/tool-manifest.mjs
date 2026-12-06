@@ -6,6 +6,8 @@
  * The runtime still performs the per-task input validation and live permission
  * checks before calling the browser-local executor.
  */
+import { createSharedAgentToolContractRegistry, validateSharedAgentToolContractRegistry } from "../../shared/agent-tool-contract.mjs";
+
 export const BROWSER_AGENT_TOOL_REGISTRY_VERSION = "1.0.0";
 
 const rows = [
@@ -119,6 +121,39 @@ export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze(rows.map((row) => Objec
   taskTypes: Object.freeze([...row.taskTypes]),
 })));
 
+export const BROWSER_AGENT_TOOL_CONTRACTS = createSharedAgentToolContractRegistry(
+  BROWSER_AGENT_TOOL_REGISTRY.map((tool) => ({
+    runtime: "browser-agent-os",
+    toolId: tool.toolId,
+    version: tool.version,
+    name: tool.name,
+    description: tool.description,
+    ownerAgentIds: tool.agentIds,
+    executableAgentIds: tool.status === "enabled" && tool.executable ? tool.agentIds : [],
+    permissionKey: tool.permission,
+    inputContractId: tool.inputContractId,
+    outputContractId: "browser-agent-os." + tool.toolId + ".output.v1",
+    executorId: tool.executionAdapterId,
+    executionMode: tool.mode,
+    dataBoundary: tool.scope,
+    approvalGate: "user-action",
+    evidencePolicy: tool.toolId === "mission-router"
+      ? "mission-ledger-read"
+      : tool.toolId === "public-web-search"
+        ? "source-capture"
+        : tool.toolId === "finance-calculator"
+          ? "calculation-record"
+          : tool.toolId === "evidence-validator"
+            ? "independent-audit"
+            : tool.toolId === "news-source-triage"
+              ? "source-triage"
+              : "user-supplied-observation",
+    registrationStatus: tool.status === "enabled" ? "enabled" : "disabled",
+    executable: tool.status === "enabled" && tool.executable,
+  })),
+);
+
+
 export function resolveBrowserAgentTool(agentId, taskType = null) {
   if (typeof agentId !== "string" || !agentId.trim()) {
     throw new Error("A registered Browser Agent OS identity is required to resolve a tool.");
@@ -208,6 +243,7 @@ export function validateBrowserAgentToolRegistry() {
   ]) {
     if (!taskBindings.has(required)) throw new Error("Missing required Browser Agent tool binding: " + required + ".");
   }
+  validateSharedAgentToolContractRegistry(BROWSER_AGENT_TOOL_CONTRACTS);
   return true;
 }
 
