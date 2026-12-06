@@ -1796,7 +1796,7 @@ export class BrowserAgentOSCore {
     let completedTask: Record<string, unknown> = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
     let completedRun: Record<string, unknown> = { ...run, status: "completed", finishedAt: timestamp, summary };
     const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
-    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx, activeTask, activeRun, abort) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace", "messages"], (tx, activeTask, activeRun, abort) => {
       const childRequest = tx.objectStore("tasks").getAll();
       childRequest.onsuccess = () => {
         const children = (childRequest.result as Array<Record<string, unknown>>)
@@ -1826,9 +1826,11 @@ export class BrowserAgentOSCore {
           );
           if (!existingReview) {
             const reviewTaskId = makeId("tsk");
+            const handoffMessageId = makeId("msg");
             const reviewObjective = "Independently verify delegated child task " + taskId + ": " + String(activeTask.objective ?? "").slice(0, 360);
             const reviewTask = {
               taskId: reviewTaskId,
+              handoffMessageId,
               missionId: activeTask.missionId,
               parentTaskId: null,
               agentId: "risk-auditor",
@@ -1848,6 +1850,22 @@ export class BrowserAgentOSCore {
               completedAt: null,
             };
             tx.objectStore("tasks").add(reviewTask);
+            tx.objectStore("messages").add({
+              messageId: handoffMessageId,
+              missionId: activeTask.missionId,
+              senderAgentId: "commander",
+              recipientAgentId: "risk-auditor",
+              messageType: "task_request",
+              payload: {
+                taskId: reviewTaskId,
+                targetTaskId: taskId,
+                parentTaskId: activeTask.parentTaskId,
+                handoffKind: "delegated_child_risk_review",
+              },
+              status: "pending",
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            });
             tx.objectStore("trace").add(makeTrace(
               "delegated_child_risk_review_queued",
               "Commander queued an independent Risk Auditor task for the completed delegated child.",
