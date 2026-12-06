@@ -836,7 +836,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
     item.reviewScope === "quantitative-output-integrity");
   assert.equal(failedQuantReview.reviewedAgentId, "quant-strategist");
   assert.equal(failedQuantReview.verificationStatus, "failed");
-  assert.ok(failedQuantReview.reviewChecks.some((item) => item.checkId === "quant_step_output_present" && item.status === "failed"));
+  assert.ok(failedQuantReview.reviewChecks.some((item) => item.checkId === "review_material_present" && item.status === "failed"));
   const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
     item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
   assert.equal(riskInvocation.status, "succeeded", "the Risk tool executed, but its disposition blocks dependent synthesis");
