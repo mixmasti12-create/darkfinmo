@@ -246,6 +246,16 @@ export function createLocalAgentOsServer(options = {}) {
         send(res, 200, { tools: agentRuntime.listTools(url.searchParams.get("agentId") ?? undefined) });
         return;
       }
+      if (req.method === "GET" && path === "/tool-contracts") {
+        const agentId = url.searchParams.get("agentId") ?? undefined;
+        send(res, 200, {
+          schemaVersion: 1,
+          runtime: "node-agent-os",
+          agentId: agentId ?? null,
+          contracts: agentRuntime.listToolContracts(agentId),
+        });
+        return;
+      }
       if (req.method === "POST" && path === "/tools") { send(res, 201, core.registerTool(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/enabled") { send(res, 200, core.setToolEnabled(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/bind") { send(res, 200, core.bindTool(await readBody(req))); return; }

@@ -40,6 +40,50 @@ function action(decision, extra = {}) {
   };
 }
 
+test("Node Agent Runtime exposes shared contracts without replacing runtime authorization or adapters", (t) => {
+  const { core } = fixture(t);
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => ({ output: action("complete") }) },
+    toolExecutors: {
+      "finance.public_search": async () => ({ summary: "unused test adapter", result: {} }),
+    },
+  });
+  const contracts = runtime.listToolContracts();
+  const dataScoutContracts = runtime.listToolContracts("data-scout");
+  assert.ok(dataScoutContracts.length > 0);
+  assert.ok(dataScoutContracts.every(item => item.ownerAgentIds.includes("data-scout")));
+  assert.ok(dataScoutContracts.every(item => item.executableAgentIds.every(owner => owner === "data-scout")));
+  assert.equal(runtime.listToolContracts("evolution-agent").length, 0,
+    "Evolution has no Node tool ownership or task-execution grants");
+  const sourceSearch = contracts.find(item => item.toolId === "finance.public_search");
+  const sourceFetch = contracts.find(item => item.toolId === "finance.source_fetch");
+
+  assert.equal(sourceSearch.contractId, "node-agent-os:finance.public_search");
+  assert.equal(sourceSearch.runtime, "node-agent-os");
+  assert.equal(sourceSearch.version, "1.2.0");
+  assert.deepEqual(sourceSearch.ownerAgentIds, ["data-scout"]);
+  assert.deepEqual(sourceSearch.executableAgentIds, ["data-scout"]);
+  assert.deepEqual(sourceSearch.permissionKeys, ["finance.research"]);
+  assert.ok(sourceSearch.inputContractId.includes("finance.public_search.input"));
+  assert.equal(sourceSearch.executorId, "finance.public_search");
+  assert.equal(sourceSearch.registrationStatus, "enabled");
+  assert.equal(sourceSearch.executable, true);
+  const evidenceRecord = contracts.find(item => item.toolId === "finance.evidence.record");
+  assert.equal(evidenceRecord.executionMode, "local-evidence-write");
+  assert.equal(evidenceRecord.evidencePolicy, "timestamped-evidence-ledger");
+
+  assert.equal(sourceFetch.registrationStatus, "unavailable");
+  assert.equal(sourceFetch.executable, false);
+  assert.deepEqual(sourceFetch.executableAgentIds, []);
+  assert.match(sourceFetch.availabilityReason, /trusted local executor/i);
+  assert.equal(core.authorizeToolInvocation("data-scout", "finance.source_fetch").enabled, true,
+    "the shared envelope does not replace the core's permission/binding contract");
+  assert.equal(typeof runtime.availableTools("data-scout").find(item =>
+    item.toolId === "finance.source_fetch"), "undefined",
+    "the shared envelope does not make a missing adapter executable");
+});
+
 test("one specialist independently plans, calls only its enabled tool and produces a hashed artifact", async (t) => {
   const { core } = fixture(t);
   const { mission, task } = missionAndTask(core);
@@ -242,6 +286,11 @@ test("runtime exposes approved skills to specialists and records the skill used 
         const prompt = input.messages.at(-1).content;
         const payload = JSON.parse(prompt.slice(prompt.indexOf("{")));
         assert.equal(payload.availableSkills.some(skill => skill.skillId === candidate.skillId), true);
+        assert.deepEqual(payload.availableToolContracts.map(contract => contract.toolId), ["finance.public_search"]);
+        assert.ok(payload.availableToolContracts.every(contract =>
+          contract.executableAgentIds.includes("data-scout")
+            && contract.ownerAgentIds.every(ownerAgentId => ownerAgentId === "data-scout")),
+        "each specialist receives only its own executable tool contracts");
         if (modelCalls === 1) {
           return {
             output: action("call_tool", {

@@ -33,7 +33,7 @@ import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
+import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
 import {
   createBrowserWebLLMProvider,
@@ -4293,7 +4293,10 @@ export function EntityCoreChat() {
             fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
             ...connectorAvailability,
           });
-          const skills = getEntityCoreSkills(capabilities, Object.keys(capabilityHandlerImplementations));
+          const registeredExecutorIds = Object.keys(capabilityHandlerImplementations);
+          const toolContracts = getEntityCoreToolContracts(capabilities, registeredExecutorIds);
+          const contractsByExecutorId = new Map(toolContracts.map((contract) => [contract.executorId, contract]));
+          const skills = getEntityCoreSkills(capabilities, registeredExecutorIds);
           return skills
             .filter((skill) => skill.capabilityId === capabilityId && skill.registered)
             .map((skill) => ({
@@ -4307,6 +4310,9 @@ export function EntityCoreChat() {
               status: skill.status,
               assignedAgentId: agentId,
               taskId,
+              requiredToolContracts: skill.requiredExecutorIds
+                .map((executorId) => contractsByExecutorId.get(executorId))
+                .filter((contract): contract is NonNullable<typeof contract> => Boolean(contract && contract.ownerAgentIds.includes(agentId))),
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,

@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
+  BROWSER_AGENT_TOOL_CONTRACTS,
   BROWSER_AGENT_TOOL_REGISTRY_VERSION,
+  getBrowserAgentToolContracts,
   resolveBrowserAgentTool,
   assertBrowserAgentSkillToolBindings,
   validateBrowserAgentToolRegistry,
@@ -275,7 +278,7 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(core, /route === "\/skills"/);
   assert.match(core, /route === "\/tools"/);
   assert.match(core, /BROWSER_AGENT_SKILLS = Object\.freeze/);
-  assert.match(core, /export \{ BROWSER_AGENT_TOOL_REGISTRY \}/);
+  assert.match(core, /export \{ BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts \}/);
   assert.match(toolManifest, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
   assert.match(toolManifest, /inputContractId/);
   assert.match(toolManifest, /executionAdapterId/);
@@ -519,6 +522,22 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
 test("Browser Agent OS uses one versioned tool manifest for task routing and skill ownership", () => {
   assert.equal(BROWSER_AGENT_TOOL_REGISTRY_VERSION, "1.0.0");
   assert.equal(validateBrowserAgentToolRegistry(), true);
+  assert.equal(validateSharedAgentToolContractRegistry(BROWSER_AGENT_TOOL_CONTRACTS), true);
+  const contractsById = new Map(BROWSER_AGENT_TOOL_CONTRACTS.map((tool) => [tool.toolId, tool]));
+  const browserRisk = contractsById.get("evidence-validator");
+  assert.equal(browserRisk.contractId, "browser-agent-os:evidence-validator");
+  assert.deepEqual(browserRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(browserRisk.executableAgentIds, ["risk-auditor"]);
+  assert.deepEqual(browserRisk.permissionKeys, ["audit.verify"]);
+  assert.equal(browserRisk.executorId, "browser-agent-execution-runtime");
+  assert.equal(browserRisk.registrationStatus, "enabled");
+  assert.equal(browserRisk.executable, true);
+  assert.deepEqual(getBrowserAgentToolContracts("data-scout").map(item => item.toolId), ["public-web-search"]);
+  assert.deepEqual(getBrowserAgentToolContracts("risk-auditor").map(item => item.toolId), ["evidence-validator"]);
+  assert.deepEqual(getBrowserAgentToolContracts("quant-strategist").map(item => item.toolId), ["finance-calculator"]);
+  assert.deepEqual(getBrowserAgentToolContracts("ux-intelligence").map(item => item.toolId).sort(), ["news-source-triage", "ux-experience-review"]);
+  assert.deepEqual(getBrowserAgentToolContracts("evolution-agent"), []);
+  assert.throws(() => getBrowserAgentToolContracts(""), /registered Browser Agent OS identity/);
   const byId = new Map(BROWSER_AGENT_TOOL_REGISTRY.map((tool) => [tool.toolId, tool]));
   assert.equal(byId.size, BROWSER_AGENT_TOOL_REGISTRY.length,
     "tool IDs must be unique");

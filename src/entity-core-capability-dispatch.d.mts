@@ -4,6 +4,8 @@ import type {
   UniversalEntityExecutor,
   UniversalEntityExecutorInput,
 } from "./entity-core-orchestrator.mjs";
+import type { EntityCoreCapability } from "./entity-core-capabilities";
+import type { SharedAgentToolContract } from "../shared/agent-tool-contract.mjs";
 
 export interface EntityCoreCapabilityDispatchInput {
   route: string;
@@ -31,6 +33,11 @@ export interface EntityCoreCapabilityExecutorOptions {
 }
 
 export function getEntityCoreCapabilityExecutorId(capabilityId: string, route: string): string;
+
+export function getEntityCoreToolContracts(
+  capabilities: readonly EntityCoreCapability[],
+  registeredExecutorIds: readonly string[],
+): readonly SharedAgentToolContract[];
 
 export function createEntityCoreCapabilityDispatchPlan(
   input: EntityCoreCapabilityDispatchInput,

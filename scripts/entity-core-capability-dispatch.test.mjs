@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
+import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS } from "../src/entity-core-skills.ts";
+import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
   createEntityCoreCapabilityDispatchPlan,
   createEntityCoreCapabilityExecutor,
   createEntityCoreCapabilityExecutors,
   getEntityCoreCapabilityExecutorId,
+  getEntityCoreToolContracts,
 } from "../src/entity-core-capability-dispatch.mjs";
 
 const routes = [
@@ -29,6 +33,70 @@ function invocation(capabilityId, executorId) {
     priorOutputs: [],
   };
 }
+
+test("Entity Core exposes shared contracts only for the actual registered capability handlers", () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  const contracts = getEntityCoreToolContracts(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
+  assert.equal(validateSharedAgentToolContractRegistry(contracts), true);
+  const byExecutor = new Map(contracts.map((contract) => [contract.executorId, contract]));
+
+  const dataScout = byExecutor.get("entity-core-finance-news");
+  assert.equal(dataScout.contractId, "entity-core:entity-core-finance-news");
+  assert.deepEqual(dataScout.ownerAgentIds, ["data-scout"]);
+  assert.deepEqual(dataScout.executableAgentIds, ["data-scout"]);
+  assert.deepEqual(dataScout.permissionKeys, ["entity.research.read", "entity.document.read", "entity.evidence.record", "entity.workspace.read", "entity.workspace.write"]);
+  assert.equal(dataScout.registrationStatus, "enabled");
+  assert.equal(dataScout.executable, true);
+  assert.equal(dataScout.approvalGate, "user-action");
+
+  const quant = byExecutor.get("entity-core-finance-news-quant");
+  assert.deepEqual(quant.ownerAgentIds, ["quant-strategist"]);
+  assert.deepEqual(quant.permissionKeys, ["entity.analysis.calculate", "entity.scenario.model", "entity.workspace.read", "entity.workspace.write"]);
+  const risk = byExecutor.get("entity-core-finance-news-risk-audit");
+  assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(risk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  const commander = byExecutor.get("entity-core-finance-news-synthesis");
+  assert.deepEqual(commander.ownerAgentIds, ["commander"]);
+  assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
+
+  const assistant = byExecutor.get("entity-core-general-assistance");
+  assert.equal(assistant.registrationStatus, "user-opt-in");
+  assert.equal(assistant.executable, false);
+  assert.deepEqual(assistant.ownerAgentIds, ["commander"]);
+  assert.deepEqual(assistant.executableAgentIds, []);
+  assert.equal(assistant.approvalGate, "model-opt-in");
+
+  assert.equal(byExecutor.has("entity-core-connected-app-review"), false,
+    "an executor absent from the live handler registry must not receive a contract");
+  const actualSubset = getEntityCoreToolContracts(capabilities, ["entity-core-finance-news"]);
+  assert.deepEqual(actualSubset.map((contract) => contract.executorId), ["entity-core-finance-news"]);
+  const sessionOnlyCapabilities = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  });
+  const sessionOnlyHistory = getEntityCoreToolContracts(sessionOnlyCapabilities, ["entity-core-task-history"])[0];
+  assert.equal(sessionOnlyHistory.registrationStatus, "session-only");
+  assert.equal(sessionOnlyHistory.executable, true);
+  assert.deepEqual(sessionOnlyHistory.executableAgentIds, ["commander"],
+    "session-only history remains usable in its owner session without implying cross-session persistence");
+  assert.throws(
+    () => getEntityCoreToolContracts(capabilities, ["entity-core-unknown"]),
+    /unregistered executors/i,
+  );
+  assert.throws(
+    () => getEntityCoreToolContracts(capabilities, ["entity-core-finance-news", "entity-core-finance-news"]),
+    /cannot contain duplicates/i,
+  );
+});
 
 test("every supported chat capability resolves to its own executor and lead specialist", () => {
   for (const [capabilityId, route, executorId, agentId] of routes) {
