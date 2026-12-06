@@ -188,7 +188,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW, STRICT CHECKPOINT ISOLATION AND INFERENCE-BOUNDARY MODEL ASSIGNMENT GUARDS MERGED; END-TO-END ACCEPTANCE REMAINS]
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW, STRICT CHECKPOINT ISOLATION, INFERENCE-BOUNDARY MODEL ASSIGNMENT GUARDS AND FOUR-ROLE BROWSER TASK-TO-VERIFICATION FLOW MERGED; FULL ACCEPTANCE REMAINS]
 
 **Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
 
@@ -264,7 +264,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED on `9d6091034ab49d4e66c64a5ccac39b7951630fb4`]:** GitHub Actions full CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396) passed TypeScript, 1,331/1,331 tests, production build, built-server/API smoke and full Playwright browser regression. The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Function artifact was not deployed or activated.
 
-**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run. PR #233 closes the Node queued-inference and Browser pre-inference stale-assignment windows, but it does not create a unified cross-runtime model-routing, eligibility or fallback policy. Full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model capability/availability and provider fallback, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
+**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. PR #235 adds one controlled Browser Agent OS workflow that runs Data Scout, Quant Strategist and UX Intelligence tasks and a separate Risk Auditor verification, but its model and API adapters are injected/in-memory; it does not prove the actual IndexedDB storage path, Worker transport, reload recovery or physical-browser acceptance. The Node Agent OS already has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths, but equivalent acceptance over each runtime's actual source-owned storage and execution boundary remains incomplete. Phase 3A.5 review remains structural, not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. PR #230 prevents Entity Core checkpoint recovery from crossing an explicitly supplied execution run. PR #233 closes Node queued-inference and Browser pre-inference stale-assignment windows, but does not create a unified cross-runtime model-routing, eligibility or fallback policy. Full cancellation/retry/restart and cross-device recovery still require broader acceptance. Expand independent Risk Auditor review to material outputs beyond the currently supported paths. Continue testing model capability/availability and provider fallback, evidence freshness, private-memory isolation, stale-run fencing and cross-runtime recovery.
 
 **Architecture and release boundary:** These phases add source-owned ledgers and projections, not a shared mutable ledger or common executor. They do not activate a recurring scheduler, worker, autonomous department manager or L3/L4 organization. Human owner approval remains the final authority. Autonomous real-money trading remains prohibited.
 
@@ -338,6 +338,28 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged as an artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
+#### Phase 3A.7 — Browser Agent OS four-role task-to-verification acceptance [MERGED]
+
+**PR #235 [MERGED]:** [Exercise specialist task-to-verification flow](https://github.com/mixmasti12-create/darkfinmo/pull/235)  
+**Merge commit:** `6d4e73f881929dd16eac7f000e9d05123395476f`  
+**Exact validated PR head:** `7092f61d142785dd76d8d615adb18612f5c079b9`
+
+- Adds a controlled end-to-end test of the production `runBrowserAgentTask` function for Data Scout, Quant Strategist, UX Intelligence and Risk Auditor in one finance-only mission.
+- Data Scout stores a synthetic user-supplied issuer excerpt with explicit timestamps and unverified-source status. Quant runs the deterministic percentage-change tool on hypothetical values. UX reviews a bounded user-supplied 320px observation while preserving no-DOM/no-telemetry limits. Risk Auditor claims a separate review task and verifies Data Scout's completed artifact through the independent verifier route.
+- The test asserts four model invocations and exact agent/task/run correlation for tool records, checkpoints and model invocation metadata; evidence/calculation references; three specialist artifacts; a separate verification transaction; and no failed tasks.
+- **Boundary:** the harness uses an injected model kernel and controlled in-memory API adapter. It tests the Browser execution function and its contract sequencing, not the production IndexedDB storage implementation, Worker message transport, reload/restart, cross-tab recovery, remote search, physical device or factual publisher-claim verification. Commander planning and Evolution learning are not part of this integrated test.
+- No runtime source, schema, permission, provider, deployment, worker, scheduler or trading capability changed.
+
+**Exact PR-head validation [PASSED on `7092f61d142785dd76d8d615adb18612f5c079b9`]:**
+- GitHub push [47696312667](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47696312667) and PR [47696318874](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47696318874) passed **1,348/1,348 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- CircleCI `ci/circleci: verify` passed on the exact head.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed on the PR workflow; no Function was deployed or activated.
+
+**Post-merge acceptance [PASSED on `6d4e73f881929dd16eac7f000e9d05123395476f`]:**
+- GitHub Actions full CI [47700007570](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47700007570) passed **1,348/1,348 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
 ## Resume and release protocol
 
 1. Read this plan and `docs/UNIVERSAL_ENTITY_CORE_BUILD_CHECKPOINT.md`.
@@ -346,3 +368,4 @@ This aligns tool metadata and skill-to-tool references without merging the three
 4. Complete one phase gate at a time; do not use a successful unit test as proof of deployment or device acceptance.
 5. Update the checkpoint with exact commit SHA, files, workflow results, unresolved risks and the next task.
 6. Keep candidate/production database, Render, Android physical acceptance and worker activation as separate explicit release gates.
+7. **Next exact acceptance task:** add a real-browser Playwright harness that imports Browser Agent OS Core and the execution runtime in Chromium, uses the actual IndexedDB store and Worker API boundary, and repeats the four-role task-to-verification flow. Verify persisted source-owned records, page reload/recovery and distinct task/run identities. Keep the existing in-memory harness as a fast contract regression. Do not treat this as Android or cross-device acceptance.
