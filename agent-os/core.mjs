@@ -12,7 +12,7 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
   { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
   // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
-  { agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
+  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
   { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "learning.model.invoke", "memory.write"] },
 ]);
 

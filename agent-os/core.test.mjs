@@ -98,7 +98,7 @@ test("Evolution permission migration grants only scoped learning inference", (t)
   core.close();
 });
 
-test("News Intelligence role migration preserves existing SQLite identity, tasks, private memory and messages", (t) => {
+test("UX Intelligence role migration preserves legacy SQLite identity, tasks, private memory and messages", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-news-migration-"));
   const dbPath = join(dir, "agent-os.sqlite");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -145,8 +145,8 @@ test("News Intelligence role migration preserves existing SQLite identity, tasks
   core = createAgentOS({ dbPath, now: () => new Date("2026-12-02T12:00:00.000Z") });
   const migrated = core.listAgents().find((item) => item.agentId === "ux-intelligence");
   assert.equal(migrated.agentId, oldProfile.agentId);
-  assert.equal(migrated.displayName, "News Intelligence");
-  assert.equal(migrated.role, "news_intelligence");
+  assert.equal(migrated.displayName, "UX Intelligence");
+  assert.equal(migrated.role, "ux_intelligence");
   assert.equal(migrated.status, "active");
   assert.equal(migrated.createdAt, "2026-01-01T00:00:00.000Z");
   assert.ok(migrated.permissions.includes("news.intelligence"));
