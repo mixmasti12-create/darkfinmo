@@ -808,14 +808,40 @@ The isolated Function job built and published an artifact only; it did not deplo
 - The isolated Agent OS Function bundle/standalone-entry packaging job in the post-merge workflow was **cancelled**, not failed. The same bundle, standalone-entry test and publication to the dedicated build-artifact branch had passed on the exact validated PR head before merge. Neither run deployed or activated a Neon Function.
 - This is merged source/build/browser acceptance only; it does not establish physical Android pairing, candidate/production deployment, scheduled execution or continuously operating agents.
 
-#### Next implementation slice — Phase 3A: independent employee runtime acceptance
+#### Phase 3A foundation — governed execution receipt contract [MERGED]
 
-- Trace each specialist role from authorized task acceptance through planning, model invocation, tool invocation, checkpoint, evidence, independent verification and user-visible deliverable.
-- Prove distinct agent identity, assigned-model enforcement, role-specific tool/skill permissions, private memory/workspace isolation, cancellation, bounded retries, stale-run fencing and restart/resume behavior.
-- Establish an explicit operational acceptance checklist per role; distinguish a model call from tool execution, a checkpoint from verified completion, and a completed local task from a cross-device/deployed workflow.
-- Keep the three runtime task ledgers and model executors source-owned. Any organization-wide read-only index or event delivery is a separately reviewed follow-up, not part of this acceptance slice.
-- Continue Android physical-pairing, candidate/production Neon and Render, and restricted worker deployment/activation checks as separate release gates.
+- **Merged PR:** #215, [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215).
+- **Merge commit:** `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head: `77806746e5b1412c9e38854cd63a40343a993b4b`.
+- Adds `AgentExecutionReceiptEnvelope` to `shared/agent-handoff-contract.mjs` and `.d.mts`, plus contract tests. The receipt binds runtime-local receipt/task/run/step IDs to agent identity, an explicit outcome, UTC start/end/recorded timestamps, optional artifact/message reference and/or result hash, model/tool/checkpoint/evidence refs, and independent verification metadata.
+- Completed receipts need a result reference or result hash. Failed/blocked/interrupted receipts need a safe error code. A recorded pass/fail audit needs a distinct reviewer, a verification/review reference and a UTC verification timestamp. References are bounded, duplicate-free and immutable.
+- Unknown fields are rejected; no task/result content, prompts, responses, credentials, private memories or permission grants are carried. The contract is metadata-only and does not unify the three runtime ledgers or transfer authority.
+- **Scope:** PR #215 changed only the shared contract JavaScript, TypeScript declaration and contract test. Node Agent OS, Browser Agent OS and Entity Core do not emit execution receipts yet; their source-native receipt writers are the next implementation slice.
+
+#### PR #215 exact-head validation [PASSED]
+
+- TypeScript passed.
+- Full repository suite: **1,312 tests passed, 0 failed**.
+- Production client build and built-server/API smoke passed.
+- Full browser regression passed on the push-triggered run and on the PR-triggered same-commit retry.
+- CircleCI `ci/circleci: verify` passed.
+- Isolated Agent OS Function bundle, standalone-entry test and artifact publication passed. No Function was deployed or activated.
+- The first PR-triggered duplicate browser run had a non-reproducing timeout in the existing interrupted-task recovery probe. The same SHA push run passed, and the PR run passed on same-commit retry without source changes.
+
+#### Next implementation slice — Phase 3A.1: source-runtime receipt writers
+
+1. Add read-only, idempotent receipt adapters for Node Agent OS, Browser Agent OS and Entity Core. Preserve each runtime’s task, run, tool, model, checkpoint and evidence stores as authoritative.
+2. Construct receipts only from persisted source-owned references. Never infer a tool invocation from a model call or invent a result, checkpoint, reviewer or verification decision.
+3. Preserve outcome distinctions: completed, failed, blocked, interrupted, waiting for input/approval/children, needs review, cancelled and expired.
+4. Keep Risk Auditor verification distinct from worker completion and Commander/owner approval. A worker cannot certify its own output.
+5. Test missing artifacts, failed tools, model-only output, absent evidence, restart/resume, duplicate receipt IDs, stale-run fencing and cross-runtime references. Expose only read-only receipt projections.
+
+#### Next implementation slice — Phase 3A.2: independent employee acceptance matrix
+
+- Trace each of the six specialist roles end-to-end: authorised assignment, role/permission check, planning/model invocation, real tool invocation, checkpoint, evidence, independent verification, deliverable and receipt.
+- Prove private memory/workspace isolation, assigned-model enforcement, cancellation, bounded retries, stale-run fencing and restart/resume from the last verified checkpoint.
+- Keep private Entity Core memory writes denied until a separate owner-approved write capability and audit policy are designed. Current Entity Core private memory/workspace storage is browser-local; cross-device durability is not yet proven.
+- Maintain Android physical pairing, candidate/production Render/Neon acceptance and restricted worker deployment/activation as separate gates.
 
 #### Release boundary
 
-No Render candidate/production deployment, Neon migration or live database mutation, credential/permission change, Function deployment/activation, worker/scheduler activation, paid provider, external write, real-money trading or paper-trading path was included in PR #214. Merged source and CI acceptance are not proof of deployed background autonomy, physical Android pairing or continuously operating agents.
+PR #215 introduced no runtime receipt writers, common executor, shared mutable ledger, event-bus/worker/scheduler activation, Render deployment, Neon migration/live mutation, credential/permission changes, paid provider, external write or trading path. The merged receipt contract is not evidence that the six employees are already end-to-end operational; that claim remains gated on Phase 3A.1 and 3A.2.
