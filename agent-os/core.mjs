@@ -579,6 +579,128 @@ export function createAgentOS(options = {}) {
       domain: tool.domain, version: tool.version, enabled: true,
     };
   }
+  function toolInvocationRow(invocationId) {
+    const row = db.prepare("SELECT * FROM agent_tool_invocations WHERE invocation_id=?").get(invocationId);
+    if (!row) throw fail("tool_invocation_not_found", "Tool invocation record was not found.", 404);
+    return row;
+  }
+  function startToolInvocation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const missionId = clean(input.missionId, 100, "mission_id");
+    const runId = clean(input.runId, 100, "run_id");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const stepNumber = Number(input.stepNumber);
+    if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 12) {
+      throw fail("invalid_tool_step_number", "Tool invocation step number must be between 1 and 12.");
+    }
+    const skillId = input.skillId == null || input.skillId === "" ? null : clean(input.skillId, 100, "skill_id");
+    const inputHash = sha256(objectJson(input.input ?? {}, "tool_invocation_input", 12_000));
+    const now = iso(options.now ? options.now() : new Date(), "started_at");
+    return transaction(() => {
+      const tool = authorizeToolInvocation(agentId, toolId);
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId || task.mission_id !== missionId) {
+        throw fail("tool_invocation_task_mismatch", "Tool invocation must match the assigned agent and mission.", 403);
+      }
+      if (task.status !== "running") throw fail("tool_invocation_task_not_running", "Tool invocation requires the assigned task to be running.", 409);
+      const run = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?").get(runId, taskId, agentId);
+      if (!run || run.status !== "running") throw fail("tool_invocation_run_not_active", "Tool invocation requires this agent's active task run.", 409);
+      if (task.lease_until && Date.parse(task.lease_until) <= Date.parse(now)) {
+        throw fail("task_lease_expired", "An expired task lease cannot start a new tool invocation.", 409);
+      }
+      if (skillId) {
+        const skill = listExecutableSkills(agentId).find(item => item.skillId === skillId && item.toolIds.includes(toolId));
+        if (!skill) throw fail("skill_not_enabled_for_agent", "Tool invocation must use an approved, tested skill owned by this agent.", 403);
+      }
+      const invocationId = id("tinv");
+      db.prepare("INSERT INTO agent_tool_invocations(invocation_id,task_id,mission_id,run_id,agent_id,tool_id,skill_id,step_number,tool_version,permission_key,executor_id,input_hash,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(invocationId, taskId, missionId, runId, agentId, toolId, skillId, stepNumber,
+          tool.version, tool.permissionKey, tool.toolId, inputHash, "running", now);
+      writeTrace({
+        missionId, taskId, agentId, eventType: "tool.invocation_started",
+        summary: "Started a role-authorized tool invocation.",
+        details: { invocationId, runId, toolId, stepNumber, skillId, toolVersion: tool.version, permissionKey: tool.permissionKey, inputHash },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function completeToolInvocation(input = {}) {
+    const invocationId = clean(input.invocationId, 100, "tool_invocation_id");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const outputHash = sha256(objectJson(input.output ?? {}, "tool_invocation_output", 12_000));
+    const now = iso(options.now ? options.now() : new Date(), "finished_at");
+    return transaction(() => {
+      const row = toolInvocationRow(invocationId);
+      if (row.agent_id !== agentId) throw fail("tool_invocation_owner_mismatch", "Only the owning agent can complete a tool invocation.", 403);
+      if (row.status !== "running") throw fail("tool_invocation_not_running", "Only a running tool invocation can be completed.", 409);
+      const run = db.prepare("SELECT status FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?")
+        .get(row.run_id, row.task_id, row.agent_id);
+      const task = taskRow(row.task_id);
+      if (!run || run.status !== "running" || task.status !== "running") {
+        throw fail("tool_invocation_run_not_active", "A stale or closed task run cannot complete a tool invocation.", 409);
+      }
+      const elapsed = Math.max(0, Date.parse(now) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      const changed = db.prepare("UPDATE agent_tool_invocations SET status='succeeded',output_hash=?,finished_at=?,duration_ms=? WHERE invocation_id=? AND status='running'")
+        .run(outputHash, now, durationMs, invocationId).changes;
+      if (changed !== 1) throw fail("tool_invocation_not_running", "Tool invocation was already closed.", 409);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId,
+        eventType: "tool.invocation_succeeded",
+        summary: "Tool invocation completed and its result hash was persisted.",
+        details: { invocationId, runId: row.run_id, toolId: row.tool_id, stepNumber: row.step_number, outputHash, durationMs },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function failToolInvocation(input = {}) {
+    const invocationId = clean(input.invocationId, 100, "tool_invocation_id");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const errorCode = typeof input.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(input.errorCode)
+      ? input.errorCode : "tool_execution_failed";
+    const now = iso(options.now ? options.now() : new Date(), "finished_at");
+    return transaction(() => {
+      const row = toolInvocationRow(invocationId);
+      if (row.agent_id !== agentId) throw fail("tool_invocation_owner_mismatch", "Only the owning agent can fail a tool invocation.", 403);
+      if (row.status !== "running") throw fail("tool_invocation_not_running", "Only a running tool invocation can be failed.", 409);
+      const run = db.prepare("SELECT status FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?")
+        .get(row.run_id, row.task_id, row.agent_id);
+      const task = taskRow(row.task_id);
+      if (!run || run.status !== "running" || task.status !== "running") {
+        throw fail("tool_invocation_run_not_active", "A stale or closed task run cannot fail a tool invocation.", 409);
+      }
+      const elapsed = Math.max(0, Date.parse(now) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      const changed = db.prepare("UPDATE agent_tool_invocations SET status='failed',finished_at=?,duration_ms=?,error_code=? WHERE invocation_id=? AND status='running'")
+        .run(now, durationMs, errorCode, invocationId).changes;
+      if (changed !== 1) throw fail("tool_invocation_not_running", "Tool invocation was already closed.", 409);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId,
+        eventType: "tool.invocation_failed",
+        summary: "Tool invocation failed; raw executor diagnostics were not persisted.",
+        details: { invocationId, runId: row.run_id, toolId: row.tool_id, stepNumber: row.step_number, errorCode, durationMs },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function listToolInvocations(input = {}) {
+    const limit = Math.max(1, Math.min(500, Number.isInteger(input.limit) ? input.limit : 200));
+    const filters = [];
+    const values = [];
+    for (const [field, column] of [["runId", "run_id"], ["taskId", "task_id"], ["agentId", "agent_id"]]) {
+      if (input[field] != null && input[field] !== "") {
+        filters.push(column + "=?");
+        values.push(clean(input[field], column === "agent_id" ? 80 : 100, field));
+      }
+    }
+    const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
+    return db.prepare("SELECT * FROM agent_tool_invocations" + where + " ORDER BY started_at DESC LIMIT ?")
+      .all(...values, limit).map(parseToolInvocation);
+  }
   function registerTool(input = {}) {
     hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
     const toolId = clean(input.toolId, 100, "tool_id");
