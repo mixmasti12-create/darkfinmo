@@ -1,4 +1,5 @@
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import { ENTITY_CORE_AGENT_PROFILES } from "./entity-core-agent-runtime.mjs";
 
 const AGENT_IDS = new Set([
   "commander",
@@ -79,37 +80,37 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-quant",
     agentId: "quant-strategist",
-    permissionKey: "finance.calculate",
+    executionMode: "deterministic-calculation",
   },
   {
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-risk-audit",
     agentId: "risk-auditor",
-    permissionKey: "audit.verify",
+    executionMode: "deterministic-audit",
   },
   {
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-synthesis",
     agentId: "commander",
-    permissionKey: "tasks.review",
+    executionMode: "model-synthesis",
   },
   {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-risk-audit",
     agentId: "risk-auditor",
-    permissionKey: "audit.verify",
+    executionMode: "deterministic-audit",
   },
   {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-synthesis",
     agentId: "commander",
-    permissionKey: "tasks.review",
+    executionMode: "model-synthesis",
   },
   {
     capabilityId: "general.local-document-analysis",
     executorId: "entity-core-local-documents-synthesis",
     agentId: "commander",
-    permissionKey: "tasks.review",
+    executionMode: "model-synthesis",
   },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
@@ -200,11 +201,11 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
         description: capability.description,
         ownerAgentIds: [executor.agentId],
         executableAgentIds,
-        permissionKey: executor.permissionKey ?? capability.permission,
+        permissionKeys: ENTITY_CORE_AGENT_PROFILES[executor.agentId].permissions,
         inputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".input.v1",
         outputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".output.v1",
         executorId: executor.executorId,
-        executionMode: capability.executionMode,
+        executionMode: executor.executionMode ?? capability.executionMode,
         dataBoundary: capability.domain === "finance-news" ? "finance-news-read-only" : "entity-core-general",
         approvalGate,
         evidencePolicy: entityEvidencePolicy(executor.capabilityId),
