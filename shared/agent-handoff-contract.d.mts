@@ -43,7 +43,9 @@ export interface TaskHandoffEnvelope {
   readonly requestRef?: LocalHandoffReference;
   readonly checkpointRef?: LocalHandoffReference;
   readonly payloadRef?: LocalHandoffReference;
-  readonly requesterAgentId: HandoffAgentId;
+  /** Omitted requesterAgentId plus requesterKind=user represents a human owner request. */
+  readonly requesterKind?: "user";
+  readonly requesterAgentId?: HandoffAgentId;
   readonly assignedAgentIds: readonly TaskHandoffAssigneeId[];
   readonly taskType?: string;
   readonly capabilityId?: string;

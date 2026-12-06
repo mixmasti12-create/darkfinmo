@@ -1,0 +1,309 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createEntityCoreHandoffProjection } from "../src/entity-core-handoff-projections.mjs";
+
+const at = "2026-12-06T13:00:00.000Z";
+const hash = (value) => "sha256:" + createHash("sha256").update(value).digest("hex");
+
+function task(overrides = {}) {
+  return {
+    taskId: "entity-task-01",
+    traceId: "trace-01",
+    query: "PRIVATE USER REQUEST: investigate listed company results.",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    status: "completed",
+    summary: "PRIVATE TASK SUMMARY MUST NOT LEAK",
+    evidenceMemoryIds: ["memory-01"],
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "commander-human-review",
+      createdAt: at,
+      selectedAgentIds: ["data-scout", "risk-auditor"],
+      steps: [{ stepId: "source-review", agentId: "data-scout" }],
+    },
+    capabilityCheckpoints: [
+      {
+        stageId: "evidence-ledger", stageIndex: 3, status: "completed",
+        inputFingerprint: hash("private task"), agentId: "data-scout",
+        executorId: "entity-evidence-ledger", summary: "Stored source links",
+        evidenceMemoryIds: ["memory-01"], attempt: 1, recordedAt: at,
+      },
+      {
+        stageId: "risk-review", stageIndex: 4, status: "completed",
+        inputFingerprint: hash("private task"), agentId: "risk-auditor",
+        executorId: "entity-evidence-ledger", summary: "Checked provenance",
+        evidenceMemoryIds: ["memory-01"], attempt: 1, recordedAt: at,
+      },
+    ],
+    canonicalTaskVersion: 4,
+    createdAt: "2026-12-06T12:00:00.000Z",
+    updatedAt: at,
+    completedAt: at,
+    ...overrides,
+  };
+}
+
+function memory(overrides = {}) {
+  return {
+    id: "memory-01",
+    kind: "research",
+    title: "PRIVATE SOURCE TITLE MUST NOT LEAK",
+    content: [
+      "PRIVATE SOURCE EXCERPT MUST NOT LEAK",
+      "Search publication: 2026-12-04T10:00:00.000Z",
+      "Search retrieved: 2026-12-05T11:00:00.000Z",
+      "Page retrieval status: search-snippet-only",
+    ].join("\n"),
+    source: "www.example.com",
+    sourceUrl: "https://www.example.com/filing",
+    confidence: 0.5,
+    verification: "unverified-source",
+    recordedAt: at,
+    ...overrides,
+  };
+}
+
+function state(overrides = {}) {
+  return {
+    schemaVersion: 1,
+    entityId: "darkfinmo-autonomous-entity",
+    status: "paused",
+    cycleCount: 0,
+    goals: [],
+    memories: [memory()],
+    tasks: [task()],
+    taskTrace: [],
+    // These stores must never be read or serialized into handoff payloads.
+    agentMemories: {
+      "data-scout": [{ id: "private-agent-memory", content: "PRIVATE AGENT MEMORY MUST NOT LEAK" }],
+    },
+    agentWorkspaces: [{
+      agentId: "data-scout",
+      entries: [{ content: "PRIVATE WORKSPACE MUST NOT LEAK" }],
+    }],
+    modelUsage: {
+      goalCalls: 8,
+      successfulCalls: 7,
+      failedCalls: 1,
+      promptTokens: 400,
+      generatedTokens: 200,
+      inferenceTimeMs: 9000,
+      usageReports: 8,
+      modelAssistedCycles: 7,
+      deterministicFallbackCycles: 1,
+      lastCallAt: at,
+      lastModelName: "private-model-usage-summary",
+    },
+    lastCycleAt: null,
+    lastResearchAt: null,
+    lastAuditFingerprint: null,
+    lastModelCheckAt: null,
+    lastReflectionAt: null,
+    lastDecision: "not-started",
+    reasoningMode: "local-model",
+    selectedModel: "private-model",
+    lastError: null,
+    ...overrides,
+  };
+}
+
+test("Entity Core task projection identifies the human requester and keeps task content private", async () => {
+  const source = state();
+  const adapter = createEntityCoreHandoffProjection({
+    loadState: async () => source,
+    now: () => new Date(at),
+  });
+  const result = await adapter.project();
+
+  assert.equal(result.sourceRuntime, "entity-core");
+  assert.equal(result.sourceScope, "browser-local");
+  assert.equal(result.readOnly, true);
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].taskRef.id, "entity-task-01");
+  assert.equal(result.tasks[0].requesterKind, "user");
+  assert.equal(Object.hasOwn(result.tasks[0], "requesterAgentId"), false);
+  assert.deepEqual(result.tasks[0].assignedAgentIds, ["data-scout", "risk-auditor"]);
+  assert.equal(result.tasks[0].capabilityId, "finance-news.direct-research");
+  assert.equal(result.tasks[0].status, "completed");
+  assert.equal(result.tasks[0].handoffState, "review_requested");
+  assert.equal(result.tasks[0].approvalGate, "commander-human-review");
+  assert.equal(result.tasks[0].approvalState, "unknown");
+  assert.equal(result.tasks[0].inputHash, hash(JSON.stringify({ query: task().query })));
+  const serialized = JSON.stringify(result);
+  for (const privateValue of [
+    "PRIVATE USER REQUEST",
+    "PRIVATE TASK SUMMARY",
+    "PRIVATE SOURCE TITLE",
+    "PRIVATE SOURCE EXCERPT",
+    "PRIVATE AGENT MEMORY",
+    "PRIVATE WORKSPACE",
+    "private-model-usage-summary",
+    "private-model",
+  ]) {
+    assert.equal(serialized.includes(privateValue), false, privateValue + " must not be projected");
+  }
+});
+
+test("Entity Core maps waiting task status and reports unknown approval state without inventing a grant", async () => {
+  const waiting = task({
+    status: "waiting-for-approval",
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "local-model-opt-in",
+      createdAt: at,
+      selectedAgentIds: ["commander"],
+      steps: [],
+    },
+  });
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [waiting] }),
+    now: () => at,
+  }).project();
+  assert.equal(result.tasks[0].status, "waiting_for_approval");
+  assert.equal(result.tasks[0].handoffState, "waiting");
+  assert.equal(result.tasks[0].approvalGate, "model-opt-in");
+  assert.equal(result.tasks[0].approvalState, "pending");
+});
+
+test("Entity Core evidence projection uses task/checkpoint linkage and exports hashes only", async () => {
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state(),
+    now: () => at,
+  }).project();
+  assert.equal(result.evidence.length, 1);
+  const evidence = result.evidence[0];
+  assert.deepEqual(evidence.evidenceRef, { runtime: "entity-core", kind: "evidence", id: "memory-01" });
+  assert.deepEqual(evidence.taskRef, { runtime: "entity-core", kind: "task", id: "entity-task-01" });
+  assert.equal(evidence.ownerAgentId, "data-scout");
+  assert.deepEqual(evidence.sourceRef, { kind: "public_url", value: "https://www.example.com/filing" });
+  assert.equal(evidence.retrievedAtUtc, "2026-12-05T11:00:00.000Z");
+  assert.equal(evidence.publishedAtUtc, "2026-12-04T10:00:00.000Z");
+  assert.equal(evidence.contentHash, await (async () => {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(memory().content));
+    return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  })());
+  assert.equal(evidence.freshness, "unknown");
+  assert.equal(evidence.verificationState, "unverified");
+  assert.equal(JSON.stringify(evidence).includes("PRIVATE SOURCE EXCERPT"), false);
+});
+
+test("Entity Core replaces signed or credential-bearing source URLs with opaque references", async () => {
+  const unsafe = memory({
+    sourceUrl: "https://example.com/filing?api_key=private-secret&view=latest",
+  });
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ memories: [unsafe] }),
+    now: () => at,
+  }).project();
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].sourceRef.kind, "internal_record");
+  assert.equal(JSON.stringify(result.evidence[0]).includes("private-secret"), false);
+  assert.equal(JSON.stringify(result.evidence[0]).includes("api_key"), false);
+});
+
+test("Entity Core skips evidence whose retrieval time or source owner cannot be established", async () => {
+  const noTimestamp = memory({ content: "A source excerpt with no retrieval metadata." });
+  const noOwner = task({ capabilityCheckpoints: [] });
+  const noOwnerState = state({ tasks: [noOwner], memories: [memory()] });
+  const noTimestampState = state({ memories: [noTimestamp] });
+
+  const first = await createEntityCoreHandoffProjection({
+    loadState: async () => noTimestampState,
+    now: () => at,
+  }).project();
+  assert.equal(first.evidence.length, 0);
+  assert.equal(first.skipped.evidence[0].reasonCode, "missing_retrieval_timestamp");
+
+  const second = await createEntityCoreHandoffProjection({
+    loadState: async () => noOwnerState,
+    now: () => at,
+  }).project();
+  assert.equal(second.evidence.length, 0);
+  assert.equal(second.skipped.evidence[0].reasonCode, "ambiguous_evidence_owner");
+
+  const riskOnlyTask = task({
+    capabilityCheckpoints: [{
+      stageId: "risk-review", stageIndex: 4, status: "completed",
+      inputFingerprint: hash("private task"), agentId: "risk-auditor",
+      executorId: "entity-evidence-ledger", summary: "Checked provenance",
+      evidenceMemoryIds: ["memory-01"], attempt: 1, recordedAt: at,
+    }],
+  });
+  const third = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [riskOnlyTask], memories: [memory()] }),
+    now: () => at,
+  }).project();
+  assert.equal(third.evidence.length, 0, "Risk Auditor review is not evidence-source ownership");
+  assert.equal(third.skipped.evidence[0].reasonCode, "ambiguous_evidence_owner");
+});
+
+test("Entity Core skips a deduplicated memory linked to multiple tasks rather than choosing one task", async () => {
+  const secondTask = task({
+    taskId: "entity-task-02",
+    query: "Second task",
+    evidenceMemoryIds: ["memory-01"],
+  });
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [task(), secondTask] }),
+    now: () => at,
+  }).project();
+  assert.equal(result.evidence.length, 0);
+  assert.equal(result.skipped.evidence[0].reasonCode, "ambiguous_task_linkage");
+});
+
+test("Entity Core does not fabricate model invocation records from aggregate usage", async () => {
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({
+      modelUsage: { successfulCalls: 7, promptTokens: 10, generatedTokens: 20, lastModelName: "aggregated-model" },
+    }),
+    now: () => at,
+  }).project();
+  assert.deepEqual(result.modelInvocations, []);
+  assert.equal(result.summary.modelInvocations.sourceRows, 0);
+  assert.match(result.metadataCoverage.modelInvocations, /no_entity_core_per_invocation_persistence_writer/);
+});
+
+test("Entity Core projection is read-only, bounded and safe when browser state is unavailable", async () => {
+  let reads = 0;
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => { reads += 1; return null; },
+    now: () => at,
+  }).project({ taskLimit: 1, evidenceLimit: 1 });
+  assert.equal(reads, 1);
+  assert.deepEqual(result.tasks, []);
+  assert.deepEqual(result.evidence, []);
+  assert.equal(result.readOnly, true);
+
+  const malformed = await createEntityCoreHandoffProjection({
+    loadState: async () => ({ schemaVersion: 1, entityId: "wrong" }),
+    now: () => at,
+  }).project();
+  assert.deepEqual(malformed.tasks, []);
+  assert.deepEqual(malformed.evidence, []);
+});
+
+test("Entity Core task projection skips Evolution Agent execution assignments", async () => {
+  const invalidTask = task({
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "user-action",
+      createdAt: at,
+      selectedAgentIds: ["evolution-agent"],
+      steps: [],
+    },
+  });
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [invalidTask] }),
+    now: () => at,
+  }).project();
+  assert.equal(result.tasks.length, 0);
+  assert.equal(result.skipped.tasks[0].reasonCode, "contract_validation_failed");
+});
