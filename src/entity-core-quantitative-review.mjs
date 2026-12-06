@@ -168,6 +168,10 @@ export function reviewEntityCoreQuantitativeOutput(material) {
   check(checks, "generated_timestamp_valid", Boolean(date(input.generatedAt)));
   const resolution = record(input.resolution) ?? {};
   check(checks, "instrument_resolution_status_known", ALLOWED_RESOLUTION_STATUSES.has(resolution.status));
+  check(checks, "instrument_resolution_unambiguous",
+    resolution.status === "matched_reference_catalog"
+      && typeof resolution.instrument?.symbol === "string" && Boolean(resolution.instrument.symbol)
+      && typeof resolution.instrument?.exchangeId === "string" && Boolean(resolution.instrument.exchangeId));
   check(checks, "instrument_catalog_not_treated_as_verified",
     resolution.catalogStatus === "reference_only_unverified"
       && resolution.pricesIncluded === false
