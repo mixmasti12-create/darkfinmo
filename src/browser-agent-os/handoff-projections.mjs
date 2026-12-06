@@ -331,11 +331,11 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
     .filter((item) => item.taskId === taskId && item.missionId === task.missionId)
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "evidence factId") }));
 
-  const verification = verifications
+  const verification = outcome === "completed" && task.completedAt === run.finishedAt ? verifications
     .filter((item) => item.taskId === taskId && item.missionId === task.missionId
       && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
       && item.reviewerAgentId !== agentId)
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1) : null;
   const verificationStatus = verification
     ? verification.passed === true ? "passed" : verification.passed === false ? "failed" : "not_recorded"
     : "not_recorded";
