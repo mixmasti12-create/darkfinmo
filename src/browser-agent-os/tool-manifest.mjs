@@ -124,7 +124,7 @@ export function resolveBrowserAgentTool(agentId, taskType = null) {
     throw new Error("A registered Browser Agent OS identity is required to resolve a tool.");
   }
   if (agentId === "commander") {
-    throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
+    throw new Error("Commander coordinates missions and does not claim specialist execution tasks.");
   }
   const selectedTaskType = taskType === null || taskType === undefined || taskType === ""
     ? null
