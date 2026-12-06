@@ -366,15 +366,33 @@ try {
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
-  // The chat shell renders before the independent history and task-ledger
-  // hydration effects finish. Wait for the composer to become enabled before
-  // asserting on a recovery panel derived from both hydrated stores.
+  // The chat shell and composer can render before the independent history
+  // and task-ledger hydration effects finish. Wait for the original transcript
+  // and the startup recovery transition before asserting on their combined UI.
   await page.waitForFunction(() => {
     const composer = document.querySelector('textarea[aria-label="Message Entity Core"]');
     return composer instanceof HTMLTextAreaElement && !composer.disabled;
   }, null, { timeout: 30_000 });
+  const originalDocumentMessage = page.locator(".entity-chat-message.is-user").filter({
+    hasText: "Summarize the attached meeting notes and identify unresolved risks.",
+  });
+  await originalDocumentMessage.waitFor({ state: "visible", timeout: 30_000 });
+  await page.waitForFunction(async (taskId) => {
+    const opening = indexedDB.open("darkfinmo-entity-memory", 2);
+    const db = await new Promise((resolve, reject) => {
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return state?.tasks?.some((task) => task.taskId === taskId && task.status === "interrupted") ?? false;
+  }, interruptedDocument.taskId, { timeout: 30_000 });
   const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
-  await documentRecovery.waitFor({ state: "visible", timeout: 10_000 });
+  await documentRecovery.waitFor({ state: "visible", timeout: 15_000 });
   const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
     .filter({ hasText: "Summarize the attached meeting notes" });
   await documentRecoveryItem.waitFor({ state: "visible" });
