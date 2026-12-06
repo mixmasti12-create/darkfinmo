@@ -1,3 +1,5 @@
+import { normalizeTaskHandoffEnvelope } from "../shared/agent-handoff-contracts.mjs";
+
 export const ENTITY_CORE_TASK_STATUS = Object.freeze([
   "created", "planned", "queued", "waiting_for_input", "waiting_for_approval",
   "running", "paused", "delegated", "blocked", "interrupted",
@@ -192,6 +194,51 @@ export function normalizeEntityCoreTaskRecord(input) {
     summary: cleanSafeSummary(input.summary),
     createdAt: cleanText(get("createdAt", "created_at"), "createdAt", 40),
     updatedAt: cleanText(get("updatedAt", "updated_at"), "updatedAt", 40),
+  });
+}
+
+export function createEntityCoreTaskHandoffEnvelope(input) {
+  const task = normalizeEntityCoreTaskRecord(input);
+  const sourceRuntime = task.sourceSurface === "android_device"
+    ? "android-device"
+    : task.sourceSurface === "agent_os_cloud" || task.sourceSurface === "local_agent_os"
+      ? "node-agent-os"
+      : "entity-core";
+  const statusMap = {
+    created: "requested",
+    planned: "accepted",
+    queued: "queued",
+    waiting_for_input: "waiting",
+    waiting_for_approval: "waiting",
+    running: "running",
+    paused: "blocked",
+    delegated: "waiting",
+    blocked: "blocked",
+    interrupted: "waiting",
+    completed: "completed",
+    failed: "failed",
+    cancelled: "cancelled",
+    expired: "expired",
+  };
+  return normalizeTaskHandoffEnvelope({
+    handoffId: "entity-core:" + task.taskId,
+    sourceRuntime,
+    targetRuntime: "entity-core",
+    missionId: null,
+    taskId: task.taskId,
+    parentTaskId: null,
+    requestingAgentId: null,
+    assignedAgentId: null,
+    taskType: task.capabilityId,
+    capabilityId: task.capabilityId,
+    status: statusMap[task.status],
+    inputContractId: "entity-core." + task.capabilityId + ".task-input.v1",
+    outputContractId: "entity-core." + task.capabilityId + ".task-result.v1",
+    executionPolicy: task.executionPolicy,
+    approvalGate: task.status === "waiting_for_approval" ? "commander-human-review" : "user-action",
+    correlationId: task.traceId,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
   });
 }
 
