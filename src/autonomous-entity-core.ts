@@ -1355,10 +1355,11 @@ export function updateEntityTaskMissionProgress(
         const targetTaskId = cleanText(row.targetTaskId, 180);
         const receiptId = cleanText(row.receiptId, 180);
         const runId = cleanText(row.runId, 180);
-        const agentId = cleanText(row.agentId, 80) as EntityCoreAgentId;
-        if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId)) {
+        const agentIdText = cleanText(row.agentId, 80);
+        if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentIdText)) {
           throw new Error("Mission execution receipt must identify an executable finance specialist.");
         }
+        const agentId = agentIdText as Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
         if (receiptIds.has(receiptId) || runIds.has(runId)) {
           throw new Error("Mission execution receipts cannot repeat a receipt or run reference.");
         }
