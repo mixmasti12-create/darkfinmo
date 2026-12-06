@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { chromium } from "playwright";
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
-const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\\/+$/, "");
 
 async function buildBrowserBundle(input) {
   const result = await viteBuild({
