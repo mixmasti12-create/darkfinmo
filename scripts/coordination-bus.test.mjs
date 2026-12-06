@@ -182,6 +182,7 @@ test("The UI and worker share a separate persistent coordination database", asyn
   assert.match(core, /createIndex\("idempotencyKey", "idempotencyKey", \{ unique: true \}\)/);
   assert.match(core, /findMessageByIdempotencyKey/);
   assert.match(core, /assertSameIdempotentMessage/);
+  assert.match(core, /A terminal coordination message cannot change status/);
   assert.match(core, /durability: "strict"/);
   assert.match(worker, /BrowserCoordinationBusCore/);
   assert.match(client, /BroadcastChannel/);
