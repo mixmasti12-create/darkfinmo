@@ -323,6 +323,11 @@ test("Browser Agent OS projection exposes only a read method and fails closed wi
 
 test("Browser Agent OS core exposes the projection through a GET-only route", async () => {
   const core = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
+  const declarations = await readFile(new URL("../src/browser-agent-os/handoff-projections.d.mts", import.meta.url), "utf8");
+  assert.match(declarations, /modelInvocationLimit\?: number/);
+  assert.match(declarations, /listModelInvocations\(/);
+  assert.match(declarations, /modelInvocations: readonly Record<string, unknown>\[\]/);
+  assert.match(declarations, /skipped:[\s\S]*modelInvocations/);
   assert.match(core, /createBrowserAgentOSHandoffProjection/);
   assert.match(core, /method === "GET" && route === "\/handoffs"/);
   assert.doesNotMatch(core, /method === "POST" && route === "\/handoffs"/);
