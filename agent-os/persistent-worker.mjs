@@ -109,7 +109,69 @@ const FORBIDDEN_SESSION_PRIVILEGES = [
   "trading_strategy_runs_select",
 ];
 
-async function executeOfficialFinanceResearch(job, now, fetchImpl) {
+function latestCompletedCheckpoint(context, stepId) {
+  const rows = Array.isArray(context?.previousCheckpoints) ? context.previousCheckpoints : [];
+  let latest = null;
+  for (const row of rows) {
+    if (row?.step_id === stepId) latest = row;
+  }
+  if (!latest || latest.phase !== "completed") return null;
+  const state = latest.state_json && typeof latest.state_json === "object"
+    ? latest.state_json
+    : null;
+  return state?.resumable === true ? state : null;
+}
+
+function sourceCheckpointState(source) {
+  const snapshot = {
+    query: source.query,
+    url: source.url,
+    contentType: source.contentType,
+    title: source.title,
+    retrievedAt: source.retrievedAt,
+    publicationDate: source.publicationDate ?? null,
+    publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+    publicationDateSource: source.publicationDateSource ?? null,
+    text: source.text,
+    sourceSha256: source.sourceSha256,
+  };
+  const candidate = { sourceUrl: source.url, resumable: true, source: snapshot };
+  if (Buffer.byteLength(JSON.stringify(candidate), "utf8") <= 7600) return candidate;
+  return {
+    sourceUrl: source.url,
+    resumable: false,
+    sourceSha256: source.sourceSha256,
+    extractedTextChars: source.text.length,
+  };
+}
+
+async function collectResearchSource(job, query, sourceUrl, index, fetchImpl, context) {
+  const stepId = \`research.source.\${index + 1}\`;
+  const prior = latestCompletedCheckpoint(context, stepId);
+  if (prior?.sourceUrl === sourceUrl && prior.source) {
+    return { ...prior.source };
+  }
+
+  if (typeof context?.checkpoint === "function") {
+    await context.checkpoint(stepId, "started", 0, { sourceUrl, resumable: false });
+  }
+  const source = await retrieveOfficialFinanceSource({
+    objective: job.objective,
+    query,
+    sourceUrl,
+  }, { fetchImpl });
+  if (typeof context?.checkpoint === "function") {
+    await context.checkpoint(
+      stepId,
+      "completed",
+      100,
+      sourceCheckpointState(source),
+    );
+  }
+  return source;
+}
+
+async function executeOfficialFinanceResearch(job, now, fetchImpl, context = {}) {
   if (job.requested_agent_id !== "data-scout" || job.provider_class !== "public_sources_only") {
     throw makeError("source_rejected", "Official-source research requires Data Scout and the public_sources_only permission.");
   }
@@ -139,11 +201,9 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
       throw makeError("source_rejected", "A source bundle must use distinct official source hosts.");
     }
 
-    const sources = await Promise.all(validatedUrls.map(sourceUrl => retrieveOfficialFinanceSource({
-      objective,
-      query,
-      sourceUrl,
-    }, { fetchImpl })));
+    const sources = await Promise.all(validatedUrls.map((sourceUrl, index) =>
+      collectResearchSource(job, query, sourceUrl, index, fetchImpl, context)
+    ));
 
     const sourceRecords = sources.map(source => ({
       url: source.url,
@@ -198,11 +258,8 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
     };
   }
 
-  const source = await retrieveOfficialFinanceSource({
-    objective,
-    query,
-    sourceUrl: input.sourceUrl,
-  }, { fetchImpl });
+  const sourceUrl = validateOfficialFinanceSourceUrl(input.sourceUrl);
+  const source = await collectResearchSource(job, query, sourceUrl, 0, fetchImpl, context);
 
   return {
     schemaVersion: 1,
@@ -246,9 +303,9 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
   };
 }
 
-export async function executePersistentAgentOSTask(job, now = () => new Date(), fetchImpl = globalThis.fetch) {
-  if (job?.task_type === "finance_calculation") return executeDeterministicCalculation(job, now);
-  if (job?.task_type === "finance_research") return executeOfficialFinanceResearch(job, now, fetchImpl);
+export async function executePersistentAgentOSTask(job, now = () => new Date(), fetchImpl = globalThis.fetch, context = {}) {
+  if (job?.task_type === "finance_calculation") return executeDeterministicCalculation(job, now, context);
+  if (job?.task_type === "finance_research") return executeOfficialFinanceResearch(job, now, fetchImpl, context);
   throw makeError("source_rejected", "No reviewed background adapter exists for this task type.");
 }
 
@@ -448,7 +505,7 @@ function taskFailureCode(error) {
   return "output_invalid";
 }
 
-function executeDeterministicCalculation(job, now) {
+function executeDeterministicCalculation(job, now, context = {}) {
   if (job.task_type !== "finance_calculation") {
     throw makeError("source_rejected", "No reviewed background adapter exists for this task type.");
   }
@@ -457,6 +514,37 @@ function executeDeterministicCalculation(job, now) {
   }
   if (!job.input_json || typeof job.input_json !== "object" || Array.isArray(job.input_json)) {
     throw makeError("output_invalid", "The calculation input must be a JSON object.");
+  }
+
+  const prior = latestCompletedCheckpoint(context, "finance.calculation");
+  if (prior?.artifact) return prior.artifact;
+
+  if (typeof context?.checkpoint === "function") {
+    return Promise.resolve(context.checkpoint("finance.calculation", "started", 10, {
+      resumable: false,
+      operation: String(job.input_json.operation ?? "unknown").slice(0,40),
+    })).then(async () => {
+      const calculation = calculateDeterministicFinance(job.input_json);
+      const artifact = {
+        schemaVersion: 1,
+        taskType: job.task_type,
+        requestedAgentId: job.requested_agent_id,
+        executionMode: "deterministic_only",
+        providerClass: job.provider_class,
+        calculatedAt: now().toISOString(),
+        provenance: {
+          kind: "user_supplied_parameters",
+          externalSources: [],
+          note: "Arithmetic derived only from the values supplied with this task.",
+        },
+        calculation,
+      };
+      await context.checkpoint("finance.calculation", "completed", 100, {
+        resumable: true,
+        artifact,
+      });
+      return artifact;
+    });
   }
 
   const calculation = calculateDeterministicFinance(job.input_json);
@@ -658,9 +746,55 @@ export function createPersistentAgentOSWorker({
         return jsonResponse(409, { status: "lease_not_renewed", jobId: claimedJob.job_id });
       }
 
+      const checkpointHistory = await client.query(
+        "SELECT * FROM public.list_agent_os_job_checkpoints($1, $2, $3)",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token],
+      );
+      const previousCheckpoints = Array.isArray(checkpointHistory.rows) ? checkpointHistory.rows : [];
+      let checkpointSequence = 0;
+      const saveCheckpoint = async (stepId, phase, progress, stateJson = {}) => {
+        const nextSequence = checkpointSequence + 1;
+        if (nextSequence > 100) throw makeError("output_invalid", "The task exceeded its per-attempt checkpoint limit.");
+        if (typeof stepId !== "string" || stepId.trim().length < 1 || stepId.trim().length > 120) {
+          throw makeError("output_invalid", "The checkpoint step identity is invalid.");
+        }
+        const stateText = JSON.stringify(stateJson);
+        if (typeof stateText !== "string" || Buffer.byteLength(stateText, "utf8") > 8000) {
+          throw makeError("output_invalid", "The checkpoint state exceeds the supported size.");
+        }
+        const saved = await client.query(
+          "SELECT public.save_agent_os_job_checkpoint($1, $2, $3, $4, $5, $6, $7, $8::jsonb) AS result",
+          [
+            claimedJob.job_id,
+            config.workerId,
+            claimedJob.lease_token,
+            nextSequence,
+            stepId.trim(),
+            phase,
+            progress,
+            stateText,
+          ],
+        );
+        const outcome = saved.rows?.[0]?.result;
+        if (outcome?.saved !== true) {
+          throw makeError("lease_expired", "The worker no longer owns the canonical task checkpoint lease.");
+        }
+        checkpointSequence = nextSequence;
+        return outcome;
+      };
+
+      await saveCheckpoint("worker.execution", "started", 0, {
+        attemptCount: claimedJob.attempt_count,
+        taskType: claimedJob.task_type,
+      });
+
       let resultArtifact;
       try {
-        resultArtifact = await (executeTask ?? ((job, clock) => executePersistentAgentOSTask(job, clock, fetchImpl)))(claimedJob, now);
+        resultArtifact = await (executeTask ?? ((job, clock, context) => executePersistentAgentOSTask(job, clock, fetchImpl, context)))(claimedJob, now, {
+          checkpoint: saveCheckpoint,
+          previousCheckpoints,
+          attemptCount: claimedJob.attempt_count,
+        });
       } catch (error) {
         const stopAfterError = await queryBoolean(
           client,
@@ -731,6 +865,11 @@ export function createPersistentAgentOSWorker({
       if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
         throw makeError("result_digest_unavailable", "Postgres could not create a result digest.");
       }
+
+      await saveCheckpoint("worker.result_validation", "completed", 100, {
+        resultSha256: digest,
+        resultBytes: Buffer.byteLength(resultJson, "utf8"),
+      });
 
       const completed = await queryBoolean(
         client,
