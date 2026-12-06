@@ -20,6 +20,9 @@ export type HandoffReferenceKind =
   | "evidence"
   | "artifact"
   | "model-invocation"
+  | "tool-invocation"
+  | "execution-receipt"
+  | "verification"
   | "event"
   | "review"
   | "veto";
@@ -99,6 +102,40 @@ export interface EvidenceHandoffEnvelope {
   readonly vetoRef?: LocalHandoffReference;
 }
 
+export type ExecutionReceiptOutcome =
+  | "completed" | "failed" | "blocked" | "interrupted"
+  | "waiting_for_input" | "waiting_for_approval" | "waiting_for_children"
+  | "needs_review" | "cancelled" | "expired";
+export type ExecutionVerificationStatus =
+  | "passed" | "failed" | "pending" | "not_required" | "not_recorded";
+
+export interface AgentExecutionReceiptEnvelope {
+  readonly schemaVersion: 1;
+  readonly contractId: string;
+  readonly kind: "execution_receipt";
+  readonly sourceRuntime: HandoffRuntime;
+  readonly receiptRef: LocalHandoffReference;
+  readonly taskRef: LocalHandoffReference;
+  readonly runRef: LocalHandoffReference;
+  readonly stepRef?: LocalHandoffReference;
+  readonly agentId: HandoffAgentId;
+  readonly outcome: ExecutionReceiptOutcome;
+  readonly startedAtUtc: string;
+  readonly endedAtUtc: string;
+  readonly recordedAtUtc: string;
+  readonly resultRef?: LocalHandoffReference;
+  readonly resultHash?: string;
+  readonly modelInvocationRefs: readonly LocalHandoffReference[];
+  readonly toolInvocationRefs: readonly LocalHandoffReference[];
+  readonly checkpointRefs: readonly LocalHandoffReference[];
+  readonly evidenceRefs: readonly LocalHandoffReference[];
+  readonly verificationStatus: ExecutionVerificationStatus;
+  readonly reviewerAgentId?: HandoffAgentId;
+  readonly verificationRef?: LocalHandoffReference;
+  readonly verificationAtUtc?: string;
+  readonly errorCode?: string;
+}
+
 export interface ModelInvocationUsage {
   readonly promptTokens?: number;
   readonly generatedTokens?: number;
@@ -147,3 +184,6 @@ export function validateEvidenceHandoffEnvelope(input: Record<string, unknown>):
 
 export function createModelInvocationEnvelope(input: Record<string, unknown>): Readonly<ModelInvocationEnvelope>;
 export function validateModelInvocationEnvelope(input: Record<string, unknown>): true;
+
+export function createExecutionReceiptEnvelope(input: Record<string, unknown>): Readonly<AgentExecutionReceiptEnvelope>;
+export function validateExecutionReceiptEnvelope(input: Record<string, unknown>): true;
