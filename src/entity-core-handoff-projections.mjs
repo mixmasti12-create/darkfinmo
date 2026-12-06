@@ -336,6 +336,9 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   };
   const outcome = outcomeByStatus[task.status];
   if (!outcome) fail("unsupported_source_status", "Entity Core task state does not describe a finished or yielded execution session.");
+  if (outcome === "completed" && task.completedAt !== endedAtUtc) {
+    fail("run_completion_mismatch", "Entity Core task completion timestamp does not match the persisted end transition for this run.");
+  }
 
   const sessionCheckpoints = (Array.isArray(task.capabilityCheckpoints) ? task.capabilityCheckpoints : [])
     .filter((item) => Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
@@ -364,7 +367,11 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   const memoryById = new Map(memories.filter(isPlainObject).map((memory) => [memory.id, memory]));
   const evidenceRefs = linkedMemoryIds.flatMap((memoryId) => {
     const linkedTasks = memoryLinks.get(memoryId) ?? [];
-    if (!memoryById.has(memoryId) || linkedTasks.length !== 1 || linkedTasks[0].taskId !== taskId) return [];
+    const memory = memoryById.get(memoryId);
+    if (!memory || linkedTasks.length !== 1 || linkedTasks[0].taskId !== taskId
+      || typeof memory.createdAt !== "string"
+      || Date.parse(memory.createdAt) < Date.parse(startedAtUtc)
+      || Date.parse(memory.createdAt) > Date.parse(endedAtUtc)) return [];
     return [{ runtime: "entity-core", kind: "evidence", id: memoryId }];
   });
   let resultHash;
