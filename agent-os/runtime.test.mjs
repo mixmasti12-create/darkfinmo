@@ -117,6 +117,13 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(result.artifact.status, "COMPLETED");
   assert.equal(result.artifact.toolResults.length, 1);
   assert.equal(result.artifact.toolResults[0].toolId, "finance.public_search");
+  assert.ok(result.artifact.toolResults[0].toolInvocationId);
+  const invocations = core.listToolInvocations({ runId: result.runId });
+  assert.equal(invocations.length, 1);
+  assert.equal(invocations[0].invocationId, result.artifact.toolResults[0].toolInvocationId);
+  assert.equal(invocations[0].status, "succeeded");
+  assert.match(invocations[0].inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(invocations[0].outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.match(result.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(modelCalls.length, 2);
   assert.equal(executed.length, 1);
@@ -125,6 +132,46 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(core.listArtifacts(mission.missionId)[0].artifactType, "agent_runtime_result");
   assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
+});
+
+test("failed trusted executors produce failed tool invocation records without raw diagnostics", async (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = missionAndTask(core);
+  const modelCentre = {
+    async generate() {
+      return {
+        modelName: "local-test-model",
+        output: action("call_tool", {
+          toolId: "finance.public_search",
+          toolInput: { query: "private query payload" },
+        }),
+      };
+    },
+  };
+  const runtime = createAgentRuntime({
+    core, modelCentre,
+    toolExecutors: {
+      "finance.public_search": async () => {
+        const error = new Error("private endpoint url and sensitive executor text");
+        error.code = "remote_fetch_failed";
+        throw error;
+      },
+    },
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "remote_fetch_failed");
+  const invocations = core.listToolInvocations({ taskId: task.taskId });
+  assert.equal(invocations.length, 1);
+  assert.equal(invocations[0].status, "failed");
+  assert.equal(invocations[0].errorCode, "remote_fetch_failed");
+  assert.match(invocations[0].inputHash, /^sha256:[a-f0-9]{64}$/);
+  const serializedRows = JSON.stringify(core.db.prepare("SELECT * FROM agent_tool_invocations").all());
+  assert.equal(serializedRows.includes("private query payload"), false);
+  assert.equal(serializedRows.includes("private endpoint url"), false);
+  const failureTraces = core.listTrace({ missionId: mission.missionId }).filter(item =>
+    item.eventType === "tool.invocation_failed" || item.eventType === "task.failed");
+  assert.equal(JSON.stringify(failureTraces).includes("sensitive executor text"), false);
 });
 
 test("a parent yields for delegated work and resumes only after child Risk verification", async (t) => {

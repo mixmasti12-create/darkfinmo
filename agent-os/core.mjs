@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 
-export const AGENT_OS_SCHEMA_VERSION = 2;
+export const AGENT_OS_SCHEMA_VERSION = 3;
 export const AGENT_OS_SCOPE = "finance_only";
 export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
@@ -65,6 +65,17 @@ function parseTask(row) {
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
 }
+function parseToolInvocation(row) {
+  return {
+    invocationId: row.invocation_id, taskId: row.task_id, missionId: row.mission_id,
+    runId: row.run_id, agentId: row.agent_id, toolId: row.tool_id,
+    skillId: row.skill_id ?? null, stepNumber: row.step_number,
+    toolVersion: row.tool_version, permissionKey: row.permission_key,
+    executorId: row.executor_id, inputHash: row.input_hash, outputHash: row.output_hash ?? null,
+    status: row.status, startedAt: row.started_at, finishedAt: row.finished_at ?? null,
+    durationMs: row.duration_ms ?? null, errorCode: row.error_code ?? null,
+  };
+}
 
 export function createAgentOS(options = {}) {
   const dbPath = options.dbPath ? resolve(options.dbPath) : resolve(".darkfinmo", "agent-os.sqlite");
@@ -78,6 +89,10 @@ export function createAgentOS(options = {}) {
     "CREATE INDEX IF NOT EXISTS agent_tasks_queue_idx ON agent_tasks(agent_id, status, priority DESC, created_at);",
     "CREATE TABLE IF NOT EXISTS agent_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), status TEXT NOT NULL CHECK(status IN ('running','completed','failed','recovered')), started_at TEXT NOT NULL, finished_at TEXT, summary TEXT);",
     "CREATE INDEX IF NOT EXISTS agent_runs_task_idx ON agent_runs(task_id, started_at);",
+    "CREATE TABLE IF NOT EXISTS agent_tool_invocations (invocation_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), mission_id TEXT NOT NULL REFERENCES missions(mission_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), tool_id TEXT NOT NULL REFERENCES agent_tools(tool_id), skill_id TEXT, step_number INTEGER NOT NULL CHECK(step_number BETWEEN 1 AND 12), tool_version TEXT NOT NULL, permission_key TEXT NOT NULL, executor_id TEXT NOT NULL, input_hash TEXT NOT NULL, output_hash TEXT, status TEXT NOT NULL CHECK(status IN ('running','succeeded','failed','interrupted')), started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER, error_code TEXT, UNIQUE(run_id,step_number), CHECK((status='running' AND finished_at IS NULL) OR (status<>'running' AND finished_at IS NOT NULL)));",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_run_idx ON agent_tool_invocations(run_id, step_number);",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_task_idx ON agent_tool_invocations(task_id, started_at);",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_agent_idx ON agent_tool_invocations(agent_id, started_at);",
     "CREATE TABLE IF NOT EXISTS task_artifacts (artifact_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(task_id), artifact_type TEXT NOT NULL, content_json TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS task_messages (message_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), sender_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), recipient_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), message_type TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','read','completed','rejected')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS task_messages_inbox_idx ON task_messages(recipient_agent_id, status, created_at);",
@@ -255,6 +270,23 @@ export function createAgentOS(options = {}) {
         clean(event.eventType, 80, "event_type"), clean(event.summary, 500, "summary"),
         objectJson(event.details ?? {}, "trace_details", 12_000), createdAt);
     return traceId;
+  }
+  function interruptOpenToolInvocations(runId, finishedAt, errorCode = "run_interrupted") {
+    const rows = db.prepare("SELECT * FROM agent_tool_invocations WHERE run_id=? AND status='running'").all(runId);
+    for (const row of rows) {
+      const elapsed = Math.max(0, Date.parse(finishedAt) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      db.prepare("UPDATE agent_tool_invocations SET status='interrupted',finished_at=?,duration_ms=?,error_code=? WHERE invocation_id=? AND status='running'")
+        .run(finishedAt, durationMs, errorCode, row.invocation_id);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId: row.agent_id,
+        eventType: "tool.invocation_interrupted",
+        summary: "Tool invocation ended without a persisted terminal result.",
+        details: { invocationId: row.invocation_id, runId: row.run_id, toolId: row.tool_id, errorCode },
+        createdAt: finishedAt,
+      });
+    }
+    return rows.length;
   }
   function missionRow(missionId) {
     const row = db.prepare("SELECT * FROM missions WHERE mission_id=?").get(missionId);
@@ -546,6 +578,128 @@ export function createAgentOS(options = {}) {
       agentIds: [agentId], inputSchema, permissionKey: tool.permission_key,
       domain: tool.domain, version: tool.version, enabled: true,
     };
+  }
+  function toolInvocationRow(invocationId) {
+    const row = db.prepare("SELECT * FROM agent_tool_invocations WHERE invocation_id=?").get(invocationId);
+    if (!row) throw fail("tool_invocation_not_found", "Tool invocation record was not found.", 404);
+    return row;
+  }
+  function startToolInvocation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const missionId = clean(input.missionId, 100, "mission_id");
+    const runId = clean(input.runId, 100, "run_id");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const stepNumber = Number(input.stepNumber);
+    if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 12) {
+      throw fail("invalid_tool_step_number", "Tool invocation step number must be between 1 and 12.");
+    }
+    const skillId = input.skillId == null || input.skillId === "" ? null : clean(input.skillId, 100, "skill_id");
+    const inputHash = sha256(objectJson(input.input ?? {}, "tool_invocation_input", 12_000));
+    const now = iso(options.now ? options.now() : new Date(), "started_at");
+    return transaction(() => {
+      const tool = authorizeToolInvocation(agentId, toolId);
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId || task.mission_id !== missionId) {
+        throw fail("tool_invocation_task_mismatch", "Tool invocation must match the assigned agent and mission.", 403);
+      }
+      if (task.status !== "running") throw fail("tool_invocation_task_not_running", "Tool invocation requires the assigned task to be running.", 409);
+      const run = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?").get(runId, taskId, agentId);
+      if (!run || run.status !== "running") throw fail("tool_invocation_run_not_active", "Tool invocation requires this agent's active task run.", 409);
+      if (task.lease_until && Date.parse(task.lease_until) <= Date.parse(now)) {
+        throw fail("task_lease_expired", "An expired task lease cannot start a new tool invocation.", 409);
+      }
+      if (skillId) {
+        const skill = listExecutableSkills(agentId).find(item => item.skillId === skillId && item.toolIds.includes(toolId));
+        if (!skill) throw fail("skill_not_enabled_for_agent", "Tool invocation must use an approved, tested skill owned by this agent.", 403);
+      }
+      const invocationId = id("tinv");
+      db.prepare("INSERT INTO agent_tool_invocations(invocation_id,task_id,mission_id,run_id,agent_id,tool_id,skill_id,step_number,tool_version,permission_key,executor_id,input_hash,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(invocationId, taskId, missionId, runId, agentId, toolId, skillId, stepNumber,
+          tool.version, tool.permissionKey, tool.toolId, inputHash, "running", now);
+      writeTrace({
+        missionId, taskId, agentId, eventType: "tool.invocation_started",
+        summary: "Started a role-authorized tool invocation.",
+        details: { invocationId, runId, toolId, stepNumber, skillId, toolVersion: tool.version, permissionKey: tool.permissionKey, inputHash },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function completeToolInvocation(input = {}) {
+    const invocationId = clean(input.invocationId, 100, "tool_invocation_id");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const outputHash = sha256(objectJson(input.output ?? {}, "tool_invocation_output", 12_000));
+    const now = iso(options.now ? options.now() : new Date(), "finished_at");
+    return transaction(() => {
+      const row = toolInvocationRow(invocationId);
+      if (row.agent_id !== agentId) throw fail("tool_invocation_owner_mismatch", "Only the owning agent can complete a tool invocation.", 403);
+      if (row.status !== "running") throw fail("tool_invocation_not_running", "Only a running tool invocation can be completed.", 409);
+      const run = db.prepare("SELECT status FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?")
+        .get(row.run_id, row.task_id, row.agent_id);
+      const task = taskRow(row.task_id);
+      if (!run || run.status !== "running" || task.status !== "running") {
+        throw fail("tool_invocation_run_not_active", "A stale or closed task run cannot complete a tool invocation.", 409);
+      }
+      const elapsed = Math.max(0, Date.parse(now) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      const changed = db.prepare("UPDATE agent_tool_invocations SET status='succeeded',output_hash=?,finished_at=?,duration_ms=? WHERE invocation_id=? AND status='running'")
+        .run(outputHash, now, durationMs, invocationId).changes;
+      if (changed !== 1) throw fail("tool_invocation_not_running", "Tool invocation was already closed.", 409);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId,
+        eventType: "tool.invocation_succeeded",
+        summary: "Tool invocation completed and its result hash was persisted.",
+        details: { invocationId, runId: row.run_id, toolId: row.tool_id, stepNumber: row.step_number, outputHash, durationMs },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function failToolInvocation(input = {}) {
+    const invocationId = clean(input.invocationId, 100, "tool_invocation_id");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const errorCode = typeof input.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(input.errorCode)
+      ? input.errorCode : "tool_execution_failed";
+    const now = iso(options.now ? options.now() : new Date(), "finished_at");
+    return transaction(() => {
+      const row = toolInvocationRow(invocationId);
+      if (row.agent_id !== agentId) throw fail("tool_invocation_owner_mismatch", "Only the owning agent can fail a tool invocation.", 403);
+      if (row.status !== "running") throw fail("tool_invocation_not_running", "Only a running tool invocation can be failed.", 409);
+      const run = db.prepare("SELECT status FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=?")
+        .get(row.run_id, row.task_id, row.agent_id);
+      const task = taskRow(row.task_id);
+      if (!run || run.status !== "running" || task.status !== "running") {
+        throw fail("tool_invocation_run_not_active", "A stale or closed task run cannot fail a tool invocation.", 409);
+      }
+      const elapsed = Math.max(0, Date.parse(now) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      const changed = db.prepare("UPDATE agent_tool_invocations SET status='failed',finished_at=?,duration_ms=?,error_code=? WHERE invocation_id=? AND status='running'")
+        .run(now, durationMs, errorCode, invocationId).changes;
+      if (changed !== 1) throw fail("tool_invocation_not_running", "Tool invocation was already closed.", 409);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId,
+        eventType: "tool.invocation_failed",
+        summary: "Tool invocation failed; raw executor diagnostics were not persisted.",
+        details: { invocationId, runId: row.run_id, toolId: row.tool_id, stepNumber: row.step_number, errorCode, durationMs },
+        createdAt: now,
+      });
+      return parseToolInvocation(toolInvocationRow(invocationId));
+    });
+  }
+  function listToolInvocations(input = {}) {
+    const limit = Math.max(1, Math.min(500, Number.isInteger(input.limit) ? input.limit : 200));
+    const filters = [];
+    const values = [];
+    for (const [field, column] of [["runId", "run_id"], ["taskId", "task_id"], ["agentId", "agent_id"]]) {
+      if (input[field] != null && input[field] !== "") {
+        filters.push(column + "=?");
+        values.push(clean(input[field], column === "agent_id" ? 80 : 100, field));
+      }
+    }
+    const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
+    return db.prepare("SELECT * FROM agent_tool_invocations" + where + " ORDER BY started_at DESC LIMIT ?")
+      .all(...values, limit).map(parseToolInvocation);
   }
   function registerTool(input = {}) {
     hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
@@ -998,6 +1152,7 @@ export function createAgentOS(options = {}) {
         const expiredRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
           .get(abandoned.task_id, agentId);
         if (expiredRun) {
+          interruptOpenToolInvocations(expiredRun.run_id, now, "run_lease_expired");
           db.prepare("UPDATE agent_runs SET status='recovered',finished_at=?,summary='Lease expired; task returned to queue.' WHERE run_id=?")
             .run(now, expiredRun.run_id);
         }
@@ -1034,6 +1189,7 @@ export function createAgentOS(options = {}) {
       ? db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1").get(parentTaskId)
       : null;
     if (parent.status === "running" && activeParentRun) {
+      interruptOpenToolInvocations(activeParentRun.run_id, now, "parent_blocked_by_child_failure");
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Parent task blocked because delegated child work failed.' WHERE run_id=?")
         .run(now, activeParentRun.run_id);
     }
@@ -1113,6 +1269,7 @@ export function createAgentOS(options = {}) {
 
       const pending = children.filter(child => child.status !== "completed" || child.verification_status !== "passed");
       if (pending.length) {
+        interruptOpenToolInvocations(runId, now, "task_yielded_for_children");
         db.prepare("UPDATE agent_tasks SET status='waiting_children',lease_until=NULL,updated_at=? WHERE task_id=?")
           .run(now, taskId);
         db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task yielded and is waiting for all delegated child tasks to complete and pass independent verification.' WHERE run_id=? AND status='running'")
@@ -1153,11 +1310,12 @@ export function createAgentOS(options = {}) {
       if (children.some(child => child.status !== "completed" || child.verification_status !== "passed")) {
         throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is completed and independently verified.", 409);
       }
-      db.prepare("UPDATE agent_tasks SET status='completed',output_json=?,output_hash=?,lease_until=NULL,updated_at=?,completed_at=? WHERE task_id=?")
-        .run(outputJson, outputHash, now, now, taskId);
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
       if (!activeRun) throw fail("run_not_active", "Task completion requires an active source run.", 409);
+      interruptOpenToolInvocations(activeRun.run_id, now, "task_closed_before_tool_result");
+      db.prepare("UPDATE agent_tasks SET status='completed',output_json=?,output_hash=?,lease_until=NULL,updated_at=?,completed_at=? WHERE task_id=?")
+        .run(outputJson, outputHash, now, now, taskId);
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task completed with a persisted result artifact.' WHERE run_id=?")
         .run(now, activeRun.run_id);
       const artifactId = id("art");
@@ -1180,6 +1338,7 @@ export function createAgentOS(options = {}) {
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
       if (!activeRun) throw fail("run_not_active", "Review handoff requires an active source run.", 409);
+      interruptOpenToolInvocations(activeRun.run_id, now, "task_handed_to_review");
       db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task handed to Commander for review.' WHERE run_id=?")
         .run(now, activeRun.run_id);
@@ -1207,6 +1366,7 @@ export function createAgentOS(options = {}) {
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
       if (!activeRun) throw fail("run_not_active", "Task failure requires an active source run.", 409);
+      interruptOpenToolInvocations(activeRun.run_id, now, "task_failed_before_tool_result");
       db.prepare("UPDATE agent_tasks SET status='failed',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
       db.prepare("UPDATE agent_runs SET status='failed',finished_at=?,summary=? WHERE run_id=?")
         .run(now, reason, activeRun.run_id);
@@ -1835,7 +1995,7 @@ export function createAgentOS(options = {}) {
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), toolInvocations: count("agent_tool_invocations"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
@@ -1845,7 +2005,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,

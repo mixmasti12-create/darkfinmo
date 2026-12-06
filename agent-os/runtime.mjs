@@ -364,26 +364,44 @@ export function createAgentRuntime(options = {}) {
           validateToolInput(tool.inputSchema, input);
           const execute = executors.get(toolId);
           if (typeof execute !== "function") throw fail("tool_adapter_unavailable", "No trusted local adapter is registered for tool " + toolId + ".");
-          const execution = object(await execute(input, {
+          const stepNumber = state.stepCount + 1;
+          const invocation = core.startToolInvocation({
             agentId, taskId: task.taskId, missionId: task.missionId, runId,
-            toolId, tool, evidence: context.evidence, memory: context.memory,
-            completedSteps: state.toolResults, missionObjective: context.mission.objective,
-          }), "tool_result", 12_000);
-          const toolEvidenceIds = stringIds(execution.evidenceFactIds ?? [], "tool_evidence_fact_ids");
-          validateEvidenceIds(task.missionId, toolEvidenceIds);
-          const calculationIds = stringIds(execution.calcIds ?? (execution.calcId ? [execution.calcId] : []), "tool_calculation_ids");
-          validateCalculationIds(task.missionId, calculationIds);
-          const normalized = {
-            stepNumber: state.stepCount + 1,
-            toolId,
-            skillId,
-            actionSummary,
-            resultSummary: text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800),
-            result: object(execution.result ?? {}, "tool_result_content", 8_000),
-            evidenceFactIds: [...new Set([...evidenceIds, ...toolEvidenceIds])],
-            calculationIds,
-            completedAt: now().toISOString(),
-          };
+            toolId, skillId, stepNumber, input,
+          });
+          let normalized;
+          try {
+            const execution = object(await execute(input, {
+              agentId, taskId: task.taskId, missionId: task.missionId, runId,
+              toolId, tool, evidence: context.evidence, memory: context.memory,
+              completedSteps: state.toolResults, missionObjective: context.mission.objective,
+            }), "tool_result", 12_000);
+            const toolEvidenceIds = stringIds(execution.evidenceFactIds ?? [], "tool_evidence_fact_ids");
+            validateEvidenceIds(task.missionId, toolEvidenceIds);
+            const calculationIds = stringIds(execution.calcIds ?? (execution.calcId ? [execution.calcId] : []), "tool_calculation_ids");
+            validateCalculationIds(task.missionId, calculationIds);
+            const resultSummary = text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800);
+            const result = object(execution.result ?? {}, "tool_result_content", 8_000);
+            core.completeToolInvocation({
+              invocationId: invocation.invocationId, agentId,
+              output: { summary: resultSummary, result, evidenceFactIds: toolEvidenceIds, calculationIds },
+            });
+            normalized = {
+              stepNumber, toolId, toolInvocationId: invocation.invocationId, skillId, actionSummary,
+              resultSummary, result,
+              evidenceFactIds: [...new Set([...evidenceIds, ...toolEvidenceIds])],
+              calculationIds,
+              completedAt: now().toISOString(),
+            };
+          } catch (error) {
+            try {
+              core.failToolInvocation({
+                invocationId: invocation.invocationId, agentId,
+                errorCode: error?.code ?? "tool_execution_failed",
+              });
+            } catch { /* preserve the original executor or validation error */ }
+            throw error;
+          }
           state = {
             stepCount: state.stepCount + 1,
             toolResults: [...state.toolResults, normalized].slice(-maxSteps),
@@ -394,7 +412,7 @@ export function createAgentRuntime(options = {}) {
             checkpointName: "after-step-" + state.stepCount,
             state,
           });
-          summaries.push({ stepNumber: normalized.stepNumber, toolId, skillId, checkpointId: saved.checkpointId, status: "completed" });
+          summaries.push({ stepNumber: normalized.stepNumber, toolId, toolInvocationId: invocation.invocationId, skillId, checkpointId: saved.checkpointId, status: "completed" });
           continue;
         }
         if (decision === "request_review") {
@@ -456,7 +474,7 @@ export function createAgentRuntime(options = {}) {
       }
       throw fail("agent_step_budget_exhausted", "Agent reached its maximum step budget without completing or requesting review.", 409);
     } catch (error) {
-      try { core.failTask({ agentId, taskId: task.taskId, reason: String(error?.message ?? error).slice(0, 500) }); }
+      try { core.failTask({ agentId, taskId: task.taskId, reason: "Agent task failed (" + (error?.code ?? "agent_runtime_error") + ")." }); }
       catch { /* preserve the original execution error */ }
       return {
         status: "failed", taskId: task.taskId, runId,

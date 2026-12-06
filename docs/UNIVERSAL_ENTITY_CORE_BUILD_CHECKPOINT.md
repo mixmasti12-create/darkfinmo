@@ -812,43 +812,51 @@ The isolated Function job built and published an artifact only; it did not deplo
 
 - **Merged PR:** #215, [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215).
 - **Merge commit:** `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head: `77806746e5b1412c9e38854cd63a40343a993b4b`.
-- Adds `AgentExecutionReceiptEnvelope` to the shared metadata-only handoff contract. It binds runtime-local receipt/task/run/step identifiers to agent identity, outcome, UTC start/end/recorded timestamps, optional result artifact/message reference and/or hash, model/tool/checkpoint/evidence references, and independent verification metadata.
-- Completed receipts require a deliverable reference or result hash. Failed, blocked and interrupted receipts require a safe machine-readable error code. A pass/fail verification record requires a reviewer distinct from the worker, a verification reference and a UTC timestamp. References are bounded, duplicate-free and immutable.
-- Unknown fields are rejected. Prompts, responses, task/result text, credentials, private memory and permission grants are not carried. The shared contract neither unifies runtime ledgers nor transfers task authority.
-
-#### PR #215 exact-head validation [PASSED]
-
-- TypeScript, 1,312/1,312 repository tests, production build, built-server/API smoke and full browser regression passed.
-- CircleCI `ci/circleci: verify` passed.
-- The isolated Agent OS Function bundle, standalone-entry test and artifact publication passed on the exact PR head. No Function was deployed or activated.
+- Adds the shared metadata-only `AgentExecutionReceiptEnvelope` with source-runtime receipt/task/run/step references, agent identity, outcome, ordered UTC timestamps, deliverable reference/hash and bounded model/tool/checkpoint/evidence references.
+- Completed receipts require a deliverable reference/hash. Failed, blocked and interrupted receipts require a safe code. Verification requires a reviewer distinct from the worker, a review reference and timestamp. Raw task/result text, prompts, responses, credentials, private memory and permission grants are excluded.
 
 #### Phase 3A.1 — source-runtime receipt writers [MERGED]
 
-- **Merged PR:** #216, [Source-owned execution receipt adapters across Node Agent OS, Browser Agent OS and Entity Core](https://github.com/mixmasti12-create/darkfinmo/pull/216).
+- **Merged PR:** #216, [Source-owned execution receipt adapters](https://github.com/mixmasti12-create/darkfinmo/pull/216).
 - **Merge commit:** `a592cb15a078e990f9f54ce4d19c08c2c9eec703`; exact validated PR head: `51fd1868bc7740895e66f1b4b9a285fe7c0ce564`.
-- Adds read-only execution receipt projections in all three runtimes. Existing runtime-local task/run/trace/artifact/checkpoint/model/evidence/tool/verification stores remain authoritative; no shared mutable receipt ledger was introduced.
-- **Node Agent OS:** receipts are bound to the exact task, run, assigned agent and terminal trace. Matching artifact, model-invocation, checkpoint, evidence and independently authored verification references are included when recorded. There is no distinct persisted Node tool-invocation ledger yet, so tool invocation references remain empty rather than inferred from an LLM call or generic trace.
-- **Browser Agent OS:** receipts use its own persisted task/run, artifact, checkpoint, tool-invocation, model-invocation, evidence and verification stores. Independent verification is included only when a distinct reviewer and matching record exist.
-- **Entity Core:** receipts are emitted only for unambiguous single-agent runs with an explicit unique run ID and persisted task start/end transitions. Source model/evidence links and result hashes are included when resolvable. Unique checkpoint IDs, distinct tool-invocation records and dedicated independent-verification records are not currently persisted by this runtime and remain omitted/unrecorded. Multi-agent sessions are not converted into invented per-agent receipts.
-- All three adapters are read-only, bounded and source-owned. Incomplete/ambiguous rows are skipped with safe reason codes. Raw task/source text, prompts, responses, private memory/workspaces, credentials and permissions are excluded.
+- Adds read-only receipt projections in Node Agent OS, Browser Agent OS and Entity Core. Runtime-local ledgers remain authoritative; the shared envelope is not a new mutable ledger.
+- Node Agent OS originally lacked a distinct tool-call ledger. Browser Agent OS has separate browser-local tool invocation rows. Entity Core still lacks distinct tool invocation IDs, unique checkpoint IDs and dedicated independent-verification records; those fields remain omitted rather than inferred.
+- Entity Core emits receipts only for unambiguous single-agent runs with explicit persisted run IDs and task start/end transitions. It does not invent per-agent receipts from multi-agent sessions.
+- Exact PR and post-merge checks passed: 1,319/1,319 tests, TypeScript, production build, built-server/API smoke, browser regression, extended browser/account-isolation acceptance, CircleCI and isolated Agent OS Function bundle/standalone-entry/artifact publication. No Function or worker was deployed or activated.
 
-#### PR #216 exact-head and post-merge validation [PASSED]
+#### Phase 3A.2 — cross-runtime employee identity and authority matrix [MERGED]
 
-- Exact PR head `51fd1868bc7740895e66f1b4b9a285fe7c0ce564`: TypeScript passed; 1,319/1,319 repository tests passed; production build and built-server/API smoke passed; full browser regression and extended browser/account-isolation acceptance passed; CircleCI passed; isolated Agent OS Function bundle, standalone-entry test and artifact publication passed.
-- Main merge commit `a592cb15a078e990f9f54ce4d19c08c2c9eec703`: GitHub Actions full CI passed with 1,319/1,319 tests, TypeScript, production build, built-server/API smoke and full browser regression; extended browser workflow passed; CircleCI `ci/circleci: verify` passed; isolated Agent OS Function bundle, standalone-entry test and artifact publication passed.
-- The isolated Function workflow published only a build artifact to `automation/agent-os-worker-build`. It did not deploy or activate a Neon Function. No Render deployment, live Neon migration/mutation, secret/permission change, recurring scheduler activation, external write or trading action occurred.
+- **Merged PR:** #217, [Cross-runtime employee acceptance matrix](https://github.com/mixmasti12-create/darkfinmo/pull/217).
+- **Merge commit:** `8c4a0786062ac6d691210235626fbbbb613219a9`; exact validated PR head: `b3de0ff1545745f5ee4e4e27d27f26b6dc8b1185`.
+- Adds `docs/DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md` and an executable `npm test` preflight for the six stable IDs/display names across Node, Browser and Entity Core, real tool ownership/permission boundaries, Commander coordination-only authority, Risk Auditor separation and Evolution advisory-only restrictions.
+- Aligns Node Agent OS's legacy `ux-intelligence` display name/role to canonical UX Intelligence while preserving the stable ID, historical SQLite ownership, existing permissions and enabled tool set. Legacy telemetry tools remain disabled.
+- Post-merge checks passed: 1,326/1,326 tests, TypeScript, production build, built-server/API smoke, browser regression, Android Companion and CircleCI.
 
-#### Phase 3A.2 — independent employee acceptance matrix [ACTIVE]
+#### Phase 3A.3 — Node Agent OS durable tool invocation ledger [IMPLEMENTED ON BRANCH; PR VALIDATION PENDING]
 
-- New acceptance artifact: `docs/DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md`.
-- New executable preflight: `scripts/digital-workforce-acceptance-matrix.test.mjs`, included in the repository's full `npm test` suite.
-- The preflight compares the six stable agent IDs and canonical display names across Node Agent OS, Browser Agent OS and Entity Core; checks actual tool ownership/permission contracts; and protects the separation between Commander orchestration, Risk Auditor verification and Evolution Agent advisory-only authority.
-- This work aligns Node Agent OS's persisted `ux-intelligence` display name/role with the canonical **UX Intelligence** identity while preserving its stable SQLite ID, tasks, memories, messages, and existing permission/tool boundaries. It does not add a UX tool or enable deprecated telemetry tools. Node's current capability for this identity remains news-source triage; UX-specific review is available in Browser Agent OS and Entity Core.
-- End-to-end operational acceptance is still incomplete. Remaining proof includes role-by-role authorised task execution, model assignment, actual tool invocation, checkpoint/evidence/result linking, distinct Risk Auditor verification, restart/resume, cancellation, bounded retries, stale-run fencing and receipt completeness.
+- **Branch:** `feat/node-agent-os-tool-invocation-ledger`.
+- **Code baseline with full CI passing:** `90005c3a4c610bf908d16955ecae4e885ac7da6b`.
+- **Latest branch head with documentation synchronization:** `bc5f4e8e1cd6af25cd6cc0f211d7be1ef79e9a03`. This later head contains the same validated code plus plan/checkpoint alignment; exact-head CI is being rerun.
+- Adds Agent OS schema v3 table `agent_tool_invocations`, with unique run/step identity and foreign-key links to task, mission, run, agent and registered tool, plus optional approved skill.
+- Persists tool/adapter key, version, permission key, executor key, UTC start/end, duration, terminal state, safe error code and SHA-256 input/output hashes. Raw input/output and executor diagnostics are not persisted in this invocation ledger.
+- Starts a record only after current tool ownership, permission and binding, input schema, task/run ownership, active lease and optional approved-skill checks. The trusted Node Agent Runtime wraps the real executor and result/evidence validation, then closes the record as succeeded or failed.
+- Unfinished records are marked interrupted during lease recovery, task completion/failure, review handoff, or parent yield/failure. A late completion cannot overwrite an interrupted record.
+- Node receipt projection now reads a bounded invocation list and links only terminal records matching exact task/run/agent ownership and timestamps inside the run window. Model invocations and generic traces are never treated as tool execution.
+- Tests cover owner/permission isolation, hashes, raw-payload exclusion, one-time terminal transitions, real runtime success/failure, lease-expiry interruption and receipt correlation.
+- On code head `90005c3a4c610bf908d16955ecae4e885ac7da6b`, GitHub CI passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke and full browser regression; CircleCI passed. No live worker/Function/cron activation or production infrastructure change occurred.
+- Remaining: exact PR-head validation for the synchronized documentation commit; the Node ledger only covers executions through the trusted Node Agent Runtime. It does not automatically audit direct legacy calls outside that runtime.
+
+#### Remaining Phase 3A acceptance
+
+- Prove each role's authorised task-to-deliverable path where real tools exist, including assigned model, execution, provenance, checkpoints and a source-owned receipt.
+- Prove independent Risk Auditor review; tool success is not verification.
+- Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing and restart/resume acceptance.
+- Entity Core's distinct tool-invocation, unique checkpoint and independent-verification source records remain open gaps.
 
 #### Release boundary
 
-- PR #216 completed source-owned read-only execution receipts. It did not create a common executor, shared mutable task/evidence ledger, autonomous department manager, always-on schedule or activated worker.
-- Entity Core private-memory writes remain denied pending a separately reviewed owner-approved write policy. Browser-local IndexedDB and Node local storage do not imply cross-device shared memory durability.
+- These phases add source-owned ledgers and bounded projections, not a shared mutable ledger or common executor.
+- No always-on worker, recurring scheduler, autonomous department manager, L3 autonomous department or L4 autonomous organization is activated/released.
+- Entity Core private-memory writes remain denied pending a separately reviewed owner-approved policy. Browser-local persistence does not imply cross-device durability.
 - Android physical pairing, Render/Neon candidate and production acceptance, and restricted worker deployment/activation remain separate release gates.
-- Level 3 autonomous departments and Level 4 autonomous organization are not released. The human owner remains the final authority. Autonomous real-money trading remains prohibited.
+- The human owner remains the final authority. Autonomous real-money trading remains prohibited.

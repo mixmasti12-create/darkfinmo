@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.2 active — role identity and authority preflight  
-**Baseline main commit:** `a592cb15a078e990f9f54ce4d19c08c2c9eec703`  
+**Status:** Phase 3A.2 identity/authority matrix merged; Phase 3A.3 Node tool ledger implemented on branch, PR validation pending  
+**Baseline main commit:** `8c4a0786062ac6d691210235626fbbbb613219a9`  
 **Updated:** 6 December 2026
 
 ## Purpose and acceptance rule
@@ -42,7 +42,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
-| Execution receipts | PR #216 adds read-only source-owned receipts in all three runtimes. | Node has no distinct persisted tool-invocation ledger, so tool refs are empty. Entity Core has no distinct tool-invocation IDs, unique checkpoint IDs or dedicated independent-verification records; these are omitted. Entity Core currently emits only unambiguous single-agent run receipts. |
+| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes. Phase 3A.3 adds a durable Node Agent OS tool-invocation ledger and links terminal source records from the Node receipt projection. | Branch implementation is tested but not yet merged. Node records only calls made through the trusted Node Agent Runtime; direct/legacy calls outside that runtime are not inferred. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records; these remain omitted. Entity Core emits only unambiguous single-agent run receipts. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -51,9 +51,12 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 ### Node Agent OS
 
 - Receipt correlation uses the persisted task, run, assigned agent and terminal trace with matching run ID and end timestamp.
-- Receipts can reference a result artifact or task output hash, matching model invocations, run checkpoints and evidence explicitly linked by the task output.
-- Verification can reference a distinct non-worker trace event when the source records one.
-- There is no distinct Node tool-invocation ledger today. The receipt therefore exports an empty tool-invocation reference list. This is an explicit coverage gap, not a claim that every Node tool call is already auditable.
+- Receipts can reference a result artifact or task output hash, matching model invocations, run checkpoints, evidence explicitly linked by the task output, and terminal tool invocation IDs from the Node SQLite ledger.
+- Each trusted-runtime invocation records the exact task, mission, run, agent, tool, step, skill, tool version, permission key, executor key, UTC start/end, duration, terminal status, safe error code, and SHA-256 hashes of input/output. Raw inputs, outputs and executor diagnostics are not persisted in this invocation ledger.
+- The trusted runtime creates the invocation only after current owner/permission/binding, input-contract, active task/run/lease and optional approved-skill checks; terminal updates are one-way, and incomplete records are interrupted on task/run recovery or closure.
+- Runtime permission/binding and active task/run/lease checks happen before invocation creation. Success/failure is recorded after the real executor and result validation. Unfinished calls are marked interrupted when a lease expires or the task closes/yields.
+- Receipt correlation requires exact task/run/agent ownership and timestamps inside the run window; only terminal records are linked. Calls outside the trusted runtime path are not inferred from model invocations or generic traces.
+- Node still has no separate verifier record in every workflow; the Risk Auditor's independent verification remains a separate acceptance gate, not implied by a succeeded tool call.
 
 ### Browser Agent OS
 
@@ -77,7 +80,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2
+## Acceptance gates for Phase 3A.2 / 3A.3
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -110,5 +113,9 @@ This preflight verifies registry consistency and authority declarations. It **do
 ## Validation baseline
 
 PR #216 was merged as `a592cb15a078e990f9f54ce4d19c08c2c9eec703`. Exact PR-head and post-merge validation passed: 1,319/1,319 repository tests, TypeScript, production build, built-server/API smoke, full browser regression, extended browser/account-isolation acceptance, CircleCI, and isolated Agent OS Function bundle/standalone-entry test plus artifact publication. The Function artifact was not deployed or activated.
+
+PR #217 was merged as `8c4a0786062ac6d691210235626fbbbb613219a9`; its post-merge validation passed 1,326/1,326 tests, TypeScript, production build, built-server/API smoke, browser regression, Android Companion and CircleCI.
+
+Phase 3A.3 Node-ledger code head `90005c3a4c610bf908d16955ecae4e885ac7da6b` passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke, full browser regression and CircleCI. Subsequent changes to the execution plan and checkpoint are documentation-only; exact PR-head checks are still pending. No worker, Neon Function, scheduler, Render service or production database was deployed or activated.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
