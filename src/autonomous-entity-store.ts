@@ -119,7 +119,7 @@ const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
-const SENSITIVE_INVOCATION_TEXT = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
+const SENSITIVE_INVOCATION_TEXT = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+ PRIVATE KEY-----)/i;
 
 function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityModelInvocationRecord {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Model invocation must be a structured record.");
