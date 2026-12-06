@@ -1299,7 +1299,7 @@ export class BrowserAgentOSCore {
     const durationMs = Number.isFinite(Number(input.durationMs))
       ? Math.max(0, Math.min(3_600_000, Math.round(Number(input.durationMs))))
       : null;
-    const usageInput = isPlainRecord(input.usage) ? input.usage : {};
+    const usageInput = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage as Record<string, unknown> : {};
     const usage = {
       ...(Number.isSafeInteger(usageInput.promptTokens) && Number(usageInput.promptTokens) >= 0 ? { promptTokens: Number(usageInput.promptTokens) } : {}),
       ...(Number.isSafeInteger(usageInput.generatedTokens) && Number(usageInput.generatedTokens) >= 0 ? { generatedTokens: Number(usageInput.generatedTokens) } : {}),
@@ -1347,7 +1347,8 @@ export class BrowserAgentOSCore {
           return;
         }
         if (task && task.missionId !== missionId) {
-          throw new Error("Model invocation mission does not match the claimed task.");
+          try { tx.abort(); } catch { /* transaction already completed */ }
+          return;
         }
         store.add(invocation);
         tx.objectStore("trace").add(makeTrace(
