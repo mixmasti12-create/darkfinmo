@@ -1311,9 +1311,7 @@ export class BrowserAgentOSCore {
     const errorCode = status === "failed" ? "inference_failed" : null;
     const safetyDisposition = input.safetyDisposition === "permitted" || input.safetyDisposition === "blocked" || input.safetyDisposition === "requires_review"
       ? input.safetyDisposition : "not_evaluated";
-    const executionLocation = input.executionLocation === "paired-local-device" ? "paired-local-device"
-      : input.executionLocation === "node-local" ? "node-local"
-      : input.executionLocation === "other-local" ? "other-local" : "browser";
+    const executionLocation = "browser" as const;
     const idempotencyKey = cleanText(input.idempotencyKey, "idempotencyKey", 220);
     const timestamp = nowIso();
     const assignment = (await this.listAssignments()).find((item) => item.agentId === agentId);
