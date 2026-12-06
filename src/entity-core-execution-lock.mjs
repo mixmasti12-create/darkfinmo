@@ -41,8 +41,16 @@ export function entityTaskExecutionLockName(identity) {
  * called. A competing tab receives an immediate "already_running" error
  * instead of waiting and mutating the shared state snapshot concurrently.
  */
-export async function acquireEntityTaskExecutionLock(identity, lockManager = globalThis.navigator?.locks) {
+/**
+ * @param {{ waitForAvailable?: boolean }} [options]
+ */
+export async function acquireEntityTaskExecutionLock(
+  identity,
+  lockManager = globalThis.navigator?.locks,
+  options = {},
+) {
   const name = entityTaskExecutionLockName(identity);
+  const waitForAvailable = options.waitForAvailable === true;
   if (!lockManager || typeof lockManager.request !== "function") {
     throw new EntityTaskExecutionLockError(
       "unsupported",
@@ -58,7 +66,7 @@ export async function acquireEntityTaskExecutionLock(identity, lockManager = glo
   try {
     requestPromise = Promise.resolve(lockManager.request(
       name,
-      { mode: "exclusive", ifAvailable: true },
+      { mode: "exclusive", ...(waitForAvailable ? {} : { ifAvailable: true }) },
       async (lock) => {
         if (!lock) {
           resolveAcquired(false);
