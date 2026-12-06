@@ -920,11 +920,27 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Extended browser/auth [47692369765](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47692369765) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
+#### Phase 3A.6 — inference-boundary model-assignment revalidation [MERGED]
+
+- **Merged PR:** #233, [Revalidate model assignment at inference boundary](https://github.com/mixmasti12-create/darkfinmo/pull/233).
+- **Merge commit:** `a4915bc86f0ebe676660227e9dd1117a47be6f14`.
+- **Exact validated PR head:** `dfc6aadd09bfb61aace1bb30150045f75bebc0f9`.
+- Node Agent OS now re-reads the target agent's installed model assignment after acquiring the per-model inference lock. If Commander changes an agent's assignment while that request is queued, the Model Gateway rejects the stale request before it sends inference to the local runtime.
+- Browser Agent OS re-reads a specialist's assignment after its local tool/checkpoint phase and immediately before WebLLM generation. Commander planning similarly refreshes both the loaded browser model and Commander's assignment immediately before planning inference.
+- Entity Core's explicitly paired local companion routes through the Node Model Gateway and inherits the Node assignment recheck. Browser-local WebLLM remains a separate execution location.
+- Adds executable race regressions: Node holds one inference, queues another, changes the assignment, then verifies the stale queued model is not called; Browser Data Scout completes a real user-supplied local source-capture operation before the assignment changes and verifies model generation is not started; Commander planning rejects a changed assignment before inference.
+- No provider, permission, schema, data store, tool contract, worker, scheduler or deployment capability was added. This prevents stale assignment at inference start; it does not establish one unified model-routing/fallback policy across all runtimes and providers.
+
+**Exact PR-head validation [PASSED on `dfc6aadd09bfb61aace1bb30150045f75bebc0f9`]:**
+- GitHub push [47693890504](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693890504) and PR [47693985536](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985536) passed **1,347/1,347 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
+- Extended browser/auth [47693985611](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47693985611) and CircleCI `ci/circleci: verify` passed on the exact head.
+- The PR workflow's isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. It did not deploy or activate a Function.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt.
 - Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains a separate acceptance requirement.
-- Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
+- Complete evidence freshness/provenance, private-memory isolation, unified model eligibility/provider fallback/health/cost/reliability policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
 - Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
 
 #### Release boundary
