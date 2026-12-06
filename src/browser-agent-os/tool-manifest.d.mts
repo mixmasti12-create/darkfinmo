@@ -26,6 +26,8 @@ export const BROWSER_AGENT_TOOL_REGISTRY_VERSION: string;
 export const BROWSER_AGENT_TOOL_REGISTRY: readonly BrowserAgentToolContract[];
 export const BROWSER_AGENT_TOOL_CONTRACTS: readonly import("../../shared/agent-tool-contract.mjs").SharedAgentToolContract[];
 
+export function getBrowserAgentToolContracts(agentId: string): readonly import("../../shared/agent-tool-contract.mjs").SharedAgentToolContract[];
+
 export function resolveBrowserAgentTool(
   agentId: string,
   taskType?: string | null,
