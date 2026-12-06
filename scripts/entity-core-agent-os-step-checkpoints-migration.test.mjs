@@ -8,7 +8,7 @@ test("Agent OS step checkpoints use the canonical Entity Core ledger and a bound
   const migration = await read("db/migrations/0022_agent_os_step_checkpoints.sql");
   assert.match(migration, /public\.entity_core_task_checkpoints/);
   assert.match(migration, /p_checkpoint_sequence NOT BETWEEN 1 AND 100/);
-  assert.ok(migration.includes("v_source_sequence := ((v_job.attempt_count::integer - 1) * 100) + p_checkpoint_sequence"));
+  assert.ok(migration.includes("v_source_sequence := ((v_job.attempt_count::integer - 1) * 100) + p_checkpoint_sequence;"));
   assert.match(migration, /source_sequence BETWEEN 1 AND 200/);
   assert.match(migration, /md5\([\s\S]*?p_checkpoint_sequence::text[\s\S]*?\)::uuid/);
   assert.match(migration, /checkpoint_sequence IS DISTINCT FROM v_expected_sequence/);
