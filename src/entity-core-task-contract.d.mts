@@ -67,6 +67,7 @@ export interface EntityCoreTaskRecord {
 }
 export function normalizeEntityCoreTaskDraft(input: EntityCoreTaskDraftInput): EntityCoreTaskDraft;
 export function normalizeEntityCoreTaskRecord(input: Record<string, unknown>): EntityCoreTaskRecord;
+export function createEntityCoreTaskHandoffEnvelope(input: Record<string, unknown>): import("../shared/agent-handoff-contracts.mjs").SharedTaskHandoffEnvelope;
 export function normalizeEntityCoreTaskEvent(input: Record<string, unknown>): EntityCoreTaskEvent;
 export function normalizeEntityCoreTaskCheckpoint(input: Record<string, unknown>): EntityCoreTaskCheckpoint;
 export function validateEntityCoreTaskTransition(fromStatus: string, toStatus: string): true;
