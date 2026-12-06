@@ -572,6 +572,8 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /delegation_batch_committed/);
   assert.match(core, /sameRequest/);
+  assert.match(core, /item\.verificationStatus !== "failed"/);
+  assert.match(core, /\["failed", "blocked", "cancelled"\]\.includes\(String\(item\.status\)\)/);
   assert.match(core, /delegatedTaskMatch/);
   assert.match(core, /messageType: "task_request"/);
   assert.match(core, /tx\.objectStore\("tasks"\)\.add\(task\)/);
