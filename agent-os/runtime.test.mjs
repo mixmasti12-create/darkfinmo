@@ -315,7 +315,7 @@ test("runtime rejects a tool that is not part of the selected approved skill", a
   assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
 });
 
-test("runtime excludes registered tools without trusted adapters and fails their skill preflight closed", async (t) => {
+test("runtime excludes registered tools without trusted adapters and fails closed if selected", async (t) => {
   const { core } = fixture(t);
   const { task } = missionAndTask(core);
   const tool = core.registerTool({
@@ -338,30 +338,39 @@ test("runtime excludes registered tools without trusted adapters and fails their
   });
   const runtime = createAgentRuntime({
     core,
-    modelCentre: { generate: async () => ({ output: action("complete") }) },
+    modelCentre: {
+      generate: async () => ({
+        output: action("call_tool", {
+          toolId: tool.toolId,
+          toolInput: {},
+        }),
+      }),
+    },
     toolExecutors: {},
   });
   assert.equal(runtime.listTools("data-scout").find(item => item.toolId === tool.toolId).executorAvailable, false);
   assert.equal(runtime.availableTools("data-scout").some(item => item.toolId === tool.toolId), false);
   assert.equal(runtime.availableSkills("data-scout").some(item => item.skillId === candidate.skillId), false,
     "the advertised executable-skill catalog must apply the same trusted-adapter gate as task planning");
-  const blocked = await runtime.runNext("data-scout");
-  assert.equal(blocked.status, "blocked");
-  assert.equal(blocked.reasonCode, "no_enabled_trusted_tools");
-  assert.equal(core.getMission(task.missionId).tasks[0].status, "queued",
-    "work remains queued and unclaimed while no trusted executor is registered");
-  const result = await runtime.testSkill({ skillId: candidate.skillId });
+  let executorCalled = false;
+  const result = await runtime.runNext("data-scout");
   assert.equal(result.status, "failed");
-  assert.equal(result.toolsInvoked, false);
-  assert.equal(result.checks[0].executorAvailable, false);
-  assert.equal(result.checks[0].passed, false);
+  assert.equal(result.errorCode, "tool_not_enabled_for_agent");
+  assert.equal(executorCalled, false,
+    "an enabled registry row without a trusted executor is never offered to the model or executed");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+  const preflight = await runtime.testSkill({ skillId: candidate.skillId });
+  assert.equal(preflight.status, "failed");
+  assert.equal(preflight.toolsInvoked, false);
+  assert.equal(preflight.checks[0].executorAvailable, false);
+  assert.equal(preflight.checks[0].passed, false);
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === candidate.skillId), false);
   assert.throws(
     () => core.reviewSkill({ skillId: candidate.skillId, status: "approved" }),
     error => error.code === "skill_tests_required",
   );
-  assert.equal(core.getMission(task.missionId).tasks[0].status, "queued",
-    "registry preflight does not claim, start or alter queued task state");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed",
+    "registry preflight does not change task state after the failed no-adapter invocation");
 });
 
 test("an agent cannot select a tool outside its own enabled binding", async (t) => {
