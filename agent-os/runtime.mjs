@@ -425,8 +425,16 @@ export function createAgentRuntime(options = {}) {
       format: NEXT_ACTION_SCHEMA,
       temperature: 0.1,
       numPredict: 700,
+      taskId: task.taskId,
+      stepId: "model-decision-" + String(state.stepCount + 1),
+      promptTemplateId: "agent-os.next-action.v1",
+      inputContractId: "node-agent-os.next-action.input.v1",
+      outputContractId: "node-agent-os.next-action.output.v1",
     });
-    return object(result.output, "agent_action");
+    return {
+      action: object(result.output, "agent_action"),
+      modelInvocationHandoff: result.modelInvocationHandoff ?? null,
+    };
   }
 
   async function executeClaimedTask(agentId, task) {
@@ -439,10 +447,13 @@ export function createAgentRuntime(options = {}) {
       resumedFromCheckpoint: Boolean(task.latestCheckpoint),
     };
     const summaries = [];
+    const modelInvocationHandoffs = [];
     try {
       while (state.stepCount < maxSteps) {
         const context = taskContext(agentId, task, state);
-        const action = await askNextAction(agentId, task, context, state);
+        const modelDecision = await askNextAction(agentId, task, context, state);
+        const action = modelDecision.action;
+        if (modelDecision.modelInvocationHandoff) modelInvocationHandoffs.push(modelDecision.modelInvocationHandoff);
         const decision = text(action.decision, "decision", 40);
         const actionSummary = text(action.actionSummary, "action_summary", 800);
         const skillId = text(action.skillId, "skill_id", 100, true) || null;
@@ -504,7 +515,7 @@ export function createAgentRuntime(options = {}) {
             payload: { taskId: task.taskId, runId, reason: actionSummary, completedSteps: state.toolResults.length, evidenceFactIds: evidenceIds },
           });
           core.blockTaskForReview({ agentId, taskId: task.taskId, reason: "Agent requested Commander review: " + actionSummary });
-          return { status: "needs_review", taskId: task.taskId, runId, messageId: message.messageId, steps: summaries, reason: actionSummary };
+          return { status: "needs_review", taskId: task.taskId, runId, messageId: message.messageId, steps: summaries, modelInvocationHandoffs, reason: actionSummary };
         }
         if (decision === "complete") {
           if (state.stepCount < 1) throw fail("agent_complete_without_work", "An agent must complete at least one validated tool step before submitting a result.", 409);
@@ -513,6 +524,7 @@ export function createAgentRuntime(options = {}) {
           if (childGate.waiting) {
             return {
               status: "waiting_for_children", taskId: task.taskId, runId,
+              modelInvocationHandoffs,
               childCount: childGate.childCount,
               pendingChildTaskIds: childGate.pendingChildTaskIds,
               checkpointId: core.listCheckpoints({ taskId: task.taskId, limit: 1 })[0]?.checkpointId ?? null,
@@ -521,6 +533,7 @@ export function createAgentRuntime(options = {}) {
           if (childGate.blocked) {
             return {
               status: "blocked", taskId: task.taskId, runId,
+              modelInvocationHandoffs,
               reasonCode: "delegated_child_failed",
               reason: childGate.reason,
               failedChildTaskIds: childGate.failedChildTaskIds,
@@ -550,12 +563,13 @@ export function createAgentRuntime(options = {}) {
             completedAt: now().toISOString(),
           };
           const completed = core.completeTask({ agentId, taskId: task.taskId, artifactType: "agent_runtime_result", output: artifact });
-          return { status: "completed", verificationStatus: completed.verificationStatus, taskId: task.taskId, runId, outputHash: completed.outputHash, artifact, steps: summaries };
+          return { status: "completed", verificationStatus: completed.verificationStatus, taskId: task.taskId, runId, outputHash: completed.outputHash, artifact, steps: summaries, modelInvocationHandoffs };
         }
         throw fail("unsupported_agent_decision", "The model selected an unsupported next-action decision.");
       }
       throw fail("agent_step_budget_exhausted", "Agent reached its maximum step budget without completing or requesting review.", 409);
     } catch (error) {
+      if (error?.modelInvocationHandoff) modelInvocationHandoffs.push(error.modelInvocationHandoff);
       try { core.failTask({ agentId, taskId: task.taskId, reason: String(error?.message ?? error).slice(0, 500) }); }
       catch { /* preserve the original execution error */ }
       return {
@@ -563,6 +577,7 @@ export function createAgentRuntime(options = {}) {
         errorCode: error?.code ?? "agent_runtime_error",
         error: String(error?.message ?? error).slice(0, 500),
         steps: summaries,
+        modelInvocationHandoffs,
       };
     }
   }
