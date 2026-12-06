@@ -411,8 +411,144 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   assert.equal(serialized.includes("PRIVATE MODEL PROMPT"), false);
   assert.equal(serialized.includes("PRIVATE MODEL RESPONSE"), false);
   assert.equal(result.summary.executionReceipts.projected, 1);
-  assert.match(result.metadataCoverage.executionCheckpoints, /omitted_not_synthesized/);
-  assert.match(result.metadataCoverage.independentVerification, /not_recorded/);
+  assert.match(result.metadataCoverage.executionCheckpoints, /stable local IDs/);
+  assert.match(result.metadataCoverage.independentVerification, /source-provenance/);
+});
+
+test("Entity Core projects per-step multi-agent receipts with tool, checkpoint and independent Risk Auditor evidence", async () => {
+  const taskRow = task({
+    status: "completed",
+    executionRunId: "entity-run-multi-step",
+    createdAt: "2026-12-06T12:00:00.000Z",
+    updatedAt: "2026-12-06T12:20:00.000Z",
+    completedAt: "2026-12-06T12:20:00.000Z",
+    evidenceMemoryIds: ["memory-01"],
+  });
+  const taskTrace = [
+    {
+      eventId: "run-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "status_changed", fromStatus: "created", status: "running",
+      occurredAt: "2026-12-06T12:05:00.000Z", summary: "Run started", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "scout-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_started",
+      stepId: "collect-public-evidence", agentId: "data-scout", toolId: "entity-core-public-research",
+      occurredAt: "2026-12-06T12:06:00.000Z", summary: "Data Scout started", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "scout-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_completed",
+      stepId: "collect-public-evidence", agentId: "data-scout", toolId: "entity-core-public-research",
+      occurredAt: "2026-12-06T12:09:00.000Z", summary: "Data Scout completed", evidenceMemoryIds: ["memory-01"],
+    },
+    {
+      eventId: "risk-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_started",
+      stepId: "audit-public-evidence", agentId: "risk-auditor", toolId: "entity-core-public-research-risk-audit",
+      occurredAt: "2026-12-06T12:10:00.000Z", summary: "Risk Auditor started", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "risk-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_completed",
+      stepId: "audit-public-evidence", agentId: "risk-auditor", toolId: "entity-core-public-research-risk-audit",
+      occurredAt: "2026-12-06T12:12:00.000Z", summary: "Risk Auditor completed", evidenceMemoryIds: ["memory-01"],
+    },
+    {
+      eventId: "commander-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_started",
+      stepId: "synthesize-public-evidence", agentId: "commander", toolId: "entity-core-public-research-synthesis",
+      occurredAt: "2026-12-06T12:13:00.000Z", summary: "Commander started", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "commander-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "execution_event", orchestrationEventType: "step_completed",
+      stepId: "synthesize-public-evidence", agentId: "commander", toolId: "entity-core-public-research-synthesis",
+      occurredAt: "2026-12-06T12:18:00.000Z", summary: "Commander completed", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "run-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", eventType: "status_changed", fromStatus: "running", status: "completed",
+      occurredAt: "2026-12-06T12:20:00.000Z", summary: "Run completed", evidenceMemoryIds: ["memory-01"],
+    },
+  ];
+  const executionToolInvocations = [
+    {
+      invocationId: "tool-scout-1", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", stepId: "collect-public-evidence",
+      agentId: "data-scout", toolId: "entity-core-public-research", capabilityId: "general.public-web-research",
+      permissionKeys: ["entity.research.read"], inputHash: hash("scout-input"), outputHash: hash("scout-output"),
+      status: "succeeded", startedAtUtc: "2026-12-06T12:06:00.000Z", endedAtUtc: "2026-12-06T12:09:00.000Z",
+      durationMs: 3000, resultDisposition: "completed",
+    },
+    {
+      invocationId: "tool-risk-1", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", stepId: "audit-public-evidence",
+      agentId: "risk-auditor", toolId: "entity-core-public-research-risk-audit", capabilityId: "general.public-web-research",
+      permissionKeys: ["entity.evidence.review"], inputHash: hash("risk-input"), outputHash: hash("risk-output"),
+      status: "succeeded", startedAtUtc: "2026-12-06T12:10:00.000Z", endedAtUtc: "2026-12-06T12:12:00.000Z",
+      durationMs: 2000, resultDisposition: "completed",
+    },
+    {
+      invocationId: "tool-commander-1", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-multi-step", stepId: "synthesize-public-evidence",
+      agentId: "commander", toolId: "entity-core-public-research-synthesis", capabilityId: "general.public-web-research",
+      permissionKeys: ["entity.task.coordinate"], inputHash: hash("commander-input"), outputHash: hash("commander-output"),
+      status: "succeeded", startedAtUtc: "2026-12-06T12:13:00.000Z", endedAtUtc: "2026-12-06T12:18:00.000Z",
+      durationMs: 5000, resultDisposition: "completed",
+    },
+  ];
+  const agentCheckpoints = [
+    { checkpointId: "checkpoint-scout-1", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: "entity-run-multi-step", agentId: "data-scout", stepId: "collect-public-evidence", phase: "completed", attempt: 1, recordedAt: "2026-12-06T12:09:00.000Z", state: {} },
+    { checkpointId: "checkpoint-risk-1", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: "entity-run-multi-step", agentId: "risk-auditor", stepId: "audit-public-evidence", phase: "completed", attempt: 1, recordedAt: "2026-12-06T12:12:00.000Z", state: {} },
+    { checkpointId: "checkpoint-commander-1", taskId: taskRow.taskId, traceId: taskRow.traceId, executionRunId: "entity-run-multi-step", agentId: "commander", stepId: "synthesize-public-evidence", phase: "completed", attempt: 1, recordedAt: "2026-12-06T12:18:00.000Z", state: {} },
+  ];
+  const executionVerifications = [{
+    verificationId: "verification-scout-1",
+    taskId: taskRow.taskId,
+    traceId: taskRow.traceId,
+    executionRunId: "entity-run-multi-step",
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-public-evidence",
+    reviewScope: "source-provenance",
+    verificationStatus: "passed",
+    reviewedOutputHash: hash("data-scout-output"),
+    reviewOutputHash: hash("risk-audit-output"),
+    claimsIndependentlyVerified: false,
+    evidenceRefs: ["memory-01"],
+    recordedAtUtc: "2026-12-06T12:12:00.000Z",
+  }];
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({
+      tasks: [taskRow],
+      taskTrace,
+      memories: [memory({ recordedAt: "2026-12-06T12:08:00.000Z" })],
+      executionToolInvocations,
+      agentCheckpoints,
+      executionVerifications,
+    }),
+    now: () => at,
+  }).project();
+
+  assert.equal(result.executionReceipts.length, 3, "multi-agent sessions are represented as run-bound step receipts");
+  const scout = result.executionReceipts.find((item) => item.agentId === "data-scout");
+  const risk = result.executionReceipts.find((item) => item.agentId === "risk-auditor");
+  const commander = result.executionReceipts.find((item) => item.agentId === "commander");
+  for (const receipt of result.executionReceipts) assert.equal(validateExecutionReceiptEnvelope(receipt), true);
+  assert.deepEqual(scout.toolInvocationRefs, [{ runtime: "entity-core", kind: "tool-invocation", id: "tool-scout-1" }]);
+  assert.deepEqual(scout.checkpointRefs, [{ runtime: "entity-core", kind: "checkpoint", id: "checkpoint-scout-1" }]);
+  assert.equal(scout.verificationStatus, "passed");
+  assert.equal(scout.reviewerAgentId, "risk-auditor");
+  assert.deepEqual(scout.verificationRef, { runtime: "entity-core", kind: "verification", id: "verification-scout-1" });
+  assert.equal(scout.verificationAtUtc, "2026-12-06T12:12:00.000Z");
+  assert.equal(scout.recordedAtUtc, scout.verificationAtUtc);
+  assert.equal(risk.verificationStatus, "not_recorded", "Risk Auditor cannot self-certify its own work");
+  assert.equal(commander.verificationStatus, "not_recorded");
+  assert.equal(result.summary.executionReceipts.projected, 3);
+  assert.equal(JSON.stringify(result).includes("PRIVATE TASK SUMMARY MUST NOT LEAK"), false);
+  assert.match(result.metadataCoverage.executionTools, /source-owned capability invocation records/);
+  assert.match(result.metadataCoverage.independentVerification, /source claim truth remains explicitly unverified/);
 });
 
 test("Entity Core does not fabricate receipts for multi-agent sessions or tasks without a persisted session ID", async () => {

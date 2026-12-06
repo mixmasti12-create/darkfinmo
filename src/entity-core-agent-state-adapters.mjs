@@ -8,6 +8,45 @@ import {
   retrieveEntityAgentMemories,
 } from "./autonomous-entity-core.ts";
 
+const MAX_EXECUTION_TOOL_INVOCATIONS = 1_000;
+const MAX_EXECUTION_VERIFICATIONS = 500;
+
+function stableJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  return "{" + Object.keys(value).sort().map((key) =>
+    JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+}
+
+async function sha256(value, field) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error("Web Crypto is required to persist an Entity Core " + field + " hash.");
+  }
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function requiredText(value, field, maximum = 180) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > maximum) {
+    throw new TypeError(field + " must contain 1 to " + maximum + " characters.");
+  }
+  return value.trim();
+}
+
+function normalizedEvidenceRefs(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => typeof item === "string" && item.trim())
+    .map((item) => item.trim().slice(0, 180)))].slice(0, 40);
+}
+
+function safeErrorCode(error) {
+  const candidate = error && typeof error === "object" && typeof error.code === "string"
+    ? error.code : "executor_failed";
+  return /^[a-z][a-z0-9_]{0,79}$/.test(candidate) ? candidate : "executor_failed";
+}
+
+
 /**
  * Bridges the universal agent runtime to the shared browser Entity Core state.
  * Mutations are serialized so parallel agents cannot lose each other's writes.
@@ -63,9 +102,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     checkpoints: Object.freeze({
-      async load({ agentId, taskId, stepId }) {
+      async load({ agentId, taskId, stepId, executionRunId }) {
         const state = await readConsistentState();
-        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, stepId);
+        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, stepId, executionRunId ?? null);
         return checkpoint ? JSON.parse(JSON.stringify(checkpoint.state)) : null;
       },
       async save(input) {
@@ -77,11 +116,160 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           agentId: input.agentId,
           taskId: input.taskId,
           traceId: input.traceId,
+          executionRunId: input.executionRunId ?? null,
           stepId: input.stepId,
           phase: input.phase,
           state: input.state,
           recordedAt: timestamp.toISOString(),
-        }, timestamp));
+        }, timestamp, makeId));
+      },
+    }),
+    toolInvocations: Object.freeze({
+      async start(input) {
+        const taskId = requiredText(input.taskId, "Task ID");
+        const traceId = requiredText(input.traceId, "Trace ID");
+        const executionRunId = requiredText(input.executionRunId, "Execution run ID");
+        const stepId = requiredText(input.stepId, "Step ID", 120);
+        const agentId = requiredText(input.agentId, "Agent ID", 80);
+        const toolId = requiredText(input.toolId, "Tool ID", 120);
+        const capabilityId = requiredText(input.capabilityId, "Capability ID", 160);
+        const contractId = typeof input.contractId === "string" && input.contractId.trim()
+          ? input.contractId.trim().slice(0, 200) : null;
+        const permissionKeys = [...new Set((Array.isArray(input.permissionKeys) ? input.permissionKeys : [])
+          .filter((item) => typeof item === "string" && /^[a-z][a-z0-9._:-]{0,119}$/.test(item)))].slice(0, 24);
+        const startedAtUtc = now().toISOString();
+        if (!Number.isFinite(Date.parse(startedAtUtc))) throw new Error("Tool invocation start timestamp is invalid.");
+        const inputHash = await sha256(stableJson({
+          taskId, traceId, executionRunId, stepId, agentId, toolId, capabilityId,
+          contractId, permissionKeys,
+          inputManifest: input.inputManifest ?? {},
+        }), "tool input");
+        const record = {
+          invocationId: makeId("entity-tool-invocation"),
+          taskId, traceId, executionRunId, stepId, agentId, toolId, capabilityId,
+          ...(contractId ? { contractId } : {}),
+          permissionKeys,
+          inputHash,
+          status: "started",
+          startedAtUtc,
+        };
+        await updateState((state) => {
+          const current = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
+          if (current.some((item) => item.invocationId === record.invocationId
+            || (item.taskId === taskId && item.executionRunId === executionRunId
+              && item.stepId === stepId && item.agentId === agentId && item.status === "started"))) {
+            throw new Error("Entity Core already has an open tool invocation for this run step.");
+          }
+          return {
+            ...state,
+            executionToolInvocations: [...current, record].slice(-MAX_EXECUTION_TOOL_INVOCATIONS),
+          };
+        });
+        return Object.freeze({ ...record });
+      },
+      async finish(input) {
+        const invocationId = requiredText(input.invocationId, "Tool invocation ID", 200);
+        const status = input.status;
+        if (!["succeeded", "failed", "interrupted"].includes(status)) {
+          throw new TypeError("Tool invocation terminal status is invalid.");
+        }
+        const endedAtUtc = now().toISOString();
+        const outputHash = status === "succeeded"
+          ? await sha256(stableJson(input.output ?? {}), "tool output") : null;
+        const errorCode = status === "succeeded" ? null : safeErrorCode(input.error);
+        return updateState((state) => {
+          const current = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
+          const index = current.findIndex((item) => item.invocationId === invocationId);
+          if (index < 0) throw new Error("Entity Core tool invocation start record is missing.");
+          const prior = current[index];
+          if (prior.status !== "started") {
+            if (prior.status === status && prior.outputHash === outputHash && prior.errorCode === errorCode) return state;
+            throw new Error("Entity Core tool invocation has already reached a different terminal state.");
+          }
+          const durationMs = Math.max(0, Date.parse(endedAtUtc) - Date.parse(prior.startedAtUtc));
+          const resultDisposition = status === "succeeded"
+            ? ({
+                completed: "completed",
+                blocked: "blocked",
+                "waiting-for-input": "waiting_for_input",
+                "waiting-for-approval": "waiting_for_approval",
+                failed: "failed",
+              }[input.output?.taskDisposition] ?? "completed")
+            : undefined;
+          const next = [...current];
+          next[index] = {
+            ...prior,
+            status,
+            endedAtUtc,
+            durationMs,
+            ...(outputHash ? { outputHash } : {}),
+            ...(resultDisposition ? { resultDisposition } : {}),
+            ...(errorCode ? { errorCode } : {}),
+          };
+          return { ...state, executionToolInvocations: next };
+        });
+      },
+    }),
+    verifications: Object.freeze({
+      async record(input) {
+        const taskId = requiredText(input.taskId, "Task ID");
+        const traceId = requiredText(input.traceId, "Trace ID");
+        const executionRunId = requiredText(input.executionRunId, "Execution run ID");
+        const reviewerAgentId = requiredText(input.reviewerAgentId, "Reviewer agent ID", 80);
+        const reviewedAgentId = requiredText(input.reviewedAgentId, "Reviewed agent ID", 80);
+        const reviewedStepId = requiredText(input.reviewedStepId, "Reviewed step ID", 120);
+        if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
+          throw new Error("Independent Entity Core verification requires Risk Auditor reviewing a different agent.");
+        }
+        if (!["data-scout", "quant-strategist", "commander", "ux-intelligence"].includes(reviewedAgentId)) {
+          throw new Error("Entity Core verification target role is not eligible for this review record.");
+        }
+        const verificationStatus = input.verificationStatus === "failed" ? "failed" : "passed";
+        const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
+        const reviewedOutputHash = await sha256(stableJson({
+          stepId: reviewedStepId,
+          agentId: reviewedAgentId,
+          summary: typeof input.reviewedOutput?.summary === "string" ? input.reviewedOutput.summary : "",
+          evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
+        }), "reviewed output");
+        const reviewOutputHash = await sha256(stableJson({
+          summary: typeof input.reviewSummary === "string" ? input.reviewSummary : "",
+          evidenceRefs,
+          verificationStatus,
+          reviewScope: "source-provenance",
+          claimsIndependentlyVerified: false,
+        }), "verification output");
+        const record = {
+          verificationId: makeId("entity-verification"),
+          taskId, traceId, executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId,
+          reviewedStepId,
+          reviewScope: "source-provenance",
+          verificationStatus,
+          reviewedOutputHash,
+          reviewOutputHash,
+          claimsIndependentlyVerified: false,
+          evidenceRefs,
+          recordedAtUtc: now().toISOString(),
+        };
+        return updateState((state) => {
+          const current = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
+          const duplicate = current.find((item) => item.taskId === taskId
+            && item.executionRunId === executionRunId
+            && item.reviewedStepId === reviewedStepId
+            && item.reviewedAgentId === reviewedAgentId
+            && item.reviewerAgentId === reviewerAgentId);
+          if (duplicate) {
+            if (duplicate.reviewedOutputHash === reviewedOutputHash
+              && duplicate.reviewOutputHash === reviewOutputHash) return state;
+            throw new Error("Entity Core refuses a conflicting independent-verification retry.");
+          }
+          return {
+            ...state,
+            executionVerifications: [...current, record].slice(-MAX_EXECUTION_VERIFICATIONS),
+          };
+        });
       },
     }),
     workspaces: Object.freeze({

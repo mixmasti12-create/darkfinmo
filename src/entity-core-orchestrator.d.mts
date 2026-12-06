@@ -40,6 +40,7 @@ export interface UniversalEntityTask {
   schemaVersion: 1;
   taskId: string;
   traceId: string;
+  executionRunId: string | null;
   conversationId: string | null;
   ownerId: string | null;
   objective: string;
@@ -69,6 +70,7 @@ export interface CreateUniversalEntityTaskInput {
   query: string;
   taskId?: string;
   traceId?: string;
+  executionRunId?: string | null;
   initialEventSequence?: number;
   conversationId?: string | null;
   ownerId?: string | null;
