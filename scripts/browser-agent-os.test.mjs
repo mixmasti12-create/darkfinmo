@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import {
+  BROWSER_AGENT_TOOL_REGISTRY,
+  BROWSER_AGENT_TOOL_REGISTRY_VERSION,
+  resolveBrowserAgentTool,
+  assertBrowserAgentSkillToolBindings,
+  validateBrowserAgentToolRegistry,
+} from "../src/browser-agent-os/tool-manifest.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -82,10 +89,11 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
   assert.match(core, /agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence"/);
   assert.match(core, /canonicalAgentId: "ux-intelligence"/);
-  assert.match(core, /news-source-triage/);
-  assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
+  assert.match(core, /from "\.\/tool-manifest\.mjs"/);
+  assert.match(core, /assertBrowserAgentSkillToolBindings\(BROWSER_AGENT_SKILLS\)/);
   assert.match(core, /skillId: "ux-experience-review", agentId: "ux-intelligence"/);
-  assert.match(core, /toolId: "ux-experience-review".*permission: "ux.review.readonly"/);
+  assert.match(core, /permittedToolIds: \["public-web-search"\]/,
+    "Data Scout provenance review must not claim Risk Auditor's evidence-validator tool");
   assert.match(core, /ux.review.readonly/);
   assert.match(core, /Legacy UX skill retained for history/);
   assert.match(core, /status: "disabled"/);
@@ -502,6 +510,46 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
   assert.match(core, /exact normalized headline plus explicit event date is a same-event candidate/);
   assert.match(core, /similar headlines are related candidates and remain separate/);
   assert.match(core, /never treat multiple grouped reports as independent corroboration/);
+});
+
+test("Browser Agent OS uses one versioned tool manifest for task routing and skill ownership", () => {
+  assert.equal(BROWSER_AGENT_TOOL_REGISTRY_VERSION, "1.0.0");
+  assert.equal(validateBrowserAgentToolRegistry(), true);
+  const byId = new Map(BROWSER_AGENT_TOOL_REGISTRY.map((tool) => [tool.toolId, tool]));
+  assert.equal(byId.size, BROWSER_AGENT_TOOL_REGISTRY.length,
+    "tool IDs must be unique");
+  assert.equal(byId.get("public-web-search").agentIds[0], "data-scout");
+  assert.equal(byId.get("evidence-validator").agentIds[0], "risk-auditor");
+  assert.equal(byId.get("news-source-triage").agentIds[0], "ux-intelligence");
+  assert.equal(byId.get("news-source-triage").taskTypes.includes("news_research"), true);
+  assert.equal(byId.get("ux-experience-review").taskTypes.includes("ux_audit"), true);
+
+  assert.equal(resolveBrowserAgentTool("data-scout", "finance_research").toolId, "public-web-search");
+  assert.equal(resolveBrowserAgentTool("quant-strategist", "finance_calculation").toolId, "finance-calculator");
+  assert.equal(resolveBrowserAgentTool("risk-auditor", "risk_review").toolId, "evidence-validator");
+  assert.equal(resolveBrowserAgentTool("ux-intelligence", "news_research").toolId, "news-source-triage");
+  assert.equal(resolveBrowserAgentTool("ux-intelligence", "ux_audit").toolId, "ux-experience-review");
+  assert.equal(resolveBrowserAgentTool("ux-intelligence").toolId, "news-source-triage");
+  assert.throws(() => resolveBrowserAgentTool("commander"), /Commander coordinates/i);
+  assert.throws(() => resolveBrowserAgentTool("data-scout", "news_research"), /No enabled Browser Agent tool contract/i);
+
+  assert.equal(assertBrowserAgentSkillToolBindings([
+    { skillId: "data-scout-source-review", agentId: "data-scout", permittedToolIds: ["public-web-search"] },
+    { skillId: "risk-evidence-review", agentId: "risk-auditor", permittedToolIds: ["evidence-validator"] },
+    { skillId: "evolution-advisory", agentId: "evolution-agent", permittedToolIds: [] },
+  ]), true);
+  assert.throws(
+    () => assertBrowserAgentSkillToolBindings([
+      { skillId: "invalid-cross-agent-skill", agentId: "data-scout", permittedToolIds: ["evidence-validator"] },
+    ]),
+    /owned by another agent/i,
+  );
+  assert.throws(
+    () => assertBrowserAgentSkillToolBindings([
+      { skillId: "unknown-tool-skill", agentId: "data-scout", permittedToolIds: ["not-registered"] },
+    ]),
+    /unregistered tool/i,
+  );
 });
 
 test("browser Agent OS delegation response schema accepts only bounded executable child requests", () => {
