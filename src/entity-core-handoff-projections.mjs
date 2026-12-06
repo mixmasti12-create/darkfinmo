@@ -177,8 +177,7 @@ function evidenceOwner(task, memoryId) {
   // Data Scout is the source-collection owner. Risk Auditor may reference the
   // same memory while checking provenance, but that does not transfer ownership.
   if (owners.includes("data-scout")) return "data-scout";
-  if (owners.length === 1) return owners[0];
-  fail("ambiguous_evidence_owner", "Entity Core cannot establish one recorded evidence owner.");
+  fail("ambiguous_evidence_owner", "Entity Core cannot establish a Data Scout source-collection checkpoint for this evidence.");
 }
 
 async function projectEvidence(memory, task) {
@@ -194,7 +193,13 @@ async function projectEvidence(memory, task) {
   if (!retrievedAtUtc) {
     fail("missing_retrieval_timestamp", "Entity Core research memory does not retain a structured retrieval timestamp.");
   }
-  const content = requiredText(memory.content, "memory content", 24_000);
+  // Preserve line boundaries for explicit timestamp extraction. Sanitize only
+  // for validation; raw source content is hashed and never placed in the envelope.
+  const content = memory.content;
+  if (typeof content !== "string" || !content.trim() || content.length > 24_000
+    || SENSITIVE_SOURCE_TEXT.test(content)) {
+    fail("invalid_source_record", "Entity Core research memory content is empty, too long or unsafe.");
+  }
   const contentHash = await sha256(content, "Entity Core research memory");
   const ownerAgentId = evidenceOwner(task, memoryId);
   const envelope = {
