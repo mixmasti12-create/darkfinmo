@@ -33,9 +33,11 @@ const APPROVAL_GATES = new Set([
   "user-action",
   "model-opt-in",
   "commander-human-review",
+  "not_recorded",
 ]);
 const APPROVAL_STATES = new Set([
   "not-required",
+  "unknown",
   "pending",
   "granted",
   "denied",
@@ -285,8 +287,14 @@ function normalizeTaskHandoff(input) {
   if (approvalGate === "none" && approvalState !== "not-required") {
     fail("approvalState", "must be not-required when approvalGate is none.");
   }
-  if (approvalGate !== "none" && approvalState === "not-required") {
+  if (approvalGate === "not_recorded" && approvalState !== "unknown") {
+    fail("approvalState", "must be unknown when the source runtime does not record an approval gate.");
+  }
+  if (approvalGate !== "none" && approvalGate !== "not_recorded" && approvalState === "not-required") {
     fail("approvalState", "must reflect the required approval gate.");
+  }
+  if (approvalGate !== "not_recorded" && approvalState === "unknown") {
+    fail("approvalState", "may be unknown only when the source runtime does not record an approval gate.");
   }
   const createdAt = timestamp(row.createdAt, "createdAt");
   const updatedAt = timestamp(row.updatedAt, "updatedAt");

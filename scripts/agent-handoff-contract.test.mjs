@@ -170,6 +170,26 @@ test("task handoffs reject mismatched local references, bad approvals and raw in
   assert.throws(() => validateTaskHandoffEnvelope(null), /plain JSON object/);
 });
 
+
+test("task handoffs preserve unknown approval metadata without implying that no gate exists", () => {
+  const result = createTaskHandoffEnvelope(nodeTask({
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+  }));
+  assert.equal(result.approvalGate, "not_recorded");
+  assert.equal(result.approvalState, "unknown");
+  assert.equal(validateTaskHandoffEnvelope(result), true);
+
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    approvalGate: "not_recorded",
+    approvalState: "pending",
+  })), /must be unknown when the source runtime does not record an approval gate/);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    approvalGate: "approved-task",
+    approvalState: "unknown",
+  })), /may be unknown only when the source runtime does not record an approval gate/);
+});
+
 test("evidence handoff preserves distinct publication, event and retrieval timestamps without copying content", () => {
   const result = createEvidenceHandoffEnvelope(evidence());
   assert.equal(result.kind, "evidence_handoff");
