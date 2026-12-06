@@ -2867,6 +2867,8 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/missions") return this.createMission(body);
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
     if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
+    const delegatedTaskMatch = route.match(/^\/missions\/([^/]+)\/delegated-tasks$/);
+    if (method === "POST" && delegatedTaskMatch) return this.enqueueDelegatedTasks(decodeURIComponent(delegatedTaskMatch[1]), body);
     if (method === "GET" && route === "/runs") return { runs: await this.listRuns({ agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
     if (method === "GET" && route === "/verifications") return { verifications: await this.listStored("verifications", { missionId: url.searchParams.get("missionId"), taskId: url.searchParams.get("taskId"), limit: limit(100) }) };
     if (method === "GET" && route === "/risk-vetoes") return { vetoes: await this.listStored("riskVetoes", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
