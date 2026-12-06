@@ -202,6 +202,9 @@ test("local companion runs one independent queued agent through its assigned mod
         },
       };
     },
+    async generateLearningReview() {
+      throw new Error("Evolution review inference is not expected in this specialist task fixture.");
+    },
   };
   const toolExecutions = [];
   const companion = createLocalAgentOsServer({
