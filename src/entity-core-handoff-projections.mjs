@@ -372,9 +372,9 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
     const linkedTasks = memoryLinks.get(memoryId) ?? [];
     const memory = memoryById.get(memoryId);
     if (!memory || linkedTasks.length !== 1 || linkedTasks[0].taskId !== taskId
-      || typeof memory.createdAt !== "string"
-      || Date.parse(memory.createdAt) < Date.parse(startedAtUtc)
-      || Date.parse(memory.createdAt) > Date.parse(endedAtUtc)) return [];
+      || typeof memory.recordedAt !== "string"
+      || Date.parse(memory.recordedAt) < Date.parse(startedAtUtc)
+      || Date.parse(memory.recordedAt) > Date.parse(endedAtUtc)) return [];
     return [{ runtime: "entity-core", kind: "evidence", id: memoryId }];
   });
   let resultHash;
