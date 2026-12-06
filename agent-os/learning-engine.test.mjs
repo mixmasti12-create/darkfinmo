@@ -53,6 +53,9 @@ function fakeModels(options = {}) {
         safetyConcerns: options.safetyConcerns ?? [],
       } };
     },
+    async generateLearningReview(input) {
+      return this.generate({ ...input, agentId: "evolution-agent" });
+    },
   };
   return { modelCentre, calls };
 }
