@@ -91,10 +91,10 @@ function projectTask(task) {
     inputHash: sha256(stableJson(input)),
     status: task.status,
     handoffState: taskHandoffState(task),
-    // The Node task record does not carry a separate approval record. This
-    // projection is read-only and grants no execution or approval authority.
-    approvalGate: "none",
-    approvalState: "not-required",
+    // The Node task record has no separate approval ledger; report this as
+    // unknown rather than implying that an external approval is unnecessary.
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
