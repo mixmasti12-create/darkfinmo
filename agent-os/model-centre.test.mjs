@@ -113,6 +113,12 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
       { role: "user", content: "Request official rate evidence." },
     ],
     format: { type: "object", properties: { decision: { type: "string" }, explanation: { type: "string" } }, required: ["decision", "explanation"] },
+    sourceRuntime: "entity-core",
+    sourceTaskId: "entity-task-01",
+    sourceStepId: "conversation-synthesis",
+    promptTemplateId: "entity-core.chat-conversation.v1",
+    inputContractId: "entity-core.chat.input.v1",
+    outputContractId: "entity-core.chat.output.v1",
   });
   assert.equal(result.provider, "local_ollama");
   assert.equal(result.modelName, "qwen2.5:0.5b");
@@ -128,6 +134,19 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
   assert.equal(invocation.status, "succeeded");
   assert.equal(invocation.outputHash, result.outputHash);
   assert.equal(invocation.usage.promptTokens, 31);
+  assert.equal(invocation.sourceRuntime, "entity-core");
+  assert.equal(invocation.sourceTaskId, "entity-task-01");
+  assert.equal(invocation.sourceStepId, "conversation-synthesis");
+  assert.equal(invocation.providerId, "local-agent-os-companion");
+  assert.equal(invocation.providerKind, "local_agent_os");
+  assert.equal(invocation.executionLocation, "paired-local-device");
+  assert.equal(invocation.promptTemplateId, "entity-core.chat-conversation.v1");
+  assert.match(invocation.promptHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(invocation.inputContractId, "entity-core.chat.input.v1");
+  assert.equal(invocation.outputContractId, "entity-core.chat.output.v1");
+  assert.equal(invocation.safetyDisposition, "not_evaluated");
+  assert.equal(result.invocation.runId, invocation.runId);
+  assert.equal(JSON.stringify(invocation).includes("Request official rate evidence."), false);
   const chat = fake.calls.find(call => call.url.endsWith("/api/chat"));
   assert.equal(chat.body.model, "qwen2.5:0.5b");
   assert.equal(chat.body.stream, false);
