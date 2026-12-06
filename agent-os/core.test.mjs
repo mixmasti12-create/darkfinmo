@@ -491,6 +491,170 @@ test("failed delegated child blocks its waiting parent and sends Commander a rev
   assert.equal(review.payload.childStatus, "failed");
 });
 
+test("nested delegated work resumes child and root parents only after each verification boundary", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: rootTask } = createQueuedTask(core, "data-scout");
+  const rootRun = core.claimNextTask("data-scout");
+
+  const childTask = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: rootTask.taskId,
+    requestedByAgentId: "data-scout",
+    agentId: "quant-strategist",
+    objective: "Coordinate the independent risk review of a quantitative result.",
+  });
+  const childRun = core.claimNextTask("quant-strategist");
+
+  const grandchildTask = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: childTask.taskId,
+    requestedByAgentId: "quant-strategist",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently review the calculation inputs and provenance.",
+  });
+
+  assert.equal(core.waitForChildren({
+    agentId: "data-scout", taskId: rootTask.taskId, runId: rootRun.runId,
+  }).waiting, true);
+  assert.equal(core.waitForChildren({
+    agentId: "quant-strategist", taskId: childTask.taskId, runId: childRun.runId,
+  }).waiting, true);
+  assert.equal(core.claimNextTask("data-scout"), null);
+  assert.equal(core.claimNextTask("quant-strategist"), null);
+
+  const grandchildRun = core.claimNextTask("risk-auditor");
+  assert.equal(grandchildRun.taskId, grandchildTask.taskId);
+  core.completeTask({
+    agentId: "risk-auditor", taskId: grandchildTask.taskId,
+    artifactType: "delegated_risk_review",
+    output: { summary: "The quantitative inputs are internally consistent.", evidenceFactIds: [], calculationIds: [] },
+  });
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: grandchildTask.taskId,
+    passed: true, reason: "Independent nested review passed.",
+  });
+
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === childTask.taskId).status, "queued",
+    "verified grandchild requeues its immediate parent");
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === rootTask.taskId).status, "waiting_children",
+    "root remains waiting until the intermediate child finishes and passes review");
+
+  const resumedChild = core.claimNextTask("quant-strategist");
+  assert.equal(resumedChild.taskId, childTask.taskId);
+  assert.equal(resumedChild.runId === childRun.runId, false);
+  core.completeTask({
+    agentId: "quant-strategist", taskId: childTask.taskId,
+    artifactType: "delegated_quant_coordination",
+    output: {
+      summary: "Integrated the independently verified nested Risk review.",
+      evidenceFactIds: [], calculationIds: [],
+    },
+  });
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === rootTask.taskId).status, "waiting_children",
+    "intermediate task completion alone cannot resume the root");
+
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: childTask.taskId,
+    passed: true, reason: "Intermediate specialist artifact passed independent verification.",
+  });
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === rootTask.taskId).status, "queued");
+
+  const resumedRoot = core.claimNextTask("data-scout");
+  assert.equal(resumedRoot.taskId, rootTask.taskId);
+  assert.equal(resumedRoot.runId === rootRun.runId, false);
+});
+
+test("failure in a grandchild blocks every waiting ancestor and preserves the originating failure in Commander escalation", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: rootTask } = createQueuedTask(core, "data-scout");
+  const rootRun = core.claimNextTask("data-scout");
+  const childTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: rootTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Coordinate a nested specialist review.",
+  });
+  const childRun = core.claimNextTask("quant-strategist");
+  const grandchildTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: childTask.taskId,
+    requestedByAgentId: "quant-strategist", agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Perform a nested independent risk check.",
+  });
+
+  core.waitForChildren({ agentId: "data-scout", taskId: rootTask.taskId, runId: rootRun.runId });
+  core.waitForChildren({ agentId: "quant-strategist", taskId: childTask.taskId, runId: childRun.runId });
+  core.claimNextTask("risk-auditor");
+  core.failTask({
+    agentId: "risk-auditor", taskId: grandchildTask.taskId,
+    reason: "The source provenance for the nested review could not be validated.",
+  });
+
+  const tasks = core.getMission(mission.missionId).tasks;
+  assert.equal(tasks.find(item => item.taskId === grandchildTask.taskId).status, "failed");
+  assert.equal(tasks.find(item => item.taskId === childTask.taskId).status, "blocked");
+  assert.equal(tasks.find(item => item.taskId === rootTask.taskId).status, "blocked");
+  assert.equal(core.getMission(mission.missionId).status, "blocked");
+
+  const reviews = core.listMessages("commander").filter(message =>
+    message.messageType === "review_request" &&
+    message.payload?.reviewScope === "delegated_child_failure"
+  );
+  const childEscalation = reviews.find(message => message.payload.parentTaskId === childTask.taskId);
+  const rootEscalation = reviews.find(message => message.payload.parentTaskId === rootTask.taskId);
+  assert.ok(childEscalation);
+  assert.ok(rootEscalation);
+  assert.equal(childEscalation.payload.failedDescendantTaskId, grandchildTask.taskId);
+  assert.equal(rootEscalation.payload.childTaskId, childTask.taskId,
+    "root review records the immediate blocked child in the delegation tree");
+  assert.equal(rootEscalation.payload.failedDescendantTaskId, grandchildTask.taskId,
+    "root review also retains the original failing descendant identity");
+  assert.equal(rootEscalation.payload.failedDescendantAgentId, "risk-auditor");
+  assert.match(rootEscalation.payload.reason, /Delegated descendant failed/);
+});
+
+test("failed Risk verification on a grandchild propagates through all waiting ancestors", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: rootTask } = createQueuedTask(core, "data-scout");
+  const rootRun = core.claimNextTask("data-scout");
+  const childTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: rootTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Coordinate nested verification.",
+  });
+  const childRun = core.claimNextTask("quant-strategist");
+  const grandchildTask = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: childTask.taskId,
+    requestedByAgentId: "quant-strategist", agentId: "risk-auditor",
+    taskType: "risk_review", objective: "Review a nested child artifact.",
+  });
+
+  core.waitForChildren({ agentId: "data-scout", taskId: rootTask.taskId, runId: rootRun.runId });
+  core.waitForChildren({ agentId: "quant-strategist", taskId: childTask.taskId, runId: childRun.runId });
+  core.claimNextTask("risk-auditor");
+  core.completeTask({
+    agentId: "risk-auditor", taskId: grandchildTask.taskId,
+    artifactType: "delegated_risk_review",
+    output: { summary: "A review result requiring further escalation.", evidenceFactIds: [], calculationIds: [] },
+  });
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: grandchildTask.taskId,
+    passed: false, reason: "A required provenance condition was not satisfied.",
+  });
+
+  const tasks = core.getMission(mission.missionId).tasks;
+  assert.equal(tasks.find(item => item.taskId === childTask.taskId).status, "blocked");
+  assert.equal(tasks.find(item => item.taskId === rootTask.taskId).status, "blocked");
+  const rootReview = core.listMessages("commander").find(message =>
+    message.messageType === "review_request" &&
+    message.payload?.parentTaskId === rootTask.taskId &&
+    message.payload?.reviewScope === "delegated_child_failure"
+  );
+  assert.ok(rootReview);
+  assert.equal(rootReview.payload.failedDescendantTaskId, grandchildTask.taskId);
+  assert.equal(rootReview.payload.failedDescendantVerificationStatus, "failed");
+});
+
 test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
