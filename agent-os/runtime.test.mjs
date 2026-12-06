@@ -64,7 +64,7 @@ test("Node Agent Runtime exposes shared contracts without replacing runtime auth
   assert.equal(sourceSearch.version, "1.2.0");
   assert.deepEqual(sourceSearch.ownerAgentIds, ["data-scout"]);
   assert.deepEqual(sourceSearch.executableAgentIds, ["data-scout"]);
-  assert.equal(sourceSearch.permissionKey, "finance.research");
+  assert.deepEqual(sourceSearch.permissionKeys, ["finance.research"]);
   assert.ok(sourceSearch.inputContractId.includes("finance.public_search.input"));
   assert.equal(sourceSearch.executorId, "finance.public_search");
   assert.equal(sourceSearch.registrationStatus, "enabled");
