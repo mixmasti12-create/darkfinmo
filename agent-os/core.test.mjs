@@ -191,6 +191,143 @@ test("expired task leases are recovered into a new independently traced run", (t
   assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
 });
 
+test("specialist delegation records parent lineage and caps children", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parentTask } = createQueuedTask(core, "data-scout");
+  core.claimNextTask("data-scout");
+
+  const child = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout",
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate a bounded sensitivity case requested by Data Scout.",
+    input: { baseValue: 100 },
+  });
+  assert.equal(child.parentTaskId, parentTask.taskId);
+  assert.equal(child.requestedByAgentId, "data-scout");
+  assert.equal(child.agentId, "quant-strategist");
+  assert.equal(child.status, "queued");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "quant-strategist", agentId: "risk-auditor",
+    objective: "Cannot delegate from another agent's parent.",
+  }), error => error.code === "parent_task_owner_mismatch");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "data-scout",
+    objective: "Cannot delegate to self.",
+  }), error => error.code === "self_delegation_not_allowed");
+
+  core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "risk-auditor",
+    objective: "Review the source risk associated with the requested calculation.",
+  });
+  core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "ux-intelligence",
+    objective: "Check the explanation and presentation of the financial result.",
+  });
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parentTask.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "A fourth child exceeds the parent task limit.",
+  }), error => error.code === "delegation_child_limit_exceeded");
+
+  const children = core.listChildTasks(parentTask.taskId, "data-scout");
+  assert.equal(children.length, 3);
+  assert.equal(children.every(item => item.parentTaskId === parentTask.taskId), true);
+  assert.equal(children.every(item => item.verifiedArtifact === null), true);
+  assert.throws(() => core.listChildTasks(parentTask.taskId, "quant-strategist"),
+    error => error.code === "parent_task_owner_mismatch");
+});
+
+test("delegation requires a running parent and cannot exceed two specialist levels", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: root } = createQueuedTask(core, "data-scout");
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: root.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Parent is not running yet.",
+  }), error => error.code === "parent_task_not_running");
+
+  core.claimNextTask("data-scout");
+  const child = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: root.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "First level delegated calculation.",
+  });
+  core.claimNextTask("quant-strategist");
+  const grandchild = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: child.taskId,
+    requestedByAgentId: "quant-strategist", agentId: "risk-auditor",
+    objective: "Second level independent risk review.",
+  });
+  assert.equal(grandchild.parentTaskId, child.taskId);
+  core.claimNextTask("risk-auditor");
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: grandchild.taskId,
+    requestedByAgentId: "risk-auditor", agentId: "data-scout",
+    objective: "Third level delegation must be blocked.",
+  }), error => error.code === "delegation_depth_exceeded");
+});
+
+test("parent task inspection exposes child artifacts only after independent Risk verification", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parent } = createQueuedTask(core, "data-scout");
+  core.claimNextTask("data-scout");
+  const child = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate a hypothetical percentage change from 100 to 105.",
+  });
+  core.claimNextTask("quant-strategist");
+
+  core.completeTask({
+    agentId: "quant-strategist", taskId: child.taskId,
+    artifactType: "delegated_test_result",
+    output: { summary: "Hypothetical percentage change is 5%.", evidenceFactIds: [], calculationIds: [] },
+  });
+  let children = core.listChildTasks(parent.taskId, "data-scout");
+  assert.equal(children[0].status, "completed");
+  assert.equal(children[0].verificationStatus, "pending");
+  assert.equal(children[0].verifiedArtifact, null);
+
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: child.taskId,
+    passed: true, reason: "Child artifact integrity and requested calculation checks passed.",
+  });
+  children = core.listChildTasks(parent.taskId, "data-scout");
+  assert.equal(children[0].verificationStatus, "passed");
+  assert.equal(children[0].verifiedArtifact.artifactType, "delegated_test_result");
+  assert.equal(children[0].verifiedArtifact.content.summary, "Hypothetical percentage change is 5%.");
+});
+
+test("existing task rows gain parent-task lineage on SQLite migration without data loss", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-task-lineage-migration-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath });
+  const { mission, task } = createQueuedTask(core);
+  core.close();
+
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec("DROP INDEX IF EXISTS agent_tasks_parent_idx; ALTER TABLE agent_tasks DROP COLUMN parent_task_id;");
+  legacy.close();
+
+  core = createAgentOS({ dbPath });
+  assert.equal(core.getMission(mission.missionId).tasks[0].taskId, task.taskId);
+  assert.equal(core.getMission(mission.missionId).tasks[0].parentTaskId, null);
+  assert.ok(core.db.prepare("PRAGMA table_info(agent_tasks)").all().some(column => column.name === "parent_task_id"));
+  core.close();
+});
+
 test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
@@ -298,8 +435,11 @@ test("tool registry is role-bound and permission checks prevent tool access esca
   const { core } = fixture(t);
   const scoutTools = core.listTools("data-scout");
   assert.deepEqual(scoutTools.map(tool => tool.toolId).sort(), [
+    "agent.task.children.inspect", "agent.task.request",
     "finance.evidence.record", "finance.public_search", "finance.source_fetch",
   ]);
+  assert.ok(core.listTools("quant-strategist").some(tool => tool.toolId === "agent.task.request"));
+  assert.equal(core.listTools("evolution-agent").some(tool => tool.toolId.startsWith("agent.task.")), false);
   assert.equal(core.listTools("quant-strategist").some(tool => tool.toolId === "finance.public_search"), false);
   assert.throws(() => core.bindTool({ agentId: "data-scout", toolId: "quant.decimal.calculate", enabled: true }), error => error.code === "agent_missing_tool_permission");
   const candidate = core.registerTool({
@@ -320,7 +460,7 @@ test("Tool Registry exposes strict built-in schemas and rechecks revoked permiss
   assert.equal(search.enabled, true);
   assert.deepEqual(search.inputSchema.required, ["query"]);
   assert.equal(search.inputSchema.additionalProperties, false);
-  assert.equal(search.version, "1.1.0");
+  assert.equal(search.version, "1.2.0");
 
   const authorized = core.authorizeToolInvocation("data-scout", "finance.public_search");
   assert.equal(authorized.enabled, true);
