@@ -602,6 +602,25 @@ export function createAgentOS(options = {}) {
         || !["registered","toolEnabled","bindingEnabled","permissionGranted","schemaValid","executorAvailable","authorizationAllowed","passed"].every(key => typeof check[key] === "boolean")) {
         throw fail("invalid_skill_test_report", "Each skill test check must contain one unique tool ID and explicit boolean contract results.");
       }
+      const liveTool = context.tools.find(tool => tool.toolId === check.toolId);
+      if (!liveTool
+        || check.registered !== Boolean(liveTool.registered)
+        || check.toolEnabled !== Boolean(liveTool.toolEnabled)
+        || check.bindingEnabled !== Boolean(liveTool.bindingEnabled)
+        || check.permissionGranted !== Boolean(liveTool.permissionGranted)) {
+        throw fail("invalid_skill_test_report", "A skill test check does not match the current registered tool, binding and permission state.");
+      }
+      let liveSchemaValid = false;
+      if (liveTool.registered && liveTool.inputSchema) {
+        try { validateToolSchema(liveTool.inputSchema); liveSchemaValid = true; } catch { liveSchemaValid = false; }
+      }
+      let liveAuthorizationAllowed = false;
+      if (liveTool.registered) {
+        try { authorizeToolInvocation(context.skill.agentId, liveTool.toolId); liveAuthorizationAllowed = true; } catch { liveAuthorizationAllowed = false; }
+      }
+      if (check.schemaValid !== liveSchemaValid || check.authorizationAllowed !== liveAuthorizationAllowed) {
+        throw fail("invalid_skill_test_report", "A skill test check does not match the current schema or live authorization result.");
+      }
       const passed = check.registered && check.toolEnabled && check.bindingEnabled
         && check.permissionGranted && check.schemaValid && check.executorAvailable && check.authorizationAllowed;
       if (check.passed !== passed) throw fail("invalid_skill_test_report", "A skill test check has an inconsistent pass result.");
