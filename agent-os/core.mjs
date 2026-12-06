@@ -678,10 +678,14 @@ export function createAgentOS(options = {}) {
     return handoffMessage ? { ...queuedTask, handoffMessageId: handoffMessage.messageId } : queuedTask;
   }
   function listChildTasks(parentTaskId, requestedByAgentId) {
-    const ownerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
-    hasPermission(ownerId, "tasks.request");
+    const viewerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
     const parent = taskRow(clean(parentTaskId, 100, "parent_task_id"));
-    if (parent.agent_id !== ownerId) throw fail("parent_task_owner_mismatch", "Only the parent task owner can inspect its delegated work.", 403);
+    if (viewerId === "commander") {
+      hasPermission(viewerId, "tasks.review");
+    } else {
+      hasPermission(viewerId, "tasks.request");
+      if (parent.agent_id !== viewerId) throw fail("parent_task_owner_mismatch", "Only the parent task owner or Commander can inspect its delegated work.", 403);
+    }
     const rows = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=? ORDER BY created_at").all(parent.task_id);
     return rows.map(row => {
       const verifiedRow = row.verification_status === "passed"
