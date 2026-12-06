@@ -99,7 +99,7 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
   assert.equal(result.sourceRuntime, "node-agent-os");
   assert.equal(result.readOnly, true);
   assert.equal(result.generatedAt, createdAt);
-  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks.length, 1, JSON.stringify(result.skipped));
   assert.equal(result.evidence.length, 1);
   assert.equal(result.modelInvocations.length, 1);
 

@@ -71,7 +71,7 @@ test("authenticated /handoffs endpoint exposes read-only Node Agent OS metadata 
   const projection = await response.json();
   assert.equal(projection.readOnly, true);
   assert.equal(projection.sourceRuntime, "node-agent-os");
-  assert.equal(projection.tasks.length, 1);
+  assert.equal(projection.tasks.length, 1, JSON.stringify(projection.skipped));
   assert.equal(projection.evidence.length, 1);
   assert.equal(projection.modelInvocations.length, 0);
   assert.equal(projection.tasks[0].taskRef.id, task.taskId);
