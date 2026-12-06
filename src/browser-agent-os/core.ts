@@ -532,7 +532,12 @@ export class BrowserAgentOSCore {
     taskId: string,
     runId: string,
     additionalStores: Array<keyof typeof STORES>,
-    operation: (transaction: IDBTransaction, task: Record<string, unknown>, run: Record<string, unknown>) => void,
+    operation: (
+      transaction: IDBTransaction,
+      task: Record<string, unknown>,
+      run: Record<string, unknown>,
+      abort: (error: unknown) => void,
+    ) => void,
   ): Promise<void> {
     const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
     let tx: IDBTransaction;
@@ -565,7 +570,7 @@ export class BrowserAgentOSCore {
           return;
         }
         try {
-          operation(tx, task, run);
+          operation(tx, task, run, fail);
         } catch (error) {
           fail(error);
         }
