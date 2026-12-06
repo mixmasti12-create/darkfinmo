@@ -61,6 +61,22 @@ export function normalizeMessageDraft(input) {
   }
   const missionRef = text(input.missionRef, "Mission reference", 120, false) || null;
   const entityTaskRef = text(input.entityTaskRef, "Entity task reference", 120, false) || null;
+  const suppliedIdempotencyKey = text(input.idempotencyKey, "Idempotency key", 180, false);
+  const idempotencyKey = suppliedIdempotencyKey || (
+    sender.system === "entity-core"
+    && recipient.system === "agent-os"
+    && messageType === "handoff"
+    && entityTaskRef
+      ? JSON.stringify([
+          "coordination-handoff-v1",
+          sender.system,
+          sender.id,
+          entityTaskRef,
+          recipient.system,
+          recipient.id,
+        ])
+      : ""
+  );
   return {
     senderSystem: sender.system,
     senderId: sender.id,
@@ -71,6 +87,7 @@ export function normalizeMessageDraft(input) {
     body,
     missionRef,
     entityTaskRef,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   };
 }
 
