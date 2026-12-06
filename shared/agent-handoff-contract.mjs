@@ -254,7 +254,7 @@ function normalizeContractVersion(value) {
 const TASK_KEYS = new Set([
   "schemaVersion", "contractId", "kind", "sourceRuntime", "targetRuntime",
   "taskRef", "missionRef", "parentTaskRef", "requestRef", "checkpointRef",
-  "payloadRef", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
+  "payloadRef", "requesterType", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
   "inputContractId", "inputHash", "idempotencyHash", "status", "handoffState",
   "approvalGate", "approvalState", "executionPolicy", "version", "eventSequence",
   "createdAt", "updatedAt", "deadlineAt", "leaseExpiresAt", "expiresAt",
@@ -269,6 +269,18 @@ function normalizeTaskHandoff(input) {
   const contractId = "task-handoff:" + sourceRuntime + ":" + taskRef.id;
   if (row.contractId !== undefined && row.contractId !== contractId) {
     fail("contractId", "must be derived from sourceRuntime and the local task reference.");
+  }
+  const requesterType = row.requesterType === undefined
+    ? "agent"
+    : oneOf(row.requesterType, "requesterType", new Set(["agent", "user"]));
+  const requesterAgentId = row.requesterAgentId === undefined
+    ? undefined
+    : agent(row.requesterAgentId, "requesterAgentId");
+  if (requesterType === "agent" && !requesterAgentId) {
+    fail("requesterAgentId", "is required when the requester is an agent.");
+  }
+  if (requesterType === "user" && requesterAgentId !== undefined) {
+    fail("requesterAgentId", "must be omitted when the requester is the human owner.");
   }
   const assignedAgentIds = row.assignedAgentIds;
   if (!Array.isArray(assignedAgentIds) || assignedAgentIds.length < 1 || assignedAgentIds.length > HANDOFF_AGENT_IDS.length) {
@@ -311,7 +323,7 @@ function normalizeTaskHandoff(input) {
     kind: "task_handoff",
     sourceRuntime,
     taskRef,
-    requesterAgentId: agent(row.requesterAgentId, "requesterAgentId"),
+    requesterType,
     assignedAgentIds: Object.freeze(normalizedAgents),
     inputContractId: text(row.inputContractId, "inputContractId", 180),
     status: oneOf(row.status, "status", TASK_STATUSES),
@@ -321,6 +333,7 @@ function normalizeTaskHandoff(input) {
     createdAt,
     updatedAt,
   };
+  if (requesterAgentId) result.requesterAgentId = requesterAgentId;
   if (row.targetRuntime !== undefined) result.targetRuntime = runtime(row.targetRuntime, "targetRuntime");
   if (row.missionRef !== undefined) result.missionRef = normalizeReference(row.missionRef, "missionRef", "mission", sourceRuntime);
   if (row.parentTaskRef !== undefined) result.parentTaskRef = normalizeReference(row.parentTaskRef, "parentTaskRef", "task", sourceRuntime);
