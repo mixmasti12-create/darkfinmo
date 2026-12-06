@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { normalizeAgentResponse } from "../src/browser-agent-os/runtime-contract.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -501,6 +502,139 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
   assert.match(core, /exact normalized headline plus explicit event date is a same-event candidate/);
   assert.match(core, /similar headlines are related candidates and remain separate/);
   assert.match(core, /never treat multiple grouped reports as independent corroboration/);
+});
+
+test("browser Agent OS delegation response schema accepts only bounded executable child requests", () => {
+  const normalized = normalizeAgentResponse({
+    summary: "The current task needs one calculation and a separate source capture.",
+    delegations: [
+      { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a supplied percentage change.", input: { operation: "percent_change", fromValue: 100, toValue: 105 }, priority: 3 },
+      { agentId: "data-scout", taskType: "finance_research", objective: "Capture the official source excerpt for the supplied finance claim.", input: { sources: [{ claim: "A supplied finance claim", sourceUrl: "https://www.rbi.org.in", sourceText: "User supplied excerpt" }] } },
+      { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review the supplied interface observations for mobile and accessibility issues.", input: { uxObservations: ["Mobile spacing and keyboard focus"] } },
+    ],
+  });
+  assert.equal(normalized.delegations.length, 3);
+  assert.equal(normalized.delegations[0].agentId, "quant-strategist");
+  assert.equal(normalized.delegations[0].input.toValue, 105);
+  assert.equal(normalized.delegations[1].taskType, "finance_research");
+  assert.equal(normalized.delegations[2].agentId, "ux-intelligence");
+  assert.throws(() => normalizeAgentResponse({
+    summary: "Too many independent child requests.",
+    delegations: Array.from({ length: 4 }, (_, index) => ({
+      agentId: "quant-strategist", taskType: "finance_calculation",
+      objective: "Calculate bounded sensitivity case " + index + ".",
+      input: { operation: "percent_change", fromValue: 100, toValue: 101 + index },
+    })),
+  }), /at most three delegated child tasks/i);
+  assert.throws(() => normalizeAgentResponse({
+    summary: "Risk must independently verify work.",
+    delegations: [{ agentId: "risk-auditor", taskType: "risk_review", objective: "Review a child artifact.", input: { targetTaskId: "task-1" } }],
+  }), /only the four executable finance specialists|not permitted/i);
+  assert.throws(() => normalizeAgentResponse({
+    summary: "Prohibited output.",
+    delegations: [{ agentId: "quant-strategist", taskType: "finance_calculation", objective: "Place a live trade.", input: {} }],
+  }), /finance-only|prohibited/i);
+  assert.throws(() => normalizeAgentResponse({
+    summary: "This requires Commander review.",
+    requestReview: true,
+    delegations: [{ agentId: "data-scout", taskType: "finance_research", objective: "Capture the relevant official source.", input: { sources: [{}] } }],
+  }), /cannot delegate.*requesting Commander review/i);
+});
+
+test("browser IndexedDB task lineage enforces permission, ownership, same-mission, depth and child-count boundaries", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /\["parentTaskId", "parentTaskId"\]/);
+  assert.match(core, /requestedByAgentId === "commander"/);
+  assert.match(core, /permissions\.includes\("tasks\.assign"\)/);
+  assert.match(core, /permissions\.includes\("tasks\.request"\)/);
+  assert.match(core, /parent\.agentId !== requestedByAgentId/);
+  assert.match(core, /parent\.status !== "running"/);
+  assert.match(core, /parent\.missionId !== missionId/);
+  assert.match(core, /delegationDepth\(parentTaskIdInput, tasks\) >= MAX_TASK_DELEGATION_DEPTH/);
+  assert.match(core, /MAX_TASK_DELEGATION_DEPTH = 2/);
+  assert.match(core, /MAX_CHILD_TASKS_PER_PARENT = 3/);
+  assert.match(core, /childCount >= MAX_CHILD_TASKS_PER_PARENT/);
+  assert.match(core, /result = \{ \.\.\.duplicate, reused: true \}/);
+  assert.match(core, /messageType: "task_request"/);
+  assert.match(core, /tx\.objectStore\("tasks"\)\.add\(task\)/);
+  assert.match(core, /tx\.objectStore\("messages"\)\.add\(/);
+  assert.match(core, /parentTaskId: parent\?\.taskId \?\? null/);
+  assert.match(core, /handoffMessageId/);
+});
+
+test("browser parent context exposes only Risk-verified child artifacts and task-scoped inbox handoffs", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const contextStart = core.indexOf("async getTaskContext(");
+  const contextEnd = core.indexOf("\n  async saveCheckpoint", contextStart);
+  assert.ok(contextStart >= 0 && contextEnd > contextStart);
+  const context = core.slice(contextStart, contextEnd);
+  assert.match(context, /item\.parentTaskId === taskId/);
+  assert.match(context, /child\.verificationStatus === "passed"/);
+  assert.match(context, /message\.payload\?\.taskId === taskId/);
+  assert.match(context, /verifiedArtifact/);
+  assert.match(context, /inboxMessages/);
+  const childListStart = core.indexOf("async listChildTasks(");
+  const childListEnd = core.indexOf("\n  async listMissions", childListStart);
+  assert.ok(childListStart >= 0 && childListEnd > childListStart);
+  const childList = core.slice(childListStart, childListEnd);
+  assert.match(childList, /viewerAgentId === "commander"/);
+  assert.match(childList, /tasks\.review/);
+  assert.match(childList, /parent\.agentId !== viewerAgentId/);
+  assert.match(childList, /child\.verificationStatus === "passed"/);
+  assert.match(childList, /verifiedArtifact/);
+});
+
+test("browser parent waits, blocks on failed descendants, and can resume only after all child Risk checks pass", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const waitStart = core.indexOf("async waitForChildren(");
+  const waitEnd = core.indexOf("\n  async completeTask", waitStart);
+  assert.ok(waitStart >= 0 && waitEnd > waitStart);
+  const wait = core.slice(waitStart, waitEnd);
+  assert.match(wait, /parent\.status !== "running"/);
+  assert.match(wait, /child\.verificationStatus === "failed"/);
+  assert.match(wait, /status: "waiting_children"/);
+  assert.match(wait, /status: "completed"/);
+  assert.match(wait, /task_waiting_for_children/);
+  const completeStart = core.indexOf("async completeTask(");
+  const completeEnd = core.indexOf("\n  async blockTaskForReview", completeStart);
+  const complete = core.slice(completeStart, completeEnd);
+  assert.match(complete, /getAll\(\)/);
+  assert.match(complete, /child\.status !== "completed" \|\| child\.verificationStatus !== "passed"/);
+  assert.match(complete, /abort\(new Error\("Parent task cannot complete/);
+  assert.match(core, /function blockDelegationAncestors/);
+  assert.match(core, /failedDescendantTaskId/);
+  assert.match(core, /failedDescendantAgentId/);
+  assert.match(core, /blockDelegationAncestors\(tx, taskRows, runRows, updatedTask/);
+  const verificationStart = core.indexOf("async verifyTask(");
+  const verificationEnd = core.indexOf("\n  async listModels", verificationStart);
+  const verification = core.slice(verificationStart, verificationEnd);
+  assert.match(verification, /delegated_parent_requeued/);
+  assert.match(verification, /child\.status === "completed" && child\.verificationStatus === "passed"/);
+  assert.match(verification, /openCriticalVeto/);
+  assert.match(verification, /status: "queued"/);
+  assert.match(verification, /BROWSER_AGENT_OS_SCHEMA_VERSION/);
+  assert.match(core, /route === "\/runtime\/wait-children"/);
+});
+
+test("browser execution runtime creates bounded child handoffs then yields and resumes from its checkpoint", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const contract = await read("src/browser-agent-os/runtime-contract.mjs");
+  const mission = await read("src/mission-control.tsx");
+  assert.match(runtime, /delegations/);
+  assert.match(runtime, /parentTaskId: context\.task\.parentTaskId/);
+  assert.match(runtime, /delegatedChildren: context\.delegatedChildren/);
+  assert.match(runtime, /inboxMessages: context\.inboxMessages/);
+  assert.match(runtime, /\/missions\/.*\/tasks/);
+  assert.match(runtime, /\/runtime\/wait-children/);
+  assert.match(runtime, /status: "waiting_for_children"/);
+  assert.match(runtime, /resumed from its saved tool checkpoint/);
+  assert.match(contract, /input\.delegations\.length > 3/);
+  assert.match(contract, /"ux-intelligence": \["news_research", "ux_audit"\]/);
+  assert.doesNotMatch(contract, /"risk-auditor": \["risk_review"\]/);
+  assert.match(mission, /waitingChildren/);
+  assert.match(mission, /waiting for delegated children/);
+  assert.match(mission, /mc-task-children/);
 });
 
 test("the first claim after lease expiry can immediately reclaim the recovered task", async () => {
