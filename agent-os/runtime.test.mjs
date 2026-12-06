@@ -345,6 +345,11 @@ test("runtime excludes registered tools without trusted adapters and fails their
   assert.equal(runtime.availableTools("data-scout").some(item => item.toolId === tool.toolId), false);
   assert.equal(runtime.availableSkills("data-scout").some(item => item.skillId === candidate.skillId), false,
     "the advertised executable-skill catalog must apply the same trusted-adapter gate as task planning");
+  const blocked = await runtime.runNext("data-scout");
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.reasonCode, "no_enabled_trusted_tools");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "queued",
+    "work remains queued and unclaimed while no trusted executor is registered");
   const result = await runtime.testSkill({ skillId: candidate.skillId });
   assert.equal(result.status, "failed");
   assert.equal(result.toolsInvoked, false);
