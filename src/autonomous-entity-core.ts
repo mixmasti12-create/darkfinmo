@@ -236,6 +236,10 @@ export interface EntityAgentMemoryDraft {
   evidenceRefs?: string[];
 }
 export interface EntityAgentCheckpoint {
+  /** Absent only on legacy checkpoints written before run-scoped IDs existed. */
+  checkpointId?: string;
+  /** Absent only on legacy checkpoints written before run-scoped IDs existed. */
+  executionRunId?: string | null;
   agentId: EntityCoreAgentId;
   taskId: string;
   traceId: string;
@@ -244,6 +248,27 @@ export interface EntityAgentCheckpoint {
   attempt: number;
   recordedAt: string;
   state: Record<string, unknown>;
+}
+
+export type EntityAgentToolInvocationStatus = "running" | "succeeded" | "failed" | "interrupted";
+export interface EntityAgentToolInvocation {
+  invocationId: string;
+  agentId: EntityCoreAgentId;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  stepId: string;
+  toolId: string;
+  executorId: string;
+  permissionKeys: string[];
+  attempt: number;
+  inputHash: string;
+  outputHash: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationMs: number | null;
+  status: EntityAgentToolInvocationStatus;
+  errorCode?: string;
 }
 
 export interface EntityAgentWorkspaceArtifact {
@@ -365,8 +390,10 @@ export interface EntityState {
   memories: EntityMemoryItem[];
   /** Private namespaces; these records are never added to shared Entity memory. */
   agentMemories?: Partial<Record<EntityCoreAgentId, EntityAgentMemoryItem[]>>;
-  /** Latest per-agent checkpoint for each task step. */
+  /** Append-only run-scoped checkpoint history; legacy entries may lack stable IDs. */
   agentCheckpoints?: EntityAgentCheckpoint[];
+  /** Metadata-only records for actual capability-adapter invocations owned by an agent. */
+  agentToolInvocations?: EntityAgentToolInvocation[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
   hypotheses?: EntityHypothesis[];
@@ -670,6 +697,7 @@ export function createInitialEntityState(): EntityState {
     memories: [],
     agentMemories: {},
     agentCheckpoints: [],
+    agentToolInvocations: [],
     agentWorkspaces: [],
     hypotheses: [],
     learningRecords: [],
@@ -1388,6 +1416,7 @@ export function appendEntityResearchMemories(
 
 export const ENTITY_MAX_AGENT_MEMORIES = 80;
 export const ENTITY_MAX_AGENT_CHECKPOINTS = 480;
+export const ENTITY_MAX_AGENT_TOOL_INVOCATIONS = 1_200;
 const ENTITY_AGENT_IDS = new Set<EntityCoreAgentId>([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -1397,270 +1426,82 @@ function requireEntityAgentId(agentId: EntityCoreAgentId): EntityCoreAgentId {
   return agentId;
 }
 
-export const ENTITY_MAX_AGENT_WORKSPACES = 80;
-export const ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS = 12;
-export const ENTITY_AGENT_WORKSPACE_MAX_BYTES = 20_000;
-const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
-
-function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceArtifact {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Agent workspace artifact must be a structured object.");
-  }
-  const input = value as Record<string, unknown>;
-  const id = cleanText(input.id, 120);
-  const stepId = cleanText(input.stepId, 100);
-  const title = cleanText(input.title, 120);
-  const content = cleanText(input.content, 800);
-  if (!id || !stepId || !title || !content
-    || id.length > 120 || stepId.length > 100 || title.length > 120 || content.length > 800
-    || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
-    throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
-  }
-  const rawRefs = input.evidenceRefs === undefined ? [] : input.evidenceRefs;
-  if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
-    throw new Error("Agent workspace artifacts may reference no more than six evidence records.");
-  }
-  const evidenceRefs = [...new Set(rawRefs.map((item) => cleanText(item, 180)))];
-  if (evidenceRefs.some((item) => !item || item.length > 180 || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(item))) {
-    throw new Error("Agent workspace evidence reference is invalid or contains a sensitive value.");
-  }
-  const recordedAt = typeof input.recordedAt === "string" && Number.isFinite(Date.parse(input.recordedAt))
-    ? new Date(input.recordedAt).toISOString()
-    : new Date().toISOString();
-  return { id, stepId, title, content, evidenceRefs, recordedAt };
-}
-
-export function normalizeEntityAgentWorkspaces(value: unknown): EntityAgentWorkspace[] {
-  if (!Array.isArray(value)) return [];
-  const workspaces: EntityAgentWorkspace[] = [];
-  for (const raw of value) {
-    try {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const item = raw as Record<string, unknown>;
-      const agentId = requireEntityAgentId(item.agentId as EntityCoreAgentId);
-      const taskId = cleanText(item.taskId, 120);
-      const traceId = cleanText(item.traceId, 120);
-      const artifactsInput = Array.isArray(item.artifacts) ? item.artifacts : [];
-      if (!taskId || !traceId || taskId.length > 120 || traceId.length > 120
-        || artifactsInput.length > ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS) continue;
-      const artifacts = artifactsInput.map(normalizeAgentWorkspaceArtifact);
-      const updatedAt = typeof item.updatedAt === "string" && Number.isFinite(Date.parse(item.updatedAt))
-        ? new Date(item.updatedAt).toISOString()
-        : new Date().toISOString();
-      const workspace: EntityAgentWorkspace = { agentId, taskId, traceId, artifacts, updatedAt };
-      if (new TextEncoder().encode(JSON.stringify(workspace)).byteLength <= ENTITY_AGENT_WORKSPACE_MAX_BYTES) {
-        workspaces.push(workspace);
-      }
-    } catch {
-      // Ignore malformed legacy or partially written workspace records during hydration.
-    }
-  }
-  return workspaces.slice(-ENTITY_MAX_AGENT_WORKSPACES);
-}
-
-export function getEntityAgentWorkspace(
+function requireEntityRunIdentity(
   state: EntityState,
   agentId: EntityCoreAgentId,
-  taskId: string,
-  traceId?: string,
-): EntityAgentWorkspace | null {
+  taskIdInput: string,
+  traceIdInput: string,
+  executionRunIdInput: string,
+): { taskId: string; traceId: string; executionRunId: string } {
   const owner = requireEntityAgentId(agentId);
-  const task = cleanText(taskId, 120);
-  const workspace = (state.agentWorkspaces ?? []).find((item) => item.agentId === owner && item.taskId === task);
-  if (!workspace || (traceId !== undefined && workspace.traceId !== cleanText(traceId, 120))) return null;
-  return workspace;
-}
-
-export function recordEntityAgentWorkspaceArtifacts(
-  state: EntityState,
-  input: {
-    agentId: EntityCoreAgentId;
-    taskId: string;
-    traceId: string;
-    stepId: string;
-    entries: readonly EntityAgentWorkspaceArtifactDraft[];
-  },
-  now = new Date(),
-  makeId: (prefix: string) => string = defaultId,
-): EntityState {
-  const agentId = requireEntityAgentId(input.agentId);
-  const taskId = cleanText(input.taskId, 120);
-  const traceId = cleanText(input.traceId, 120);
-  const stepId = cleanText(input.stepId, 100);
-  if (!taskId || !traceId || !stepId
-    || taskId.length > 120 || traceId.length > 120 || stepId.length > 100) {
-    throw new Error("Agent workspace requires valid task, trace and step identifiers.");
+  const taskId = cleanText(taskIdInput, 120);
+  const traceId = cleanText(traceIdInput, 120);
+  const executionRunId = cleanText(executionRunIdInput, 180);
+  if (!taskId || !traceId || !executionRunId
+    || taskId.length > 120 || traceId.length > 120 || executionRunId.length > 180) {
+    throw new Error("Entity agent execution records require valid task, trace and run identifiers.");
   }
-  if (!Array.isArray(input.entries) || input.entries.length < 1 || input.entries.length > 4) {
-    throw new Error("An agent workspace write must contain one to four bounded artifacts.");
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task || task.traceId !== traceId || task.executionRunId !== executionRunId || task.status !== "running") {
+    throw new Error("Entity agent execution record does not match the active source task, trace and run.");
   }
-  const recordedAt = now.toISOString();
-  const current = state.agentWorkspaces ?? [];
-  const prior = current.find((item) => item.agentId === agentId && item.taskId === taskId);
-  if (prior && prior.traceId !== traceId) {
-    throw new Error("Agent workspace task trace does not match the existing workspace.");
-  }
-  const artifacts = [...(prior?.artifacts ?? [])];
-  for (const draft of input.entries) {
-    if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
-      throw new Error("Agent workspace artifact draft must be a structured object.");
-    }
-    const title = cleanText(draft.title, 120);
-    const content = cleanText(draft.content, 800);
-    const rawRefs = draft.evidenceRefs ?? [];
-    if (!title || title.length > 120 || !content || content.length > 800
-      || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
-      throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
-    }
-    if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
-      throw new Error("Agent workspace artifacts may reference no more than six evidence records.");
-    }
-    const evidenceRefs = [...new Set(rawRefs.map((item) => cleanText(item, 180)))];
-    if (evidenceRefs.some((item) => !item || item.length > 180 || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(item))) {
-      throw new Error("Agent workspace evidence reference is invalid or contains a sensitive value.");
-    }
-    const existingIndex = artifacts.findIndex((item) => item.stepId === stepId && item.title.toLowerCase() === title.toLowerCase());
-    const artifact: EntityAgentWorkspaceArtifact = {
-      id: existingIndex >= 0 ? artifacts[existingIndex].id : makeId("agent-workspace-artifact"),
-      stepId,
-      title,
-      content,
-      evidenceRefs,
-      recordedAt,
-    };
-    if (existingIndex >= 0) artifacts[existingIndex] = artifact;
-    else artifacts.push(artifact);
-  }
-  const workspace: EntityAgentWorkspace = {
-    agentId,
-    taskId,
-    traceId,
-    artifacts: artifacts.slice(-ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS),
-    updatedAt: recordedAt,
-  };
-  if (new TextEncoder().encode(JSON.stringify(workspace)).byteLength > ENTITY_AGENT_WORKSPACE_MAX_BYTES) {
-    throw new Error("Agent workspace exceeds the 20 KB task-local storage limit.");
-  }
-  return {
-    ...state,
-    agentWorkspaces: [
-      ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId)),
-      workspace,
-    ].slice(-ENTITY_MAX_AGENT_WORKSPACES),
-  };
-}
-
-
-export function appendEntityAgentMemories(
-  state: EntityState,
-  agentId: EntityCoreAgentId,
-  drafts: readonly EntityAgentMemoryDraft[],
-  retrievedAt: string,
-  makeId: (prefix: string) => string = defaultId,
-): EntityState {
-  const owner = requireEntityAgentId(agentId);
-  if (!Array.isArray(drafts) || drafts.length > 6) {
-    throw new Error("An agent may append no more than six private memory records at once.");
-  }
-  const parsedTime = Date.parse(retrievedAt);
-  const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
-  const current = [...(state.agentMemories?.[owner] ?? [])];
-  for (const draft of drafts) {
-    const title = cleanText(draft.title, 120);
-    const content = cleanText(draft.content, 1_800);
-    const source = cleanText(draft.source ?? "agent-reflection", 120);
-    const evidenceRefs: string[] = Array.isArray(draft.evidenceRefs)
-      ? draft.evidenceRefs.length > 20
-        ? (() => { throw new Error("Private agent memory may reference no more than twenty evidence records."); })()
-        : [...new Set<string>((draft.evidenceRefs as string[]).map((item: string) => cleanText(item, 180)))]
-      : [];
-    const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
-    if (current.some((item) =>
-      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
-    )) continue;
-    current.push({
-      id: makeId("agent-memory"),
-      kind: "reflection",
-      title,
-      content,
-      source,
-      sourceUrl: null,
-      confidence: 0.4,
-      verification: "internal-reflection",
-      recordedAt,
-      evidenceRefs,
-    });
-  }
-  const agentMemories = {
-    ...(state.agentMemories ?? {}),
-    [owner]: current.slice(-ENTITY_MAX_AGENT_MEMORIES),
-  };
-  return { ...state, agentMemories };
-}
-
-export function retrieveEntityAgentMemories(
-  state: EntityState,
-  agentId: EntityCoreAgentId,
-  query: string,
-  limit = 6,
-  now = new Date(),
-): EntityMemoryRetrievalResult[] {
-  const owner = requireEntityAgentId(agentId);
-  const privateRecords = state.agentMemories?.[owner] ?? [];
-  return retrieveEntityRelevantMemories({ ...state, memories: privateRecords }, query, limit, now);
-}
-
-function normalizeAgentCheckpointState(value: Record<string, unknown>): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Agent checkpoint state must be a structured object.");
-  }
-  let encoded: string;
-  try { encoded = JSON.stringify(value); } catch {
-    throw new Error("Agent checkpoint state must be serialisable JSON.");
-  }
-  if (new TextEncoder().encode(encoded).length > 40_000) {
-    throw new Error("Agent checkpoint state exceeds the 40 KB limit.");
-  }
-  return JSON.parse(encoded) as Record<string, unknown>;
+  return { taskId, traceId, executionRunId };
 }
 
 export function recordEntityAgentCheckpoint(
   state: EntityState,
-  input: Omit<EntityAgentCheckpoint, "attempt" | "recordedAt"> & { recordedAt?: string },
+  input: Omit<EntityAgentCheckpoint, "attempt" | "recordedAt" | "checkpointId" | "executionRunId">
+    & { executionRunId: string; recordedAt?: string },
   now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
 ): EntityState {
   const agentId = requireEntityAgentId(input.agentId);
-  const taskId = cleanText(input.taskId, 120);
-  const traceId = cleanText(input.traceId, 120);
+  const { taskId, traceId, executionRunId } = requireEntityRunIdentity(
+    state, agentId, input.taskId, input.traceId, input.executionRunId,
+  );
   const stepId = cleanText(input.stepId, 100);
+  if (!stepId || stepId.length > 100) throw new Error("Agent checkpoint step ID is invalid.");
   if (!["started", "completed", "failed"].includes(input.phase)) {
     throw new Error("Agent checkpoint phase is invalid.");
   }
   const checkpointState = normalizeAgentCheckpointState(input.state);
   const current = state.agentCheckpoints ?? [];
-  const existing = current.find((item) =>
-    item.agentId === agentId && item.taskId === taskId && item.stepId === stepId,
-  );
+  const scoped = current
+    .filter((item) => item.agentId === agentId
+      && item.taskId === taskId
+      && item.traceId === traceId
+      && item.executionRunId === executionRunId
+      && item.stepId === stepId)
+    .sort((left, right) => right.attempt - left.attempt
+      || right.recordedAt.localeCompare(left.recordedAt));
+  const existing = scoped[0];
   if (existing?.phase === "completed") return state;
-  const attempt = existing
-    ? existing.attempt + (input.phase === "started" && existing.phase !== "started" ? 1 : 0)
-    : 1;
+
+  // Starting after a failed attempt creates a new immutable checkpoint identity.
+  // Completion/failure updates the current attempt without erasing prior attempts.
+  const newAttempt = !existing || (input.phase === "started" && existing.phase !== "started");
+  const attempt = newAttempt ? (existing?.attempt ?? 0) + 1 : existing.attempt;
+  const checkpointId = newAttempt || !existing.checkpointId
+    ? makeId("agent-checkpoint")
+    : existing.checkpointId;
+  const recordedAt = Number.isFinite(Date.parse(input.recordedAt ?? ""))
+    ? new Date(input.recordedAt as string).toISOString()
+    : now.toISOString();
   const checkpoint: EntityAgentCheckpoint = {
+    checkpointId,
+    executionRunId,
     agentId,
     taskId,
     traceId,
     stepId,
     phase: input.phase,
     attempt,
-    recordedAt: Number.isFinite(Date.parse(input.recordedAt ?? "")) 
-      ? new Date(input.recordedAt as string).toISOString()
-      : now.toISOString(),
+    recordedAt,
     state: checkpointState,
   };
-  const checkpoints = [
-    ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId && item.stepId === stepId)),
-    checkpoint,
-  ].slice(-ENTITY_MAX_AGENT_CHECKPOINTS);
+  const checkpoints = newAttempt
+    ? [...current, checkpoint].slice(-ENTITY_MAX_AGENT_CHECKPOINTS)
+    : current.map((item) => item.checkpointId === existing.checkpointId ? checkpoint : item);
   return { ...state, agentCheckpoints: checkpoints };
 }
 
@@ -1668,17 +1509,155 @@ export function getEntityAgentCheckpoint(
   state: EntityState,
   agentId: EntityCoreAgentId,
   taskId: string,
+  traceId: string,
+  executionRunId: string,
   stepId: string,
 ): EntityAgentCheckpoint | null {
   const owner = requireEntityAgentId(agentId);
   const task = cleanText(taskId, 120);
+  const trace = cleanText(traceId, 120);
+  const run = cleanText(executionRunId, 180);
   const step = cleanText(stepId, 100);
-  return (state.agentCheckpoints ?? []).find((item) =>
-    item.agentId === owner && item.taskId === task && item.stepId === step,
-  ) ?? null;
+  return (state.agentCheckpoints ?? [])
+    .filter((item) => item.agentId === owner
+      && item.taskId === task
+      && item.traceId === trace
+      && item.executionRunId === run
+      && item.stepId === step
+      && typeof item.checkpointId === "string" && item.checkpointId.length > 0)
+    .sort((left, right) => right.attempt - left.attempt
+      || right.recordedAt.localeCompare(left.recordedAt))[0] ?? null;
 }
 
-const ENTITY_MEMORY_STOP_WORDS = new Set([
+function validEntityAgentHash(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
+    throw new Error("Entity agent tool invocation " + field + " must be a SHA-256 fingerprint.");
+  }
+  return value;
+}
+
+export function startEntityAgentToolInvocation(
+  state: EntityState,
+  input: Omit<EntityAgentToolInvocation, "startedAt" | "endedAt" | "durationMs" | "status" | "outputHash" | "errorCode">,
+  now = new Date(),
+): EntityState {
+  const agentId = requireEntityAgentId(input.agentId);
+  const identity = requireEntityRunIdentity(
+    state, agentId, input.taskId, input.traceId, input.executionRunId,
+  );
+  const invocationId = cleanText(input.invocationId, 180);
+  const stepId = cleanText(input.stepId, 100);
+  const toolId = cleanText(input.toolId, 120);
+  const executorId = cleanText(input.executorId, 120);
+  if (!invocationId || invocationId.length > 180
+    || !stepId || stepId.length > 100
+    || !toolId || toolId.length > 120
+    || executorId !== "entity-core-agent:" + agentId) {
+    throw new Error("Entity agent tool invocation identity is invalid.");
+  }
+  if (!Number.isInteger(input.attempt) || input.attempt < 1 || input.attempt > 100) {
+    throw new Error("Entity agent tool invocation attempt is invalid.");
+  }
+  if (!Array.isArray(input.permissionKeys) || input.permissionKeys.length < 1 || input.permissionKeys.length > 16) {
+    throw new Error("Entity agent tool invocation permission snapshot is invalid.");
+  }
+  const permissionKeys = [...new Set(input.permissionKeys.map((item) => cleanText(item, 120)))];
+  if (permissionKeys.some((item) => !item || item.length > 120)) {
+    throw new Error("Entity agent tool invocation permission snapshot is invalid.");
+  }
+  const inputHash = validEntityAgentHash(input.inputHash, "inputHash");
+  const current = state.agentToolInvocations ?? [];
+  if (current.some((item) => item.invocationId === invocationId)) {
+    throw new Error("Entity agent tool invocation ID already exists.");
+  }
+  const record: EntityAgentToolInvocation = {
+    invocationId,
+    ...identity,
+    agentId,
+    stepId,
+    toolId,
+    executorId,
+    permissionKeys,
+    attempt: input.attempt,
+    inputHash,
+    outputHash: null,
+    startedAt: now.toISOString(),
+    endedAt: null,
+    durationMs: null,
+    status: "running",
+  };
+  return {
+    ...state,
+    agentToolInvocations: [...current, record].slice(-ENTITY_MAX_AGENT_TOOL_INVOCATIONS),
+  };
+}
+
+export function finishEntityAgentToolInvocation(
+  state: EntityState,
+  input: {
+    invocationId: string;
+    agentId: EntityCoreAgentId;
+    taskId: string;
+    traceId: string;
+    executionRunId: string;
+    status: "succeeded" | "failed" | "interrupted";
+    outputHash?: string | null;
+    errorCode?: string | null;
+  },
+  now = new Date(),
+): EntityState {
+  const agentId = requireEntityAgentId(input.agentId);
+  const identity = requireEntityRunIdentity(
+    state, agentId, input.taskId, input.traceId, input.executionRunId,
+  );
+  const invocationId = cleanText(input.invocationId, 180);
+  const current = state.agentToolInvocations ?? [];
+  const index = current.findIndex((item) => item.invocationId === invocationId);
+  if (index < 0) throw new Error("Entity agent tool invocation was not found.");
+  const existing = current[index];
+  if (existing.agentId !== agentId
+    || existing.taskId !== identity.taskId
+    || existing.traceId !== identity.traceId
+    || existing.executionRunId !== identity.executionRunId) {
+    throw new Error("Entity agent tool invocation owner or run does not match the source record.");
+  }
+  if (existing.status !== "running") {
+    throw new Error("Entity agent tool invocation already has a terminal state.");
+  }
+  if (!["succeeded", "failed", "interrupted"].includes(input.status)) {
+    throw new Error("Entity agent tool invocation terminal state is invalid.");
+  }
+  const outputHash = input.status === "succeeded"
+    ? validEntityAgentHash(input.outputHash, "outputHash")
+    : input.outputHash == null ? null : validEntityAgentHash(input.outputHash, "outputHash");
+  const errorCode = input.errorCode == null ? null : cleanText(input.errorCode, 80);
+  if (input.status !== "succeeded" && (!errorCode || !/^[a-z][a-z0-9_]{0,79}$/.test(errorCode))) {
+    throw new Error("Failed Entity agent tool invocation requires a safe machine-readable error code.");
+  }
+  const endedAt = now.toISOString();
+  const startedAt = Date.parse(existing.startedAt);
+  if (!Number.isFinite(startedAt) || Date.parse(endedAt) < startedAt) {
+    throw new Error("Entity agent tool invocation timestamps are invalid.");
+  }
+  const updated: EntityAgentToolInvocation = {
+    ...existing,
+    endedAt,
+    durationMs: Math.max(0, Date.parse(endedAt) - startedAt),
+    outputHash,
+    status: input.status,
+    ...(errorCode ? { errorCode } : {}),
+  };
+  const next = [...current];
+  next[index] = updated;
+  return { ...state, agentToolInvocations: next };
+}
+
+export const ENTITY_MAX_AGENT_WORKSPACES = 80;
+export const ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS = 12;
+export const ENTITY_AGENT_WORKSPACE_MAX_BYTES = 20_000;
+const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
+
+function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceArtifact {const ENTITY_MEMORY_STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
   "which", "have", "has", "had", "was", "were", "are", "you", "your", "about",
   "into", "onto", "how", "why", "can", "could", "would", "should", "please",
