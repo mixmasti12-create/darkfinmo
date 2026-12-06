@@ -270,6 +270,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
+        executionRunId: task.executionRunId ?? null,
         stepId: step.stepId,
       });
       const skills = normalizeSkills(await loadSkills({
@@ -308,6 +309,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
+        executionRunId: task.executionRunId ?? null,
         stepId: step.stepId,
         phase: "started",
         recordedAt: now().toISOString(),
@@ -425,6 +427,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           agentId,
           taskId: task.taskId,
           traceId: task.traceId,
+          executionRunId: task.executionRunId ?? null,
           stepId: step.stepId,
           phase: "completed",
           recordedAt: now().toISOString(),
@@ -441,6 +444,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             agentId,
             taskId: task.taskId,
             traceId: task.traceId,
+            executionRunId: task.executionRunId ?? null,
             stepId: step.stepId,
             phase: "failed",
             recordedAt: now().toISOString(),
