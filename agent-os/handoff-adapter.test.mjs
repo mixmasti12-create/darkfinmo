@@ -62,6 +62,8 @@ test("Node task projection emits only stable metadata and a digest of the privat
   assert.deepEqual(projected.assignedAgentIds, ["data-scout"]);
   assert.equal(projected.status, "queued");
   assert.equal(projected.handoffState, "requested");
+  assert.equal(projected.approvalGate, "not_recorded");
+  assert.equal(projected.approvalState, "unknown");
   assert.match(projected.inputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(projected).includes("PRIVATE OBJECTIVE"), false);
   assert.equal(JSON.stringify(projected).includes("RAW TASK INPUT MUST NOT LEAK"), false);
