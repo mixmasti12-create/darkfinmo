@@ -143,6 +143,94 @@ test("Commander and Evolution cannot invoke specialist delegation adapters", asy
   );
 });
 
+test("specialists request child tasks and inspect only independently verified child artifacts", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const parent = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "Research official finance material and delegate bounded supporting work.",
+  });
+  core.claimNextTask("data-scout");
+  const context = {
+    agentId: "data-scout", missionId: mission.missionId,
+    missionObjective: mission.objective, taskId: parent.taskId,
+  };
+
+  const requested = await tools["agent.task.request"]({
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate the hypothetical percentage change from 100 to 105.",
+    taskInput: { fromValue: 100, toValue: 105 },
+  }, context);
+  const childTask = requested.result;
+  assert.equal(childTask.agentId, "quant-strategist");
+  assert.equal(childTask.requestedByAgentId, "data-scout");
+  assert.equal(childTask.parentTaskId, parent.taskId);
+  assert.equal(childTask.status, "queued");
+
+  await assert.rejects(
+    tools["agent.task.request"]({
+      agentId: "data-scout",
+      objective: "A specialist cannot delegate a task to itself.",
+    }, context),
+    error => error.code === "delegation_target_invalid",
+  );
+  await assert.rejects(
+    tools["agent.task.request"]({
+      agentId: "risk-auditor",
+      objective: "A requester without its own running parent task must be rejected.",
+    }, { ...context, taskId: undefined }),
+    error => error.code === "parent_task_required",
+  );
+
+  let inspection = await tools["agent.task.children.inspect"]({}, context);
+  assert.equal(inspection.result.childCount, 1);
+  assert.equal(inspection.result.children[0].status, "queued");
+  assert.equal(inspection.result.children[0].verifiedArtifact, null);
+
+  core.claimNextTask("quant-strategist");
+  core.completeTask({
+    agentId: "quant-strategist", taskId: childTask.taskId,
+    artifactType: "agent_runtime_result",
+    output: {
+      summary: "The hypothetical change from 100 to 105 is 5%.",
+      evidenceFactIds: [], calculationIds: [],
+    },
+  });
+  inspection = await tools["agent.task.children.inspect"]({}, context);
+  assert.equal(inspection.result.children[0].verificationStatus, "pending");
+  assert.equal(inspection.result.children[0].verifiedArtifact, null,
+    "completed but unverified child output must not be surfaced to the parent");
+
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: childTask.taskId,
+    passed: true, reason: "Independent Risk review passed for the child artifact.",
+  });
+  inspection = await tools["agent.task.children.inspect"]({}, context);
+  assert.equal(inspection.result.children[0].verificationStatus, "passed");
+  assert.equal(
+    inspection.result.children[0].verifiedArtifact.summary,
+    "The hypothetical change from 100 to 105 is 5%.",
+  );
+});
+
+test("Commander and Evolution cannot invoke specialist delegation adapters", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  await assert.rejects(
+    tools["agent.task.request"]({ agentId: "data-scout", objective: "Unauthorized delegation attempt." }, {
+      agentId: "commander", missionId: mission.missionId, missionObjective: mission.objective, taskId: "not-a-task",
+    }),
+    error => error.code === "specialist_delegation_only",
+  );
+  await assert.rejects(
+    tools["agent.task.children.inspect"]({}, {
+      agentId: "evolution-agent", missionId: mission.missionId, missionObjective: mission.objective, taskId: "not-a-task",
+    }),
+    error => error.code === "specialist_delegation_only",
+  );
+});
+
 test("UX Intelligence reports telemetry and feedback as not configured rather than inventing metrics", async (t) => {
   const { core, mission } = fixture(t);
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
