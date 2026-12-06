@@ -1,4 +1,5 @@
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -2943,6 +2944,13 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/cloud-snapshot/restore") return this.restoreCloudSnapshot(body.snapshot, body.ownerUserId);
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
+    if (method === "GET" && route === "/handoffs") {
+      return createBrowserAgentOSHandoffProjection({ core: this }).project({
+        missionLimit: Number(url.searchParams.get("missionLimit") ?? 50),
+        taskLimit: Number(url.searchParams.get("taskLimit") ?? 250),
+        evidenceLimit: Number(url.searchParams.get("evidenceLimit") ?? 100),
+      });
+    }
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
     if (method === "POST" && route === "/missions") return this.createMission(body);
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
