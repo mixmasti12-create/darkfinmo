@@ -158,7 +158,7 @@ test("a specialist delegates a child task, the second specialist executes it, an
   assert.equal(riskReview.result.checks.calculationHashesMatch, true);
   assert.equal(riskReview.result.verificationStatus, "passed");
 
-  const children = trustedToolExecutors["agent.task.children.inspect"](
+  const children = await trustedToolExecutors["agent.task.children.inspect"](
     {},
     { agentId: "data-scout", missionId: mission.missionId, missionObjective: mission.objective, taskId: parentTask.taskId },
   );
