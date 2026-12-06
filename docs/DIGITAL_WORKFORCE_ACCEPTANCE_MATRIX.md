@@ -1,7 +1,8 @@
 # Digital Workforce Employee Acceptance Matrix
 
 **Status:** Phase 3A.10b.2 Entity Core maintenance snapshot serialization merged (PR #245); full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
-**Baseline main commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`  
+**Baseline main commit:** `41b9e451a6f97eb8c42b7beeecd1547261088e96`  
+**Runtime verification commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
