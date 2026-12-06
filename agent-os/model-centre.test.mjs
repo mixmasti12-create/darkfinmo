@@ -153,6 +153,38 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
   assert.equal(typeof chat.body.format, "object");
 });
 
+test("failed model inference retains only a generic failure code, never provider diagnostics", async (t) => {
+  const { core } = fixture(t);
+  const fetcher = async (url) => {
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") return response({ models: [{
+      name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:model-digest",
+      modified_at: "2026-11-30T10:00:00.000Z",
+      details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+    }] });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/version") return response({ version: "0.13.0" });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/chat") throw new Error("PRIVATE PROVIDER DIAGNOSTIC Bearer secret-token");
+    throw new Error("Unexpected URL");
+  };
+  const centre = createModelCentre({ core, fetcher });
+  await centre.inspect();
+  centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b" });
+  await assert.rejects(
+    centre.generate({
+      agentId: "data-scout",
+      messages: [{ role: "user", content: "PRIVATE REQUEST MUST NOT BE STORED" }],
+      format: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] },
+    }),
+    /PRIVATE PROVIDER DIAGNOSTIC/,
+  );
+  const invocation = centre.listInvocations({ agentId: "data-scout" })[0];
+  assert.equal(invocation.status, "failed");
+  assert.equal(invocation.error, null);
+  assert.equal(invocation.errorCode, "inference_failed");
+  assert.equal(JSON.stringify(invocation).includes("PRIVATE PROVIDER DIAGNOSTIC"), false);
+  assert.equal(JSON.stringify(invocation).includes("secret-token"), false);
+  assert.equal(JSON.stringify(invocation).includes("PRIVATE REQUEST MUST NOT BE STORED"), false);
+});
+
 test("Evolution uses purpose-scoped learning inference without ordinary task execution", async (t) => {
   const { core } = fixture(t);
   const fake = fakeOllama();
