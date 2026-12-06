@@ -148,6 +148,15 @@ test("browser-local Model Centre records failed inference with a safe status and
   assert.equal(JSON.stringify(records).includes("Private provider diagnostic"), false);
 });
 
+test("Entity Core device task acceptance requires persisted browser-local invocation evidence", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("../src/entity-core-chat.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /status\.providerKind === "browser-local" && response\.invocationRecorded !== true/);
+  assert.match(source, /the task cannot be accepted/);
+});
+
 test("Entity Core does not invent a browser model identity when the provider reports none", async () => {
   const records = [];
   const browser = createBrowserWebLLMProvider({
