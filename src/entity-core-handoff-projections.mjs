@@ -675,7 +675,7 @@ export function createEntityCoreHandoffProjection(options = {}) {
         executionReceipts: "per-step receipts require exact task/run/step/agent correlation and a trusted terminal tool result hash; legacy uncorrelated rows retain the conservative single-agent fallback",
         executionTools: "source-owned capability invocation records include tool/contract identity, permission snapshot, timestamps, safe terminal state and input/output hashes; payloads are excluded",
         executionCheckpoints: "per-agent checkpoints carry stable local IDs and exact execution-run ownership; only exact-run references are projected",
-        independentVerification: "Risk Auditor records distinct source-provenance reviews against Data Scout step outputs; source claim truth remains explicitly unverified",
+        independentVerification: "Risk Auditor records Data Scout source-provenance and Quant Strategist quantitative-output-integrity reviews against exact step outputs; neither verifies underlying publisher or market claims",
       }),
     });
   }
