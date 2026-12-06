@@ -188,15 +188,33 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Next phase — Phase 3A: independent employee runtime acceptance
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPT CONTRACT MERGED; RUNTIME WRITERS NEXT]
 
-- Trace each of the six specialist roles through the complete authorized task lifecycle: assignment, permission check, planning/model inference, real tool execution, checkpoint, evidence, independent verification, deliverable and recorded outcome.
+**Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
+
+- Adds `AgentExecutionReceiptEnvelope` to the shared metadata-only handoff contract with source-runtime receipt/task/run/step references, agent identity, outcome, ordered UTC timestamps, optional result artifact/message reference and/or hash, and explicit links to model invocations, tool invocations, checkpoints and evidence.
+- A completed outcome must identify a deliverable by reference or hash. Failed, blocked and interrupted outcomes require a safe machine-readable error code.
+- A recorded verification pass/fail requires a reviewer different from the worker, a verification/review reference and an explicit UTC timestamp. Reference arrays are bounded, duplicate-free and immutable.
+- Unrecognised fields—including task text, result text, prompts, responses, credentials, private memory and permissions—are rejected. The receipt does not transfer task authority or make one runtime’s local identifiers globally authoritative.
+- PR #215 changed only `shared/agent-handoff-contract.mjs`, its `.d.mts` declarations and `scripts/agent-handoff-contract.test.mjs`. It did **not** add runtime receipt writers or change execution/completion behavior.
+
+**PR #215 exact-head acceptance [PASSED]:** TypeScript, **1,312 repository tests passed / 0 failed**, production build, built-server/API smoke and full browser regression passed. CircleCI `ci/circleci: verify` passed. The isolated Agent OS Function bundle, standalone-entry test and artifact publication also passed; no Function was deployed or activated. One PR-triggered duplicate browser run had a non-reproducing timeout in the existing interrupted-task recovery probe; the same SHA push run passed and the PR run passed on same-commit retry without source changes.
+
+**Next implementation slice — Phase 3A.1: source-runtime receipt writers**
+1. Add a read-only, idempotent receipt builder/ledger adapter to Node Agent OS, Browser Agent OS and Entity Core without replacing any runtime’s existing task/run/tool/model/checkpoint/evidence stores.
+2. Build each receipt only from source-owned, persisted references. Do not derive a “tool execution” from a model call or invent a checkpoint/result/reviewer when the source does not record one.
+3. Record outcome states distinctly: completed, failed, blocked, interrupted, waiting for input/approval/children, needs review, cancelled and expired. A local task completion is not the same as a passed independent audit.
+4. Let Risk Auditor receipts refer to the actual independent verification record. Do not permit a worker to self-certify its own result. Keep Commander and owner approval gates separate from Risk Auditor verification.
+5. Add per-runtime tests for missing artifacts, failed tools, model-only output, absent evidence, resume after restart, duplicate receipt IDs, stale-run fencing and cross-runtime references. Export receipts via GET/read-only projections only.
+
+**Next implementation slice — Phase 3A.2: employee acceptance matrix**
+- Trace each of the six specialist roles from authorised assignment through permission check, planning/model invocation, real tool invocation, checkpoint, evidence, independent verification, deliverable and execution receipt.
 - Prove role identity and permission separation, assigned-model enforcement, private memory/workspace isolation, cancellation, bounded retries, stale-run fencing and restart/resume from the last verified checkpoint.
-- Define per-role operational acceptance evidence. Do not equate model output with tool execution, a checkpoint with successful verification, or local completion with deployed/cross-device autonomy.
-- Keep runtime-local ledgers and executors authoritative. A future organization-wide read-only index or event-delivery system requires its own architecture and privacy review.
+- Keep runtime-local ledgers and executors authoritative. A future organisation-wide index or event-delivery system needs its own architecture/privacy review.
+- Explicitly retain the current Entity Core private-memory write denial until a separate owner-approved memory-write capability and audit policy are designed. Current private memory/workspace persistence is browser-local; do not claim cross-device durability.
 - Android physical pairing, Render/Neon candidate and production acceptance, and restricted worker deployment/activation remain separate release gates.
 
-**Architecture and release boundary:** PR #214 introduced no common executor, shared mutable task/evidence ledger, event-bus activation, schedule or worker activation. It did not deploy to Render, apply a Neon migration or mutate a live Neon database, change credentials/permissions, add a paid provider, perform external writes or trading. Autonomous real-money trading remains prohibited.
+**Architecture and release boundary:** PR #215 introduced no common executor, shared mutable task/evidence ledger, event-bus activation, schedule or worker activation. It did not deploy to Render, apply a Neon migration or mutate a live Neon database, change credentials/permissions, add a paid provider, perform external writes or trading. Autonomous real-money trading remains prohibited.
 
 
 ## Resume and release protocol
