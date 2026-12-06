@@ -84,6 +84,9 @@ const REF_KINDS = new Set([
   "evidence",
   "artifact",
   "model-invocation",
+  "tool-invocation",
+  "execution-receipt",
+  "verification",
   "event",
   "review",
   "veto",
@@ -117,7 +120,28 @@ const MODEL_PROVIDER_KINDS = new Set([
   "local-companion",
   "other_local",
 ]);
-const MODEL_EXECUTION_LOCATIONS = new Set([
+const EXECUTION_RECEIPT_OUTCOMES = new Set([
+  "completed",
+  "failed",
+  "blocked",
+  "interrupted",
+  "waiting_for_input",
+  "waiting_for_approval",
+  "waiting_for_children",
+  "needs_review",
+  "cancelled",
+  "expired",
+]);
+const EXECUTION_VERIFICATION_STATES = new Set([
+  "passed",
+  "failed",
+  "pending",
+  "not_required",
+  "not_recorded",
+]);
+const EXECUTION_RESULT_REF_KINDS = new Set(["artifact", "message"]);
+const EXECUTION_VERIFICATION_REF_KINDS = new Set(["verification", "review"]);
+\nconst MODEL_EXECUTION_LOCATIONS = new Set([
   "node-local",
   "browser",
   "paired-local-device",
@@ -530,6 +554,124 @@ function normalizeModelInvocation(input) {
   return Object.freeze(result);
 }
 
+const EXECUTION_RECEIPT_KEYS = new Set([
+  "schemaVersion", "contractId", "kind", "sourceRuntime", "receiptRef", "taskRef", "runRef", "stepRef",
+  "agentId", "outcome", "startedAtUtc", "endedAtUtc", "recordedAtUtc", "resultRef", "resultHash",
+  "modelInvocationRefs", "toolInvocationRefs", "checkpointRefs", "evidenceRefs",
+  "verificationStatus", "reviewerAgentId", "verificationRef", "verificationAtUtc", "errorCode",
+]);
+
+function normalizeReferenceList(value, field, expectedKind, maximum, expectedRuntime) {
+  if (value === undefined || value === null) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > maximum) {
+    fail(field, "must be an array containing no more than " + maximum + " references.");
+  }
+  const seen = new Set();
+  const result = value.map((item) => {
+    const reference = normalizeReference(item, field + "[]", expectedKind, expectedRuntime);
+    const key = reference.runtime + ":" + reference.kind + ":" + reference.id;
+    if (seen.has(key)) fail(field, "cannot contain duplicate references.");
+    seen.add(key);
+    return reference;
+  });
+  return Object.freeze(result);
+}
+
+function normalizeExecutionReceipt(input) {
+  const row = object(input, "executionReceipt", EXECUTION_RECEIPT_KEYS);
+  normalizeContractVersion(row.schemaVersion);
+  if (row.kind !== undefined && row.kind !== "execution_receipt") {
+    fail("kind", "must be execution_receipt.");
+  }
+  const sourceRuntime = runtime(row.sourceRuntime, "sourceRuntime");
+  const receiptRef = normalizeReference(row.receiptRef, "receiptRef", "execution-receipt", sourceRuntime);
+  const taskRef = normalizeReference(row.taskRef, "taskRef", "task", sourceRuntime);
+  const runRef = normalizeReference(row.runRef, "runRef", "run", sourceRuntime);
+  const stepRef = optionalReference(row.stepRef, "stepRef", "step", sourceRuntime);
+  if (stepRef && !runRef) fail("runRef", "is required when stepRef is supplied.");
+  const contractId = "execution-receipt:" + sourceRuntime + ":" + receiptRef.id;
+  if (row.contractId !== undefined && row.contractId !== contractId) {
+    fail("contractId", "must be derived from sourceRuntime and the local receipt reference.");
+  }
+  const outcome = oneOf(row.outcome, "outcome", EXECUTION_RECEIPT_OUTCOMES);
+  const verificationStatus = oneOf(row.verificationStatus, "verificationStatus", EXECUTION_VERIFICATION_STATES);
+  const startedAtUtc = timestamp(row.startedAtUtc, "startedAtUtc", true);
+  const endedAtUtc = timestamp(row.endedAtUtc, "endedAtUtc", true);
+  const recordedAtUtc = timestamp(row.recordedAtUtc, "recordedAtUtc", true);
+  sameOrLater(endedAtUtc, startedAtUtc, "endedAtUtc");
+  sameOrLater(recordedAtUtc, endedAtUtc, "recordedAtUtc");
+  const resultHash = hash(row.resultHash, "resultHash");
+  let resultRef;
+  if (row.resultRef !== undefined && row.resultRef !== null) {
+    resultRef = normalizeReference(row.resultRef, "resultRef", undefined, sourceRuntime);
+    if (!EXECUTION_RESULT_REF_KINDS.has(resultRef.kind)) {
+      fail("resultRef.kind", "must identify a result artifact or delivered message.");
+    }
+  }
+  if (outcome === "completed" && !resultRef && !resultHash) {
+    fail("resultRef", "or resultHash is required when an execution receipt reports completed work.");
+  }
+  const reviewerAgentId = row.reviewerAgentId === undefined || row.reviewerAgentId === null
+    ? undefined : agent(row.reviewerAgentId, "reviewerAgentId");
+  let verificationRef;
+  if (row.verificationRef !== undefined && row.verificationRef !== null) {
+    verificationRef = normalizeReference(row.verificationRef, "verificationRef", undefined, sourceRuntime);
+    if (!EXECUTION_VERIFICATION_REF_KINDS.has(verificationRef.kind)) {
+      fail("verificationRef.kind", "must identify a verification or review record.");
+    }
+  }
+  const verificationAtUtc = timestamp(row.verificationAtUtc, "verificationAtUtc", true, true);
+  if (verificationStatus === "passed" || verificationStatus === "failed") {
+    if (!reviewerAgentId || !verificationRef || !verificationAtUtc) {
+      fail("verificationRef", "a recorded auditor decision requires reviewerAgentId, verificationRef and verificationAtUtc.");
+    }
+    if (reviewerAgentId === row.agentId) {
+      fail("reviewerAgentId", "must identify an agent other than the worker whose output is being reviewed.");
+    }
+    sameOrLater(verificationAtUtc, endedAtUtc, "verificationAtUtc");
+    sameOrLater(recordedAtUtc, verificationAtUtc, "recordedAtUtc");
+  }
+  const errorCode = optionalText(row.errorCode, "errorCode", 80);
+  if (errorCode && !/^[a-z][a-z0-9_]{0,79}$/.test(errorCode)) {
+    fail("errorCode", "must be a sanitized machine-readable code.");
+  }
+  if (["failed", "blocked", "interrupted"].includes(outcome) && !errorCode) {
+    fail("errorCode", "is required for failed, blocked or interrupted execution outcomes.");
+  }
+  const modelInvocationRefs = normalizeReferenceList(row.modelInvocationRefs, "modelInvocationRefs", "model-invocation", 32);
+  const toolInvocationRefs = normalizeReferenceList(row.toolInvocationRefs, "toolInvocationRefs", "tool-invocation", 32);
+  const checkpointRefs = normalizeReferenceList(row.checkpointRefs, "checkpointRefs", "checkpoint", 32, sourceRuntime);
+  const evidenceRefs = normalizeReferenceList(row.evidenceRefs, "evidenceRefs", "evidence", 64);
+
+  const result = {
+    schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
+    contractId,
+    kind: "execution_receipt",
+    sourceRuntime,
+    receiptRef,
+    taskRef,
+    runRef,
+    agentId: agent(row.agentId, "agentId"),
+    outcome,
+    startedAtUtc,
+    endedAtUtc,
+    recordedAtUtc,
+    modelInvocationRefs,
+    toolInvocationRefs,
+    checkpointRefs,
+    evidenceRefs,
+    verificationStatus,
+  };
+  if (stepRef) result.stepRef = stepRef;
+  if (resultRef) result.resultRef = resultRef;
+  if (resultHash) result.resultHash = resultHash;
+  if (reviewerAgentId) result.reviewerAgentId = reviewerAgentId;
+  if (verificationRef) result.verificationRef = verificationRef;
+  if (verificationAtUtc) result.verificationAtUtc = verificationAtUtc;
+  if (errorCode) result.errorCode = errorCode;
+  return Object.freeze(result);
+}
+
 export function createTaskHandoffEnvelope(input) {
   return normalizeTaskHandoff(input);
 }
@@ -554,5 +696,14 @@ export function createModelInvocationEnvelope(input) {
 
 export function validateModelInvocationEnvelope(input) {
   normalizeModelInvocation(input);
+  return true;
+}
+
+export function createExecutionReceiptEnvelope(input) {
+  return normalizeExecutionReceipt(input);
+}
+
+export function validateExecutionReceiptEnvelope(input) {
+  normalizeExecutionReceipt(input);
   return true;
 }
