@@ -58,11 +58,14 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
 
   const quant = byExecutor.get("entity-core-finance-news-quant");
   assert.deepEqual(quant.ownerAgentIds, ["quant-strategist"]);
-  assert.equal(quant.permissionKey, "finance.research.readonly");
+  assert.equal(quant.permissionKey, "finance.calculate",
+    "Quant's contract must retain its own permission rather than inherit Data Scout's capability permission");
   const risk = byExecutor.get("entity-core-finance-news-risk-audit");
   assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
+  assert.equal(risk.permissionKey, "audit.verify");
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
+  assert.equal(commander.permissionKey, "tasks.review");
 
   const assistant = byExecutor.get("entity-core-general-assistance");
   assert.equal(assistant.registrationStatus, "user-opt-in");
