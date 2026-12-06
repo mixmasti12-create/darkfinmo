@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.7 representative Browser Agent OS task-to-verification acceptance merged (PR #235), following Phase 3A.6 inference-boundary model-assignment guards (PR #233); complete six-role cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `6d4e73f881929dd16eac7f000e9d05123395476f`  
+**Status:** Phase 3A.8 real Chromium Worker/IndexedDB acceptance merged (PR #237); complete six-role cross-runtime operational acceptance remains in progress  
+**Baseline main commit:** `c20fcddc64af9ee3d687a717958b33f80d2921ce`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -43,7 +43,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
 | Execution receipts | PR #216 added source-owned receipts in all three runtimes; PR #218 added Node tool-call records; PR #223 added Entity Core role-bound tool invocations, run-bound checkpoint IDs and Data Scout provenance reviews; PR #228 adds Quant integrity verification references; PR #230 makes explicit run-ID checkpoint reads strict. | The ledgers remain runtime-local. Node records only trusted Node Agent Runtime calls; Entity Core records plan-bound capability calls through its Universal Agent Runtime. Direct/legacy calls outside those boundaries are not inferred. Explicit Entity Core run IDs now resolve only checkpoints from that exact run; absent/blank matches fail closed. Quant review covers whitelisted response structure and guardrails only, not underlying market or publisher claims. Full six-role acceptance and cross-device durability remain open. |
-| Representative Browser workflow | PR #235 executes the real `runBrowserAgentTask` runtime for Data Scout, Quant Strategist and UX Intelligence, then runs Risk Auditor against another worker's Data Scout task. The test asserts four distinct model invocations, task/run-correlated tool and checkpoint records, evidence and deterministic calculation references, three specialist artifacts and a separate verifier transaction. | The harness injects a model kernel and in-memory API adapter. It does not exercise the production IndexedDB storage path, actual Worker message transport, browser reload, cross-tab contention or physical-device recovery. It also does not include Commander planning or Evolution learning in this integrated run. |
+| Representative Browser workflow | PR #235 executes the specialist task-to-verification flow; PR #237 runs the production `BrowserAgentOSCore` through the real Worker and IndexedDB stores in Chromium. It persists six tasks/runs, checkpoints, tool/model invocation records and artifacts, plus three distinct Risk Auditor verifications, then reloads and checks ownership/correlation. | Uses a deterministic injected test model and synthetic user-supplied source data; it does not run downloaded WebLLM weights, remote search, Commander planning or Evolution learning, cross-tab contention, physical Android or cross-device recovery. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -86,7 +86,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2–3A.7
+## Acceptance gates for Phase 3A.2–3A.8
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -104,7 +104,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 - [ ] Every supported tool execution, checkpoint, evidence item and result is linked to the correct task/run/agent; unsupported references remain absent.
 - [ ] A supplied executionRunId never resumes from another run's checkpoint; unknown/blank explicit run IDs fail closed, while legacy no-run-ID callers remain compatible.
 - [x] A controlled Browser Agent OS workflow executes Data Scout source capture, Quant deterministic calculation, UX observation review and a separate Risk Auditor verification with correlated task/run/tool/checkpoint/model/artifact records. The acceptance uses an injected model and in-memory API adapter; it does not prove IndexedDB persistence or physical-browser recovery.
-- [ ] Repeat the Browser workflow against the real BrowserAgentOSCore storage/API implementation and verify source-owned IndexedDB records across reload/restart; retain the current synthetic harness as a separate fast regression.
+- [x] PR #237 repeats the Browser workflow against the production `BrowserAgentOSCore`, real Worker transport and source-owned IndexedDB stores in Chromium; six task/run records and their tool/model/checkpoint/artifact/evidence/verification/private-memory ownership survive page reload. The deterministic model is injected; this is not live WebLLM, remote-search, Android or cross-device acceptance.
 - [ ] Distinct Risk Auditor verification is represented separately from worker completion and Commander/owner approval.
 - [ ] Instrument-specific Quant output integrity review fails closed on missing/malformed review material and blocks Commander synthesis on review failure.
 - [ ] The Quant review is treated as a structural guardrail only; material market/issuer claims still require fact-level evidence validation.
@@ -136,6 +136,25 @@ PR #235 adds an executable controlled workflow test in `scripts/browser-agent-ex
 The test asserts the exact task/run/agent references across tool calls, checkpoints, model invocation metadata, evidence, calculations, artifacts and independent verification. It also asserts four distinct model calls, no failed tasks and that publisher claims remain unverified.
 
 **Acceptance boundary:** this is a controlled integration test of the Browser execution function using an injected model kernel and in-memory API adapter. It is not a test of the real IndexedDB API implementation, Worker message channel, browser reload, cross-tab recovery, remote search, live model weights or physical Android. It does not complete the six-role or three-runtime acceptance matrix.
+
+## Phase 3A.8 — real Browser Agent OS Worker and IndexedDB acceptance [MERGED]
+
+**Merged PR:** #237, [Chromium Worker and IndexedDB task-recovery acceptance](https://github.com/mixmasti12-create/darkfinmo/pull/237)  
+**Merge commit:** `c20fcddc64af9ee3d687a717958b33f80d2921ce`  
+**Exact validated PR head:** `5c272d4de165b41d85d54c274dc3a087acd99261`
+
+- Adds `.qa/agent-os-indexeddb-browser.mjs` to the CI browser acceptance path. It runs the production Browser Agent OS runtime in Chromium through the actual Worker boundary and `BrowserAgentOSCore` IndexedDB stores rather than the in-memory API adapter.
+- Runs six finance-only task/run records across Data Scout, Quant Strategist, UX Intelligence and three separate Risk Auditor review tasks. It asserts six correlated checkpoints, tool-invocation records, model-invocation metadata records and artifacts; preserves evidence and deterministic calculation records; and checks three independent verifier results.
+- Reloads the browser page, then verifies that tasks/runs, checkpoints, tool/model receipts, evidence, calculations, artifacts, Risk Auditor verifications, specialist model assignments and agent-private memories retain their exact mission/task/run/agent ownership.
+- The test uses an injected deterministic model kernel and synthetic user-supplied source data. It proves the real browser storage/Worker boundary and persistence across reload; it does not prove production WebLLM model weights, remote public search/source fetching, factual verification of publisher claims, Commander planning, Evolution learning, cross-tab contention, Android physical recovery or cross-device cloud durability.
+- The same PR corrects three mobile Entity Core text-contrast failures discovered by the separate browser-smoke workflow. The updated PR-head browser smoke and full CI passed. The isolated Agent OS Function package was built and published as a CI artifact only; no Function, worker, scheduler, Render service or production database was deployed or activated.
+
+**Exact PR-head validation [PASSED]:**
+- GitHub Actions PR run [47703581591](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581591) passed TypeScript, **1,348/1,348 tests**, production build, built-server/API smoke and full Playwright regression; the isolated Agent OS Function bundle/standalone-entry/artifact-publication job also passed.
+- Dedicated browser-smoke run [47703581575](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581575) passed its local analysis, mobile accessibility, forecast, Stock Intelligence, Mission Control, Entity Core and authenticated workspace checks.
+- Push CI run [47703576849](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703576849) passed on the same exact head.
+
+**Post-merge validation:** main CI and browser-smoke runs were triggered on merge commit `c20fcddc64af9ee3d687a717958b33f80d2921ce`; their final status is tracked separately from the exact PR-head result above.
 
 ## Validation baseline
 
