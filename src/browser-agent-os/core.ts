@@ -1312,6 +1312,10 @@ export class BrowserAgentOSCore {
       : input.executionLocation === "other-local" ? "other-local" : "browser";
     const idempotencyKey = cleanText(input.idempotencyKey, "idempotencyKey", 220);
     const timestamp = nowIso();
+    const assignment = (await this.listAssignments()).find((item) => item.agentId === agentId);
+    if (!assignment?.modelName || assignment.modelName !== modelId) {
+      throw new Error("Model invocation does not match the model assigned to this agent.");
+    }
     const invocation = {
       runId: makeId("infer"),
       taskRunId,
@@ -1343,6 +1347,21 @@ export class BrowserAgentOSCore {
         const existing = (existingRequest.result as Array<Record<string, unknown>>)
           .find((row) => row.idempotencyKey === idempotencyKey && row.agentId === agentId);
         if (existing) {
+          const sameContent = existing.missionId === missionId
+            && existing.taskId === taskId
+            && existing.taskRunId === taskRunId
+            && existing.agentId === agentId
+            && existing.providerId === providerId
+            && existing.modelId === modelId
+            && existing.promptHash === promptHash
+            && existing.inputContractId === inputContractId
+            && existing.outputContractId === outputContractId
+            && existing.status === status
+            && existing.outputHash === outputHash;
+          if (!sameContent) {
+            try { tx.abort(); } catch { /* transaction already completed */ }
+            return;
+          }
           result = existing;
           return;
         }
