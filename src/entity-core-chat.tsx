@@ -16,6 +16,7 @@ import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { projectEntityCoreTargetHandoffProgress } from "./entity-core-cross-runtime-handoffs.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -863,6 +864,8 @@ const LINKED_MISSION_TERMINAL_STATUSES = new Set([
 function isEntityCoreEvolutionReviewAvailable(task: EntityTaskRecord): boolean {
   if (["completed", "failed", "interrupted"].includes(task.status)) return true;
   const progress = task.linkedMissionProgress;
+  if (progress?.targetTaskCount !== undefined
+    && progress.executionStatus !== "completed" && progress.executionStatus !== "failed") return false;
   return task.status === "delegated"
     && Boolean(task.linkedMissionId && task.coordinationMessageId && progress)
     && Number(progress?.totalTasks ?? 0) > 0
@@ -1736,6 +1739,7 @@ export function EntityCoreChat() {
           messageId: string;
           senderSystem: string;
           recipientSystem: string;
+          senderId: string;
           recipientId: string;
           messageType: string;
           status: string;
@@ -1788,6 +1792,9 @@ export function EntityCoreChat() {
           await agentClient.health();
           const missionData = await agentClient.request<{ missions: Array<{
             missionId: string;
+            scope?: string;
+            sourceEntityTaskId?: string | null;
+            sourceCoordinationMessageId?: string | null;
             status?: string;
             updatedAt?: string;
             tasks?: Array<{
@@ -1799,6 +1806,16 @@ export function EntityCoreChat() {
               completedAt?: string | null;
             }>;
           }> }>("/missions?limit=120");
+          const targetHandoffs = await agentClient.request<{
+            sourceRuntime: "browser-agent-os";
+            readOnly: true;
+            tasks: Array<Record<string, unknown>>;
+            executionReceipts: Array<Record<string, unknown>>;
+            summary?: {
+              tasks?: { omittedByLimit?: number };
+              executionReceipts?: { omittedByLimit?: number };
+            };
+          }>("/handoffs?missionLimit=200&taskLimit=1000&executionReceiptLimit=200");
           for (const entityTask of linkedTasks) {
             const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
             if (!mission) continue;
@@ -1819,6 +1836,13 @@ export function EntityCoreChat() {
             ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
             const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
               ?? new Date().toISOString();
+            const targetProgress = projectEntityCoreTargetHandoffProgress({
+              sourceTask: entityTask as unknown as Record<string, unknown>,
+              coordinationMessages: inbox.messages as unknown as Array<Record<string, unknown>>,
+              targetMissions: missionData.missions as unknown as Array<Record<string, unknown>>,
+              targetHandoffs: targetHandoffs as unknown as Record<string, unknown>,
+            });
+            if (targetProgress.correlationStatus !== "confirmed") continue;
             const beforeProgress = next;
             next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
               missionStatus: typeof mission.status === "string" ? mission.status : "queued",
@@ -1827,6 +1851,17 @@ export function EntityCoreChat() {
               failedTasks,
               activeTasks,
               latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
+              handoffCorrelationStatus: targetProgress.correlationStatus,
+              executionStatus: targetProgress.executionStatus,
+              targetTaskCount: targetProgress.targetTaskCount,
+              targetTaskCompletedCount: targetProgress.targetTaskCompletedCount,
+              targetTaskFailedCount: targetProgress.targetTaskFailedCount,
+              targetTaskActiveCount: targetProgress.targetTaskActiveCount,
+              executionReceiptCount: targetProgress.executionReceiptCount,
+              completedExecutionReceiptCount: targetProgress.completedExecutionReceiptCount,
+              riskVerifiedReceiptCount: targetProgress.riskVerifiedReceiptCount,
+              awaitingRiskVerificationCount: targetProgress.awaitingRiskVerificationCount,
+              failedVerificationCount: targetProgress.failedVerificationCount,
               updatedAt,
             });
             if (next !== beforeProgress) hasUnsavedChanges = true;
@@ -4768,9 +4803,20 @@ export function EntityCoreChat() {
                 <small>{task.status}{task.linkedMissionId ? " · Finance mission " + (task.linkedMissionProgress?.missionStatus ?? "linked") : ""}</small>
                 {task.linkedMissionProgress ? (
                   <small>
-                    {task.linkedMissionProgress.completedTasks}/{task.linkedMissionProgress.totalTasks} specialist tasks complete
+                    {task.linkedMissionProgress.completedTasks}/{task.linkedMissionProgress.totalTasks} specialist tasks marked complete
                     {task.linkedMissionProgress.failedTasks ? " · " + task.linkedMissionProgress.failedTasks + " failed/blocked" : ""}
                     {task.linkedMissionProgress.activeTasks ? " · " + task.linkedMissionProgress.activeTasks + " pending/active" : ""}
+                  </small>
+                ) : null}
+                {task.linkedMissionProgress?.executionStatus ? (
+                  <small>
+                    Target execution: {task.linkedMissionProgress.executionStatus.replaceAll("_", " ")}
+                    {" · " + (task.linkedMissionProgress.executionReceiptCount ?? 0) + "/" + (task.linkedMissionProgress.targetTaskCount ?? 0) + " task receipts"}
+                    {" · " + (task.linkedMissionProgress.riskVerifiedReceiptCount ?? 0) + " Risk Auditor verified"}
+                    {task.linkedMissionProgress.awaitingRiskVerificationCount
+                      ? " · " + task.linkedMissionProgress.awaitingRiskVerificationCount + " awaiting Risk Auditor" : ""}
+                    {task.linkedMissionProgress.failedVerificationCount
+                      ? " · " + task.linkedMissionProgress.failedVerificationCount + " failed reviews" : ""}
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
