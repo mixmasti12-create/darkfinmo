@@ -1496,6 +1496,7 @@ export function createAgentOS(options = {}) {
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
         missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
+        waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
       },
