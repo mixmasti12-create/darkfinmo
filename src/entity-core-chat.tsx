@@ -1902,6 +1902,7 @@ export function EntityCoreChat() {
           { waitForAvailable: true },
         );
         const state = await loadEntityState();
+        entityStateRef.current = state;
         let recovered = state;
         if (state) {
           const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
