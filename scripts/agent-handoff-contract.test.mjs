@@ -162,6 +162,9 @@ test("task handoffs reject mismatched local references, bad approvals and raw in
     prompt: "raw prompt",
   })), /cannot carry raw payloads or private content/);
   assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    assignedAgentIds: ["evolution-agent"],
+  })), /Evolution Agent is advisory-only/);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
     requestRef: { runtime: "node-agent-os", kind: "artifact", id: "unexpected" },
   })), /message or inbox message/);
   assert.throws(() => validateTaskHandoffEnvelope(null), /plain JSON object/);
@@ -222,6 +225,11 @@ test("evidence handoffs reject non-UTC dates, unreviewed verified claims and con
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     sourceRef: { kind: "read_only_query_ref", value: "SELECT * FROM private_records" },
   })), /opaque local reference, not query text/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    verificationState: "vetoed",
+    reviewerAgentId: "commander",
+    vetoRef: { runtime: "node-agent-os", kind: "veto", id: "veto_01JEXAMPLE" },
+  })), /must be Risk Auditor when verificationState is vetoed/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     verificationState: "vetoed",
     vetoRef: undefined,
