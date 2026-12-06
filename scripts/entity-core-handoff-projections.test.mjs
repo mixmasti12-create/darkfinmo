@@ -387,6 +387,36 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
       tasks: [taskRow],
       taskTrace,
       memories: [memory({ recordedAt: "2026-12-06T12:15:00.000Z" })],
+      agentCheckpoints: [{
+        checkpointId: "agent-checkpoint-data-scout-01",
+        executionRunId: "entity-run-01",
+        agentId: "data-scout",
+        taskId: taskRow.taskId,
+        traceId: taskRow.traceId,
+        stepId: "source-review",
+        phase: "completed",
+        attempt: 1,
+        recordedAt: "2026-12-06T12:16:00.000Z",
+        state: { private: "PRIVATE CHECKPOINT STATE MUST NOT LEAK" },
+      }],
+      agentToolInvocations: [{
+        invocationId: "entity-tool-invocation-01",
+        agentId: "data-scout",
+        taskId: taskRow.taskId,
+        traceId: taskRow.traceId,
+        executionRunId: "entity-run-01",
+        stepId: "source-review",
+        toolId: "entity-core-public-research",
+        executorId: "entity-core-agent:data-scout",
+        permissionKeys: ["entity.research.read"],
+        attempt: 1,
+        inputHash: hash("private invocation input"),
+        outputHash: hash("private invocation output"),
+        startedAt: "2026-12-06T12:10:00.000Z",
+        endedAt: "2026-12-06T12:11:00.000Z",
+        durationMs: 60_000,
+        status: "succeeded",
+      }],
     }),
     listModelInvocations: async () => [invocation],
     now: () => at,
@@ -403,15 +433,20 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
   assert.match(receipt.resultHash, /^sha256:[a-f0-9]{64}$/);
   assert.deepEqual(receipt.modelInvocationRefs, [{ runtime: "entity-core", kind: "model-invocation", id: "entity-infer-01" }]);
   assert.deepEqual(receipt.evidenceRefs, [{ runtime: "entity-core", kind: "evidence", id: "memory-01" }]);
-  assert.deepEqual(receipt.toolInvocationRefs, []);
-  assert.deepEqual(receipt.checkpointRefs, [], "Entity Core capability snapshots have no persisted unique checkpoint IDs");
+  assert.deepEqual(receipt.toolInvocationRefs, [{
+    runtime: "entity-core", kind: "tool-invocation", id: "entity-tool-invocation-01",
+  }]);
+  assert.deepEqual(receipt.checkpointRefs, [{
+    runtime: "entity-core", kind: "checkpoint", id: "agent-checkpoint-data-scout-01",
+  }]);
   assert.equal(receipt.verificationStatus, "not_recorded", "a Risk review checkpoint is not an independent verification record");
   const serialized = JSON.stringify(result);
   assert.equal(serialized.includes("PRIVATE COMPLETED RESULT SUMMARY"), false);
   assert.equal(serialized.includes("PRIVATE MODEL PROMPT"), false);
   assert.equal(serialized.includes("PRIVATE MODEL RESPONSE"), false);
   assert.equal(result.summary.executionReceipts.projected, 1);
-  assert.match(result.metadataCoverage.executionCheckpoints, /omitted_not_synthesized/);
+  assert.match(result.metadataCoverage.executionCheckpoints, /unique_append_only_checkpoint_ids/);
+  assert.match(result.metadataCoverage.executionTools, /hash_only_tool_invocation_records/);
   assert.match(result.metadataCoverage.independentVerification, /not_recorded/);
 });
 
