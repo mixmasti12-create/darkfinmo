@@ -441,8 +441,11 @@ test("Entity Core does not fabricate receipts for multi-agent sessions or tasks 
     now: () => at,
   }).project();
   assert.equal(result.executionReceipts.length, 0);
-  assert.equal(result.skipped.executionReceipts.length, 1);
-  assert.equal(result.skipped.executionReceipts[0].reasonCode, "ambiguous_multi_agent_session");
+  assert.equal(result.skipped.executionReceipts.length, 2);
+  assert.deepEqual(
+    result.skipped.executionReceipts.map((item) => item.reasonCode),
+    ["ambiguous_multi_agent_session", "missing_execution_run_id"],
+  );
 });
 
 test("Entity Core does not fabricate model invocation records from aggregate usage", async () => {
