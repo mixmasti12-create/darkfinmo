@@ -18,6 +18,7 @@ type CoordinationMessage = CoordinationMessageDraft & {
   status: "pending" | "read" | "completed" | "rejected";
   createdAt: string;
   updatedAt: string;
+  idempotencyKey?: string;
 };
 
 type CoordinationKnowledge = CoordinationKnowledgeDraft & {
@@ -81,6 +82,9 @@ export class BrowserCoordinationBusCore {
         ]) {
           if (!messages.indexNames.contains(name)) messages.createIndex(name, keyPath, { unique: false });
         }
+        if (!messages.indexNames.contains("idempotencyKey")) {
+          messages.createIndex("idempotencyKey", "idempotencyKey", { unique: true });
+        }
         const knowledge = db.objectStoreNames.contains("knowledge")
           ? opening.transaction!.objectStore("knowledge")
           : db.createObjectStore("knowledge", { keyPath: "entryId" });
@@ -118,6 +122,36 @@ export class BrowserCoordinationBusCore {
     const transaction = db.transaction(storeName, "readonly");
     const result = await requestValue(transaction.objectStore(storeName).get(key));
     return (result as T | undefined) ?? null;
+  }
+
+  private async findMessageByIdempotencyKey(key: string): Promise<CoordinationMessage | null> {
+    const db = await this.database();
+    const transaction = db.transaction("messages", "readonly");
+    const index = transaction.objectStore("messages").index("idempotencyKey");
+    const result = await requestValue(index.get(key));
+    return (result as CoordinationMessage | undefined) ?? null;
+  }
+
+  private assertSameIdempotentMessage(
+    existing: CoordinationMessage,
+    draft: CoordinationMessageDraft,
+  ): CoordinationMessage {
+    const immutableFields: Array<keyof CoordinationMessageDraft> = [
+      "senderSystem",
+      "senderId",
+      "recipientSystem",
+      "recipientId",
+      "messageType",
+      "subject",
+      "body",
+      "entityTaskRef",
+    ];
+    const sameDraft = immutableFields.every((field) => existing[field] === draft[field])
+      && existing.idempotencyKey === draft.idempotencyKey;
+    if (!sameDraft) {
+      throw new Error("The idempotency key is already bound to a different coordination message.");
+    }
+    return existing;
   }
 
   private async write(
@@ -194,6 +228,12 @@ export class BrowserCoordinationBusCore {
 
   async sendMessage(input: Record<string, unknown>): Promise<CoordinationMessage> {
     const draft = normalizeMessageDraft(input);
+    const idempotencyKey = draft.idempotencyKey;
+    if (idempotencyKey) {
+      const existing = await this.findMessageByIdempotencyKey(idempotencyKey);
+      if (existing) return this.assertSameIdempotentMessage(existing, draft);
+    }
+
     const timestamp = nowIso();
     const message: CoordinationMessage = {
       ...draft,
@@ -202,10 +242,20 @@ export class BrowserCoordinationBusCore {
       createdAt: timestamp,
       updatedAt: timestamp,
     };
-    await this.write(["messages"], (transaction) => {
-      transaction.objectStore("messages").add(message);
-    }, "message-created", message.messageId);
-    return message;
+    try {
+      await this.write(["messages"], (transaction) => {
+        transaction.objectStore("messages").add(message);
+      }, "message-created", message.messageId);
+      return message;
+    } catch (error) {
+      if (idempotencyKey) {
+        // A concurrent tab may have committed the same key after our initial read.
+        // The unique IndexedDB index arbitrates the race; return only an identical draft.
+        const raced = await this.findMessageByIdempotencyKey(idempotencyKey);
+        if (raced) return this.assertSameIdempotentMessage(raced, draft);
+      }
+      throw error;
+    }
   }
 
   async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
