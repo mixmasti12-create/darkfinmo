@@ -1,8 +1,8 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.3 execution receipt correlation merged (PR #246); Phase 3A.10b.4 exact Entity Core origin lineage on target specialist tasks is in progress; target-side dispatch and six-role operational acceptance remain in progress  
-**Baseline main commit:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`  
-**Runtime verification commit:** `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`  
+**Status:** Phase 3A.10b.4 exact Entity Core origin lineage merged (PR #247); Phase 3A.10b.5 target-side approval-gated dispatch and six-role operational acceptance remain in progress  
+**Baseline main commit:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`  
+**Runtime verification commit:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -317,18 +317,25 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
-## Phase 3A.10b.4 — exact Entity Core origin lineage on target specialist tasks [IN PROGRESS]
+## Phase 3A.10b.4 — exact Entity Core origin lineage on target specialist tasks [MERGED]
 
-**Active branch:** `feat/entity-core-target-task-origin-lineage`  
-**Base main:** `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`
+**PR:** [#247](https://github.com/mixmasti12-create/darkfinmo/pull/247)  
+**Merge commit:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`  
+**Validated head:** `566ee3091ca70d3073aa00b60ec13af7d67cf293`
 
-- The shared task-handoff contract now supports an optional, bounded `originRef` containing an Entity Core task reference and the opaque Coordination Bus message ID that authorised the linked finance mission.
-- Browser Agent OS copies that exact origin metadata onto Commander-queued specialist tasks and bounded delegated child tasks. It does not copy the source objective, private task payload, source evidence, memory, workspace, prompts or model responses.
-- The read-only Browser Agent OS handoff projection exposes only these identifiers. Entity Core receipt correlation credits a target task only when its origin points to the exact source task and accepted coordination message.
-- Legacy target tasks without this metadata are not falsely counted as correlated; coverage becomes partial. A mismatched origin fails closed.
-- **Boundary:** this is lineage and accountability plumbing, not dispatch or autonomy. The target Agent OS remains authoritative for its task, permission checks, model assignment, claim, run, checkpoint and verification. It does not start a worker or bypass manual approval.
-- Contract, target-projection, top-level/delegated-task and receipt-correlation regression coverage has been added. Exact-head CI is pending.
+- The shared task-handoff contract supports a bounded `originRef` with the exact Entity Core task reference and opaque Coordination Bus message ID that authorised the linked finance mission.
+- Browser Agent OS copies that pair onto Commander-queued specialist tasks and bounded delegated child tasks. It does not copy the source objective, private payload, source evidence, memory, workspace, prompts or model responses.
+- The read-only handoff projection exposes only those identifiers. Entity Core receipt correlation credits a target task only when its origin matches the exact source task and accepted coordination message.
+- Legacy target tasks without the metadata are not falsely counted as correlated; coverage becomes partial. A mismatched origin fails closed.
+- **Boundary:** this is lineage and accountability plumbing, not dispatch or autonomy. Target Agent OS remains authoritative for task permissions, model assignment, claims, runs, checkpoints and verification. No worker was activated.
+- Regression coverage includes shared-contract validation, target projections, primary/delegated-task origin inheritance and source-receipt correlation.
 
-**Latest main verification:** post-merge GitHub CI [47713597460](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713597460), extended browser/account-isolation [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android debug APK [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761), and CircleCI passed on the post-merge main/documentation checkpoint `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`.
+**Exact-head / PR validation:** GitHub CI [47714642088](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47714642088) passed (TypeScript, 1,366 tests, production build, server smoke and full Playwright); extended browser/account-isolation [47714900586](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47714900586) passed; CircleCI passed.
+
+**Post-merge validation on `main`:** GitHub CI [47715248374](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47715248374) passed on retry attempt 2, including all 1,366 tests, production build, server smoke and full Playwright; extended browser/account-isolation [47715248356](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47715248356) passed; CircleCI passed. The isolated Agent OS Function bundle and standalone entry-point check passed and was published as a build artifact only.
+
+**Post-merge test note:** the first main CI attempt had one 15-second Playwright timeout waiting for the existing `Interrupted task recovery` panel in `.qa/entity-core-chat-browser.mjs`. The exact same merge commit passed when only the failed job was rerun; no source change was required. Treat the first attempt as a non-reproducible browser-test timing failure, not as a product regression.
+
+**Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or appears in a UI. Acceptance requires evidence that it executed permitted work, verified the result and produced a source-owned receipt.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
