@@ -9,6 +9,7 @@ import {
   validateTaskHandoffEnvelope,
   validateEvidenceHandoffEnvelope,
   validateModelInvocationEnvelope,
+  validateExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 const createdAt = "2026-12-06T10:00:00.000Z";
@@ -69,7 +70,7 @@ function sourceInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidence, invocations } = {}) {
+function fixtureCore({ missions, evidence, invocations, runs, traces, checkpoints, artifacts } = {}) {
   const calls = [];
   return {
     calls,
@@ -84,6 +85,22 @@ function fixtureCore({ missions, evidence, invocations } = {}) {
     listModelInvocations(input) {
       calls.push(["listModelInvocations", input]);
       return invocations ?? [sourceInvocation()];
+    },
+    listRuns(input) {
+      calls.push(["listRuns", input]);
+      return runs ?? [];
+    },
+    listTrace(input) {
+      calls.push(["listTrace", input]);
+      return traces ?? [];
+    },
+    listCheckpoints(input) {
+      calls.push(["listCheckpoints", input]);
+      return (checkpoints ?? []).filter((item) => !input.taskId || item.taskId === input.taskId);
+    },
+    listArtifacts(missionId) {
+      calls.push(["listArtifacts", missionId]);
+      return (artifacts ?? []).filter((item) => !missionId || item.missionId === missionId);
     },
   };
 }
@@ -151,6 +168,9 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
     ["listMissions", 50],
     ["listEvidence", null, 100],
     ["listModelInvocations", { limit: 100 }],
+    ["listRuns", { limit: 200 }],
+    ["listTrace", { missionId: "mis_private_001", limit: 200 }],
+    ["listArtifacts", "mis_private_001"],
   ]);
   assert.equal(result.summary.tasks.projected, 1);
   assert.equal(result.summary.evidence.projected, 1);
@@ -260,10 +280,94 @@ test("projection bounds source reads and reports task rows omitted by the select
   assert.equal(result.summary.tasks.omittedByLimit, 1);
 });
 
+
+test("Node Agent OS creates a completed receipt only from the matching persisted run, artifact, checkpoint, invocation and independent audit trace", () => {
+  const run = {
+    runId: "run_receipt_01", taskId: "tsk_private_001", agentId: "data-scout",
+    status: "completed", startedAt: createdAt, finishedAt: futureAt,
+  };
+  const task = sourceTask({
+    status: "completed", completedAt: futureAt,
+    output: { evidenceFactIds: ["fin_private_001"] },
+    outputHash: "sha256:" + "d".repeat(64),
+  });
+  const traceRows = [
+    { traceId: "trace-completed", taskId: task.taskId, agentId: "data-scout", eventType: "task.completed", createdAt: futureAt },
+    { traceId: "trace-audit", taskId: task.taskId, agentId: "risk-auditor", eventType: "task.verified", createdAt: "2026-12-06T11:01:00.000Z" },
+  ];
+  const core = fixtureCore({
+    missions: [{ missionId: task.missionId, tasks: [task] }],
+    evidence: [sourceEvidence()],
+    runs: [run],
+    traces: traceRows,
+    artifacts: [{
+      artifactId: "art_receipt_01", missionId: task.missionId, taskId: task.taskId,
+      artifactType: "agent_result", contentHash: task.outputHash, createdAt: futureAt,
+    }],
+    checkpoints: [{
+      checkpointId: "ckpt_receipt_01", taskId: task.taskId, runId: run.runId,
+      agentId: "data-scout", createdAt: "2026-12-06T10:30:00.000Z",
+    }],
+    invocations: [sourceInvocation({
+      runId: "infer_receipt_01", sourceRuntime: "node-agent-os",
+      sourceTaskId: task.taskId, sourceStepId: "research",
+      createdAt: "2026-12-06T10:20:00.000Z",
+    })],
+  });
+  const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date("2026-12-06T11:02:00.000Z") }).project();
+  assert.equal(result.executionReceipts.length, 1);
+  const receipt = result.executionReceipts[0];
+  assert.equal(validateExecutionReceiptEnvelope(receipt), true);
+  assert.equal(receipt.sourceRuntime, "node-agent-os");
+  assert.deepEqual(receipt.receiptRef, { runtime: "node-agent-os", kind: "execution-receipt", id: "receipt_run_receipt_01" });
+  assert.deepEqual(receipt.taskRef, { runtime: "node-agent-os", kind: "task", id: task.taskId });
+  assert.deepEqual(receipt.runRef, { runtime: "node-agent-os", kind: "run", id: run.runId });
+  assert.equal(receipt.agentId, "data-scout");
+  assert.equal(receipt.outcome, "completed");
+  assert.equal(receipt.resultRef.id, "art_receipt_01");
+  assert.deepEqual(receipt.modelInvocationRefs, [{ runtime: "node-agent-os", kind: "model-invocation", id: "infer_receipt_01" }]);
+  assert.deepEqual(receipt.checkpointRefs, [{ runtime: "node-agent-os", kind: "checkpoint", id: "ckpt_receipt_01" }]);
+  assert.deepEqual(receipt.evidenceRefs, [{ runtime: "node-agent-os", kind: "evidence", id: "fin_private_001" }]);
+  assert.deepEqual(receipt.toolInvocationRefs, []);
+  assert.equal(receipt.verificationStatus, "passed");
+  assert.equal(receipt.reviewerAgentId, "risk-auditor");
+  assert.equal(receipt.verificationRef.id, "trace-audit");
+  assert.equal(receipt.recordedAtUtc, "2026-12-06T11:01:00.000Z");
+  assert.equal(result.summary.executionReceipts.projected, 1);
+  assert.equal(result.metadataCoverage.toolInvocations, "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls");
+  const serialized = JSON.stringify(receipt);
+  for (const privateValue of ["Do not export", "unstructured provider error", "privateQuery"]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+});
+
+test("Node Agent OS distinguishes failed, interrupted and waiting runs and skips active or uncorrelated runs", () => {
+  const task = sourceTask({ status: "queued", completedAt: null });
+  const runs = [
+    { runId: "run-failed", taskId: task.taskId, agentId: task.agentId, status: "failed", startedAt: createdAt, finishedAt: futureAt },
+    { runId: "run-recovered", taskId: task.taskId, agentId: task.agentId, status: "recovered", startedAt: createdAt, finishedAt: futureAt },
+    { runId: "run-active", taskId: task.taskId, agentId: task.agentId, status: "running", startedAt: createdAt, finishedAt: null },
+    { runId: "run-missing-trace", taskId: task.taskId, agentId: task.agentId, status: "completed", startedAt: createdAt, finishedAt: futureAt },
+  ];
+  const core = fixtureCore({
+    missions: [{ missionId: task.missionId, tasks: [task] }],
+    runs,
+    traces: [
+      { traceId: "trace-wait", taskId: task.taskId, agentId: task.agentId, eventType: "task.waiting_for_children", createdAt: futureAt },
+    ],
+  });
+  const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date(futureAt) }).project();
+  assert.deepEqual(result.executionReceipts.map((item) => [item.runRef.id, item.outcome, item.errorCode]), [
+    ["run-failed", "failed", "task_failed"],
+    ["run-recovered", "interrupted", "lease_expired"],
+  ]);
+  assert.equal(result.skipped.executionReceipts.length, 2);
+});
+
 test("projection requires explicit read adapters and has no write API", () => {
   assert.throws(
     () => createNodeAgentOSHandoffProjection({ core: {} }),
-    /requires mission, evidence and model-invocation read adapters/,
+    /requires mission, run, trace, artifact, checkpoint, evidence and model-invocation read adapters/,
   );
   const core = fixtureCore({ evidence: [], invocations: [], missions: [] });
   const projection = createNodeAgentOSHandoffProjection({ core, now: () => new Date(createdAt) });
