@@ -78,6 +78,17 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
     "an executor absent from the live handler registry must not receive a contract");
   const actualSubset = getEntityCoreToolContracts(capabilities, ["entity-core-finance-news"]);
   assert.deepEqual(actualSubset.map((contract) => contract.executorId), ["entity-core-finance-news"]);
+  const sessionOnlyCapabilities = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  });
+  const sessionOnlyHistory = getEntityCoreToolContracts(sessionOnlyCapabilities, ["entity-core-task-history"])[0];
+  assert.equal(sessionOnlyHistory.registrationStatus, "session-only");
+  assert.equal(sessionOnlyHistory.executable, true);
+  assert.deepEqual(sessionOnlyHistory.executableAgentIds, ["commander"],
+    "session-only history remains usable in its owner session without implying cross-session persistence");
   assert.throws(
     () => getEntityCoreToolContracts(capabilities, ["entity-core-unknown"]),
     /unregistered executors/i,
