@@ -172,7 +172,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
           criticalVetoIds: [],
         };
       } else if (properties.rules) {
-        // Commander's bounded nightly post-mortem proposal.
+        // Evolution Agent's bounded organizational post-mortem proposal.
         const payload = JSON.parse(user);
         const fact = (payload.observations?.evidence ?? []).find(item => item.sourceLocation === OFFICIAL_URL && item.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified");
         const quantTask = (payload.observations?.tasks ?? []).find(item => item.agentId === "quant-strategist");
@@ -284,7 +284,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(inventory.connected, true);
   assert.equal(inventory.modelCount, 1);
   assert.equal(inventory.models[0].modelName, MODEL_NAME);
-  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
     const assignment = await api("/models/assign", "POST", { agentId, modelName: MODEL_NAME, assignedByAgentId: "commander" });
     assert.equal(assignment.modelAvailable, true);
   }
