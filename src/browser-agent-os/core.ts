@@ -786,6 +786,18 @@ export class BrowserAgentOSCore {
             if (delegationDepth(parentTaskIdInput, tasks) >= MAX_TASK_DELEGATION_DEPTH) {
               throw new Error("Delegation is limited to two levels below the original specialist task.");
             }
+            const duplicate = tasks.find((item) =>
+              item.parentTaskId === parentTaskIdInput &&
+              item.missionId === missionId &&
+              item.agentId === agentId &&
+              item.taskType === taskType &&
+              item.objective === objective &&
+              JSON.stringify(item.input ?? {}) === JSON.stringify(taskInput)
+            );
+            if (duplicate) {
+              result = { ...duplicate, reused: true };
+              return;
+            }
             const childCount = tasks.filter((item) => item.parentTaskId === parentTaskIdInput).length;
             if (childCount >= MAX_CHILD_TASKS_PER_PARENT) throw new Error("A parent task may delegate at most three child tasks.");
           } else if (requestedByAgentId !== "commander") {
