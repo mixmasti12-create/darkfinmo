@@ -1027,3 +1027,34 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Entity Core private-memory writes remain denied pending a separately reviewed owner-approved policy. Browser-local persistence does not imply cross-device durability.
 - Android physical pairing, Render/Neon candidate and production acceptance, and restricted worker deployment/activation remain separate release gates.
 - The human owner remains the final authority. Autonomous real-money trading remains prohibited.
+
+
+---
+
+## Current continuation update — 2026-12-07
+
+This update supersedes older current-head and next-task statements above where they conflict. Historical phase records remain for auditability.
+
+### Current main and merged authorization milestone
+
+- **GitHub main:** `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
+- **Merged PR #244:** recipient-side Browser Agent OS task authorization.
+- The merged check binds each target agent to its enabled tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
+- Exact-head GitHub CI, Chromium browser smoke and CircleCI passed. Post-merge main CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI passed.
+- The merge adds no always-on worker, scheduler, autonomous trading, production deployment or credential access.
+
+### Phase 1 reliability continuation — maintenance snapshot serialization
+
+- The Entity Core browser state remains a single IndexedDB snapshot. Main foreground task execution, startup recovery, stale-task repair, finance mission reconciliation, Evolution review and the legacy Autonomous Entity Console already use the profile-wide Web Lock.
+- Audit found the automatic account-task outbox recovery effect was the remaining direct snapshot writer without that lock. The current continuation branch `fix/entity-core-maintenance-profile-lock` puts the outbox reload, canonical reconciliation and local persistence inside the same profile lock.
+- The lock helper retains fail-fast acquisition for foreground tasks and adds an explicit queued mode for bounded maintenance. Startup now hydrates read-only state first, then waits for the lock and reloads before any recovery mutation.
+- New regression coverage includes the lock queue unit test and a real same-origin two-tab Chromium acceptance. Exact-head CI and CircleCI are pending until the PR is created and validated.
+- This remains browser-profile coordination, not a distributed lock across devices. The account-owned canonical ledger's lease generation remains the server-side claim mechanism when configured.
+
+### Exact resume pointer
+
+- **Active phase:** Phase 1 — Universal Core execution contract, persistence and recovery. Phase 1 remains ACTIVE; do not declare it accepted.
+- **Current branch:** `fix/entity-core-maintenance-profile-lock`.
+- **Next after this slice passes:** implement target-side cross-runtime handoff execution using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery.
+- **Remaining acceptance:** account/candidate database migration binding, full cross-tab and cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
+- **Release boundary:** do not deploy the release candidate or production, apply database migrations, activate workers/schedulers, alter secrets/permissions, add paid providers, or enable real-money/paper trading as part of this phase. The human owner remains the authority.
