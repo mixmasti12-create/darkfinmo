@@ -724,6 +724,7 @@ export class BrowserAgentOSCore {
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = normalizeAgentId(input.agentId);
+    if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
     if (!EXECUTABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
     const allowedTypes: Record<string, string[]> = {
