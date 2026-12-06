@@ -39,6 +39,8 @@ function nodeTask(overrides = {}) {
     eventSequence: 8,
     createdAt: at,
     updatedAt: "2026-12-06T10:00:05.000Z",
+    deadlineAt: "2026-12-06T10:01:30.000Z",
+    leaseExpiresAt: "2026-12-06T10:00:30.000Z",
     expiresAt: "2026-12-06T10:02:00.000Z",
     ...overrides,
   };
@@ -48,10 +50,12 @@ function evidence(overrides = {}) {
   return {
     sourceRuntime: "node-agent-os",
     evidenceRef: { runtime: "node-agent-os", kind: "evidence", id: "fin_01JEXAMPLE" },
+    artifactRef: { runtime: "node-agent-os", kind: "artifact", id: "artifact_01JEXAMPLE" },
     taskRef: { runtime: "node-agent-os", kind: "task", id: "tsk_01JEXAMPLE" },
     missionRef: { runtime: "node-agent-os", kind: "mission", id: "mis_01JEXAMPLE" },
     sourceRef: { kind: "public_url", value: "https://www.rbi.org.in/example" },
     ownerAgentId: "data-scout",
+    evidenceType: "public-source-capture",
     domain: "monetary_policy",
     publisher: "Reserve Bank of India",
     publishedAtUtc: "2026-12-05T08:00:00Z",
@@ -78,6 +82,7 @@ function invocation(overrides = {}) {
     agentId: "data-scout",
     providerId: "local-agent-os-companion",
     providerKind: "local_agent_os",
+    providerVersion: "0.4.0",
     modelId: "qwen2.5:7b",
     modelVersion: "7b-instruct-q4",
     executionLocation: "paired-local-device",
@@ -103,6 +108,8 @@ test("task handoff preserves runtime-local identifiers and freezes metadata-only
   assert.equal(result.taskRef.id, "tsk_01JEXAMPLE");
   assert.equal(result.missionRef.id, "mis_01JEXAMPLE");
   assert.equal(result.parentTaskRef.id, "tsk_PARENT");
+  assert.equal(result.deadlineAt, "2026-12-06T10:01:30.000Z");
+  assert.equal(result.leaseExpiresAt, "2026-12-06T10:00:30.000Z");
   assert.equal(result.targetRuntime, "browser-agent-os");
   assert.deepEqual(result.assignedAgentIds, ["quant-strategist", "risk-auditor"]);
   assert.equal(result.inputHash, "sha256:" + hashA);
@@ -169,6 +176,8 @@ test("evidence handoff preserves distinct publication, event and retrieval times
   assert.equal(result.retrievedAtUtc, "2026-12-06T09:00:00.000Z");
   assert.equal(result.contentHash, "sha256:" + hashA);
   assert.equal(result.reviewRef.id, "review_01JEXAMPLE");
+  assert.equal(result.artifactRef.id, "artifact_01JEXAMPLE");
+  assert.equal(result.evidenceType, "public-source-capture");
   assert.equal(result.claim, undefined);
   assert.equal(validateEvidenceHandoffEnvelope(result), true);
   assert.ok(Object.isFrozen(result.sourceRef));
@@ -232,6 +241,7 @@ test("model invocation links a caller task to a provider-owned local invocation 
   assert.equal(result.contractId, "model-invocation:node-agent-os:infer_01JEXAMPLE");
   assert.equal(result.sourceRuntime, "entity-core");
   assert.equal(result.providerRuntime, "node-agent-os");
+  assert.equal(result.providerVersion, "0.4.0");
   assert.equal(result.taskRef.id, "ab23c812-4cde-4c2e-8d1a-0d1edaaab123");
   assert.equal(result.invocationRef.id, "infer_01JEXAMPLE");
   assert.equal(result.promptHash, "sha256:" + hashB);
