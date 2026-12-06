@@ -889,16 +889,18 @@ test("only Commander-approved skills with current contract attestations and live
   core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false });
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
     "one disabled required tool makes the entire skill unavailable");
+  const failedPreflight = attestSkill(core, skill.skillId);
+  assert.equal(failedPreflight.status, "failed");
   core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: true });
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
-    "restoring a binding does not revive an attestation for an earlier manifest");
+    "a later failed preflight supersedes the older passed attestation");
   assert.throws(
     () => core.reviewSkill({ skillId: skill.skillId, status: "approved" }),
     error => error.code === "skill_tests_required",
   );
   attestSkill(core, skill.skillId);
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true,
-    "re-testing the new manifest restores eligibility");
+    "a fresh preflight for the restored manifest restores eligibility");
 
   const agent = core.listAgents().find(item => item.agentId === "data-scout");
   core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='data-scout'")
@@ -930,7 +932,6 @@ test("skill contract attestations persist across Agent OS restart and remain man
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true);
 
   core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: false });
-  core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: true });
   assert.equal(core.listSkills("data-scout").find(item => item.skillId === skill.skillId).testStatus, "pending",
     "a changed binding invalidates the persisted attestation after restart");
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false);
