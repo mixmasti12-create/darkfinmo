@@ -120,6 +120,32 @@ test("task handoff preserves runtime-local identifiers and freezes metadata-only
   assert.equal(validateTaskHandoffEnvelope(result), true);
 });
 
+test("user-originated Entity Core tasks do not impersonate an agent requester", () => {
+  const result = createTaskHandoffEnvelope({
+    sourceRuntime: "entity-core",
+    taskRef: { runtime: "entity-core", kind: "task", id: "entity-task-local-01" },
+    requesterKind: "user",
+    assignedAgentIds: ["data-scout", "risk-auditor"],
+    capabilityId: "finance-news.direct-research",
+    inputContractId: "entity-core.user-request.v1",
+    status: "waiting_for_approval",
+    handoffState: "waiting",
+    approvalGate: "commander-human-review",
+    approvalState: "unknown",
+    createdAt: at,
+    updatedAt: at,
+  });
+  assert.equal(result.requesterKind, "user");
+  assert.equal(Object.hasOwn(result, "requesterAgentId"), false);
+  assert.equal(result.approvalGate, "commander-human-review");
+  assert.equal(result.approvalState, "unknown");
+  assert.equal(validateTaskHandoffEnvelope(result), true);
+  assert.throws(() => createTaskHandoffEnvelope({
+    ...result,
+    requesterAgentId: "commander",
+  }), /must be omitted when requesterKind is user/);
+});
+
 test("Entity Core UUID task IDs remain opaque and do not need a Node/Browser ID format", () => {
   const result = createTaskHandoffEnvelope({
     sourceRuntime: "entity-core",
