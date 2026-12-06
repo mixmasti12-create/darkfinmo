@@ -1,6 +1,6 @@
 export interface DelegatedTaskRequest {
   agentId: "data-scout" | "quant-strategist" | "ux-intelligence";
-  taskType: "finance_research" | "finance_calculation" | "risk_review" | "news_research" | "ux_audit";
+  taskType: "finance_research" | "finance_calculation" | "news_research" | "ux_audit";
   objective: string;
   input: Record<string, unknown>;
   priority: number | null;
