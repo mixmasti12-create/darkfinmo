@@ -458,10 +458,10 @@ export function createTrustedToolExecutors(options = {}) {
       return {
         summary: "Requested a bounded child task from another specialist. The child is queued independently; its work is not complete until that specialist runs and submits a result.",
         result: {
-          taskId: task.taskId, parentTaskId: task.parentTaskId, missionId: task.missionId,
-          requestedByAgentId: task.requestedByAgentId, agentId: task.agentId,
-          taskType: task.taskType, objective: task.objective, status: task.status,
-          verificationStatus: task.verificationStatus,
+          taskId: task.taskId, parentTaskId: task.parentTaskId, handoffMessageId: task.handoffMessageId ?? null,
+          missionId: task.missionId, requestedByAgentId: task.requestedByAgentId,
+          agentId: task.agentId, taskType: task.taskType, objective: task.objective,
+          status: task.status, verificationStatus: task.verificationStatus,
         },
         evidenceFactIds: [],
       };
