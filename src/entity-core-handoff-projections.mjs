@@ -306,7 +306,7 @@ function projectRows(rows, idField, projector) {
 }
 
 
-async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
+async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks, toolInvocationRows, checkpointRows) {
   if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
   const taskId = requiredText(task.taskId, "taskId", 180);
   if (typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
@@ -346,12 +346,31 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   const sessionCheckpoints = (Array.isArray(task.capabilityCheckpoints) ? task.capabilityCheckpoints : [])
     .filter((item) => Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
       && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc));
+  const runScopedCheckpoints = checkpointRows.filter((item) => isPlainObject(item)
+    && item.taskId === taskId && item.traceId === task.traceId
+    && item.executionRunId === runId
+    && typeof item.checkpointId === "string" && item.checkpointId.trim()
+    && AGENT_IDS.has(item.agentId)
+    && sourceTimestamp(item.recordedAt)
+    && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+    && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc));
+  const runScopedToolInvocations = toolInvocationRows.filter((item) => isPlainObject(item)
+    && item.taskId === taskId && item.traceId === task.traceId
+    && item.executionRunId === runId
+    && typeof item.invocationId === "string" && item.invocationId.trim()
+    && AGENT_IDS.has(item.agentId)
+    && ["succeeded", "failed", "interrupted"].includes(item.status)
+    && sourceTimestamp(item.startedAt) && sourceTimestamp(item.endedAt)
+    && Date.parse(item.startedAt) >= Date.parse(startedAtUtc)
+    && Date.parse(item.endedAt) <= Date.parse(endedAtUtc));
   const sessionEvents = taskTrace.filter((event) => isPlainObject(event)
     && event.taskId === taskId && event.executionRunId === runId && event.eventType === "execution_event"
     && Date.parse(event.occurredAt) >= Date.parse(startedAtUtc)
     && Date.parse(event.occurredAt) <= Date.parse(endedAtUtc));
   const agentIds = [...new Set([
     ...sessionCheckpoints.map((item) => item.agentId),
+    ...runScopedCheckpoints.map((item) => item.agentId),
+    ...runScopedToolInvocations.map((item) => item.agentId),
     ...sessionEvents.map((item) => item.agentId),
   ].filter((agentId) => typeof agentId === "string" && AGENT_IDS.has(agentId)))];
   if (agentIds.length !== 1) {
@@ -360,6 +379,8 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   const agentId = agentIds[0];
   const stepIds = [...new Set([
     ...sessionEvents.map((item) => item.stepId),
+    ...runScopedCheckpoints.map((item) => item.stepId),
+    ...runScopedToolInvocations.map((item) => item.stepId),
   ].filter((stepId) => typeof stepId === "string" && stepId.trim()))];
   const modelInvocationRefs = invocationRows
     .filter((item) => item.taskId === taskId && item.agentId === agentId
@@ -400,8 +421,12 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
     recordedAtUtc: endedAtUtc,
     ...(resultHash ? { resultHash } : {}),
     modelInvocationRefs,
-    toolInvocationRefs: [],
-    checkpointRefs: [],
+    toolInvocationRefs: runScopedToolInvocations.map((item) => ({
+      runtime: "entity-core", kind: "tool-invocation", id: requiredText(item.invocationId, "tool invocation id", 180),
+    })),
+    checkpointRefs: runScopedCheckpoints.map((item) => ({
+      runtime: "entity-core", kind: "checkpoint", id: requiredText(item.checkpointId, "checkpoint id", 180),
+    })),
     evidenceRefs,
     verificationStatus: "not_recorded",
     ...(errorCode ? { errorCode } : {}),
@@ -457,12 +482,16 @@ export function createEntityCoreHandoffProjection(options = {}) {
     if (!Array.isArray(invocationRows)) fail("invalid_invocation_reader", "Entity Core returned an invalid model invocation list.");
     const invocations = await projectRows(invocationRows, "invocationId", (row) => projectModelInvocation(row, sourceTasks));
     const taskTrace = Array.isArray(state.taskTrace) ? state.taskTrace : [];
+    const agentToolInvocations = Array.isArray(state.agentToolInvocations) ? state.agentToolInvocations : [];
+    const agentCheckpoints = Array.isArray(state.agentCheckpoints) ? state.agentCheckpoints : [];
     const receiptTasks = taskRows.filter((task) => isPlainObject(task)
       && task.status !== "created" && task.status !== "running");
     const executionReceipts = await projectRows(
       receiptTasks.slice(0, executionReceiptLimit),
       "taskId",
-      (task) => projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks),
+      (task) => projectExecutionReceipt(
+        task, taskTrace, invocationRows, memories, memoryLinks, agentToolInvocations, agentCheckpoints,
+      ),
     );
 
     return Object.freeze({
@@ -517,8 +546,8 @@ export function createEntityCoreHandoffProjection(options = {}) {
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
         modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
         executionReceipts: "only_single_agent_task_runs_with_persisted_unique_run_ids_and_start_end_transitions;result_hash_fingerprints_summary_only",
-        executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
-        executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
+        executionTools: "hash_only_tool_invocation_records_correlated_by_exact_task_trace_run_agent_and_step_ids",
+        executionCheckpoints: "unique_append_only_checkpoint_ids_correlated_by_exact_task_trace_run_agent_and_step_ids",
         independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
       }),
     });
