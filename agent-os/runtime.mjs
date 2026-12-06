@@ -1,5 +1,7 @@
 import { validateToolInput, validateToolSchema } from "./tool-contracts.mjs";
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import { createHash } from "node:crypto";
+import { createTaskHandoffRegistry, createEvidenceHandoffRegistry } from "../shared/agent-handoff-contracts.mjs";
 
 export const AGENT_RUNTIME_VERSION = 1;
 export const AGENT_RUNTIME_MAX_STEPS = 6;
@@ -48,6 +50,10 @@ function stableJson(value) {
   return JSON.stringify(value);
 }
 
+function sha256Json(value) {
+  return "sha256:" + createHash("sha256").update(stableJson(value)).digest("hex");
+}
+
 export function createAgentRuntime(options = {}) {
   const core = options.core;
   const modelCentre = options.modelCentre;
@@ -80,6 +86,106 @@ export function createAgentRuntime(options = {}) {
       executorAvailable: typeof executors.get(tool.toolId) === "function",
       executionLocation: "node_local_agent_os",
     }));
+  }
+
+  function listTaskHandoffEnvelopes(filters = {}) {
+    if (typeof core.listMissions !== "function") return [];
+    const missionFilter = filters.missionId ? String(filters.missionId) : null;
+    const agentFilter = filters.agentId ? String(filters.agentId) : null;
+    const limit = Number.isInteger(filters.limit) ? Math.max(1, Math.min(200, filters.limit)) : 100;
+    const missions = core.listMissions(100);
+    const records = [];
+    const statusMap = {
+      queued: "queued",
+      running: "running",
+      waiting_children: "waiting",
+      completed: "completed",
+      blocked: "blocked",
+      failed: "failed",
+      cancelled: "cancelled",
+    };
+    for (const mission of missions) {
+      if (missionFilter && mission.missionId !== missionFilter) continue;
+      for (const task of mission.tasks ?? []) {
+        if (agentFilter && task.agentId !== agentFilter && task.requestedByAgentId !== agentFilter) continue;
+        const checkpoint = core.listCheckpoints?.({ taskId: task.taskId, limit: 1 })?.[0] ?? null;
+        const latestRun = core.listRuns?.({ taskId: task.taskId, limit: 1 })?.[0] ?? null;
+        records.push({
+          handoffId: "node-agent-os:" + task.taskId,
+          sourceRuntime: "node-agent-os",
+          targetRuntime: "node-agent-os",
+          missionId: task.missionId,
+          taskId: task.taskId,
+          parentTaskId: task.parentTaskId ?? null,
+          requestingAgentId: task.requestedByAgentId ?? null,
+          assignedAgentId: task.agentId,
+          taskType: task.taskType,
+          status: statusMap[task.status] ?? "blocked",
+          inputContractId: "node-agent-os.task." + task.taskType + ".input.v1",
+          inputHash: sha256Json(task.input ?? {}),
+          outputContractId: "node-agent-os.task-result.v1",
+          outputHash: task.outputHash ?? null,
+          executionPolicy: "foreground_user_initiated",
+          approvalGate: "approved-task",
+          correlationId: latestRun?.runId ?? null,
+          checkpointRef: checkpoint?.checkpointId ?? null,
+          leaseExpiresAt: task.leaseUntil ?? null,
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+        });
+        if (records.length >= limit) break;
+      }
+      if (records.length >= limit) break;
+    }
+    return createTaskHandoffRegistry(records);
+  }
+
+  function listEvidenceArtifactHandoffs(filters = {}) {
+    if (typeof core.listEvidence !== "function") return [];
+    const missionId = filters.missionId ? String(filters.missionId) : null;
+    const limit = Number.isInteger(filters.limit) ? Math.max(1, Math.min(400, filters.limit)) : 200;
+    const facts = core.listEvidence(missionId, limit);
+    const artifacts = missionId && typeof core.listArtifacts === "function" ? core.listArtifacts(missionId) : [];
+    const tasks = missionId ? (core.getMission(missionId)?.tasks ?? []) : [];
+    const taskById = new Map(tasks.map(task => [task.taskId, task]));
+    const factRecords = facts.map(fact => ({
+      handoffId: "node-agent-os:fact:" + fact.factId,
+      sourceRuntime: "node-agent-os",
+      targetRuntime: "entity-core",
+      artifactId: fact.factId,
+      missionId: fact.missionId ?? null,
+      taskId: null,
+      ownerAgentId: fact.recordedByAgentId,
+      artifactType: "evidence_fact",
+      contentHash: fact.contentSha256,
+      sourceRef: fact.sourceLocation,
+      sourceUrl: /^https:\/\//i.test(fact.sourceLocation) ? fact.sourceLocation : null,
+      sourceDomain: fact.domain,
+      retrievedAt: fact.retrievedAtUtc,
+      freshness: fact.freshness?.status === "fresh" ? "fresh" : fact.freshness?.status === "stale" ? "stale" : "unknown",
+      verificationStatus: "pending",
+      evidenceRefs: [],
+      createdAt: fact.createdAt,
+    }));
+    const artifactRecords = artifacts.map(artifact => {
+      const task = taskById.get(artifact.taskId);
+      return {
+        handoffId: "node-agent-os:artifact:" + artifact.artifactId,
+        sourceRuntime: "node-agent-os",
+        targetRuntime: "entity-core",
+        artifactId: artifact.artifactId,
+        missionId: artifact.missionId,
+        taskId: artifact.taskId,
+        ownerAgentId: task?.agentId ?? "commander",
+        artifactType: artifact.artifactType,
+        contentHash: artifact.contentHash,
+        freshness: "unknown",
+        verificationStatus: task?.verificationStatus === "passed" ? "pending" : "pending",
+        evidenceRefs: Array.isArray(artifact.content?.evidenceFactIds) ? artifact.content.evidenceFactIds.slice(0, 40) : [],
+        createdAt: artifact.createdAt,
+      };
+    });
+    return createEvidenceHandoffRegistry([...factRecords, ...artifactRecords].slice(0, limit));
   }
 
   function listToolContracts(agentId) {
@@ -486,6 +592,8 @@ export function createAgentRuntime(options = {}) {
     executeClaimedTask,
     listTools,
     listToolContracts,
+    listTaskHandoffEnvelopes,
+    listEvidenceArtifactHandoffs,
     availableSkills,
     testSkill,
     availableTools: agentId => core.listTools(agentId).filter(item =>
