@@ -88,7 +88,7 @@ function fixtureCore({ missions, evidence, invocations, toolInvocations, runs, t
     },
     listToolInvocations(input) {
       calls.push(["listToolInvocations", input]);
-      return toolInvocations ?? [];
+      return (toolInvocations ?? []).filter((item) => item.runId === input.runId).slice(0, input.limit ?? 12);
     },
     listRuns(input) {
       calls.push(["listRuns", input]);
@@ -172,7 +172,7 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
     ["listMissions", 50],
     ["listEvidence", null, 100],
     ["listModelInvocations", { limit: 100 }],
-    ["listToolInvocations", { limit: 500 }],
+
     ["listRuns", { limit: 200 }],
     ["listTrace", { missionId: "mis_private_001", limit: 200 }],
     ["listArtifacts", "mis_private_001"],
@@ -373,6 +373,11 @@ test("Node Agent OS creates a completed receipt only from the matching persisted
   assert.equal(receipt.recordedAtUtc, "2026-12-06T11:01:00.000Z");
   assert.equal(result.summary.executionReceipts.projected, 1);
   assert.equal(result.metadataCoverage.toolInvocations, "persisted_source_owned_metadata_refs; payloads_not_exported");
+  assert.deepEqual(
+    core.calls.filter(([name]) => name === "listToolInvocations"),
+    [["listToolInvocations", { runId: run.runId, limit: 12 }]],
+    "tool invocation reads are bounded to the exact source run rather than a global recent-call window",
+  );
   const serialized = JSON.stringify(receipt);
   for (const privateValue of ["Do not export", "unstructured provider error", "privateQuery"]) {
     assert.equal(serialized.includes(privateValue), false);
