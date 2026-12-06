@@ -1,3 +1,5 @@
+import { validateToolInput } from "./tool-contracts.mjs";
+
 export const AGENT_RUNTIME_VERSION = 1;
 export const AGENT_RUNTIME_MAX_STEPS = 6;
 
@@ -49,6 +51,7 @@ export function createAgentRuntime(options = {}) {
   const modelCentre = options.modelCentre;
   if (!core || typeof core.claimNextTask !== "function") throw new Error("Agent Runtime requires the persistent Agent OS core.");
   if (!modelCentre || typeof modelCentre.generate !== "function") throw new Error("Agent Runtime requires the Model Centre gateway.");
+  if (typeof core.authorizeToolInvocation !== "function") throw new Error("Agent Runtime requires the authoritative Tool Registry authorization contract.");
   const executors = new Map(Object.entries(options.toolExecutors ?? {}));
   const maxSteps = Number.isInteger(options.maxSteps) ? Math.min(AGENT_RUNTIME_MAX_STEPS, Math.max(1, options.maxSteps)) : AGENT_RUNTIME_MAX_STEPS;
   const now = options.now ?? (() => new Date());
@@ -148,8 +151,10 @@ export function createAgentRuntime(options = {}) {
         if (decision === "call_tool") {
           const toolId = text(action.toolId, "tool_id", 100);
           const input = object(action.toolInput ?? {}, "tool_input", 12_000);
-          const tool = context.tools.find(item => item.toolId === toolId && item.enabled);
-          if (!tool) throw fail("tool_not_enabled_for_agent", "Agent selected a tool that is not enabled in its own tool registry: " + toolId, 403);
+          const offeredTool = context.tools.find(item => item.toolId === toolId && item.enabled);
+          if (!offeredTool) throw fail("tool_not_enabled_for_agent", "Agent selected a tool that is not enabled in its own tool registry: " + toolId, 403);
+          const tool = core.authorizeToolInvocation(agentId, toolId);
+          validateToolInput(tool.inputSchema, input);
           const execute = executors.get(toolId);
           if (typeof execute !== "function") throw fail("tool_adapter_unavailable", "No trusted local adapter is registered for tool " + toolId + ".");
           const execution = object(await execute(input, {
