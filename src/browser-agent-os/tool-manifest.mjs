@@ -130,7 +130,7 @@ export const BROWSER_AGENT_TOOL_CONTRACTS = createSharedAgentToolContractRegistr
     description: tool.description,
     ownerAgentIds: tool.agentIds,
     executableAgentIds: tool.status === "enabled" && tool.executable ? tool.agentIds : [],
-    permissionKey: tool.permission,
+    permissionKeys: [tool.permission],
     inputContractId: tool.inputContractId,
     outputContractId: "browser-agent-os." + tool.toolId + ".output.v1",
     executorId: tool.executionAdapterId,
