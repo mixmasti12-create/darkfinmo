@@ -995,8 +995,19 @@ export function createAgentOS(options = {}) {
       const expired = db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
       for (const abandoned of expired) {
         db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
-        db.prepare("UPDATE agent_runs SET status='recovered',finished_at=?,summary='Lease expired; task returned to queue.' WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
-        writeTrace({ missionId: abandoned.mission_id, taskId: abandoned.task_id, agentId, eventType: "task.lease_expired", summary: "Expired task lease was recovered and returned to the queue.", details: {}, createdAt: now });
+        const expiredRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
+          .get(abandoned.task_id, agentId);
+        if (expiredRun) {
+          db.prepare("UPDATE agent_runs SET status='recovered',finished_at=?,summary='Lease expired; task returned to queue.' WHERE run_id=?")
+            .run(now, expiredRun.run_id);
+        }
+        writeTrace({
+          missionId: abandoned.mission_id, taskId: abandoned.task_id, agentId,
+          eventType: "task.lease_expired",
+          summary: "Expired task lease was recovered and returned to the queue.",
+          details: expiredRun ? { runId: expiredRun.run_id } : {},
+          createdAt: now,
+        });
       }
       const row = db.prepare("SELECT * FROM agent_tasks WHERE agent_id=? AND status='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").get(agentId);
       if (!row) return null;
@@ -1019,9 +1030,12 @@ export function createAgentOS(options = {}) {
     if (!["running", "waiting_children"].includes(parent.status)) return null;
     db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?")
       .run(now, parentTaskId);
-    if (parent.status === "running") {
-      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Parent task blocked because delegated child work failed.' WHERE task_id=? AND status='running'")
-        .run(now, parentTaskId);
+    const activeParentRun = parent.status === "running"
+      ? db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1").get(parentTaskId)
+      : null;
+    if (parent.status === "running" && activeParentRun) {
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Parent task blocked because delegated child work failed.' WHERE run_id=?")
+        .run(now, activeParentRun.run_id);
     }
     db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, parent.mission_id);
     const childTaskId = childTask.task_id ?? childTask.taskId;
@@ -1049,6 +1063,7 @@ export function createAgentOS(options = {}) {
       summary: "Parent task was blocked because delegated child work failed or failed verification.",
       details: {
         parentTaskId, childTaskId, childAgentId,
+        ...(activeParentRun ? { runId: activeParentRun.run_id } : {}),
         failedDescendantTaskId: originTaskId,
         failedDescendantAgentId: originAgentId,
         messageId: message.messageId, reason,
@@ -1107,6 +1122,7 @@ export function createAgentOS(options = {}) {
           eventType: "task.waiting_for_children",
           summary: "Parent task yielded until all delegated child tasks are completed and independently verified.",
           details: {
+            runId,
             childCount: children.length,
             pendingChildTaskIds: pending.map(child => child.task_id),
           },
@@ -1144,9 +1160,10 @@ export function createAgentOS(options = {}) {
       if (!activeRun) throw fail("run_not_active", "Task completion requires an active source run.", 409);
       db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task completed with a persisted result artifact.' WHERE run_id=?")
         .run(now, activeRun.run_id);
+      const artifactId = id("art");
       db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
-        .run(id("art"), task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
-      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id }, createdAt: now });
+        .run(artifactId, task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id, artifactId }, createdAt: now });
       return parseTask(taskRow(taskId));
     });
   }
