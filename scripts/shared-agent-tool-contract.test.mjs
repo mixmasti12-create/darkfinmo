@@ -99,7 +99,7 @@ test("shared tool contracts fail closed on malformed runtime, version, owner or 
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ ownerAgentIds: ["data-scout", "data-scout"] })]), /duplicate IDs/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ executableAgentIds: ["quant-strategist"] })]), /subset of ownerAgentIds/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ registrationStatus: "registered" })]), /Only an enabled tool contract/);
-  assert.throws(() => createSharedAgentToolContractRegistry([contract({ executable: false })]), /executable must match/);
+  assert.throws(() => createSharedAgentToolContractRegistry([contract({ executable: false })]), /executable owners must set executable to true/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ unexpectedRuntimeFlag: true })]), /unsupported field/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ approvalGate: "model-does-whatever" })]), /approvalGate is not supported/);
 });
