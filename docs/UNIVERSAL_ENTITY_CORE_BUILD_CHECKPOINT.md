@@ -820,8 +820,8 @@ The isolated Function job built and published an artifact only; it did not deplo
 - **Merged PR:** #216, [Source-owned execution receipt adapters](https://github.com/mixmasti12-create/darkfinmo/pull/216).
 - **Merge commit:** `a592cb15a078e990f9f54ce4d19c08c2c9eec703`; exact validated PR head: `51fd1868bc7740895e66f1b4b9a285fe7c0ce564`.
 - Adds read-only receipt projections in Node Agent OS, Browser Agent OS and Entity Core. Runtime-local ledgers remain authoritative; the shared envelope is not a new mutable ledger.
-- Node Agent OS originally lacked a distinct tool-call ledger. Browser Agent OS has separate browser-local tool invocation rows. Entity Core still lacks distinct tool invocation IDs, unique checkpoint IDs and dedicated independent-verification records; those fields remain omitted rather than inferred.
-- Entity Core emits receipts only for unambiguous single-agent runs with explicit persisted run IDs and task start/end transitions. It does not invent per-agent receipts from multi-agent sessions.
+- At the PR #216 baseline, Node Agent OS and Entity Core did not yet have the distinct source-owned invocation/checkpoint records later added by PRs #218 and #223. Browser Agent OS has its own browser-local tool invocation rows.
+- PR #223 adds Entity Core run-bound tool invocation/checkpoint metadata, separate Risk Auditor source-provenance review records and per-step receipts for multi-agent runs where exact task/run/agent/step evidence correlates.
 - Exact PR and post-merge checks passed: 1,319/1,319 tests, TypeScript, production build, built-server/API smoke, browser regression, extended browser/account-isolation acceptance, CircleCI and isolated Agent OS Function bundle/standalone-entry/artifact publication. No Function or worker was deployed or activated.
 
 #### Phase 3A.2 — cross-runtime employee identity and authority matrix [MERGED]
@@ -853,14 +853,26 @@ The isolated Function job built and published an artifact only; it did not deplo
 - The separate Agent OS Function packaging job passed bundle and standalone-entry validation and published to `automation/agent-os-worker-build`. Its log identifies the source as the separately designated verified-main commit `e375a360f1f235b4b797d65d966264051910dab8`, not the PR head.
 - No Neon Function, Render service, worker or recurring schedule was deployed or activated. No production DB mutation/migration, secret/permission change, external write or trading action occurred.
 
-**Remaining limitation:** This ledger covers calls through the trusted Node Agent Runtime only; it does not automatically audit legacy direct calls outside that runtime. Browser Agent OS has its own tool-invocation store. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records.
+**Remaining limitations:** Node Agent OS still does not automatically audit legacy direct calls outside the trusted Node Agent Runtime. Entity Core's Risk Auditor record is limited to source provenance and sets `claimsIndependentlyVerified=false`; fact-level verification of publisher claims and broader review coverage remain open. Checkpoints track the current phase/attempt for each run/step rather than retaining a full append-only history of all prior attempts.
+
+#### Phase 3A.4 — Entity Core run-bound execution evidence [MERGED]
+
+- **Merged PR:** #223, [Persist run-bound tool and verification evidence](https://github.com/mixmasti12-create/darkfinmo/pull/223).
+- **Merge commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`; exact validated PR head: `522ab24a219186aa9da571c710807f45ccc09ca3`.
+- Adds the source-owned `executionToolInvocations` ledger with task/trace/run/step/agent/tool/capability/contract identity, declared permission keys, SHA-256 input/output hashes, UTC start/end, terminal outcome, result disposition and safe error code. Raw tool payloads, prompts/responses and private memory are not copied into the ledger.
+- Adds stable IDs and run correlation to Entity Core agent checkpoints.
+- Adds `executionVerifications` for a distinct Risk Auditor source-provenance review of supported Data Scout steps. The record stores reviewed-worker/reviewer identity, step ID, hashes of the reviewed output and review output, evidence refs and verification outcome.
+- The verification record explicitly uses `reviewScope="source-provenance"` and `claimsIndependentlyVerified=false`. It does not certify the truth of source/publisher claims.
+- Entity Core receipt projection now emits per-step receipts for multi-agent runs when exact run-bound step start/terminal events and terminal tool invocation evidence exist. A completed step without a terminal tool output hash is not promoted to a successful receipt.
+
+**Validation [PASSED]:** Exact PR-head GitHub Actions [47686650344](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650344) and browser acceptance [47686650312](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650312) passed; CircleCI passed on the PR head. Post-merge main CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396), browser acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI passed on the merge commit. The Agent OS Function package was published as an artifact only; no function or worker was deployed or activated.
 
 #### Remaining Phase 3A acceptance
 
 - Prove each role's authorised task-to-deliverable path where real tools exist, including assigned model, execution, provenance, checkpoints and a source-owned receipt.
 - Prove independent Risk Auditor review; tool success is not verification.
 - Complete evidence freshness/provenance, private-memory isolation, model fallback policy, cancellation, bounded retries, stale-run fencing and restart/resume acceptance.
-- Entity Core's distinct tool-invocation, unique checkpoint and independent-verification source records remain open gaps.
+- Extend Risk Auditor source-provenance review beyond currently supported Data Scout steps, and add separate fact-level claim verification where the task requires it. Do not reinterpret `claimsIndependentlyVerified=false` as a successful fact check.
 
 #### Release boundary
 
