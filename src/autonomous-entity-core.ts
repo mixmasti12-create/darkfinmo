@@ -109,7 +109,7 @@ export interface EntityLinkedMissionReceiptSummary {
   taskCoverage: "complete" | "partial";
   receiptCoverage: "complete" | "partial";
   receiptCount: number;
-  receipts: EntityLinkedMissionExecutionReceipt[];
+  receipts: readonly EntityLinkedMissionExecutionReceipt[];
   projectedAt: string;
 }
 export interface EntityLinkedMissionProgress {
