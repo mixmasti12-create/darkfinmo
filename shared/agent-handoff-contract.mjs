@@ -141,7 +141,8 @@ const EXECUTION_VERIFICATION_STATES = new Set([
 ]);
 const EXECUTION_RESULT_REF_KINDS = new Set(["artifact", "message"]);
 const EXECUTION_VERIFICATION_REF_KINDS = new Set(["verification", "review"]);
-\nconst MODEL_EXECUTION_LOCATIONS = new Set([
+
+const MODEL_EXECUTION_LOCATIONS = new Set([
   "node-local",
   "browser",
   "paired-local-device",
@@ -611,6 +612,7 @@ function normalizeExecutionReceipt(input) {
   if (outcome === "completed" && !resultRef && !resultHash) {
     fail("resultRef", "or resultHash is required when an execution receipt reports completed work.");
   }
+  const agentId = agent(row.agentId, "agentId");
   const reviewerAgentId = row.reviewerAgentId === undefined || row.reviewerAgentId === null
     ? undefined : agent(row.reviewerAgentId, "reviewerAgentId");
   let verificationRef;
@@ -625,7 +627,7 @@ function normalizeExecutionReceipt(input) {
     if (!reviewerAgentId || !verificationRef || !verificationAtUtc) {
       fail("verificationRef", "a recorded auditor decision requires reviewerAgentId, verificationRef and verificationAtUtc.");
     }
-    if (reviewerAgentId === row.agentId) {
+    if (reviewerAgentId === agentId) {
       fail("reviewerAgentId", "must identify an agent other than the worker whose output is being reviewed.");
     }
     sameOrLater(verificationAtUtc, endedAtUtc, "verificationAtUtc");
@@ -651,7 +653,7 @@ function normalizeExecutionReceipt(input) {
     receiptRef,
     taskRef,
     runRef,
-    agentId: agent(row.agentId, "agentId"),
+    agentId,
     outcome,
     startedAtUtc,
     endedAtUtc,
