@@ -119,6 +119,12 @@ test("Node evidence projection replaces query-bearing or non-public sources with
   assert.deepEqual(projected.sourceRef, { kind: "internal_record", value: "node-agent-os:evidence:fact_01" });
   assert.equal(JSON.stringify(projected).includes("DO_NOT_EXPOSE"), false);
   assert.equal(JSON.stringify(projected).includes("api_key"), false);
+
+  const credentialPath = projectNodeAgentOSEvidenceHandoff(evidence({
+    sourceLocation: "https://example.com/Bearer abcdefghijklmnopqrstuvwxyz123456",
+  }));
+  assert.equal(credentialPath.sourceRef.kind, "internal_record");
+  assert.equal(JSON.stringify(credentialPath).includes("abcdefghijklmnopqrstuvwxyz123456"), false);
 });
 
 test("Node model invocation projection omits raw errors and records only bounded usage metadata", () => {
