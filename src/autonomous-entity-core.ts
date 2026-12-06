@@ -1736,10 +1736,15 @@ export function getEntityAgentCheckpoint(
   const matches = (state.agentCheckpoints ?? []).filter((item) =>
     item.agentId === owner && item.taskId === task && item.stepId === step,
   );
-  if (executionRunId) {
-    const exact = matches.find((item) => item.executionRunId === executionRunId);
-    if (exact) return exact;
+  if (executionRunId !== undefined && executionRunId !== null) {
+    const requestedRunId = executionRunId.trim();
+    if (!requestedRunId) return null;
+    // A supplied run ID is an isolation boundary, not a preference.
+    // Never resume from another execution attempt when the exact record is absent.
+    return matches.find((item) => item.executionRunId === requestedRunId) ?? null;
   }
+  // Preserve the historical latest-checkpoint behavior only for callers that
+  // explicitly use the legacy no-run-ID API.
   return matches.at(-1) ?? null;
 }
 
