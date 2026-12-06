@@ -239,7 +239,7 @@ function optionalReference(value, field, expectedKind, expectedRuntime) {
 
 function sameOrLater(later, earlier, field) {
   if (later !== undefined && earlier !== undefined && Date.parse(later) < Date.parse(earlier)) {
-    fail(field, "cannot be earlier than createdAt or retrievedAt.");
+    fail(field, "cannot be earlier than its corresponding creation or retrieval timestamp.");
   }
 }
 
