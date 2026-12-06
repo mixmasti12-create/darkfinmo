@@ -68,6 +68,7 @@ function invocation(agentId = "data-scout", executorId = "entity-core-agent:data
     task: {
       taskId: "task-1",
       traceId: "trace-1",
+      executionRunId: "run-1",
       objective: "Research this user request.",
       capabilityId: "general.public-web-research",
       status: "running",
@@ -294,7 +295,15 @@ test("unknown handlers and malformed private-memory records are rejected", async
 
 
 test("chat capability steps execute inside the matching universal agent runtime", async () => {
-  let state = createInitialEntityState();
+  let state = {
+    ...createInitialEntityState(),
+    tasks: [{
+      taskId: "task-bridge-1",
+      traceId: "trace-bridge-1",
+      executionRunId: "run-bridge-1",
+      status: "running",
+    }],
+  };
   const capabilityCalls = [];
   const executionPlan = {
     version: 1,
@@ -366,6 +375,7 @@ test("chat capability steps execute inside the matching universal agent runtime"
     task: {
       taskId: "task-bridge-1",
       traceId: "trace-bridge-1",
+      executionRunId: "run-bridge-1",
       conversationId: "conversation-bridge-1",
       objective: "Research the selected topic.",
       capabilityId: "general.public-web-research",
@@ -399,6 +409,18 @@ test("chat capability steps execute inside the matching universal agent runtime"
   assert.equal(state.agentCheckpoints.length, 1);
   assert.equal(state.agentCheckpoints[0].agentId, "data-scout");
   assert.equal(state.agentCheckpoints[0].phase, "completed");
+  assert.ok(state.agentCheckpoints[0].checkpointId);
+  assert.equal(state.agentCheckpoints[0].executionRunId, "run-bridge-1");
+  assert.equal(state.agentToolInvocations.length, 1);
+  assert.equal(state.agentToolInvocations[0].agentId, "data-scout");
+  assert.equal(state.agentToolInvocations[0].executionRunId, "run-bridge-1");
+  assert.equal(state.agentToolInvocations[0].toolId, "entity-core-public-research");
+  assert.equal(state.agentToolInvocations[0].status, "succeeded");
+  assert.match(state.agentToolInvocations[0].inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(state.agentToolInvocations[0].outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(result.agentToolInvocationRef, {
+    runtime: "entity-core", kind: "tool-invocation", id: state.agentToolInvocations[0].invocationId,
+  });
   assert.equal(state.agentWorkspaces.length, 1);
   assert.equal(state.agentWorkspaces[0].agentId, "data-scout");
   assert.equal(state.agentWorkspaces[0].artifacts.length, 1);
@@ -442,6 +464,7 @@ test("chat agent bridge blocks capability execution when the Core agent permissi
       task: {
         taskId: "task-denied",
         traceId: "trace-denied",
+        executionRunId: "run-denied",
         conversationId: "conversation-denied",
         objective: "Research.",
         capabilityId: "general.public-web-research",
@@ -488,7 +511,7 @@ test("chat agent bridge rejects a capability step whose role or executor does no
   });
   await assert.rejects(
     () => bridge.executors["entity-core-public-research"]({
-      task: { taskId: "task-mismatch", traceId: "trace-mismatch", objective: "Research.", capabilityId: "general.public-web-research" },
+      task: { taskId: "task-mismatch", traceId: "trace-mismatch", executionRunId: "run-mismatch", objective: "Research.", capabilityId: "general.public-web-research" },
       step: {
         stepId: "collect-public-evidence",
         instruction: "Collect public evidence.",
