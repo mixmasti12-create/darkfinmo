@@ -185,6 +185,10 @@ export function reviewEntityCoreQuantitativeOutput(material) {
     research.status === "search_unavailable" || research.status === "no_results"
       ? (research.retrievedAt === null || Boolean(date(research.retrievedAt)))
       : Boolean(date(research.retrievedAt)));
+  check(checks, "research_status_matches_result_count",
+    research.status === "evidence_found"
+      ? Number.isInteger(research.resultCount) && research.resultCount > 0
+      : research.status !== "no_results" || research.resultCount === 0);
 
   const marketData = record(input.marketData) ?? {};
   check(checks, "market_data_status_known", ALLOWED_MARKET_STATUSES.has(marketData.status));
@@ -192,8 +196,12 @@ export function reviewEntityCoreQuantitativeOutput(material) {
   check(checks, "no_raw_candles_exposed", marketData.rawCandlesReturned === false);
   const summary = record(marketData.summary);
   if (!summary) {
+    check(checks, "historical_summary_status_consistency",
+      !["available", "stale"].includes(marketData.status));
     check(checks, "historical_summary_internal_consistency", true, true);
   } else {
+    check(checks, "historical_summary_status_consistency",
+      ["available", "stale"].includes(marketData.status));
     check(checks, "historical_summary_timestamp_valid",
       Boolean(date(summary.retrievedAt)) && Boolean(date(summary.checkedAt)));
     check(checks, "historical_summary_does_not_expose_raw_series",
@@ -216,7 +224,7 @@ export function reviewEntityCoreQuantitativeOutput(material) {
       check(checks, "model_research_directional_gate",
         modelResearch.directionalDecisionEnabled === false);
       const horizons = Array.isArray(modelResearch.horizons) ? modelResearch.horizons : [];
-      const horizonValid = horizons.every((horizon) => {
+      const horizonValid = horizons.length > 0 && horizons.every((horizon) => {
         const item = record(horizon);
         return item
           && item.stance === "ABSTAIN"
