@@ -1,0 +1,489 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { build as viteBuild } from "vite";
+import { chromium } from "playwright";
+
+const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
+const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+
+function chunksOf(result) {
+  const outputs = Array.isArray(result) ? result : [result];
+  return outputs.flatMap((item) => item.output ?? []).filter((item) => item.type === "chunk");
+}
+
+async function buildBrowserBundle(input, name) {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: "error",
+    root: process.cwd(),
+    build: {
+      write: false,
+      minify: false,
+      target: "es2022",
+      rollupOptions: {
+        input: resolve(process.cwd(), input),
+        output: { format: name === "DarkFinMoAcceptanceRuntime" ? "es" : "iife", name },
+      },
+    },
+  });
+  const chunks = chunksOf(result);
+  assert.equal(chunks.length, 1, name + " must build to one self-contained browser chunk.");
+  assert.ok(chunks[0].code.length > 1000, name + " bundle must not be empty.");
+  return chunks[0].code;
+}
+
+const [workerSource, runtimeSource] = await Promise.all([
+  buildBrowserBundle("src/browser-agent-os/worker.ts", "DarkFinMoAcceptanceWorker"),
+  buildBrowserBundle(".qa/browser-agent-runtime-entry.ts", "DarkFinMoAcceptanceRuntime"),
+]);
+
+assert.match(workerSource, /BrowserAgentOSCore/,
+  "The browser worker bundle must include the production BrowserAgentOSCore.");
+assert.match(runtimeSource, /runBrowserAgentTask/,
+  "The runtime bundle must include the production Browser Agent OS execution function.");
+
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  isMobile: false,
+  deviceScaleFactor: 1,
+});
+const page = await context.newPage();
+page.setDefaultTimeout(25_000);
+const pageErrors = [];
+page.on("pageerror", (error) => pageErrors.push(error.message));
+
+try {
+  await context.addInitScript(({ source }) => {
+    const NativeWorker = globalThis.Worker;
+    class AcceptanceWorker extends NativeWorker {
+      constructor(_url, options) {
+        const blob = new Blob([source], { type: "text/javascript" });
+        const blobUrl = URL.createObjectURL(blob);
+        super(blobUrl, options);
+      }
+    }
+    Object.defineProperty(globalThis, "Worker", {
+      configurable: true, writable: true, value: AcceptanceWorker,
+    });
+  }, { source: workerSource });
+
+  const acceptanceUrl = baseUrl + "/__darkfinmo-agent-os-indexeddb-acceptance__";
+  await page.route(acceptanceUrl, (route) => route.fulfill({
+    status: 200,
+    contentType: "text/html; charset=utf-8",
+    body: "<!doctype html><html><head><meta charset=\"utf-8\"><title>DarkFinMo Agent OS acceptance</title></head><body><main id=\"acceptance-root\"></main></body></html>",
+  }));
+  const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+
+  const firstPass = await page.evaluate(async ({ modelId }) => {
+    const modelName = modelId;
+    const runtime = window.__darkfinmoAcceptanceRuntime;
+    if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
+
+    const client = new runtime.BrowserAgentOSClient();
+    const apiCalls = [];
+    const taskIdsByAgent = {};
+    let activeClaim = null;
+    let evidenceFactId = null;
+    let calculationId = null;
+    let modelCallCount = 0;
+
+    const api = async (path, method = "GET", body) => {
+      apiCalls.push({ path, method });
+      const result = await client.request(path, method, body);
+      if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
+      if (path === "/runtime/evidence" && method === "POST") evidenceFactId = result.factId;
+      if (path === "/runtime/calculations" && method === "POST") calculationId = result.calcId;
+      return result;
+    };
+
+    const modelKernel = {
+      getStatus: () => ({ loaded: true, modelId }),
+      generate: async () => {
+        modelCallCount += 1;
+        const agentId = activeClaim?.agentId;
+        const task = activeClaim?.task;
+        if (!task || !agentId) throw new Error("A deterministic model call occurred without an active task claim.");
+
+        const shared = {
+          evidenceFactIds: [],
+          calculationIds: [],
+          requestReview: false,
+          reviewReason: "",
+          delegations: [],
+        };
+        const outputs = {
+          "data-scout": {
+            summary: "Persisted the supplied synthetic issuer excerpt with provenance metadata.",
+            findings: ["One test-only user-supplied source record was stored."],
+            limitations: ["No network request or independent publisher-claim verification occurred."],
+            openQuestions: ["The synthetic source claim is not factual evidence."],
+            confidence: 0.55,
+            evidenceFactIds: [evidenceFactId],
+            calculationIds: [],
+          },
+          "quant-strategist": {
+            summary: "The hypothetical 100-to-105 input produces a deterministic 5% change.",
+            findings: ["The deterministic percentage-change calculation is 5%."],
+            limitations: ["This is hypothetical arithmetic, not a market observation or forecast."],
+            openQuestions: [],
+            confidence: 0.9,
+            evidenceFactIds: [],
+            calculationIds: [calculationId],
+          },
+          "ux-intelligence": {
+            summary: "Reviewed the synthetic mobile observation without inspecting the DOM or telemetry.",
+            findings: ["The user-supplied observation describes a wrapping issue at 320px."],
+            limitations: ["No live DOM, telemetry or customer records were accessed."],
+            openQuestions: [],
+            confidence: 0.75,
+            evidenceFactIds: [],
+            calculationIds: [],
+          },
+        };
+
+        if (agentId === "risk-auditor") {
+          const targetTaskId = task.input?.targetTaskId;
+          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
+          const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
+          if (!isScout && !isQuant && !isUx) {
+            throw new Error("Risk Auditor received a target task outside this acceptance mission.");
+          }
+          return {
+            content: JSON.stringify({
+              ...shared,
+              summary: "Reviewed the stored specialist artifact and its source-owned records.",
+              findings: ["The verifier must independently recompute hashes and deterministic calculations."],
+              limitations: ["A passing integrity review does not establish publisher-claim truth."],
+              openQuestions: ["Factual corroboration remains outside this synthetic test."],
+              confidence: 0.8,
+              evidenceFactIds: isScout ? [evidenceFactId] : [],
+              calculationIds: isQuant ? [calculationId] : [],
+            }),
+            promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+          };
+        }
+
+        const output = outputs[agentId];
+        if (!output) throw new Error("Unexpected executing role: " + agentId);
+        return {
+          content: JSON.stringify({ ...shared, ...output }),
+          promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+        };
+      },
+    };
+
+    const mission = await api("/missions", "POST", {
+      objective: "Synthetic browser-local acceptance: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
+      scope: "finance_only",
+      priority: 3,
+    });
+    const tasks = {};
+    const taskSpecs = [
+      {
+        agentId: "data-scout", taskType: "finance_research",
+        objective: "Store one synthetic user-supplied issuer excerpt with provenance.",
+        input: { sources: [{
+          sourceName: "Synthetic issuer disclosure fixture",
+          publicationDate: "2026-12-06",
+          eventDate: "2026-12-06",
+          claim: "Synthetic test fixture: one issuer filing excerpt was supplied.",
+          sourceLocation: "https://www.rbi.org.in/",
+          retrievedAtUtc: new Date().toISOString(),
+          ttlSeconds: 3600,
+          content: "Synthetic test excerpt only. No real issuer disclosure or market statement is asserted.",
+        }] },
+      },
+      {
+        agentId: "quant-strategist", taskType: "finance_calculation",
+        objective: "Calculate a deterministic change using hypothetical supplied values.",
+        input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+      },
+      {
+        agentId: "ux-intelligence", taskType: "ux_audit",
+        objective: "Review a user-supplied synthetic 320px mobile observation.",
+        input: { uxObservations: [{
+          observationId: "indexeddb-mobile-fixture",
+          area: "Finance report",
+          observation: "At 320px the risk-summary label wraps and pushes its value below the fold.",
+          severity: "medium",
+          viewport: "320px",
+        }] },
+      },
+    ];
+
+    for (const spec of taskSpecs) {
+      const result = await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+        ...spec, requestedByAgentId: "commander", priority: 3,
+      });
+      tasks[spec.agentId] = result;
+    }
+
+    for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
+      taskIdsByAgent[agentId] = tasks[agentId].taskId;
+    }
+    const riskSpecs = [
+      ["data-scout", tasks["data-scout"].taskId],
+      ["quant-strategist", tasks["quant-strategist"].taskId],
+      ["ux-intelligence", tasks["ux-intelligence"].taskId],
+    ];
+    for (const [targetAgentId, targetTaskId] of riskSpecs) {
+      const result = await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+        agentId: "risk-auditor",
+        requestedByAgentId: "commander",
+        taskType: "risk_review",
+        objective: "Independently review the completed " + targetAgentId + " artifact and source-owned integrity records.",
+        input: { targetTaskId },
+        priority: 3,
+      });
+      if (!tasks["risk-auditor"]) tasks["risk-auditor"] = [];
+      tasks["risk-auditor"].push(result);
+    }
+
+    await api("/models/register", "POST", { modelName });
+    for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
+      await api("/models/assign", "POST", { agentId, modelName });
+    }
+
+    const runs = [];
+    for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
+      const result = await runtime.runBrowserAgentTask(
+        api, modelKernel, agentId, undefined, mission.missionId,
+      );
+      if (result.status !== "completed") throw new Error(agentId + " did not complete: " + (result.error ?? result.status));
+      runs.push(result);
+    }
+
+    for (const targetAgentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
+      const result = await runtime.runBrowserAgentTask(
+        api, modelKernel, "risk-auditor", undefined, mission.missionId,
+      );
+      if (result.status !== "completed" || result.verification?.passed !== true) {
+        throw new Error("Risk Auditor failed its " + targetAgentId + " review: " + (result.error ?? JSON.stringify(result.verification ?? result)));
+      }
+      runs.push(result);
+    }
+
+    const [missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,scoutMemory,quantMemory,uxMemory,riskMemory] = await Promise.all([
+      api("/missions?limit=80"),
+      api("/evidence?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/calculations?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/artifacts?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/checkpoints?limit=100"),
+      api("/tool-invocations?limit=100"),
+      api("/models/invocations?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/verifications?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/runs?limit=100"),
+      api("/models/assignments"),
+      api("/memory?agentId=data-scout"),
+      api("/memory?agentId=quant-strategist"),
+      api("/memory?agentId=ux-intelligence"),
+      api("/memory?agentId=risk-auditor"),
+    ]);
+
+    const missionRecord = missionList.missions.find((item) => item.missionId === mission.missionId);
+    const missionTasks = missionRecord?.tasks ?? [];
+    const expectedTaskIds = [
+      tasks["data-scout"].taskId,
+      tasks["quant-strategist"].taskId,
+      tasks["ux-intelligence"].taskId,
+      ...tasks["risk-auditor"].map((item) => item.taskId),
+    ];
+    const missionCheckpoints = checkpoints.checkpoints.filter((item) => expectedTaskIds.includes(item.taskId));
+    const missionTools = toolInvocations.invocations.filter((item) => expectedTaskIds.includes(item.taskId));
+    const missionRuns = runList.runs.filter((item) => expectedTaskIds.includes(item.taskId));
+    const taskOwners = new Map(missionTasks.map((item) => [item.taskId, item.agentId]));
+    const runByTask = new Map(missionRuns.map((item) => [item.taskId, item]));
+    const targetTaskIds = [tasks["data-scout"].taskId, tasks["quant-strategist"].taskId, tasks["ux-intelligence"].taskId];
+    const allTaskRunLinksMatch = missionRuns.every((item) =>
+      item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId) && item.status === "completed"
+    );
+    const allToolRunLinksMatch = missionTools.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.missionId === mission.missionId && item.agentId === run.agentId && item.runId === run.runId);
+    });
+    const allCheckpointRunLinksMatch = missionCheckpoints.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.agentId === run.agentId && item.runId === run.runId);
+    });
+    const allModelRunLinksMatch = modelInvocations.invocations.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.missionId === mission.missionId && item.agentId === run.agentId
+        && item.taskRunId === run.runId && item.modelId === modelName && item.status === "succeeded");
+    });
+    const allArtifactsMatchOwners = artifacts.artifacts.every((item) =>
+      item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId)
+    );
+    const allVerificationsAreIndependent = verifications.verifications.every((item) =>
+      item.reviewerAgentId === "risk-auditor" && targetTaskIds.includes(item.taskId) && item.passed === true
+    );
+    const privateMemories = {
+      "data-scout": scoutMemory.memories,
+      "quant-strategist": quantMemory.memories,
+      "ux-intelligence": uxMemory.memories,
+      "risk-auditor": riskMemory.memories,
+    };
+    const expectedMemoryTaskIds = {
+      "data-scout": [tasks["data-scout"].taskId],
+      "quant-strategist": [tasks["quant-strategist"].taskId],
+      "ux-intelligence": [tasks["ux-intelligence"].taskId],
+      "risk-auditor": tasks["risk-auditor"].map((item) => item.taskId),
+    };
+    const privateMemoryOwnershipValid = Object.entries(privateMemories).every(([agentId, memories]) =>
+      memories.length === expectedMemoryTaskIds[agentId].length
+      && memories.every((item) => item.agentId === agentId && expectedMemoryTaskIds[agentId].includes(item.taskId))
+    );
+    const persistedAssignmentsValid = ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
+      .every((agentId) => assignments.assignments.some((item) =>
+        item.agentId === agentId && item.modelName === modelName && item.modelAvailable === true
+      ));
+    const evidenceId = evidence.evidence[0]?.factId;
+    const calcId = calculations.calculations[0]?.calcId;
+    if (!evidenceId || !calcId) throw new Error("Evidence or calculation did not persist to IndexedDB.");
+    if (missionTasks.length !== 6 || missionTasks.some((item) => item.status !== "completed")) {
+      throw new Error("Not all six IndexedDB-backed tasks reached completed status: " + JSON.stringify(missionTasks.map((item) => [item.agentId,item.status])));
+    }
+    const targetTasksPassed = ["data-scout", "quant-strategist", "ux-intelligence"]
+      .every((agentId) => missionTasks.find((item) => item.taskId === tasks[agentId].taskId)?.verificationStatus === "passed");
+    if (!targetTasksPassed || verifications.verifications.length !== 3
+      || verifications.verifications.some((item) => item.passed !== true)) {
+      throw new Error("One or more independent Risk Auditor verifications did not pass.");
+    }
+    if (artifacts.artifacts.length !== 6) throw new Error("Expected six persisted specialist/reviewer artifacts; found " + artifacts.artifacts.length);
+    if (missionCheckpoints.length !== 6) throw new Error("Expected six persisted run checkpoints; found " + missionCheckpoints.length);
+    if (missionTools.length !== 6) throw new Error("Expected six persisted tool records, including the three independent verifier invocations; found " + missionTools.length);
+    if (modelInvocations.invocations.length !== 6) throw new Error("Expected six model-invocation metadata records; found " + modelInvocations.invocations.length);
+    if (verifications.verifications.length !== 3) throw new Error("Expected three Risk Auditor verification records; found " + verifications.verifications.length);
+    if (missionRuns.length !== 6 || missionRuns.some((item) => item.status !== "completed") || !allTaskRunLinksMatch) {
+      throw new Error("Expected six completed source-owned execution runs with exact task and agent ownership.");
+    }
+    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
+      throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
+    }
+    if (!privateMemoryOwnershipValid) {
+      throw new Error("Private memory was missing, crossed agent boundaries or linked to the wrong task.");
+    }
+    if (!persistedAssignmentsValid) {
+      throw new Error("One or more specialist model assignments did not persist with the commissioned model identity.");
+    }
+    if (evidence.evidence[0].verificationStatus !== "unverified_search_lead") {
+      throw new Error("The test source must remain explicitly unverified.");
+    }
+    if (calculations.calculations[0].result.percentChange !== 5) {
+      throw new Error("The deterministic browser calculation did not persist the expected result.");
+    }
+    if (runs.length !== 6 || modelCallCount !== 6) throw new Error("The deterministic injected model did not complete six expected role calls.");
+
+    await client.dispose();
+    return {
+      missionId: mission.missionId,
+      modelId,
+      taskIds: expectedTaskIds,
+      evidenceId,
+      calculationId: calcId,
+      counts: {
+        tasks: missionTasks.length,
+        runs: missionRuns.length,
+        checkpoints: missionCheckpoints.length,
+        toolInvocations: missionTools.length,
+        modelInvocations: modelInvocations.invocations.length,
+        artifacts: artifacts.artifacts.length,
+        verifications: verifications.verifications.length,
+        privateMemories: Object.values(privateMemories).reduce((total, items) => total + items.length, 0),
+        assignedModels: assignments.assignments.filter((item) => item.modelName === modelName && item.modelAvailable).length,
+      },
+      correlation: {
+        taskRunLinks: allTaskRunLinksMatch,
+        toolRunLinks: allToolRunLinksMatch,
+        checkpointRunLinks: allCheckpointRunLinksMatch,
+        modelRunLinks: allModelRunLinksMatch,
+        artifactOwners: allArtifactsMatchOwners,
+        independentReviewers: allVerificationsAreIndependent,
+        privateMemoryOwnership: privateMemoryOwnershipValid,
+        modelAssignments: persistedAssignmentsValid,
+      },
+      resultStatuses: runs.map((item) => [item.agentId,item.status]),
+      apiRequests: apiCalls.length,
+    };
+  }, { modelId });
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds }) => {
+    const runtime = window.__darkfinmoAcceptanceRuntime;
+    if (!runtime) throw new Error("The runtime bundle did not reload.");
+    const client = new runtime.BrowserAgentOSClient();
+    const request = (path) => client.request(path);
+    const [
+      missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
+      scoutMemory,quantMemory,uxMemory,riskMemory,
+    ] = await Promise.all([
+      request("/missions?limit=80"),
+      request("/evidence?missionId=" + encodeURIComponent(missionId)),
+      request("/calculations?missionId=" + encodeURIComponent(missionId)),
+      request("/artifacts?missionId=" + encodeURIComponent(missionId)),
+      request("/checkpoints?limit=100"),
+      request("/tool-invocations?limit=100"),
+      request("/models/invocations?missionId=" + encodeURIComponent(missionId)),
+      request("/verifications?missionId=" + encodeURIComponent(missionId)),
+      request("/runs?limit=100"),
+      request("/models/assignments"),
+      request("/memory?agentId=data-scout"),
+      request("/memory?agentId=quant-strategist"),
+      request("/memory?agentId=ux-intelligence"),
+      request("/memory?agentId=risk-auditor"),
+    ]);
+    const mission = missionList.missions.find((item) => item.missionId === missionId);
+    const tasks = mission?.tasks ?? [];
+    const checkpointsForMission = checkpoints.checkpoints.filter((item) => taskIds.includes(item.taskId));
+    const toolsForMission = toolInvocations.invocations.filter((item) => taskIds.includes(item.taskId));
+    const runsForMission = runList.runs.filter((item) => taskIds.includes(item.taskId));
+    const assertions = {
+      allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
+      allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
+      allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
+      allToolInvocationsSurvivedReload: toolsForMission.length === 6,
+      allModelInvocationsSurvivedReload: modelInvocations.invocations.length === 6,
+      allArtifactsSurvivedReload: artifacts.artifacts.length === 6,
+      allIndependentVerificationsSurvivedReload: verifications.verifications.length === 3
+        && verifications.verifications.every((item) => item.passed === true),
+      sourceStillUnverified: evidence.evidence.length === 1 && evidence.evidence[0].verificationStatus === "unverified_search_lead",
+      deterministicCalculationStillPresent: calculations.calculations.length === 1
+        && calculations.calculations[0].result.percentChange === 5,
+      allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
+        .every((agentId) => assignments.assignments.some((item) => item.agentId === agentId
+          && item.modelName === "SmolLM2-360M-Instruct-q4f32_1-MLC" && item.modelAvailable === true)),
+      privateMemorySurvivedWithoutCrossAgentLeakage:
+        scoutMemory.memories.length === 1 && scoutMemory.memories.every((item) => item.agentId === "data-scout" && taskIds.includes(item.taskId))
+        && quantMemory.memories.length === 1 && quantMemory.memories.every((item) => item.agentId === "quant-strategist" && taskIds.includes(item.taskId))
+        && uxMemory.memories.length === 1 && uxMemory.memories.every((item) => item.agentId === "ux-intelligence" && taskIds.includes(item.taskId))
+        && riskMemory.memories.length === 3 && riskMemory.memories.every((item) => item.agentId === "risk-auditor" && taskIds.includes(item.taskId)),
+      allPersistedRecordsRetainTaskRunOwnership: runsForMission.every((run) =>
+        tasks.some((task) => task.taskId === run.taskId && task.agentId === run.agentId)
+      ) && toolsForMission.every((item) => runsForMission.some((run) =>
+        run.runId === item.runId && run.taskId === item.taskId && run.agentId === item.agentId
+      )) && checkpointsForMission.every((item) => runsForMission.some((run) =>
+        run.runId === item.runId && run.taskId === item.taskId && run.agentId === item.agentId
+      )) && modelInvocations.invocations.every((item) => runsForMission.some((run) =>
+        run.runId === item.taskRunId && run.taskId === item.taskId && run.agentId === item.agentId
+      )),
+    };
+    await client.dispose();
+    return { assertions, taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]) };
+  }, { missionId: firstPass.missionId, taskIds: firstPass.taskIds });
+
+  for (const [name, passed] of Object.entries(reloadResult.assertions)) {
+    assert.equal(passed, true, "IndexedDB reload persistence: " + name);
+  }
+  assert.deepEqual(pageErrors, [], "Real Browser Agent OS Worker/IndexedDB acceptance must not produce page errors.");
+  console.log("PASS: real Chromium Worker + BrowserAgentOSCore IndexedDB persisted six finance tasks, six model/tool/checkpoint runs and three separate Risk Auditor verifications across page reload. Model generation used a deterministic test stub; no WebLLM weights or remote APIs were invoked.");
+  console.log(JSON.stringify({ firstPass, reload: reloadResult }));
+} finally {
+  await context.close();
+  await browser.close();
+}
