@@ -51,21 +51,20 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.equal(dataScout.contractId, "entity-core:entity-core-finance-news");
   assert.deepEqual(dataScout.ownerAgentIds, ["data-scout"]);
   assert.deepEqual(dataScout.executableAgentIds, ["data-scout"]);
-  assert.equal(dataScout.permissionKey, "finance.research.readonly");
+  assert.deepEqual(dataScout.permissionKeys, ["entity.research.read", "entity.document.read", "entity.evidence.record", "entity.workspace.read", "entity.workspace.write"]);
   assert.equal(dataScout.registrationStatus, "enabled");
   assert.equal(dataScout.executable, true);
   assert.equal(dataScout.approvalGate, "user-action");
 
   const quant = byExecutor.get("entity-core-finance-news-quant");
   assert.deepEqual(quant.ownerAgentIds, ["quant-strategist"]);
-  assert.equal(quant.permissionKey, "finance.calculate",
-    "Quant's contract must retain its own permission rather than inherit Data Scout's capability permission");
+  assert.deepEqual(quant.permissionKeys, ["entity.analysis.calculate", "entity.scenario.model", "entity.workspace.read", "entity.workspace.write"]);
   const risk = byExecutor.get("entity-core-finance-news-risk-audit");
   assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
-  assert.equal(risk.permissionKey, "audit.verify");
+  assert.deepEqual(risk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
-  assert.equal(commander.permissionKey, "tasks.review");
+  assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
 
   const assistant = byExecutor.get("entity-core-general-assistance");
   assert.equal(assistant.registrationStatus, "user-opt-in");
