@@ -79,31 +79,37 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-quant",
     agentId: "quant-strategist",
+    permissionKey: "finance.calculate",
   },
   {
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-risk-audit",
     agentId: "risk-auditor",
+    permissionKey: "audit.verify",
   },
   {
     capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-synthesis",
     agentId: "commander",
+    permissionKey: "tasks.review",
   },
   {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-risk-audit",
     agentId: "risk-auditor",
+    permissionKey: "audit.verify",
   },
   {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-synthesis",
     agentId: "commander",
+    permissionKey: "tasks.review",
   },
   {
     capabilityId: "general.local-document-analysis",
     executorId: "entity-core-local-documents-synthesis",
     agentId: "commander",
+    permissionKey: "tasks.review",
   },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
@@ -194,7 +200,7 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
         description: capability.description,
         ownerAgentIds: [executor.agentId],
         executableAgentIds,
-        permissionKey: capability.permission,
+        permissionKey: executor.permissionKey ?? capability.permission,
         inputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".input.v1",
         outputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".output.v1",
         executorId: executor.executorId,
