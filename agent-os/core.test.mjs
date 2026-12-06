@@ -57,7 +57,7 @@ function attestSkill(core, skillId) {
 test("initialises six separate agent identities with role-specific permissions and WAL storage", (t) => {
   const { core } = fixture(t);
   const snapshot = core.getSnapshot();
-  assert.equal(snapshot.schemaVersion, 2);
+  assert.equal(snapshot.schemaVersion, 3);
   assert.equal(snapshot.scope, "finance_only");
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
@@ -210,6 +210,12 @@ test("expired task leases are recovered into a new independently traced run", (t
   const mission = core.createMission({ objective: "Resume an interrupted evidence collection task." });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect official evidence." });
   const first = core.claimNextTask("data-scout");
+  const invocation = core.startToolInvocation({
+    agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId,
+    runId: first.runId, toolId: "finance.public_search", stepNumber: 1,
+    input: { query: "private research query must not be stored" },
+  });
+  assert.equal(invocation.status, "running");
   clock = new Date(clock.getTime() + 500);
   const second = core.claimNextTask("data-scout");
   assert.equal(second.taskId, task.taskId);
@@ -219,6 +225,15 @@ test("expired task leases are recovered into a new independently traced run", (t
   assert.equal(runs.length, 2);
   assert.equal(runs[0].status, "running");
   assert.equal(runs[1].status, "recovered");
+  const interrupted = core.listToolInvocations({ runId: first.runId });
+  assert.equal(interrupted.length, 1);
+  assert.equal(interrupted[0].invocationId, invocation.invocationId);
+  assert.equal(interrupted[0].status, "interrupted");
+  assert.equal(interrupted[0].errorCode, "run_lease_expired");
+  assert.throws(
+    () => core.completeToolInvocation({ invocationId: invocation.invocationId, agentId: "data-scout", output: { ignored: true } }),
+    error => error.code === "tool_invocation_not_running",
+  );
   assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
 });
 
@@ -787,6 +802,84 @@ test("SQLite ledger survives a close and reopen", (t) => {
   t.after(() => { second.close(); rmSync(dir, { recursive: true, force: true }); });
   assert.equal(second.getMission(mission.missionId).objective, "Verify persistent mission state.");
   assert.equal(second.getSnapshot().metrics.missions, 1);
+});
+
+test("tool invocation ledger persists owner-bound hashes and terminal metadata without raw payloads", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  const run = core.claimNextTask("data-scout");
+  const privateInput = { query: "private RBI research input" };
+  const started = core.startToolInvocation({
+    agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId,
+    runId: run.runId, toolId: "finance.public_search", stepNumber: 1, input: privateInput,
+  });
+  assert.equal(started.status, "running");
+  assert.match(started.inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(started.toolVersion, "1.0.0");
+  assert.equal(started.permissionKey, "finance.research");
+  assert.equal(started.executorId, "finance.public_search");
+  assert.equal(Object.hasOwn(started, "input"), false);
+  assert.equal(Object.hasOwn(started, "output"), false);
+  assert.throws(
+    () => core.startToolInvocation({
+      agentId: "quant-strategist", taskId: task.taskId, missionId: mission.missionId,
+      runId: run.runId, toolId: "finance.public_search", stepNumber: 2, input: {},
+    }),
+    error => error.code === "permission_denied" || error.code === "tool_not_enabled_for_agent",
+  );
+  assert.throws(
+    () => core.startToolInvocation({
+      agentId: "data-scout", taskId: task.taskId, missionId: "mis_wrong",
+      runId: run.runId, toolId: "finance.public_search", stepNumber: 2, input: {},
+    }),
+    error => error.code === "tool_invocation_task_mismatch",
+  );
+
+  const privateOutput = { summary: "private output payload", result: { sourceText: "sensitive source body" } };
+  const completed = core.completeToolInvocation({
+    invocationId: started.invocationId, agentId: "data-scout", output: privateOutput,
+  });
+  assert.equal(completed.status, "succeeded");
+  assert.match(completed.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(completed.finishedAt, "2026-11-30T12:00:00.000Z");
+  assert.equal(Object.hasOwn(completed, "input"), false);
+  assert.equal(Object.hasOwn(completed, "output"), false);
+  assert.throws(
+    () => core.completeToolInvocation({ invocationId: started.invocationId, agentId: "data-scout", output: {} }),
+    error => error.code === "tool_invocation_not_running",
+  );
+  const persisted = core.db.prepare("SELECT * FROM agent_tool_invocations WHERE invocation_id=?").get(started.invocationId);
+  assert.equal(persisted.input_hash, started.inputHash);
+  assert.equal(persisted.output_hash, completed.outputHash);
+  assert.equal(JSON.stringify(persisted).includes(privateInput.query), false);
+  assert.equal(JSON.stringify(persisted).includes(privateOutput.result.sourceText), false);
+  assert.equal(core.getSnapshot().metrics.toolInvocations, 1);
+});
+
+test("failed tool invocations persist only a safe error code and close exactly once", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  const run = core.claimNextTask("data-scout");
+  const started = core.startToolInvocation({
+    agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId,
+    runId: run.runId, toolId: "finance.public_search", stepNumber: 1,
+    input: { query: "private search phrase" },
+  });
+  const failed = core.failToolInvocation({
+    invocationId: started.invocationId, agentId: "data-scout",
+    errorCode: "source_timeout",
+  });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.errorCode, "source_timeout");
+  assert.equal(Object.hasOwn(failed, "input"), false);
+  assert.equal(Object.hasOwn(failed, "output"), false);
+  assert.throws(
+    () => core.failToolInvocation({ invocationId: started.invocationId, agentId: "data-scout", errorCode: "late_error" }),
+    error => error.code === "tool_invocation_not_running",
+  );
+  const persisted = core.db.prepare("SELECT * FROM agent_tool_invocations WHERE invocation_id=?").get(started.invocationId);
+  assert.equal(persisted.error_code, "source_timeout");
+  assert.equal(JSON.stringify(persisted).includes("private search phrase"), false);
 });
 
 test("tool registry is role-bound and permission checks prevent tool access escalation", (t) => {
