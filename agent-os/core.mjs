@@ -861,6 +861,12 @@ export function createAgentOS(options = {}) {
         .run(now, taskId);
       db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review" }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children") {
+          blockParentForChildFailure(task.parent_task_id, taskRow(taskId), agentId, reason, now);
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
