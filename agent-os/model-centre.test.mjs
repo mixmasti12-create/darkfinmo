@@ -134,6 +134,60 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
   assert.equal(typeof chat.body.format, "object");
 });
 
+test("Evolution uses purpose-scoped learning inference without ordinary task execution", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  centre.assignModel({ agentId: "evolution-agent", modelName: "qwen2.5:0.5b" });
+
+  const evolution = core.listAgents().find(item => item.agentId === "evolution-agent");
+  assert.ok(evolution.permissions.includes("learning.review"));
+  assert.ok(evolution.permissions.includes("learning.model.invoke"));
+  assert.equal(evolution.permissions.includes("tasks.execute"), false);
+
+  const messages = [
+    { role: "system", content: "Return a bounded learning review." },
+    { role: "user", content: "Review only supplied operational evidence." },
+  ];
+  const format = {
+    type: "object",
+    properties: { decision: { type: "string" }, explanation: { type: "string" } },
+    required: ["decision", "explanation"],
+  };
+
+  await assert.rejects(
+    centre.generate({ agentId: "evolution-agent", messages, format }),
+    error => error.code === "permission_denied",
+  );
+  await assert.rejects(
+    centre.generate({ agentId: "evolution-agent", purpose: "learning.review", messages, format }),
+    error => error.code === "permission_denied",
+  );
+  await assert.rejects(
+    centre.generateLearningReview({ agentId: "risk-auditor", messages, format }),
+    error => error.code === "permission_denied",
+  );
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 0);
+
+  const result = await centre.generateLearningReview({
+    agentId: "evolution-agent", messages, format,
+  });
+  assert.equal(result.agentId, "evolution-agent");
+  assert.equal(result.cloudFallbackUsed, false);
+  const invocation = centre.listInvocations({ agentId: "evolution-agent" })[0];
+  assert.equal(invocation.status, "succeeded");
+  assert.match(invocation.runId, /^infer_/);
+
+  assert.throws(
+    () => core.recordModelInvocation({
+      agentId: "data-scout", modelName: "qwen2.5:0.5b",
+      status: "succeeded", purpose: "learning.review", usage: {},
+    }),
+    error => error.code === "permission_denied",
+  );
+});
+
 test("paused agents cannot use the Model Gateway", async (t) => {
   const { core } = fixture(t);
   const fake = fakeOllama();

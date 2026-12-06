@@ -23,7 +23,7 @@ test("loopback companion requires a bearer token for operational endpoints", asy
   const snapshot = await fetch(base + "/snapshot", { headers: { Authorization: "Bearer " + companion.token } });
   assert.equal(snapshot.status, 200);
   const data = await snapshot.json();
-  assert.equal(data.agents.length, 5);
+  assert.equal(data.agents.length, 6);
   assert.equal(data.storage.journalMode, "wal");
 });
 
@@ -201,6 +201,9 @@ test("local companion runs one independent queued agent through its assigned mod
           evidenceFactIds: [],
         },
       };
+    },
+    async generateLearningReview() {
+      throw new Error("Evolution review inference is not expected in this specialist task fixture.");
     },
   };
   const toolExecutions = [];
