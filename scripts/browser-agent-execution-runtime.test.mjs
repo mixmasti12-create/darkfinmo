@@ -539,6 +539,33 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
   assert.equal(result.status, "blocked");
   assert.match(result.error, /target specialist task.*Entity Core task origin/i);
   assert.equal(calls.includes("/runtime/claim-next"), false);
+
+  for (const liveStatus of ["queued", "running", "waiting_children"]) {
+    const liveMission = {
+      ...mission,
+      tasks: [{
+        ...mission.tasks[0],
+        status: liveStatus,
+      }],
+    };
+    const liveApi = async (path) => {
+      if (path === "/models/assignments") {
+        return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+      }
+      if (path === "/missions?limit=200") return { missions: [liveMission] };
+      throw new Error("A mismatched live task must not reach target claim.");
+    };
+    const blocked = await runBrowserAgentTask(
+      liveApi,
+      { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+      "data-scout",
+      undefined,
+      liveMission.missionId,
+      async () => acceptedMessage,
+    );
+    assert.equal(blocked.status, "blocked", liveStatus + " target task must retain source lineage");
+    assert.match(blocked.error, /Entity Core task origin/i);
+  }
 });
 
 test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
