@@ -4312,7 +4312,7 @@ export function EntityCoreChat() {
               taskId,
               requiredToolContracts: skill.requiredExecutorIds
                 .map((executorId) => contractsByExecutorId.get(executorId))
-                .filter((contract) => contract?.executableAgentIds.includes(agentId)),
+                .filter((contract) => contract?.ownerAgentIds.includes(agentId)),
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,
