@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.3 Node Agent OS tool-invocation ledger merged (PR #218); complete cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `3b4d1620660b8a39869f0a8c70bed03d27dbdcfd`  
+**Status:** Phase 3A.4 Entity Core run-bound execution evidence merged (PR #223); complete cross-runtime operational acceptance remains in progress  
+**Baseline main commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`  
 **Updated:** 6 December 2026
 
 ## Purpose and acceptance rule
@@ -28,7 +28,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | **Commander** | Mission inspection, finance-mission creation and specialist assignment. Coordinates; specialist task tools belong to the specialist roles. | Mission router/inspection contract. Workspace runs are user-triggered; Commander does not claim specialist execution tasks. | Task coordination and synthesis through explicitly registered host executors. | Coordination foundation exists. Autonomous department management, resource allocation and recurring scheduling are not accepted. |
 | **Data Scout** | Owns public finance search, source fetch and timestamped evidence-record tools. | Owns `public-web-search`, but this adapter reviews user-supplied captures; it does not perform a remote search or external API request. | Research, document-read and evidence-record permissions; execution depends on explicit host adapters. | Partial. Node has real source-retrieval adapters; Browser and Entity Core boundaries must not be described as live web retrieval unless a remote adapter is actually invoked and recorded. |
 | **Quant Strategist** | Owns deterministic decimal calculation and bounded scenario-building tools. | Owns deterministic finance calculator for supplied inputs. | Owns quantitative calculation and scenario-model permissions through registered capability executors. | Partial. Calculation paths exist; outputs still need source-linked inputs, reproducibility, explicit uncertainty and independent review. No trading authority. |
-| **Risk Auditor** | Owns independent artifact verification and has audit-verify/audit-veto permissions. | Owns the evidence-validator tool for another agent's artifact, evidence links and deterministic calculations. | Has evidence-review and risk-veto permissions. | Partial but important. Distinct review is supported in parts of the stack; a missing independent verification record must remain `not_recorded`, not be treated as a pass. |
+| **Risk Auditor** | Owns independent artifact verification and has audit-verify/audit-veto permissions. | Owns the evidence-validator tool for another agent's artifact, evidence links and deterministic calculations. | Has evidence-review/risk-veto permissions and records a separate source-provenance review of eligible Data Scout steps. | Partial. Entity Core now records a distinct reviewer, reviewed worker/step and hashed review outputs; its scope is source provenance only. It explicitly does not claim that publisher claims were independently verified. |
 | **UX Intelligence** | Canonical identity is `ux-intelligence`. The active Node tool is news-source triage; legacy UX telemetry and feedback tools remain disabled. There is no dedicated Node UX-review tool. | Owns first-party UX observation review and user-supplied news-source triage. The UX adapter does not inspect the live DOM, query telemetry or access customer records. | Has experience-review permission and role-scoped review executor. | Partial and runtime-specific. UX review is available in Browser Agent OS and Entity Core; Node Agent OS currently exposes news triage rather than dedicated UX review. |
 | **Evolution Agent** | Can review bounded learning evidence and invoke a model for `learning.review`; has no task-execution permission or task tools. | Execution and automatic execution are disabled; mode is `governed-review-only`; it owns no tool contract. | Can propose improvements and evaluate agents. Advisory only; cannot change code, permissions, deployments or model weights. | Bounded advisory foundation only. It cannot execute normal tasks or autonomously modify the organization. |
 
@@ -42,7 +42,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
-| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes. PR #218 adds a durable Node Agent OS tool-invocation ledger and run-scoped receipt references. | Merged. Node records only calls made through the trusted Node Agent Runtime; direct/legacy calls outside that runtime are not inferred. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records; these remain omitted. Entity Core emits only unambiguous single-agent run receipts. |
+| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes; PR #218 added the Node Agent OS invocation ledger; PR #223 added Entity Core run-bound tool records, stable checkpoints, source-provenance reviews and per-step receipts. | Merged. Node still does not infer direct legacy calls outside the trusted runtime. Entity Core projects only steps with matching run-bound start/terminal events and terminal tool evidence; unsupported or incomplete references are omitted. Risk Auditor records are source-provenance reviews, not independent fact-checks of claims. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -66,10 +66,11 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 
 ### Entity Core
 
-- Receipt correlation requires a persisted unique execution run ID and explicit task start/end transitions owned by one unambiguous agent.
-- Result hashes and model/evidence references are projected only where source correlation is established.
-- Capability snapshots do not have unique persisted checkpoint IDs; tool calls do not yet have distinct persisted tool-invocation IDs; Risk review checkpoints are not independent verification records. The projection reports these as omitted/unrecorded.
-- A multi-agent Entity Core session is not divided into invented per-agent receipts. A per-subrun ownership and persistence model is still required.
+- Receipts are projected per agent step from the exact task/run/agent/step start and terminal trace events. A completed step is not promoted to a success receipt unless a matching terminal tool invocation supplies an output hash.
+- The source-owned tool ledger stores task/trace/run/step/agent/tool/capability/contract identity, permission-key snapshot, input/output hashes, UTC timing, terminal status, result disposition and safe error code. Raw prompts, tool inputs/outputs and private memory are not copied into the ledger.
+- Agent checkpoints have stable local IDs and are correlated by task, run, agent and step. The current checkpoint record tracks the latest phase/attempt; it is not a full append-only history of every prior retry.
+- A separate Risk Auditor verification record is attached only when the reviewer differs from the worker and reviews an eligible Data Scout step. It hashes the reviewed/review outputs and links evidence, but `reviewScope="source-provenance"` and `claimsIndependentlyVerified=false` are explicit. It does not certify the truth of publisher claims.
+- Per-step receipts allow multi-agent runs to be represented without inventing a single owner for the whole task. Legacy tasks without run-bound step events use the legacy receipt path; unmatched or incomplete refs are omitted.
 
 ## Autonomy-level assessment
 
@@ -80,14 +81,14 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2 / 3A.3
+## Remaining acceptance gates for Phase 3A
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
 - [ ] Commander can delegate and inspect; it cannot bypass specialist permissions or Risk Auditor vetoes.
 - [ ] Data Scout can collect source-backed evidence, and provenance/timestamps survive to the deliverable and receipt.
 - [ ] Quant Strategist calculations are deterministic/reproducible from persisted inputs and distinguish scenarios from forecasts.
-- [ ] Risk Auditor independently reviews another worker's artifact; self-review is rejected; verification records link to the receipt.
+- [ ] Entity Core records a distinct Risk Auditor source-provenance review for eligible Data Scout steps; factual claim verification remains a separate requirement, and no record may claim `claimsIndependentlyVerified=true`.
 - [ ] UX Intelligence can execute only the UX/news tasks supported by the selected runtime's real tools; no telemetry/DOM access is inferred.
 - [ ] Evolution Agent remains advisory-only and cannot claim normal task execution, acquire tools, change permissions, edit code or deploy.
 - [ ] Model assignment is enforced at invocation time; failed/unavailable models do not silently select an unapproved fallback.
@@ -119,3 +120,14 @@ PR #217 was merged as `8c4a0786062ac6d691210235626fbbbb613219a9`; its post-merge
 PR #218 was merged as `f29a654534c3e73770d7ce5bbeb8811711dd1fff` from exact validated PR head `3f01d99db4d5cff10ae5f5e1dff02133183bb318`. The PR-head workflows passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke, full browser regression, CircleCI, and isolated Agent OS Function bundle/standalone-entry/artifact publication. Post-merge main CI passed the same 1,329-test suite, TypeScript, production build, server/API smoke and browser regression on rerun; post-merge CircleCI and Function packaging also passed. The first post-merge browser attempt exposed three mobile color-contrast assertions; a rerun passed without code changes, so this remains a monitor item rather than a claimed accessibility fix. No worker, Neon Function, scheduler, Render service or production database was deployed or activated.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
+
+
+## Phase 3A.4 merged implementation
+
+**PR #223:** [Persist run-bound tool and verification evidence](https://github.com/mixmasti12-create/darkfinmo/pull/223)  
+**Merge commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`  
+**Exact validated PR head:** `522ab24a219186aa9da571c710807f45ccc09ca3`
+
+The change adds Entity Core source-owned tool-invocation records, stable run-scoped checkpoints, a separate Risk Auditor source-provenance verification record for eligible Data Scout steps, and per-step receipt projection for multi-agent runs. The verification record explicitly sets `claimsIndependentlyVerified=false`; factual truth assessment remains open.
+
+Exact PR-head GitHub Actions runs [47686650344](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650344) and [47686650312](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650312) passed, as did CircleCI. Post-merge main CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396), post-merge browser acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI passed on the merge commit. Agent OS packaging produced a build artifact only; no worker or hosted function was deployed or activated.
