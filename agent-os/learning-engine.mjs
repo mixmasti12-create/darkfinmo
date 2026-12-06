@@ -172,9 +172,10 @@ export function createLearningEngine(options = {}) {
     });
   }
   async function callModel(agentId, system, payload, schema, temperature = 0.05, purpose = "agent_task") {
-    const response = await modelCentre.generate({
+    const invoke = purpose === "learning.review" ? modelCentre.generateLearningReview : modelCentre.generate;
+    if (typeof invoke !== "function") throw fail("learning_model_gateway_unavailable", "The purpose-specific learning model gateway is unavailable.", 503);
+    const response = await invoke({
       agentId,
-      purpose,
       messages: [
         { role: "system", content: system + " Use only the supplied source IDs. Do not reveal hidden chain-of-thought. Return only JSON." },
         { role: "user", content: JSON.stringify(payload) },
