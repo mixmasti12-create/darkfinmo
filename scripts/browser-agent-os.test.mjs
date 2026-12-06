@@ -640,7 +640,7 @@ test("browser execution runtime creates bounded child handoffs then yields and r
   assert.match(runtime, /\/missions\/.*\/tasks/);
   assert.match(runtime, /\/runtime\/wait-children/);
   assert.match(runtime, /status: "waiting_for_children"/);
-  assert.match(runtime, /resumed from its saved tool checkpoint/);
+  assert.match(runtime, /resume it from its saved tool checkpoint/);
   assert.match(contract, /input\.delegations\.length > 3/);
   assert.match(contract, /"ux-intelligence": \["news_research", "ux_audit"\]/);
   assert.doesNotMatch(contract, /"risk-auditor": \["risk_review"\]/);
