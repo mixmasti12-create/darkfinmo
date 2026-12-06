@@ -1,4 +1,5 @@
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { createTaskHandoffRegistry, createEvidenceHandoffRegistry } from "../../shared/agent-handoff-contracts.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -1220,6 +1221,133 @@ export class BrowserAgentOSCore {
       tx.objectStore("trace").add(trace);
     });
     return entry;
+  }
+
+  async listTaskHandoffEnvelopes(input: { missionId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const missions = await this.listMissions(input.limit ?? 80);
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
+    const tasks = missions.flatMap((mission) => Array.isArray(mission.tasks) ? mission.tasks as Array<Record<string, unknown>> : []);
+    const runs = await this.getAll<Record<string, unknown>>("runs");
+    const checkpoints = await this.getAll<Record<string, unknown>>("checkpoints");
+    const statusMap: Record<string, string> = {
+      queued: "queued",
+      running: "running",
+      waiting_children: "waiting",
+      completed: "completed",
+      blocked: "blocked",
+      failed: "failed",
+      cancelled: "cancelled",
+    };
+    const records = tasks
+      .filter((task) => (!input.missionId || task.missionId === input.missionId)
+        && (!agentId || task.agentId === agentId || task.requestedByAgentId === agentId))
+      .slice(0, Math.max(1, Math.min(200, input.limit ?? 100)))
+      .map((task) => {
+        const latestRun = runs.filter((run) => run.taskId === task.taskId)
+          .sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")))[0];
+        const latestCheckpoint = checkpoints.filter((item) => item.taskId === task.taskId)
+          .sort((a, b) => Number(b.sequence ?? 0) - Number(a.sequence ?? 0))[0];
+        return {
+          handoffId: "browser-agent-os:" + String(task.taskId),
+          sourceRuntime: "browser-agent-os",
+          targetRuntime: "browser-agent-os",
+          missionId: task.missionId ?? null,
+          taskId: task.taskId,
+          parentTaskId: task.parentTaskId ?? null,
+          requestingAgentId: task.requestedByAgentId ?? null,
+          assignedAgentId: task.agentId ?? null,
+          taskType: task.taskType,
+          status: statusMap[String(task.status)] ?? "blocked",
+          inputContractId: "browser-agent-os.task." + String(task.taskType) + ".input.v1",
+          inputHash: task.input && typeof task.input === "object" ? undefined : undefined,
+          outputContractId: "browser-agent-os.task-result.v1",
+          outputHash: typeof task.outputHash === "string" ? task.outputHash : null,
+          executionPolicy: "foreground_user_initiated",
+          approvalGate: "user-action",
+          idempotencyKey: typeof task.idempotencyKey === "string" ? task.idempotencyKey : null,
+          correlationId: typeof latestRun?.runId === "string" ? latestRun.runId : null,
+          checkpointRef: typeof latestCheckpoint?.checkpointId === "string" ? latestCheckpoint.checkpointId : null,
+          leaseExpiresAt: typeof task.leaseUntil === "string" ? task.leaseUntil : null,
+          createdAt: task.createdAt,
+          updatedAt: task.updatedAt,
+        };
+      });
+    const completed = await Promise.all(records.map(async (record, index) => ({
+      ...record,
+      inputHash: tasks[index]?.input && typeof tasks[index].input === "object"
+        ? await sha256Json(tasks[index].input) : null,
+    })));
+    return createTaskHandoffRegistry(completed);
+  }
+
+  async listEvidenceArtifactHandoffs(input: { missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const limit = Math.max(1, Math.min(400, input.limit ?? 200));
+    const [facts, artifacts, tasks, verifications] = await Promise.all([
+      this.listStored("evidence", { missionId: input.missionId, limit }),
+      this.listStored("artifacts", { missionId: input.missionId, limit }),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.listStored("verifications", { missionId: input.missionId, limit }),
+    ]);
+    const taskById = new Map(tasks.map((task) => [String(task.taskId), task]));
+    const evidenceRecords = facts.map((fact) => {
+      const publicationDate = typeof fact.publicationDate === "string" && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(fact.publicationDate)
+        ? fact.publicationDate : null;
+      const eventDate = typeof fact.eventDate === "string" && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(fact.eventDate)
+        ? fact.eventDate : null;
+      const freshness = (fact.freshness as Record<string, unknown> | undefined)?.status;
+      return {
+        handoffId: "browser-agent-os:evidence:" + String(fact.factId),
+        sourceRuntime: "browser-agent-os",
+        targetRuntime: "entity-core",
+        artifactId: fact.factId,
+        missionId: fact.missionId ?? null,
+        taskId: fact.taskId ?? null,
+        ownerAgentId: fact.agentId,
+        artifactType: fact.agentId === "ux-intelligence" ? "news_source_lead" : "finance_evidence_fact",
+        contentHash: fact.contentSha256,
+        sourceRef: typeof fact.sourceLocation === "string" ? fact.sourceLocation : null,
+        sourceUrl: typeof fact.sourceLocation === "string" && fact.sourceLocation.startsWith("https://") ? fact.sourceLocation : null,
+        sourcePublisher: typeof fact.sourceName === "string" ? fact.sourceName : null,
+        sourceDomain: typeof fact.domain === "string" ? fact.domain : null,
+        sourcePublishedAt: publicationDate,
+        eventAt: eventDate,
+        retrievedAt: fact.retrievedAtUtc,
+        freshness: freshness === "fresh" ? "fresh" : freshness === "stale" ? "stale" : "unknown",
+        verificationStatus: "pending",
+        evidenceRefs: [],
+        createdAt: fact.createdAt,
+      };
+    });
+    const artifactRecords = artifacts.map((artifact) => {
+      const task = taskById.get(String(artifact.taskId));
+      const verification = verifications.find((item) => item.taskId === artifact.taskId && item.missionId === artifact.missionId);
+      const reviewerAgentId = typeof verification?.reviewerAgentId === "string"
+        ? verification.reviewerAgentId
+        : typeof verification?.agentId === "string" && verification.agentId === "risk-auditor"
+          ? "risk-auditor" : null;
+      const passed = task?.verificationStatus === "passed" && Boolean(reviewerAgentId);
+      const vetoRef = typeof verification?.vetoId === "string" ? verification.vetoId : null;
+      const vetoed = verification?.status === "vetoed" && Boolean(vetoRef);
+      const content = artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
+      return {
+        handoffId: "browser-agent-os:artifact:" + String(artifact.artifactId),
+        sourceRuntime: "browser-agent-os",
+        targetRuntime: "entity-core",
+        artifactId: artifact.artifactId,
+        missionId: artifact.missionId ?? null,
+        taskId: artifact.taskId ?? null,
+        ownerAgentId: task?.agentId ?? "commander",
+        artifactType: artifact.artifactType ?? "agent_result",
+        contentHash: artifact.contentHash,
+        freshness: "unknown",
+        verificationStatus: passed ? "passed" : vetoed ? "vetoed" : task?.verificationStatus === "failed" ? "failed" : "pending",
+        reviewerAgentId: passed ? reviewerAgentId : null,
+        vetoRef: vetoed ? vetoRef : null,
+        evidenceRefs: Array.isArray(content.evidenceFactIds) ? content.evidenceFactIds.slice(0, 40) : [],
+        createdAt: artifact.createdAt,
+      };
+    });
+    return createEvidenceHandoffRegistry([...evidenceRecords, ...artifactRecords].slice(0, limit));
   }
 
   async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
