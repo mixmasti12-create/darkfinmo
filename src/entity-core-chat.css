@@ -286,3 +286,10 @@
 .entity-chat-evolution-artifacts>div{display:grid;gap:4px;margin-top:6px;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);min-width:0}
 .entity-chat-evolution-artifacts strong{color:var(--text);font-size:9px}
 .entity-chat-evolution-artifacts pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:var(--muted)}
+
+/* Keep the mobile Entity Core controls readable on the dark surface theme. */
+.entity-chat-search > .sr-only,
+.entity-core-tools-toggle p,
+.entity-core-tools-toggle > .btn {
+  color: #ffffff;
+}
