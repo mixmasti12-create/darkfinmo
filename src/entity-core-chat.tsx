@@ -8,7 +8,10 @@ import {
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
 } from "./autonomous-entity-core";
-import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
+import {
+  loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
+  recordEntityModelInvocation, listEntityModelInvocations,
+} from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -234,6 +237,7 @@ async function loadEntityBrowserModelKernel() {
 
 const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
   defaultProviderId: "browser-webgpu",
+  recordInvocation: recordEntityModelInvocation,
   providers: [
     createBrowserWebLLMProvider({
       getStatus: () => getBrowserModelKernelStatus(),
@@ -805,6 +809,11 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     agentId,
     responseSchema: DEVICE_RUNNER_RESPONSE_SCHEMA,
     providerId: status.providerId,
+    sourceTaskId: task.taskId,
+    sourceStepId: "device-task-report",
+    promptTemplateId: "entity-core.device-task-report.v1",
+    inputContractId: "entity-core.device-task-report.input.v1",
+    outputContractId: "entity-core.device-task-report.output.v1",
   });
 
   if (response.providerKind !== status.providerKind
@@ -1080,6 +1089,10 @@ export function EntityCoreChat() {
             system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_VOICE_RESPONSE_SCHEMA,
+            ...(message.taskId ? { sourceTaskId: message.taskId, sourceStepId: "speech-translation" } : {}),
+            promptTemplateId: "entity-core.voice-translation.v1",
+            inputContractId: "entity-core.voice-translation.input.v1",
+            outputContractId: "entity-core.voice-translation.output.v1",
           });
           const parsed: unknown = JSON.parse(localized.content);
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -3290,6 +3303,11 @@ export function EntityCoreChat() {
             system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+            sourceTaskId: activeTask.taskId,
+            sourceStepId: "chat-response",
+            promptTemplateId: "entity-core.chat-response.v1",
+            inputContractId: "entity-core.chat-response.input.v1",
+            outputContractId: "entity-core.chat-response.output.v1",
           }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
@@ -3524,6 +3542,11 @@ export function EntityCoreChat() {
             system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+            sourceTaskId: activeTask.taskId,
+            sourceStepId: "code-assistance-response",
+            promptTemplateId: "entity-core.code-assistance.v1",
+            inputContractId: "entity-core.code-assistance.input.v1",
+            outputContractId: "entity-core.code-assistance.output.v1",
           }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
@@ -3759,6 +3782,11 @@ export function EntityCoreChat() {
         system: "entity-core",
         agentId: "commander",
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+        sourceTaskId: activeTask.taskId,
+        sourceStepId: codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
+        inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
+        outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
       }, (partial) => setStreamingText(partial));
       const reply = parseModelReply(generated.content);
       setStreamingText("");
