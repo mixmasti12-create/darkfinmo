@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
   BROWSER_AGENT_TOOL_REGISTRY,
+  BROWSER_AGENT_TOOL_CONTRACTS,
   BROWSER_AGENT_TOOL_REGISTRY_VERSION,
   resolveBrowserAgentTool,
   assertBrowserAgentSkillToolBindings,
@@ -519,6 +521,16 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
 test("Browser Agent OS uses one versioned tool manifest for task routing and skill ownership", () => {
   assert.equal(BROWSER_AGENT_TOOL_REGISTRY_VERSION, "1.0.0");
   assert.equal(validateBrowserAgentToolRegistry(), true);
+  assert.equal(validateSharedAgentToolContractRegistry(BROWSER_AGENT_TOOL_CONTRACTS), true);
+  const contractsById = new Map(BROWSER_AGENT_TOOL_CONTRACTS.map((tool) => [tool.toolId, tool]));
+  const browserRisk = contractsById.get("evidence-validator");
+  assert.equal(browserRisk.contractId, "browser-agent-os:evidence-validator");
+  assert.deepEqual(browserRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(browserRisk.executableAgentIds, ["risk-auditor"]);
+  assert.equal(browserRisk.permissionKey, "audit.verify");
+  assert.equal(browserRisk.executorId, "browser-agent-execution-runtime");
+  assert.equal(browserRisk.registrationStatus, "enabled");
+  assert.equal(browserRisk.executable, true);
   const byId = new Map(BROWSER_AGENT_TOOL_REGISTRY.map((tool) => [tool.toolId, tool]));
   assert.equal(byId.size, BROWSER_AGENT_TOOL_REGISTRY.length,
     "tool IDs must be unique");
