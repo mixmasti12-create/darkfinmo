@@ -34,6 +34,13 @@ export interface LocalHandoffReference {
   readonly id: string;
 }
 
+/** Exact source Entity Core request that authorised a Browser Agent OS mission. */
+export interface EntityCoreTaskOriginReference {
+  readonly sourceTaskRef: LocalHandoffReference;
+  /** Opaque Coordination Bus message ID; never interpreted as a target-runtime ID. */
+  readonly coordinationMessageId: string;
+}
+
 export interface TaskHandoffEnvelope {
   readonly schemaVersion: 1;
   readonly contractId: string;
@@ -44,6 +51,7 @@ export interface TaskHandoffEnvelope {
   readonly missionRef?: LocalHandoffReference;
   readonly parentTaskRef?: LocalHandoffReference;
   readonly requestRef?: LocalHandoffReference;
+  readonly originRef?: EntityCoreTaskOriginReference;
   readonly checkpointRef?: LocalHandoffReference;
   readonly payloadRef?: LocalHandoffReference;
   /** Omitted requesterAgentId plus requesterKind=user represents a human owner request. */
