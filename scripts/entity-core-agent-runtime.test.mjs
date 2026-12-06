@@ -356,6 +356,11 @@ test("chat capability steps execute inside the matching universal agent runtime"
       agentId,
       capabilityId,
       skillId: "general.public-web-research",
+      requiredToolContracts: [{
+        executorId: "entity-core-public-research",
+        contractId: "entity-core:entity-core-public-research",
+        permissionKeys: ["entity.research.read"],
+      }],
     }],
     modelCentre: { id: "shared-browser-model-kernel" },
   });
@@ -366,6 +371,7 @@ test("chat capability steps execute inside the matching universal agent runtime"
     task: {
       taskId: "task-bridge-1",
       traceId: "trace-bridge-1",
+      executionRunId: "run-bridge-1",
       conversationId: "conversation-bridge-1",
       objective: "Research the selected topic.",
       capabilityId: "general.public-web-research",
@@ -399,10 +405,137 @@ test("chat capability steps execute inside the matching universal agent runtime"
   assert.equal(state.agentCheckpoints.length, 1);
   assert.equal(state.agentCheckpoints[0].agentId, "data-scout");
   assert.equal(state.agentCheckpoints[0].phase, "completed");
+  assert.equal(state.agentCheckpoints[0].executionRunId, "run-bridge-1");
+  assert.match(state.agentCheckpoints[0].checkpointId, /^agent-checkpoint_/);
+  assert.equal(state.executionToolInvocations.length, 1);
+  assert.equal(state.executionToolInvocations[0].toolId, "entity-core-public-research");
+  assert.equal(state.executionToolInvocations[0].executionRunId, "run-bridge-1");
+  assert.equal(state.executionToolInvocations[0].status, "succeeded");
+  assert.equal(state.executionToolInvocations[0].permissionKeys[0], "entity.research.read");
+  assert.match(state.executionToolInvocations[0].inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(state.executionToolInvocations[0].outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(state.agentWorkspaces.length, 1);
   assert.equal(state.agentWorkspaces[0].agentId, "data-scout");
   assert.equal(state.agentWorkspaces[0].artifacts.length, 1);
   assert.equal(state.agentWorkspaces[0].artifacts[0].content, "Collected two timestamped source leads.");
+});
+
+test("Risk Auditor stores a separate source-provenance verification against a different agent's completed step", async () => {
+  let state = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: "public-web-research",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [
+      {
+        stepId: "collect-public-evidence",
+        instruction: "Collect timestamped public evidence.",
+        expectedOutcome: "A bounded evidence set.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        dependsOn: [],
+      },
+      {
+        stepId: "audit-public-evidence",
+        instruction: "Review Data Scout source provenance.",
+        expectedOutcome: "An independently recorded provenance review.",
+        agentId: "risk-auditor",
+        executorId: "entity-core-public-research-risk-audit",
+        dependsOn: ["collect-public-evidence"],
+      },
+    ],
+  };
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: plan,
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({
+        taskDisposition: "completed",
+        summary: "Data Scout collected timestamped public source leads.",
+        evidenceRefs: ["memory-source-01"],
+      }),
+      "entity-core-public-research-risk-audit": async () => ({
+        taskDisposition: "completed",
+        summary: "Risk Auditor checked HTTPS URL, retrieval timestamps and duplicate sources.",
+        evidenceRefs: ["memory-source-01"],
+      }),
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    authorize: async () => true,
+    loadSkills: async ({ agentId, capabilityId }) => [{
+      agentId,
+      capabilityId,
+      skillId: capabilityId,
+      requiredToolContracts: [{
+        executorId: agentId === "data-scout"
+          ? "entity-core-public-research" : "entity-core-public-research-risk-audit",
+        contractId: "entity-core:" + agentId,
+        permissionKeys: agentId === "data-scout"
+          ? ["entity.research.read"] : ["entity.evidence.review"],
+      }],
+    }],
+  });
+  const task = {
+    taskId: "task-verified-01",
+    traceId: "trace-verified-01",
+    executionRunId: "run-verified-01",
+    conversationId: "conversation-verified-01",
+    objective: "Research and check source provenance.",
+    capabilityId: "general.public-web-research",
+    status: "running",
+  };
+  const scout = await bridge.executors["entity-core-public-research"]({
+    task,
+    step: {
+      stepId: "collect-public-evidence",
+      instruction: "Collect evidence.",
+      expectedOutcome: "Evidence.",
+      agentId: "data-scout",
+      executorId: "entity-core-public-research",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [],
+  });
+  const risk = await bridge.executors["entity-core-public-research-risk-audit"]({
+    task,
+    step: {
+      stepId: "audit-public-evidence",
+      instruction: "Review provenance.",
+      expectedOutcome: "Review.",
+      agentId: "risk-auditor",
+      executorId: "entity-core-public-research-risk-audit",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [{
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      output: scout,
+    }],
+  });
+
+  assert.equal(risk.agentId, "risk-auditor");
+  assert.equal(state.executionToolInvocations.length, 2);
+  assert.equal(state.executionVerifications.length, 1);
+  const review = state.executionVerifications[0];
+  assert.equal(review.reviewerAgentId, "risk-auditor");
+  assert.equal(review.reviewedAgentId, "data-scout");
+  assert.equal(review.reviewedStepId, "collect-public-evidence");
+  assert.equal(review.reviewScope, "source-provenance");
+  assert.equal(review.verificationStatus, "passed");
+  assert.equal(review.claimsIndependentlyVerified, false,
+    "metadata review must not be represented as independent proof of publisher claims");
+  assert.deepEqual(review.evidenceRefs, ["memory-source-01"]);
+  assert.match(review.reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(review.reviewOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(state.executionVerifications).includes("collected timestamped"), false);
 });
 
 test("chat agent bridge blocks capability execution when the Core agent permission check is denied", async () => {
