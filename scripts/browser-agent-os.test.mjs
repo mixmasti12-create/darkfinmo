@@ -568,6 +568,11 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /MAX_CHILD_TASKS_PER_PARENT = 3/);
   assert.match(core, /childCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /result = \{ \.\.\.duplicate, reused: true \}/);
+  assert.match(core, /async enqueueDelegatedTasks\(/);
+  assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
+  assert.match(core, /delegation_batch_committed/);
+  assert.match(core, /sameRequest/);
+  assert.match(core, /delegatedTaskMatch/);
   assert.match(core, /messageType: "task_request"/);
   assert.match(core, /tx\.objectStore\("tasks"\)\.add\(task\)/);
   assert.match(core, /tx\.objectStore\("messages"\)\.add\(/);
@@ -620,6 +625,10 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(complete, /taskType: "risk_review"/);
   assert.match(complete, /input: \{ targetTaskId: taskId \}/);
   assert.match(complete, /delegated_child_risk_review_queued/);
+  assert.match(complete, /existingReview/);
+  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /requestedByAgentId: "commander"/);
+  assert.match(complete, /agentId: "risk-auditor"/);
   assert.match(core, /function blockDelegationAncestors/);
   assert.match(core, /failedDescendantTaskId/);
   assert.match(core, /failedDescendantAgentId/);
@@ -630,6 +639,7 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(verification, /delegated_parent_requeued/);
   assert.match(verification, /child\.status === "completed" && child\.verificationStatus === "passed"/);
   assert.match(verification, /openCriticalVeto/);
+  assert.match(verification, /otherBlockedTasks/);
   assert.match(verification, /status: "queued"/);
   assert.match(verification, /BROWSER_AGENT_OS_SCHEMA_VERSION/);
   assert.match(core, /route === "\/runtime\/wait-children"/);
@@ -643,7 +653,8 @@ test("browser execution runtime creates bounded child handoffs then yields and r
   assert.match(runtime, /parentTaskId: context\.task\.parentTaskId/);
   assert.match(runtime, /delegatedChildren: context\.delegatedChildren/);
   assert.match(runtime, /inboxMessages: context\.inboxMessages/);
-  assert.match(runtime, /\/missions\/.*\/tasks/);
+  assert.match(runtime, /\/missions\/.*\/delegated-tasks/);
+  assert.match(runtime, /Committing delegated tasks and inbox handoffs atomically/);
   assert.match(runtime, /\/runtime\/wait-children/);
   assert.match(runtime, /status: "waiting_for_children"/);
   assert.match(runtime, /resume it from its saved tool checkpoint/);
