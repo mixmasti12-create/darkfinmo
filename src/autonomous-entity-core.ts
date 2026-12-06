@@ -1493,7 +1493,7 @@ export function recordEntityAgentCheckpoint(
 
   // A retry gets a new checkpoint identity; phase changes within one attempt
   // update that record without overwriting the previous failed attempt.
-  const newAttempt = !existing || (input.phase === "started" && existing.phase !== "started");
+  const newAttempt = !existing || !existing.checkpointId || (input.phase === "started" && existing.phase !== "started");
   const attempt = newAttempt ? (existing?.attempt ?? 0) + 1 : existing.attempt;
   const checkpointId = newAttempt || !existing.checkpointId
     ? makeId("agent-checkpoint")
