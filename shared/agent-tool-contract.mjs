@@ -89,7 +89,7 @@ function normalizeContract(input) {
     throw new Error("registrationStatus is not a supported runtime availability state.");
   }
   if (typeof input.executable !== "boolean") throw new Error("executable must be a boolean.");
-  if (input.executable && registrationStatus !== "enabled") {
+  if (input.executable && !["enabled", "session-only"].includes(registrationStatus)) {
     throw new Error("Only an enabled tool contract can be executable.");
   }
   if (input.executable !== (executableAgentIds.length > 0)) {
