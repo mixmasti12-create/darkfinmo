@@ -121,6 +121,30 @@ export function createAgentOS(options = {}) {
 
   ].join("\n"));
 
+  const modelInvocationColumns = new Set(db.prepare("PRAGMA table_info(model_inference_runs)").all().map(column => column.name));
+  const modelInvocationMigrations = [
+    ["source_runtime", "TEXT NOT NULL DEFAULT 'node-agent-os'"],
+    ["source_task_id", "TEXT"],
+    ["source_step_id", "TEXT"],
+    ["provider_id", "TEXT NOT NULL DEFAULT 'node-agent-os.local-model-centre'"],
+    ["provider_kind", "TEXT NOT NULL DEFAULT 'other_local'"],
+    ["execution_location", "TEXT NOT NULL DEFAULT 'node-local'"],
+    ["prompt_template_id", "TEXT"],
+    ["prompt_hash", "TEXT"],
+    ["input_contract_id", "TEXT NOT NULL DEFAULT 'node-agent-os_model-centre_structured-chat_v1'"],
+    ["output_contract_id", "TEXT"],
+    ["duration_ms", "REAL"],
+    ["purpose", "TEXT NOT NULL DEFAULT 'agent_task'"],
+    ["safety_disposition", "TEXT NOT NULL DEFAULT 'not_evaluated'"],
+    ["error_code", "TEXT"],
+  ];
+  for (const [column, definition] of modelInvocationMigrations) {
+    if (!modelInvocationColumns.has(column)) {
+      db.exec("ALTER TABLE model_inference_runs ADD COLUMN " + column + " " + definition);
+    }
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS model_inference_source_task_idx ON model_inference_runs(source_runtime, source_task_id, created_at)");
+
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(column => column.name));
   if (!taskColumns.has("parent_task_id")) {
     db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
@@ -335,23 +359,96 @@ export function createAgentOS(options = {}) {
       throw fail("model_not_installed", "Inference records must refer to an installed local model.", 409);
     }
     if (!["succeeded", "failed"].includes(input.status)) throw fail("invalid_model_run_status", "Model invocation status must be succeeded or failed.");
+    const sourceRuntime = input.sourceRuntime ?? "node-agent-os";
+    if (!["node-agent-os", "browser-agent-os", "entity-core"].includes(sourceRuntime)) {
+      throw fail("invalid_source_runtime", "Model invocation source runtime is not registered.");
+    }
+    const sourceTaskId = input.sourceTaskId == null || input.sourceTaskId === ""
+      ? null : clean(input.sourceTaskId, 240, "source_task_id");
+    const sourceStepId = input.sourceStepId == null || input.sourceStepId === ""
+      ? null : clean(input.sourceStepId, 240, "source_step_id");
+    if (sourceStepId && !sourceTaskId) throw fail("invalid_source_step", "A model step reference requires its source task reference.");
+    const providerId = clean(input.providerId ?? "node-agent-os.local-model-centre", 100, "provider_id");
+    const providerKind = input.providerKind ?? (provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama");
+    if (!["local_ollama", "local_llama_cpp", "browser_webllm", "local_agent_os", "browser-local", "local-companion", "other_local"].includes(providerKind)) {
+      throw fail("invalid_provider_kind", "Model invocation provider kind is not registered.");
+    }
+    const executionLocation = input.executionLocation ?? (sourceRuntime === "entity-core" ? "paired-local-device" : "node-local");
+    if (!["node-local", "browser", "paired-local-device", "other-local"].includes(executionLocation)) {
+      throw fail("invalid_execution_location", "Model invocation execution location is not registered.");
+    }
+    const promptTemplateId = input.promptTemplateId == null || input.promptTemplateId === ""
+      ? (purpose === "learning.review" ? "node-agent-os.evolution-review.v1" : "node-agent-os.agent-task.v1")
+      : clean(input.promptTemplateId, 180, "prompt_template_id");
+    const promptHash = typeof input.promptHash === "string" && /^(?:sha256:)?[a-f0-9]{64}$/i.test(input.promptHash)
+      ? "sha256:" + input.promptHash.replace(/^sha256:/i, "").toLowerCase()
+      : null;
+    const inputContractId = clean(input.inputContractId ?? "node-agent-os_model-centre_structured-chat_v1", 180, "input_contract_id");
+    const outputContractId = input.outputContractId == null || input.outputContractId === ""
+      ? null : clean(input.outputContractId, 180, "output_contract_id");
+    const safetyDisposition = input.safetyDisposition ?? "not_evaluated";
+    if (!["permitted", "blocked", "requires_review", "not_evaluated"].includes(safetyDisposition)) {
+      throw fail("invalid_safety_disposition", "Model invocation safety disposition is not registered.");
+    }
     const usage = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage : {};
     const usageJson = objectJson(usage, "model_usage", 4000);
-    const outputHash = typeof input.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(input.outputHash) ? input.outputHash : null;
+    const outputHash = typeof input.outputHash === "string" && /^(?:sha256:)?[a-f0-9]{64}$/i.test(input.outputHash)
+      ? "sha256:" + input.outputHash.replace(/^sha256:/i, "").toLowerCase()
+      : null;
     const error = typeof input.error === "string" ? input.error.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500) : null;
+    const errorCode = input.status === "failed"
+      ? (typeof input.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(input.errorCode) ? input.errorCode : "inference_failed")
+      : null;
+    const durationMs = Number.isFinite(Number(input.durationMs))
+      ? Math.max(0, Math.min(3_600_000, Number(input.durationMs)))
+      : null;
     const runId = id("infer");
     const now = iso(options.now ? options.now() : new Date(), "created_at");
-    db.prepare("INSERT INTO model_inference_runs(run_id,agent_id,model_name,status,usage_json,output_hash,error,created_at) VALUES(?,?,?,?,?,?,?,?)")
-      .run(runId, agentId, modelName, input.status, usageJson, outputHash, error, now);
-    writeTrace({ agentId, eventType: input.status === "succeeded" ? "model.inference_succeeded" : "model.inference_failed", summary: input.status === "succeeded" ? "Recorded a local model invocation without retaining its prompt or response." : "Recorded a failed local model invocation.", details: { runId, modelName, usage, outputHash, error }, createdAt: now });
-    return { runId, agentId, modelName, status: input.status, usage, outputHash, error, createdAt: now };
+    db.prepare("INSERT INTO model_inference_runs(run_id,agent_id,model_name,status,usage_json,output_hash,error,created_at,source_runtime,source_task_id,source_step_id,provider_id,provider_kind,execution_location,prompt_template_id,prompt_hash,input_contract_id,output_contract_id,duration_ms,purpose,safety_disposition,error_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(runId, agentId, modelName, input.status, usageJson, outputHash, error, now,
+        sourceRuntime, sourceTaskId, sourceStepId, providerId, providerKind, executionLocation,
+        promptTemplateId, promptHash, inputContractId, outputContractId, durationMs, purpose, safetyDisposition, errorCode);
+    writeTrace({
+      agentId,
+      eventType: input.status === "succeeded" ? "model.inference_succeeded" : "model.inference_failed",
+      summary: input.status === "succeeded" ? "Recorded a local model invocation without retaining its prompt or response." : "Recorded a failed local model invocation.",
+      details: {
+        runId, sourceRuntime, sourceTaskId, sourceStepId, modelName, providerId, providerKind,
+        executionLocation, promptTemplateId, promptHash, inputContractId, outputContractId,
+        usage, outputHash, durationMs, purpose, safetyDisposition, errorCode,
+      },
+      createdAt: now,
+    });
+    return {
+      runId, agentId, modelName, status: input.status, usage, outputHash, error, createdAt: now,
+      sourceRuntime, sourceTaskId, sourceStepId, providerId, providerKind, executionLocation,
+      promptTemplateId, promptHash, inputContractId, outputContractId, durationMs,
+      purpose, safetyDisposition, errorCode,
+    };
   }
   function listModelInvocations(input = {}) {
     const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
     const rows = input.agentId
       ? db.prepare("SELECT * FROM model_inference_runs WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(input.agentId, limit)
       : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
-    return rows.map(row => ({ runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status, usage: json(row.usage_json) ?? {}, outputHash: row.output_hash, error: row.error, createdAt: row.created_at }));
+    return rows.map(row => ({
+      runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status,
+      usage: json(row.usage_json) ?? {}, outputHash: row.output_hash, error: row.error, createdAt: row.created_at,
+      sourceRuntime: row.source_runtime ?? "node-agent-os",
+      sourceTaskId: row.source_task_id ?? null,
+      sourceStepId: row.source_step_id ?? null,
+      providerId: row.provider_id ?? "node-agent-os.local-model-centre",
+      providerKind: row.provider_kind ?? "other_local",
+      executionLocation: row.execution_location ?? "node-local",
+      promptTemplateId: row.prompt_template_id ?? null,
+      promptHash: row.prompt_hash ?? null,
+      inputContractId: row.input_contract_id ?? "node-agent-os_model-centre_structured-chat_v1",
+      outputContractId: row.output_contract_id ?? null,
+      durationMs: row.duration_ms ?? null,
+      purpose: row.purpose ?? "agent_task",
+      safetyDisposition: row.safety_disposition ?? "not_evaluated",
+      errorCode: row.error_code ?? null,
+    }));
   }
   function recordModelBenchmark(input = {}) {
     const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
