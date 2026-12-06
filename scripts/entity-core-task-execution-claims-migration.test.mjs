@@ -32,6 +32,9 @@ test("expired claim takeover increments its fencing generation and renewals cann
   const body = migration.slice(start, end);
   assert.match(body, /claim_generation = EXCLUDED\.claim_generation/);
   assert.match(body, /lease_expires_at = EXCLUDED\.lease_expires_at/);
+  assert.match(body, /v_expires_at := clock_timestamp\(\) \+ make_interval\(secs => p_lease_seconds\)/);
+  assert.match(body, /SET lease_expires_at = clock_timestamp\(\) \+ make_interval\(secs => p_lease_seconds\)/);
+  assert.doesNotMatch(body, /lease_expires_at[^;]*now\(\)/);
   assert.ok(body.includes("AND lease_expires_at > clock_timestamp()"));
   assert.match(body, /RETURN jsonb_build_object\([\s\S]*?'renewed', FOUND/);
 });
