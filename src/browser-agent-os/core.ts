@@ -1483,6 +1483,98 @@ export class BrowserAgentOSCore {
     return calc;
   }
 
+  async waitForChildren(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = normalizeAgentId(input.agentId);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Only an executable finance specialist may wait for delegated children.");
+    return new Promise((resolve, reject) => {
+      const tx = this.db().transaction(["agents", "tasks", "runs", "messages", "trace", "missions"], "readwrite");
+      const agentRequest = tx.objectStore("agents").get(agentId);
+      const taskRequest = tx.objectStore("tasks").get(taskId);
+      const runRequest = tx.objectStore("runs").get(runId);
+      const tasksRequest = tx.objectStore("tasks").getAll();
+      let remaining = 4;
+      let agent: Record<string, unknown> | undefined;
+      let parent: Record<string, unknown> | undefined;
+      let run: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let result: Record<string, unknown> = { waiting: false, blocked: false, childCount: 0, pendingChildTaskIds: [], failedChildTaskIds: [] };
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Delegated child status could not be checked."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!agent || agent.status === "paused" || !Array.isArray(agent.permissions) || !(agent.permissions as string[]).includes("tasks.execute")) {
+            throw new Error("The assigned specialist does not have active task execution permission.");
+          }
+          if (!parent || parent.agentId !== agentId || parent.status !== "running") {
+            throw new Error("Only the assigned specialist can yield its own running parent task.");
+          }
+          if (!run || run.taskId !== taskId || run.agentId !== agentId || run.missionId !== parent.missionId || run.status !== "running") {
+            throw new Error("The parent task run is not the active run.");
+          }
+          const children = tasks.filter((item) => item.parentTaskId === taskId && item.missionId === parent!.missionId);
+          const failed = children.filter((child) =>
+            ["failed", "blocked"].includes(String(child.status)) || child.verificationStatus === "failed"
+          );
+          if (failed.length) {
+            const failedChild = failed[0];
+            const reason = "Delegated child task(s) failed or failed Risk verification: " + failed.map((child) => child.taskId).join(", ");
+            const messageId = blockDelegationAncestors(tx, tasks, [run, ...[]], failedChild, agentId, reason, nowIso());
+            result = {
+              waiting: false, blocked: true, reason,
+              childCount: children.length,
+              failedChildTaskIds: failed.map((child) => child.taskId),
+              messageId,
+            };
+            return;
+          }
+          const pending = children.filter((child) => child.status !== "completed" || child.verificationStatus !== "passed");
+          if (!pending.length) {
+            result = { waiting: false, blocked: false, childCount: children.length, pendingChildTaskIds: [], failedChildTaskIds: [] };
+            return;
+          }
+          const timestamp = nowIso();
+          const updatedParent = { ...parent, status: "waiting_children", leaseUntil: null, updatedAt: timestamp };
+          const updatedRun = {
+            ...run, status: "completed", finishedAt: timestamp,
+            summary: "Parent task yielded and is waiting for all delegated child tasks to complete and pass independent Risk verification.",
+          };
+          tx.objectStore("tasks").put(updatedParent);
+          tx.objectStore("runs").put(updatedRun);
+          tx.objectStore("trace").add(makeTrace(
+            "task_waiting_for_children",
+            "Parent task yielded until every delegated child is completed and independently verified.",
+            agentId, String(parent.missionId),
+            { taskId, runId, childCount: children.length, pendingChildTaskIds: pending.map((child) => child.taskId) },
+          ));
+          result = {
+            waiting: true, blocked: false, childCount: children.length,
+            pendingChildTaskIds: pending.map((child) => child.taskId),
+            failedChildTaskIds: [],
+          };
+        } catch (error) { fail(error); }
+      };
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { parent = taskRequest.result as Record<string, unknown> | undefined; ready(); };
+      runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; ready(); };
+      tasksRequest.onsuccess = () => { tasks = tasksRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [agentRequest, taskRequest, runRequest, tasksRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Delegated child status read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Parent wait transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Parent wait transaction was aborted.")); } };
+    });
+  }
+
   async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
