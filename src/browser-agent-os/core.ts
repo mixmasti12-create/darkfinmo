@@ -1,6 +1,6 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 6;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -107,7 +107,7 @@ const STORES = Object.freeze({
   meta: { keyPath: "key", indexes: [] },
   agents: { keyPath: "agentId", indexes: [["status", "status"]] },
   missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"], ["sourceCoordinationMessageId", "sourceCoordinationMessageId"]] },
-  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"], ["parentTaskId", "parentTaskId"]] },
   messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"], ["memoryType", "memoryType"], ["missionId", "missionId"], ["taskId", "taskId"]] },
   evidence: { keyPath: "factId", indexes: [["missionId", "missionId"], ["domain", "domain"], ["createdAt", "createdAt"]] },
@@ -145,6 +145,9 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
+const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+const MAX_TASK_DELEGATION_DEPTH = 2;
+const MAX_CHILD_TASKS_PER_PARENT = 3;
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
@@ -194,6 +197,96 @@ function sortedNewest<T extends { createdAt?: string; startedAt?: string }>(item
 function makeTrace(eventType: string, summary: string, agentId: string | null = null, missionId: string | null = null, details: Record<string, unknown> = {}) {
   return { traceId: makeId("trc"), eventType, summary: cleanText(summary, "trace summary", 500), agentId, missionId, details, createdAt: nowIso() };
 }
+
+function delegationDepth(parentTaskId: string, tasks: Array<Record<string, unknown>>): number {
+  let depth = 0;
+  let current = tasks.find((item) => item.taskId === parentTaskId);
+  const visited = new Set([parentTaskId]);
+  while (current && typeof current.parentTaskId === "string" && current.parentTaskId) {
+    const nextId = current.parentTaskId;
+    if (visited.has(nextId)) throw new Error("Task delegation lineage contains a cycle.");
+    visited.add(nextId);
+    depth += 1;
+    current = tasks.find((item) => item.taskId === nextId);
+  }
+  if (!current) throw new Error("The parent task lineage is incomplete.");
+  return depth;
+}
+
+/** Writes parent-chain blocking and Commander escalation into the caller's active IndexedDB transaction. */
+function blockDelegationAncestors(
+  tx: IDBTransaction,
+  allTasks: Array<Record<string, unknown>>,
+  allRuns: Array<Record<string, unknown>>,
+  failedTask: Record<string, unknown>,
+  senderAgentId: string,
+  reason: string,
+  timestamp: string,
+): string | null {
+  let currentChild = failedTask;
+  let parentTaskId = typeof currentChild.parentTaskId === "string" ? currentChild.parentTaskId : null;
+  let firstMessageId: string | null = null;
+  while (parentTaskId) {
+    const parent = allTasks.find((item) => item.taskId === parentTaskId);
+    if (!parent) break;
+    const parentStatus = String(parent.status ?? "");
+    if (parentStatus === "running" || parentStatus === "waiting_children") {
+      const updatedParent = { ...parent, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+      tx.objectStore("tasks").put(updatedParent);
+      parent.status = "blocked";
+      for (const run of allRuns.filter((item) => item.taskId === parentTaskId && item.status === "running")) {
+        tx.objectStore("runs").put({
+          ...run, status: "needs_review", finishedAt: timestamp,
+          summary: "Parent task blocked because delegated descendant work failed or requested review.",
+        });
+      }
+      const failedDescendantTaskId = String(failedTask.taskId ?? "");
+      const messageId = makeId("msg");
+      const message = {
+        messageId,
+        missionId: parent.missionId,
+        senderAgentId,
+        recipientAgentId: "commander",
+        messageType: "review_request",
+        payload: {
+          taskId: parentTaskId,
+          parentTaskId,
+          childTaskId: currentChild.taskId,
+          childAgentId: currentChild.agentId,
+          childStatus: currentChild.status,
+          verificationStatus: currentChild.verificationStatus ?? "pending",
+          failedDescendantTaskId,
+          failedDescendantAgentId: failedTask.agentId,
+          failedDescendantStatus: failedTask.status,
+          failedDescendantVerificationStatus: failedTask.verificationStatus ?? null,
+          reason,
+          reviewScope: "delegated_child_failure",
+        },
+        status: "pending",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(makeTrace(
+        "delegated_parent_blocked",
+        "Parent task was blocked after a delegated descendant failed or requested review.",
+        senderAgentId,
+        String(parent.missionId),
+        { parentTaskId, childTaskId: currentChild.taskId, failedDescendantTaskId, messageId, reason },
+      ));
+      if (!firstMessageId) firstMessageId = messageId;
+      const missionRequest = tx.objectStore("missions").get(parent.missionId);
+      missionRequest.onsuccess = () => {
+        const mission = missionRequest.result as Record<string, unknown> | undefined;
+        if (mission) tx.objectStore("missions").put({ ...mission, status: "blocked", updatedAt: timestamp });
+      };
+    }
+    currentChild = parent;
+    parentTaskId = typeof parent.parentTaskId === "string" ? parent.parentTaskId : null;
+  }
+  return firstMessageId;
+}
+
 
 async function sha256Json(value: unknown): Promise<string> {
   if (!globalThis.crypto?.subtle) throw new Error("Secure browser hashing is unavailable on this device.");
