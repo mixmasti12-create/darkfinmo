@@ -1035,26 +1035,27 @@ The isolated Function job built and published an artifact only; it did not deplo
 
 This update supersedes older current-head and next-task statements above where they conflict. Historical phase records remain for auditability.
 
-### Current main and merged authorization milestone
+### Current main and merged authorization milestones
 
-- **GitHub main:** `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
-- **Merged PR #244:** recipient-side Browser Agent OS task authorization.
-- The merged check binds each target agent to its enabled tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
-- Exact-head GitHub CI, Chromium browser smoke and CircleCI passed. Post-merge main CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI passed.
-- The merge adds no always-on worker, scheduler, autonomous trading, production deployment or credential access.
+- **GitHub main:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
+- **Merged PR #244:** recipient-side Browser Agent OS task authorization. It binds each target agent to its enabled task/tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
+- **Merged PR #245:** Entity Core maintenance snapshot serialization. The canonical account-task outbox writer now shares the browser-profile Web Lock with foreground work. Startup may hydrate read-only state first, but must acquire the lock and reload the current snapshot before recovery or mission-reconciliation writes.
+- **PR #245 exact-head validation:** GitHub CI [47710811229](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811229), extended browser smoke [47710811231](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811231), and CircleCI passed.
+- **PR #245 post-merge validation:** main CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), extended browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI and isolated Agent OS Function packaging/standalone-entry verification passed.
+- The Function bundle was published as a build artifact only. It was not deployed or activated. No Render service, database, migration, worker, scheduler, credential or trading capability was changed.
 
-### Phase 1 reliability continuation — maintenance snapshot serialization
+### Phase 1 reliability status
 
-- The Entity Core browser state remains a single IndexedDB snapshot. Main foreground task execution, startup recovery, stale-task repair, finance mission reconciliation, Evolution review and the legacy Autonomous Entity Console already use the profile-wide Web Lock.
-- Audit found the automatic account-task outbox recovery effect was the remaining direct snapshot writer without that lock. The current continuation branch `fix/entity-core-maintenance-profile-lock` puts the outbox reload, canonical reconciliation and local persistence inside the same profile lock.
-- The lock helper retains fail-fast acquisition for foreground tasks and adds an explicit queued mode for bounded maintenance. Startup now hydrates read-only state first, then waits for the lock and reloads before any recovery mutation.
-- New regression coverage includes the lock queue unit test and a real same-origin two-tab Chromium acceptance. Exact-head CI and CircleCI are pending until the PR is created and validated.
-- This remains browser-profile coordination, not a distributed lock across devices. The account-owned canonical ledger's lease generation remains the server-side claim mechanism when configured.
+- The Entity Core browser state remains one IndexedDB snapshot; the browser-profile Web Lock serializes the audited foreground, startup, stale-task, mission-reconciliation, Evolution and canonical-outbox writers within one browser profile.
+- Foreground task requests fail fast if another tab owns the profile lane. Bounded maintenance work queues behind the active tab and reloads the latest persisted snapshot after it obtains the lock.
+- The real same-origin two-tab Chromium acceptance proves foreground exclusion and queued maintenance release. This is not a distributed lock across devices or browsers.
+- The authenticated canonical account-task ledger's lease generation remains the server-side task claim authority when configured. Exact candidate database migration binding and cross-device recovery remain open.
+- **Phase 1 remains ACTIVE and is not accepted.** Full candidate/production release, Android physical-device acceptance, loaded-model/device verification and cross-runtime execution acceptance remain separate gates.
 
 ### Exact resume pointer
 
-- **Active phase:** Phase 1 — Universal Core execution contract, persistence and recovery. Phase 1 remains ACTIVE; do not declare it accepted.
-- **Current branch:** `fix/entity-core-maintenance-profile-lock`.
-- **Next after this slice passes:** implement target-side cross-runtime handoff execution using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery.
-- **Remaining acceptance:** account/candidate database migration binding, full cross-tab and cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
+- **Active phase:** Phase 1 — Universal Core execution contract, persistence and recovery.
+- **Current branch:** no active implementation branch is carried forward by this checkpoint; PR #245 is merged.
+- **Next implementation task:** target-side cross-runtime handoff execution using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery. Do not merge canonical stores or transfer private memory.
+- **Remaining acceptance:** account/candidate database migration binding, cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
 - **Release boundary:** do not deploy the release candidate or production, apply database migrations, activate workers/schedulers, alter secrets/permissions, add paid providers, or enable real-money/paper trading as part of this phase. The human owner remains the authority.
