@@ -309,9 +309,9 @@ function projectRows(rows, idField, projector) {
 async function projectExecutionReceipt(task, taskTrace, invocationRows, memories, memoryLinks) {
   if (!isPlainObject(task)) fail("invalid_source_record", "Entity Core task is not an object.");
   const taskId = requiredText(task.taskId, "taskId", 180);
-  const sessionId = requiredText(task.executionSessionId, "executionSessionId", 180);
+  const runId = requiredText(task.executionRunId, "executionRunId", 180);
   const statusEvents = taskTrace.filter((event) => isPlainObject(event)
-    && event.taskId === taskId && event.eventType === "status_changed");
+    && event.taskId === taskId && event.executionRunId === runId && event.eventType === "status_changed");
   const startEvent = statusEvents
     .filter((event) => event.status === "running" && event.fromStatus !== "running")
     .sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt))).at(-1);
@@ -341,7 +341,7 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
     .filter((item) => Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
       && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc));
   const sessionEvents = taskTrace.filter((event) => isPlainObject(event)
-    && event.taskId === taskId && event.eventType === "execution_event"
+    && event.taskId === taskId && event.executionRunId === runId && event.eventType === "execution_event"
     && Date.parse(event.occurredAt) >= Date.parse(startedAtUtc)
     && Date.parse(event.occurredAt) <= Date.parse(endedAtUtc));
   const agentIds = [...new Set([
@@ -376,12 +376,12 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   }
   const errorCode = outcome === "failed" ? "task_failed"
     : outcome === "interrupted" ? "task_interrupted" : undefined;
-  const receiptMaterial = await sha256(stableJson({ taskId, sessionId }), "Entity Core receipt identity");
+  const receiptMaterial = await sha256(stableJson({ taskId, runId }), "Entity Core receipt identity");
   return createExecutionReceiptEnvelope({
     sourceRuntime: "entity-core",
     receiptRef: { runtime: "entity-core", kind: "execution-receipt", id: "receipt_" + receiptMaterial.slice(7, 39) },
     taskRef: { runtime: "entity-core", kind: "task", id: taskId },
-    runRef: { runtime: "entity-core", kind: "run", id: sessionId },
+    runRef: { runtime: "entity-core", kind: "run", id: runId },
     ...(stepIds.length === 1 ? { stepRef: { runtime: "entity-core", kind: "step", id: stepIds[0] } } : {}),
     agentId,
     outcome,
@@ -448,7 +448,7 @@ export function createEntityCoreHandoffProjection(options = {}) {
     const invocations = await projectRows(invocationRows, "invocationId", (row) => projectModelInvocation(row, sourceTasks));
     const taskTrace = Array.isArray(state.taskTrace) ? state.taskTrace : [];
     const receiptTasks = taskRows.filter((task) => isPlainObject(task)
-      && typeof task.executionSessionId === "string" && task.executionSessionId.trim()
+      && typeof task.executionRunId === "string" && task.executionRunId.trim()
       && task.status !== "created" && task.status !== "running");
     const executionReceipts = await projectRows(
       receiptTasks.slice(0, executionReceiptLimit),
@@ -507,7 +507,7 @@ export function createEntityCoreHandoffProjection(options = {}) {
         evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
         modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
-        executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
+        executionReceipts: "only_single_agent_task_runs_with_persisted_unique_run_ids_and_start_end_transitions;result_hash_fingerprints_summary_only",
         executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
         executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
         independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
@@ -542,7 +542,7 @@ function emptyProjection(generatedAt) {
       evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
       evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
       modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
-      executionReceipts: "only_single_agent_sessions_with_persisted_start_and_end_transitions;result_hash_fingerprints_summary_only",
+      executionReceipts: "only_single_agent_task_runs_with_persisted_unique_run_ids_and_start_end_transitions;result_hash_fingerprints_summary_only",
       executionTools: "not_persisted_as_distinct_tool_invocations_in_entity_core;_omitted",
       executionCheckpoints: "capability_snapshots_have_no_persisted_unique_checkpoint_id;_omitted_not_synthesized",
       independentVerification: "not_recorded;_risk_review_checkpoints_are_not_independent_verification_records",
