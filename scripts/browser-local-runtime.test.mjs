@@ -71,7 +71,7 @@ test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Ris
   assert.ok(commander.includes("Public research leads (unverified):"));
   assert.ok(commander.includes("no real-money or paper trade was made"));
   assert.ok(commander.includes("The specialists have not started work"));
-  assert.ok(commander.includes('buildFinanceResearchAnswer(userText, research)'));
+  assert.ok(commander.includes('buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary)'));
 
   for (const executorId of [
     "entity-core-finance-news",
