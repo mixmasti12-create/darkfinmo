@@ -7,6 +7,7 @@ import {
   BROWSER_AGENT_TOOL_REGISTRY,
   BROWSER_AGENT_TOOL_CONTRACTS,
   BROWSER_AGENT_TOOL_REGISTRY_VERSION,
+  getBrowserAgentToolContracts,
   resolveBrowserAgentTool,
   assertBrowserAgentSkillToolBindings,
   validateBrowserAgentToolRegistry,
@@ -531,6 +532,12 @@ test("Browser Agent OS uses one versioned tool manifest for task routing and ski
   assert.equal(browserRisk.executorId, "browser-agent-execution-runtime");
   assert.equal(browserRisk.registrationStatus, "enabled");
   assert.equal(browserRisk.executable, true);
+  assert.deepEqual(getBrowserAgentToolContracts("data-scout").map(item => item.toolId), ["public-web-search"]);
+  assert.deepEqual(getBrowserAgentToolContracts("risk-auditor").map(item => item.toolId), ["evidence-validator"]);
+  assert.deepEqual(getBrowserAgentToolContracts("quant-strategist").map(item => item.toolId), ["finance-calculator"]);
+  assert.deepEqual(getBrowserAgentToolContracts("ux-intelligence").map(item => item.toolId).sort(), ["news-source-triage", "ux-experience-review"]);
+  assert.deepEqual(getBrowserAgentToolContracts("evolution-agent"), []);
+  assert.throws(() => getBrowserAgentToolContracts(""), /registered Browser Agent OS identity/);
   const byId = new Map(BROWSER_AGENT_TOOL_REGISTRY.map((tool) => [tool.toolId, tool]));
   assert.equal(byId.size, BROWSER_AGENT_TOOL_REGISTRY.length,
     "tool IDs must be unique");
