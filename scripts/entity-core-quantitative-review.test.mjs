@@ -163,3 +163,26 @@ test("Risk Auditor rejects a missing review material instead of silently accepti
   assert.equal(result.verificationStatus, "failed");
   assert.deepEqual(result.checks, [{ checkId: "review_material_present", status: "failed" }]);
 });
+
+
+test("Risk Auditor does not accept quantitative integrity when instrument resolution is ambiguous", () => {
+  const response = stockIntelligenceResponse({
+    resolution: {
+      status: "ambiguous",
+      catalogStatus: "reference_only_unverified",
+      pricesIncluded: false,
+      instrument: null,
+    },
+    marketData: {
+      status: "not_requested",
+      rawCandlesReturned: false,
+      realTimeQuote: false,
+      summary: null,
+    },
+    fundamentals: { status: "not_requested" },
+  });
+  const result = reviewEntityCoreQuantitativeOutput(createEntityCoreQuantitativeReviewMaterial(response));
+  assert.equal(result.verificationStatus, "failed");
+  assert.ok(result.checks.some((item) =>
+    item.checkId === "instrument_resolution_unambiguous" && item.status === "failed"));
+});
