@@ -22,7 +22,13 @@ export function entityTaskExecutionLockName(identity: {
   traceId: string;
 }): string;
 
+export interface EntityTaskExecutionLockOptions {
+  /** Queue bounded maintenance work until the shared browser-profile lock is available. */
+  waitForAvailable?: boolean;
+}
+
 export function acquireEntityTaskExecutionLock(
   identity: { taskId: string; traceId: string },
   lockManager?: unknown,
+  options?: EntityTaskExecutionLockOptions,
 ): Promise<EntityTaskExecutionLockClaim>;
