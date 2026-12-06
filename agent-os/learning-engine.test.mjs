@@ -26,12 +26,12 @@ function fakeModels(options = {}) {
   const calls = [];
   const modelCentre = {
     listAssignments: () => [
-      { agentId: "commander", modelName: "local-commander", modelAvailable: options.commanderAvailable !== false },
+      { agentId: "evolution-agent", modelName: "local-evolution", modelAvailable: options.evolutionAvailable !== false },
       { agentId: "risk-auditor", modelName: "local-risk", modelAvailable: options.riskAvailable !== false },
     ],
     async generate(input) {
       calls.push(input.agentId);
-      if (input.agentId === "commander") {
+      if (input.agentId === "evolution-agent") {
         return { output: {
           summary: "A repeated source-freshness issue suggests a narrow research operating rule.",
           rules: [{
@@ -57,19 +57,25 @@ function fakeModels(options = {}) {
   return { modelCentre, calls };
 }
 
-test("Commander proposes a doctrine rule and Risk Auditor reviews it without automatic activation", async (t) => {
+test("Evolution Agent proposes a doctrine rule, Risk Auditor reviews it and Commander approval stays explicit", async (t) => {
   const { core, mission, fact, task } = fixture(t);
   const { modelCentre, calls } = fakeModels({ factId: fact.factId, taskId: task.taskId });
   const engine = createLearningEngine({ core, modelCentre });
   const result = await engine.runReview({ force: true });
   assert.equal(result.status, "completed");
   assert.equal(result.candidateCount, 1);
-  assert.deepEqual(calls, ["commander", "risk-auditor"]);
+  assert.deepEqual(calls, ["evolution-agent", "risk-auditor"]);
   assert.equal(result.candidates[0].riskStatus, "passed");
   assert.equal(result.candidates[0].status, "candidate");
   assert.equal(core.listMemory("data-scout").length, 0);
   assert.equal(core.getLearningStatus().pendingRules, 1);
   assert.equal(core.listLearningReviews()[0].reviewId, result.reviewId);
+  assert.equal(core.listLearningReviews()[0].reviewedByAgentId, "evolution-agent");
+  const evolutionMemory = core.listMemory("evolution-agent");
+  assert.equal(evolutionMemory.length, 1);
+  assert.equal(evolutionMemory[0].memoryType, "lesson");
+  assert.match(evolutionMemory[0].content, new RegExp(result.reviewId));
+  assert.deepEqual(evolutionMemory[0].evidenceIds, [fact.factId]);
   const approved = core.approveDoctrineRule({ ruleId: result.candidates[0].ruleId });
   assert.equal(approved.status, "approved");
   assert.equal(core.listMemory("data-scout")[0].memoryType, "validated_rule");
@@ -77,9 +83,9 @@ test("Commander proposes a doctrine rule and Risk Auditor reviews it without aut
   assert.equal(core.getLearningStatus().approvedRules, 1);
 });
 
-test("learning review records a blocked state when Commander or Risk Auditor lacks an installed local model", async (t) => {
+test("learning review records a blocked state when Evolution Agent or Risk Auditor lacks an installed local model", async (t) => {
   const { core } = fixture(t);
-  const { modelCentre, calls } = fakeModels({ commanderAvailable: false });
+  const { modelCentre, calls } = fakeModels({ evolutionAvailable: false });
   const engine = createLearningEngine({ core, modelCentre });
   const result = await engine.runReview({ force: true });
   assert.equal(result.status, "blocked");
