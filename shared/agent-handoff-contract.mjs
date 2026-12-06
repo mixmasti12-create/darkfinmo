@@ -274,6 +274,9 @@ function normalizeTaskHandoff(input) {
   }
   const normalizedAgents = assignedAgentIds.map((value, index) => agent(value, "assignedAgentIds[" + index + "]"));
   if (new Set(normalizedAgents).size !== normalizedAgents.length) fail("assignedAgentIds", "cannot contain duplicates.");
+  if (normalizedAgents.includes("evolution-agent")) {
+    fail("assignedAgentIds", "Evolution Agent is advisory-only and cannot be assigned ordinary task-execution work.");
+  }
   const taskType = optionalText(row.taskType, "taskType", 100);
   const capabilityId = optionalText(row.capabilityId, "capabilityId", 140);
   if (!taskType && !capabilityId) fail("taskType", "taskType or capabilityId must identify the work.");
@@ -386,6 +389,9 @@ function normalizeEvidenceHandoff(input) {
   const reviewerAgentId = row.reviewerAgentId === undefined ? undefined : agent(row.reviewerAgentId, "reviewerAgentId");
   if (["verified", "failed", "disputed", "vetoed"].includes(verificationState) && !reviewerAgentId) {
     fail("reviewerAgentId", "is required when verificationState records an auditor decision.");
+  }
+  if (verificationState === "vetoed" && reviewerAgentId !== "risk-auditor") {
+    fail("reviewerAgentId", "must be Risk Auditor when verificationState is vetoed.");
   }
   if (verificationState === "vetoed" && row.vetoRef === undefined) {
     fail("vetoRef", "is required when verificationState is vetoed.");
