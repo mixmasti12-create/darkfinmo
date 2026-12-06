@@ -249,6 +249,12 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "POST" && path === "/tools") { send(res, 201, core.registerTool(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/enabled") { send(res, 200, core.setToolEnabled(await readBody(req))); return; }
       if (req.method === "POST" && path === "/tools/bind") { send(res, 200, core.bindTool(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/skills/available") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required to resolve executable skills." }); return; }
+        send(res, 200, { agentId, skills: core.listExecutableSkills(agentId) });
+        return;
+      }
       if (req.method === "GET" && path === "/skills") {
         send(res, 200, { skills: core.listSkills(url.searchParams.get("agentId") ?? undefined) });
         return;

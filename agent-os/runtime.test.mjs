@@ -82,6 +82,99 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
 });
 
+test("runtime exposes approved skills to specialists and records the skill used for each tool step", async (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = missionAndTask(core);
+  const candidate = core.proposeSkill({
+    agentId: "data-scout",
+    name: "Official-source discovery",
+    version: "1.0.0",
+    description: "Find public finance sources and retain source provenance.",
+    toolIds: ["finance.public_search"],
+  });
+  core.reviewSkill({ skillId: candidate.skillId, status: "approved", testStatus: "passed" });
+
+  let modelCalls = 0;
+  let executorCalled = false;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      async generate(input) {
+        modelCalls += 1;
+        const prompt = input.messages.at(-1).content;
+        const payload = JSON.parse(prompt.slice(prompt.indexOf("{")));
+        assert.equal(payload.availableSkills.some(skill => skill.skillId === candidate.skillId), true);
+        if (modelCalls === 1) {
+          return {
+            output: action("call_tool", {
+              toolId: "finance.public_search",
+              skillId: candidate.skillId,
+              toolInput: { query: "RBI official monetary policy release" },
+            }),
+          };
+        }
+        return { output: action("complete") };
+      },
+    },
+    toolExecutors: {
+      "finance.public_search": async () => {
+        executorCalled = true;
+        return {
+          summary: "Found one unverified official-source search lead.",
+          result: { resultCount: 1, evidenceStatus: "unverified_search_lead" },
+          evidenceFactIds: [],
+        };
+      },
+    },
+  });
+
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "completed");
+  assert.equal(result.artifact.missionId, mission.missionId);
+  assert.equal(result.artifact.toolResults[0].skillId, candidate.skillId);
+  assert.equal(result.steps[0].skillId, candidate.skillId);
+  assert.equal(executorCalled, true);
+  assert.equal(core.listCheckpoints({ taskId: task.taskId })[0].state.toolResults[0].skillId, candidate.skillId);
+});
+
+test("runtime rejects a tool that is not part of the selected approved skill", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  const candidate = core.proposeSkill({
+    agentId: "data-scout",
+    name: "Original-source retrieval",
+    description: "Retrieve a source page after a lead is supplied.",
+    toolIds: ["finance.source_fetch"],
+  });
+  core.reviewSkill({ skillId: candidate.skillId, status: "approved", testStatus: "passed" });
+
+  let executorCalled = false;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      generate: async () => ({
+        output: action("call_tool", {
+          toolId: "finance.public_search",
+          skillId: candidate.skillId,
+          toolInput: { query: "RBI official monetary policy release" },
+        }),
+      }),
+    },
+    toolExecutors: {
+      "finance.public_search": async () => {
+        executorCalled = true;
+        return { summary: "Must not run outside the selected skill.", result: {} };
+      },
+    },
+  });
+
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "skill_tool_not_in_skill");
+  assert.equal(executorCalled, false);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+});
+
 test("an agent cannot select a tool outside its own enabled binding", async (t) => {
   const { core } = fixture(t);
   const { task } = missionAndTask(core);

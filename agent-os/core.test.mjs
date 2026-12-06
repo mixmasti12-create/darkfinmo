@@ -358,6 +358,47 @@ test("Commander cannot register an unsupported or structurally invalid tool sche
   }), error => error.code === "invalid_tool_schema");
 });
 
+test("only Commander-approved passed skills with live tool authorization are executable", (t) => {
+  const { core } = fixture(t);
+  const skill = core.proposeSkill({
+    agentId: "data-scout",
+    name: "Official finance source discovery",
+    version: "1.0.0",
+    description: "Search allowed public finance sources and retrieve original pages.",
+    toolIds: ["finance.public_search", "finance.source_fetch"],
+  });
+  assert.equal(core.listExecutableSkills("data-scout").length, 0, "candidate skills are not executable");
+
+  const approved = core.reviewSkill({ skillId: skill.skillId, status: "approved", testStatus: "passed" });
+  assert.equal(approved.status, "approved");
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true);
+
+  core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false });
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
+    "one disabled required tool makes the entire skill unavailable");
+  core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: true });
+  const agent = core.listAgents().find(item => item.agentId === "data-scout");
+  core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='data-scout'")
+    .run(JSON.stringify(agent.permissions.filter(permission => permission !== "finance.research")));
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
+    "revoking the shared permission makes the skill unavailable");
+});
+
+test("Commander cannot approve a skill after one of its required tool bindings is disabled", (t) => {
+  const { core } = fixture(t);
+  const skill = core.proposeSkill({
+    agentId: "data-scout",
+    name: "Source retrieval",
+    description: "Search and retrieve public official source pages.",
+    toolIds: ["finance.public_search", "finance.source_fetch"],
+  });
+  core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false });
+  assert.throws(
+    () => core.reviewSkill({ skillId: skill.skillId, status: "approved", testStatus: "passed" }),
+    error => error.code === "skill_tool_not_bound",
+  );
+});
+
 test("Commander-disabled built-in tool bindings remain disabled after Agent OS restart", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-tool-binding-restart-"));
   const dbPath = join(dir, "agent-os.sqlite");

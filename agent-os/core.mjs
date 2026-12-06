@@ -484,8 +484,11 @@ export function createAgentOS(options = {}) {
     const toolIds = Array.isArray(input.toolIds) ? [...new Set(input.toolIds.slice(0, 20).map(value => clean(value, 100, "tool_id")))] : [];
     if (!toolIds.length) throw fail("skill_requires_tools", "A proposed skill must list at least one existing tool binding.");
     for (const toolId of toolIds) {
-      const bound = db.prepare("SELECT 1 AS found FROM agent_tool_bindings b JOIN agent_tools t ON t.tool_id=b.tool_id WHERE b.agent_id=? AND b.tool_id=? AND b.enabled=1 AND t.enabled=1").get(agentId, toolId);
-      if (!bound) throw fail("skill_tool_not_bound", "A proposed skill can use only tools already enabled for that agent.");
+      try {
+        authorizeToolInvocation(agentId, toolId);
+      } catch {
+        throw fail("skill_tool_not_bound", "A proposed skill can use only tools that remain enabled and authorized for that agent.", 403);
+      }
     }
     const skillId = id("skill");
     const now = iso(options.now ? options.now() : new Date(), "created_at");
@@ -501,6 +504,18 @@ export function createAgentOS(options = {}) {
       : db.prepare("SELECT * FROM agent_skills ORDER BY created_at DESC").all();
     return rows.map(row => ({ skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version, description: row.description, toolIds: json(row.tool_ids_json) ?? [], status: row.status, testStatus: row.test_status, createdAt: row.created_at, updatedAt: row.updated_at }));
   }
+  function listExecutableSkills(agentId) {
+    const targetAgentId = clean(agentId, 80, "agent_id");
+    return listSkills(targetAgentId).filter(skill => {
+      if (skill.status !== "approved" || skill.testStatus !== "passed" || !skill.toolIds.length) return false;
+      try {
+        for (const toolId of skill.toolIds) authorizeToolInvocation(targetAgentId, toolId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
   function reviewSkill(input = {}) {
     const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
     hasPermission(reviewerId, "skills.approve");
@@ -510,6 +525,15 @@ export function createAgentOS(options = {}) {
     if (!["passed", "failed"].includes(input.testStatus)) throw fail("invalid_skill_test_status", "A skill review must report passed or failed deterministic tests.");
     if (input.status === "approved" && input.testStatus !== "passed") throw fail("skill_tests_required", "A skill cannot be approved until deterministic tests pass.", 409);
     if (!["candidate", "approved", "disabled"].includes(input.status)) throw fail("invalid_skill_status", "Skill status must be candidate, approved or disabled.");
+    if (input.status === "approved") {
+      for (const toolId of json(row.tool_ids_json) ?? []) {
+        try {
+          authorizeToolInvocation(row.agent_id, toolId);
+        } catch {
+          throw fail("skill_tool_not_bound", "A skill can be approved only while every required tool is enabled and authorized.", 409);
+        }
+      }
+    }
     const now = iso(options.now ? options.now() : new Date(), "updated_at");
     db.prepare("UPDATE agent_skills SET status=?,test_status=?,updated_at=? WHERE skill_id=?").run(input.status, input.testStatus, now, skillId);
     writeTrace({ agentId: reviewerId, eventType: "skill.reviewed", summary: input.status === "approved" ? "Commander approved a skill after its reported tests passed." : "Commander reviewed a skill candidate.", details: { skillId, status: input.status, testStatus: input.testStatus }, createdAt: now });
@@ -1246,7 +1270,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
