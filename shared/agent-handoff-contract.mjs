@@ -357,8 +357,11 @@ function normalizeEvidenceHandoff(input) {
   if (sourceKind === "public_url") {
     let url;
     try { url = new URL(sourceValue); } catch { fail("sourceRef.value", "must be a valid HTTPS source URL."); }
-    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) {
-      fail("sourceRef.value", "must be HTTPS and cannot contain embedded credentials.");
+    if (url.protocol !== "https:" || !url.hostname) {
+      fail("sourceRef.value", "must be a valid HTTPS source URL.");
+    }
+    if (url.username || url.password) {
+      fail("sourceRef.value", "cannot contain embedded credentials.");
     }
     if ([...url.searchParams.keys()].some((key) => /(?:token|secret|password|credential|authorization|api[_-]?key|signature|^sig$)/i.test(key))) {
       fail("sourceRef.value", "cannot contain credential-bearing query parameters.");
