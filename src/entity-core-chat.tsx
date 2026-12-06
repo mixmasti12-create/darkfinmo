@@ -2547,6 +2547,10 @@ export function EntityCoreChat() {
           trackedTask.taskId,
           batch,
         ));
+        // Keep the capability progress closure on the same canonical snapshot.
+        // Otherwise a pre-plan activeState can overwrite the planned event before
+        // the first executor checkpoint is persisted.
+        activeState = taskState;
       };
 
       if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
@@ -4490,6 +4494,7 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
+      activeState = taskState;
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
       await flushOrchestrationEvents();
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
