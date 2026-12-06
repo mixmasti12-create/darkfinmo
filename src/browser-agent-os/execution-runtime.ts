@@ -6,6 +6,8 @@ import {
   validateTaskInputs,
 } from "./runtime-contract.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
+import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
+import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -498,12 +500,24 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   ];
 }
 
+export type BrowserAgentHandoffMessageReader = (
+  messageId: string,
+) => Promise<Record<string, unknown> | null>;
+
+async function readAcceptedCoordinationHandoff(messageId: string): Promise<Record<string, unknown> | null> {
+  const inbox = await getBrowserCoordinationBusClient().request<{
+    messages: Array<Record<string, unknown> & { messageId?: string }>;
+  }>("/messages?system=agent-os&limit=250");
+  return inbox.messages.find((item) => item.messageId === messageId) ?? null;
+}
+
 export async function runBrowserAgentTask(
   api: AgentOSApi,
   modelKernel: RuntimeModelKernel,
   agentId: RuntimeAgentId,
-  onStage?: (stage: string) => void,
-  missionId?: string,
+  onStage: ((stage: string) => void) | undefined,
+  missionId: string,
+  handoffMessageReader?: BrowserAgentHandoffMessageReader,
 ): Promise<AgentExecutionResult> {
   if (agentId === "commander") {
     return { status: "blocked", agentId, error: "Commander coordinates mission planning and review; specialist tasks are run individually." };
@@ -516,6 +530,40 @@ export async function runBrowserAgentTask(
   const assignment = assignments.assignments.find((item) => item.agentId === agentId);
   if (!assignment?.modelName || assignment.modelName !== modelState.modelId) {
     return { status: "blocked", agentId, error: "Assign the currently loaded shared browser model to " + AGENT_NAMES[agentId] + " before running this agent." };
+  }
+
+  // A specialist run is always mission-scoped. For Entity Core-origin missions,
+  // the exact originating handoff must be accepted and every live target task
+  // must retain the same source task/message pair before the runtime can claim work.
+  const selectedMissionId = typeof missionId === "string" ? missionId.trim() : "";
+  if (!selectedMissionId || selectedMissionId.length > 120) {
+    return { status: "blocked", agentId, error: "Select one valid finance mission before dispatching specialist work." };
+  }
+  try {
+    const missionData = await api<{
+      missions: Array<Record<string, unknown> & {
+        missionId?: string;
+        sourceEntityTaskId?: string | null;
+        sourceCoordinationMessageId?: string | null;
+        intakeSource?: string;
+        tasks?: Array<Record<string, unknown>>;
+      }>;
+    }>("/missions?limit=200");
+    const mission = missionData.missions.find((item) => item.missionId === selectedMissionId);
+    if (!mission) {
+      return { status: "blocked", agentId, error: "The selected mission could not be reloaded from the target Agent OS ledger; no task was claimed." };
+    }
+    const sourceTaskId = typeof mission.sourceEntityTaskId === "string" ? mission.sourceEntityTaskId.trim() : "";
+    const sourceMessageId = typeof mission.sourceCoordinationMessageId === "string" ? mission.sourceCoordinationMessageId.trim() : "";
+    const sourceLinked = mission.intakeSource === "entity-core-handoff" || Boolean(sourceTaskId) || Boolean(sourceMessageId);
+    const handoffMessage = sourceLinked && sourceMessageId
+      ? await (handoffMessageReader ?? readAcceptedCoordinationHandoff)(sourceMessageId)
+      : null;
+    const dispatchBlock = getEntityCoreMissionDispatchBlockReason(mission, handoffMessage);
+    if (dispatchBlock) return { status: "blocked", agentId, error: dispatchBlock };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 360) : "Coordination approval could not be verified.";
+    return { status: "blocked", agentId, error: "Target dispatch approval check failed closed: " + reason };
   }
 
   let claim: RunClaim | null = null;

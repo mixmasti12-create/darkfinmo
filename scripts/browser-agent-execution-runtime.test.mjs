@@ -279,6 +279,14 @@ test("specialist model assignment is refreshed after local tool work and before 
       assignmentReads.push(next);
       return { assignments: [{ agentId: "data-scout", modelName: next }] };
     }
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId: task.missionId,
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: [{ ...task }],
+      }] };
+    }
     if (path === "/runtime/claim-next") {
       return { status: "claimed", agentId: "data-scout", task, runId: "run-model-race", latestCheckpoint: null };
     }
@@ -374,6 +382,191 @@ test("Commander refreshes its model assignment immediately before mission-planni
   assert.equal(apiCalls.some((path) => path === "/runtime/model-invocations"), false);
 });
 
+
+test("source-linked specialist dispatch requires the exact completed Entity Core handoff before claim", async () => {
+  const mission = {
+    missionId: "mission-from-entity-core",
+    scope: "finance_only",
+    intakeSource: "entity-core-handoff",
+    sourceEntityTaskId: "entity-task-origin",
+    sourceCoordinationMessageId: "coord-message-origin",
+    tasks: [{
+      taskId: "queued-target-task",
+      missionId: "mission-from-entity-core",
+      agentId: "data-scout",
+      status: "queued",
+      sourceEntityTaskId: "entity-task-origin",
+      sourceCoordinationMessageId: "coord-message-origin",
+    }],
+  };
+  const modelKernel = { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) };
+  const acceptedMessage = {
+    messageId: "coord-message-origin",
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    entityTaskRef: "entity-task-origin",
+    missionRef: "mission-from-entity-core",
+    status: "completed",
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") {
+      return { status: "idle", agentId: "data-scout", reason: "No queued task remains." };
+    }
+    throw new Error("Unexpected Agent OS request: " + path);
+  };
+
+  const pending = await runBrowserAgentTask(
+    api, modelKernel, "data-scout", undefined, mission.missionId,
+    async () => ({ ...acceptedMessage, status: "read" }),
+  );
+  assert.equal(pending.status, "blocked");
+  assert.match(pending.error, /exact Entity Core handoff.*not been accepted/i);
+  assert.equal(calls.includes("/runtime/claim-next"), false,
+    "a pending/read handoff must not claim a target specialist task");
+
+  for (const mismatchedMessage of [
+    { ...acceptedMessage, messageId: "different-message" },
+    { ...acceptedMessage, entityTaskRef: "different-source-task" },
+    { ...acceptedMessage, missionRef: "different-target-mission" },
+  ]) {
+    calls.length = 0;
+    const rejected = await runBrowserAgentTask(
+      api, modelKernel, "data-scout", undefined, mission.missionId,
+      async () => mismatchedMessage,
+    );
+    assert.equal(rejected.status, "blocked");
+    assert.equal(calls.includes("/runtime/claim-next"), false,
+      "message, source-task and mission references must all match before claim");
+  }
+
+  calls.length = 0;
+  const accepted = await runBrowserAgentTask(
+    api, modelKernel, "data-scout", undefined, mission.missionId,
+    async () => acceptedMessage,
+  );
+  assert.equal(accepted.status, "idle");
+  assert.equal(calls.includes("/runtime/claim-next"), true,
+    "the exact accepted handoff allows the normal target task-claim path");
+});
+
+test("Commander-created finance missions remain runnable without a cross-system handoff", async () => {
+  const mission = {
+    missionId: "commander-created-mission",
+    scope: "finance_only",
+    intakeSource: "commander-created",
+    tasks: [{
+      taskId: "ordinary-task",
+      missionId: "commander-created-mission",
+      agentId: "data-scout",
+      status: "queued",
+    }],
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") return { status: "idle", agentId: "data-scout" };
+    throw new Error("Unexpected Agent OS request: " + path);
+  };
+  const result = await runBrowserAgentTask(
+    api,
+    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    "data-scout",
+    undefined,
+    mission.missionId,
+    async () => { throw new Error("Commander-created missions must not read the cross-system handoff bus."); },
+  );
+  assert.equal(result.status, "idle");
+  assert.equal(calls.includes("/runtime/claim-next"), true);
+});
+
+test("source-linked dispatch fails closed on mismatched mission, message or target task origin", async () => {
+  const mission = {
+    missionId: "mission-from-entity-core",
+    scope: "finance_only",
+    intakeSource: "entity-core-handoff",
+    sourceEntityTaskId: "entity-task-origin",
+    sourceCoordinationMessageId: "coord-message-origin",
+    tasks: [{
+      taskId: "queued-target-task",
+      missionId: "mission-from-entity-core",
+      agentId: "data-scout",
+      status: "queued",
+      sourceEntityTaskId: "other-entity-task",
+      sourceCoordinationMessageId: "coord-message-origin",
+    }],
+  };
+  const acceptedMessage = {
+    messageId: "coord-message-origin",
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    entityTaskRef: "entity-task-origin",
+    missionRef: "mission-from-entity-core",
+    status: "completed",
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    throw new Error("Target claim must not be attempted.");
+  };
+  const result = await runBrowserAgentTask(
+    api,
+    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    "data-scout",
+    undefined,
+    mission.missionId,
+    async () => acceptedMessage,
+  );
+  assert.equal(result.status, "blocked");
+  assert.match(result.error, /target specialist task.*Entity Core task origin/i);
+  assert.equal(calls.includes("/runtime/claim-next"), false);
+
+  for (const liveStatus of ["queued", "running", "waiting_children"]) {
+    const liveMission = {
+      ...mission,
+      tasks: [{
+        ...mission.tasks[0],
+        status: liveStatus,
+      }],
+    };
+    const liveApi = async (path) => {
+      if (path === "/models/assignments") {
+        return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+      }
+      if (path === "/missions?limit=200") return { missions: [liveMission] };
+      throw new Error("A mismatched live task must not reach target claim.");
+    };
+    const blocked = await runBrowserAgentTask(
+      liveApi,
+      { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+      "data-scout",
+      undefined,
+      liveMission.missionId,
+      async () => acceptedMessage,
+    );
+    assert.equal(blocked.status, "blocked", liveStatus + " target task must retain source lineage");
+    assert.match(blocked.error, /Entity Core task origin/i);
+  }
+});
 
 test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
   const missionId = "mission-browser-acceptance";
@@ -473,6 +666,15 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
       return {
         assignments: Object.keys(tasks).map((agentId) => ({ agentId, modelName: modelId })),
       };
+    }
+
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId,
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: taskRecords.map((item) => ({ ...item })),
+      }] };
     }
 
     if (path === "/runtime/claim-next") {

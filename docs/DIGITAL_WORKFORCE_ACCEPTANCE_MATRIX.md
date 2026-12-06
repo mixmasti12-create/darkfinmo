@@ -1,6 +1,6 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.4 exact Entity Core origin lineage merged (PR #247); Phase 3A.10b.5 target-side approval-gated dispatch and six-role operational acceptance remain in progress  
+**Status:** Phase 3A.10b.4 exact Entity Core origin lineage merged (PR #247); Phase 3A.10b.5 pre-claim accepted-handoff and task-origin dispatch gate implemented on a feature branch and under validation; execution receipts/recovery and six-role operational acceptance remain open  
 **Baseline main commit:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`  
 **Runtime verification commit:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`  
 **Updated:** 7 December 2026
@@ -335,6 +335,21 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 **Post-merge validation on `main`:** GitHub CI [47715248374](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47715248374) passed on retry attempt 2, including all 1,366 tests, production build, server smoke and full Playwright; extended browser/account-isolation [47715248356](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47715248356) passed; CircleCI passed. The isolated Agent OS Function bundle and standalone entry-point check passed and was published as a build artifact only.
 
 **Post-merge test note:** the first main CI attempt had one 15-second Playwright timeout waiting for the existing `Interrupted task recovery` panel in `.qa/entity-core-chat-browser.mjs`. The exact same merge commit passed when only the failed job was rerun; no source change was required. Treat the first attempt as a non-reproducible browser-test timing failure, not as a product regression.
+
+## Phase 3A.10b.5 — approval-bound foreground specialist dispatch [IN PROGRESS]
+
+**Active branch:** `feat/approval-bound-browser-task-dispatch`  
+**Base main:** `f2f904f59ff7f6e70b685dd972e0cf9fb5b97e57`
+
+- The shared specialist execution entry now requires a valid mission ID and reloads the selected mission from the Browser Agent OS ledger before task claim.
+- For an Entity Core-origin mission, the pre-claim gate retrieves the exact Coordination Bus message and requires: source Entity Core identity; Commander recipient; handoff type; exact message ID; exact source Entity Core task ID; exact target mission reference; and terminal `completed` acceptance status.
+- The target mission must remain `finance_only`. Its queued, running and waiting-for-children tasks must carry the same exact source task/message pair. A mismatch, incomplete origin or unavailable approval lookup fails closed before `/runtime/claim-next`.
+- Commander-created finance missions without a cross-runtime source handoff continue through the existing specialist flow without a Coordination Bus approval lookup.
+- The gate is shared by the common specialist execution path, so manual foreground dispatch and the optional site-open coordinator cannot skip it. It does not create tasks, accept a handoff, auto-approve work or start a worker.
+- Regression coverage includes unaccepted/read handoffs, exact accepted handoff, message/source/mission mismatch, target-task lineage mismatch, queued/running/waiting-parent states and ordinary Commander-created mission compatibility.
+- **Not yet delivered in this slice:** idempotent accepted/rejected/expired dispatch outcome receipts, durable dispatch checkpoint/restart recovery, a complete Entity Core-to-specialist-to-Risk cycle from the Entity Core UX, and independent acceptance evidence for all six roles.
+
+**Validation status:** GitHub typecheck and full test suite are running on the active branch. Extended browser checks and CircleCI are being verified. No PR has been opened or merged.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or appears in a UI. Acceptance requires evidence that it executed permitted work, verified the result and produced a source-owned receipt.
 
