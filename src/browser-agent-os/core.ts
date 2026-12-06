@@ -145,7 +145,8 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
-const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+const EXECUTABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "ux-intelligence"]);
 const MAX_TASK_DELEGATION_DEPTH = 2;
 const MAX_CHILD_TASKS_PER_PARENT = 3;
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
@@ -721,7 +722,7 @@ export class BrowserAgentOSCore {
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = normalizeAgentId(input.agentId);
-    if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
+    if (!EXECUTABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
     const allowedTypes: Record<string, string[]> = {
       "data-scout": ["finance_research"],
