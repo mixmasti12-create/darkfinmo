@@ -508,14 +508,14 @@ test("browser Agent OS delegation response schema accepts only bounded executabl
   const normalized = normalizeAgentResponse({
     summary: "The current task needs one calculation and a separate source capture.",
     delegations: [
-      { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a supplied percentage change.", input: { operation: "percent_change", fromValue: 100, toValue: 105 }, priority: 3 },
-      { agentId: "data-scout", taskType: "finance_research", objective: "Capture the official source excerpt for the supplied finance claim.", input: { sources: [{ claim: "A supplied finance claim", sourceUrl: "https://www.rbi.org.in", sourceText: "User supplied excerpt" }] } },
+      { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a supplied percentage change.", input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } }, priority: 3 },
+      { agentId: "data-scout", taskType: "finance_research", objective: "Capture the official source excerpt for the supplied finance claim.", input: { sources: [{ sourceName: "RBI", claim: "A supplied finance claim", sourceLocation: "https://www.rbi.org.in", content: "User supplied excerpt", retrievedAtUtc: "2026-12-06T00:00:00Z", ttlSeconds: 3600 }] } },
       { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review the supplied interface observations for mobile and accessibility issues.", input: { uxObservations: ["Mobile spacing and keyboard focus"] } },
     ],
   });
   assert.equal(normalized.delegations.length, 3);
   assert.equal(normalized.delegations[0].agentId, "quant-strategist");
-  assert.equal(normalized.delegations[0].input.toValue, 105);
+  assert.equal(normalized.delegations[0].input.calculation.toValue, 105);
   assert.equal(normalized.delegations[1].taskType, "finance_research");
   assert.equal(normalized.delegations[2].agentId, "ux-intelligence");
   assert.equal(
@@ -614,6 +614,12 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(complete, /getAll\(\)/);
   assert.match(complete, /child\.status !== "completed" \|\| child\.verificationStatus !== "passed"/);
   assert.match(complete, /abort\(new Error\("Parent task cannot complete/);
+  assert.match(complete, /Delegated children always receive a distinct top-level Risk task/);
+  assert.match(complete, /existingReview/);
+  assert.match(complete, /agentId: "risk-auditor"/);
+  assert.match(complete, /taskType: "risk_review"/);
+  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /delegated_child_risk_review_queued/);
   assert.match(core, /function blockDelegationAncestors/);
   assert.match(core, /failedDescendantTaskId/);
   assert.match(core, /failedDescendantAgentId/);
