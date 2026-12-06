@@ -395,7 +395,12 @@ export function createAgentOS(options = {}) {
     const outputHash = typeof input.outputHash === "string" && /^(?:sha256:)?[a-f0-9]{64}$/i.test(input.outputHash)
       ? "sha256:" + input.outputHash.replace(/^sha256:/i, "").toLowerCase()
       : null;
-    const error = typeof input.error === "string" ? input.error.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500) : null;
+    // Provider diagnostics can contain URLs, paths or sensitive request metadata.
+    // Persist only the bounded generic errorCode; never retain raw provider text.
+    const error = null;
+    if (input.status === "succeeded" && !outputHash) {
+      throw fail("invalid_model_output_hash", "Successful model invocations require an output SHA-256 hash.");
+    }
     const errorCode = input.status === "failed"
       ? (typeof input.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(input.errorCode) ? input.errorCode : "inference_failed")
       : null;
@@ -433,7 +438,9 @@ export function createAgentOS(options = {}) {
       : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
     return rows.map(row => ({
       runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status,
-      usage: json(row.usage_json) ?? {}, outputHash: row.output_hash, error: row.error, createdAt: row.created_at,
+      usage: json(row.usage_json) ?? {}, outputHash: row.output_hash,
+      error: row.error ? "Provider diagnostics are redacted; see errorCode." : null,
+      createdAt: row.created_at,
       sourceRuntime: row.source_runtime ?? "node-agent-os",
       sourceTaskId: row.source_task_id ?? null,
       sourceStepId: row.source_step_id ?? null,
