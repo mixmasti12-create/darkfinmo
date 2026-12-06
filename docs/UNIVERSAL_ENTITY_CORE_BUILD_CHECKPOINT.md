@@ -1037,7 +1037,8 @@ This update supersedes older current-head and next-task statements above where t
 
 ### Current main and merged authorization milestones
 
-- **GitHub main:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
+- **GitHub main:** `41b9e451a6f97eb8c42b7beeecd1547261088e96` (latest documentation checkpoint).
+- **Latest runtime verification commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
 - **Merged PR #244:** recipient-side Browser Agent OS task authorization. It binds each target agent to its enabled task/tool contract and required permissions before assignment, delegation, claim, verification and active-run writes. Permission changes during a queued task are revalidated.
 - **Merged PR #245:** Entity Core maintenance snapshot serialization. The canonical account-task outbox writer now shares the browser-profile Web Lock with foreground work. Startup may hydrate read-only state first, but must acquire the lock and reload the current snapshot before recovery or mission-reconciliation writes.
 - **PR #245 exact-head validation:** GitHub CI [47710811229](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811229), extended browser smoke [47710811231](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811231), and CircleCI passed.
