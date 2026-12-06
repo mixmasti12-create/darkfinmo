@@ -2695,6 +2695,13 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
     if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
+    if (method === "POST" && route === "/runtime/wait-children") return this.waitForChildren(body);
+    const childTasksMatch = route.match(/^\/tasks\/([^/]+)\/children$/);
+    if (method === "GET" && childTasksMatch) {
+      const viewerAgentId = url.searchParams.get("agentId");
+      if (!viewerAgentId) throw new Error("Child task inspection requires agentId.");
+      return { parentTaskId: decodeURIComponent(childTasksMatch[1]), children: await this.listChildTasks(decodeURIComponent(childTasksMatch[1]), viewerAgentId) };
+    }
     if (method === "GET" && route === "/runtime/context") {
       const agentId = url.searchParams.get("agentId");
       const taskId = url.searchParams.get("taskId");
