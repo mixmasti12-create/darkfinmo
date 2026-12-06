@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 
-export const AGENT_OS_SCHEMA_VERSION = 2;
+export const AGENT_OS_SCHEMA_VERSION = 3;
 export const AGENT_OS_SCOPE = "finance_only";
 export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
@@ -65,6 +65,17 @@ function parseTask(row) {
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
 }
+function parseToolInvocation(row) {
+  return {
+    invocationId: row.invocation_id, taskId: row.task_id, missionId: row.mission_id,
+    runId: row.run_id, agentId: row.agent_id, toolId: row.tool_id,
+    skillId: row.skill_id ?? null, stepNumber: row.step_number,
+    toolVersion: row.tool_version, permissionKey: row.permission_key,
+    executorId: row.executor_id, inputHash: row.input_hash, outputHash: row.output_hash ?? null,
+    status: row.status, startedAt: row.started_at, finishedAt: row.finished_at ?? null,
+    durationMs: row.duration_ms ?? null, errorCode: row.error_code ?? null,
+  };
+}
 
 export function createAgentOS(options = {}) {
   const dbPath = options.dbPath ? resolve(options.dbPath) : resolve(".darkfinmo", "agent-os.sqlite");
@@ -78,6 +89,10 @@ export function createAgentOS(options = {}) {
     "CREATE INDEX IF NOT EXISTS agent_tasks_queue_idx ON agent_tasks(agent_id, status, priority DESC, created_at);",
     "CREATE TABLE IF NOT EXISTS agent_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), status TEXT NOT NULL CHECK(status IN ('running','completed','failed','recovered')), started_at TEXT NOT NULL, finished_at TEXT, summary TEXT);",
     "CREATE INDEX IF NOT EXISTS agent_runs_task_idx ON agent_runs(task_id, started_at);",
+    "CREATE TABLE IF NOT EXISTS agent_tool_invocations (invocation_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), mission_id TEXT NOT NULL REFERENCES missions(mission_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), tool_id TEXT NOT NULL REFERENCES agent_tools(tool_id), skill_id TEXT, step_number INTEGER NOT NULL CHECK(step_number BETWEEN 1 AND 12), tool_version TEXT NOT NULL, permission_key TEXT NOT NULL, executor_id TEXT NOT NULL, input_hash TEXT NOT NULL, output_hash TEXT, status TEXT NOT NULL CHECK(status IN ('running','succeeded','failed','interrupted')), started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER, error_code TEXT, UNIQUE(run_id,step_number), CHECK((status='running' AND finished_at IS NULL) OR (status<>'running' AND finished_at IS NOT NULL)));",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_run_idx ON agent_tool_invocations(run_id, step_number);",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_task_idx ON agent_tool_invocations(task_id, started_at);",
+    "CREATE INDEX IF NOT EXISTS agent_tool_invocations_agent_idx ON agent_tool_invocations(agent_id, started_at);",
     "CREATE TABLE IF NOT EXISTS task_artifacts (artifact_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(task_id), artifact_type TEXT NOT NULL, content_json TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS task_messages (message_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), sender_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), recipient_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), message_type TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','read','completed','rejected')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS task_messages_inbox_idx ON task_messages(recipient_agent_id, status, created_at);",
@@ -255,6 +270,23 @@ export function createAgentOS(options = {}) {
         clean(event.eventType, 80, "event_type"), clean(event.summary, 500, "summary"),
         objectJson(event.details ?? {}, "trace_details", 12_000), createdAt);
     return traceId;
+  }
+  function interruptOpenToolInvocations(runId, finishedAt, errorCode = "run_interrupted") {
+    const rows = db.prepare("SELECT * FROM agent_tool_invocations WHERE run_id=? AND status='running'").all(runId);
+    for (const row of rows) {
+      const elapsed = Math.max(0, Date.parse(finishedAt) - Date.parse(row.started_at));
+      const durationMs = Math.min(3_600_000, Number.isFinite(elapsed) ? elapsed : 0);
+      db.prepare("UPDATE agent_tool_invocations SET status='interrupted',finished_at=?,duration_ms=?,error_code=? WHERE invocation_id=? AND status='running'")
+        .run(finishedAt, durationMs, errorCode, row.invocation_id);
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId: row.agent_id,
+        eventType: "tool.invocation_interrupted",
+        summary: "Tool invocation ended without a persisted terminal result.",
+        details: { invocationId: row.invocation_id, runId: row.run_id, toolId: row.tool_id, errorCode },
+        createdAt: finishedAt,
+      });
+    }
+    return rows.length;
   }
   function missionRow(missionId) {
     const row = db.prepare("SELECT * FROM missions WHERE mission_id=?").get(missionId);
