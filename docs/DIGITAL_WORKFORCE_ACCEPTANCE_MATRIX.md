@@ -41,7 +41,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Skill commissioning | Node skills require a trusted contract preflight, live tool bindings and Commander approval. Browser skills are registered against owner-matched tools. | Skill registration or a passing contract preflight is not proof that the skill completed a real task. Test complete execution for each accepted skill. |
 | Model Centre | Node Agent OS rechecks the assigned installed model after acquiring the per-model inference lock; a queued call is rejected if the agent's assignment changed. Browser Agent OS refreshes the specialist or Commander assignment immediately before WebLLM inference. Entity Core's explicitly paired local companion routes through the Node Model Gateway and inherits its assignment recheck. Each runtime retains its own invocation ledger. | A unified cross-runtime routing policy for model eligibility, provider selection/fallback, health, capability, cost and reliability is not yet proven end-to-end. Browser-local WebLLM and paired Node-local inference remain distinct execution locations; all role/provider combinations still require acceptance. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
-| Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
+| Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. PR #239 validates all three task projections against the shared handoff contract. | Proves metadata compatibility only. Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Actual target-runtime dispatch/acceptance and cross-runtime execution receipts remain open. |
 | Execution receipts | PR #216 added source-owned receipts in all three runtimes; PR #218 added Node tool-call records; PR #223 added Entity Core role-bound tool invocations, run-bound checkpoint IDs and Data Scout provenance reviews; PR #228 adds Quant integrity verification references; PR #230 makes explicit run-ID checkpoint reads strict. | The ledgers remain runtime-local. Node records only trusted Node Agent Runtime calls; Entity Core records plan-bound capability calls through its Universal Agent Runtime. Direct/legacy calls outside those boundaries are not inferred. Explicit Entity Core run IDs now resolve only checkpoints from that exact run; absent/blank matches fail closed. Quant review covers whitelisted response structure and guardrails only, not underlying market or publisher claims. Full six-role acceptance and cross-device durability remain open. |
 | Representative Browser workflow | PR #235 executes the specialist task-to-verification flow; PR #237 runs the production `BrowserAgentOSCore` through the real Worker and IndexedDB stores in Chromium. It persists six tasks/runs, checkpoints, tool/model invocation records and artifacts, plus three distinct Risk Auditor verifications, then reloads and checks ownership/correlation. | Uses a deterministic injected test model and synthetic user-supplied source data; it does not run downloaded WebLLM weights, remote search, Commander planning or Evolution learning, cross-tab contention, physical Android or cross-device recovery. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
@@ -86,7 +86,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2–3A.8
+## Acceptance gates for Phase 3A.2–3A.9
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -105,6 +105,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 - [ ] A supplied executionRunId never resumes from another run's checkpoint; unknown/blank explicit run IDs fail closed, while legacy no-run-ID callers remain compatible.
 - [x] A controlled Browser Agent OS workflow executes Data Scout source capture, Quant deterministic calculation, UX observation review and a separate Risk Auditor verification with correlated task/run/tool/checkpoint/model/artifact records. The acceptance uses an injected model and in-memory API adapter; it does not prove IndexedDB persistence or physical-browser recovery.
 - [x] PR #237 repeats the Browser workflow against the production `BrowserAgentOSCore`, real Worker transport and source-owned IndexedDB stores in Chromium; six task/run records and their tool/model/checkpoint/artifact/evidence/verification/private-memory ownership survive page reload. The deterministic model is injected; this is not live WebLLM, remote-search, Android or cross-device acceptance.
+- [x] PR #239 exercises all three source-owned task projections through the shared handoff validator; Node uses its real SQLite-backed core, Browser Agent OS and Entity Core use bounded read-only source adapters, runtime/task references remain distinct and private task inputs are excluded. This proves envelope interoperability, not cross-runtime task execution or authority transfer.
 - [ ] Distinct Risk Auditor verification is represented separately from worker completion and Commander/owner approval.
 - [ ] Instrument-specific Quant output integrity review fails closed on missing/malformed review material and blocks Commander synthesis on review failure.
 - [ ] The Quant review is treated as a structural guardrail only; material market/issuer claims still require fact-level evidence validation.
@@ -155,6 +156,25 @@ The test asserts the exact task/run/agent references across tool calls, checkpoi
 - Push CI run [47703576849](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703576849) passed on the same exact head.
 
 **Post-merge validation:** main CI and browser-smoke runs were triggered on merge commit `c20fcddc64af9ee3d687a717958b33f80d2921ce`; their final status is tracked separately from the exact PR-head result above.
+
+## Phase 3A.9 — shared cross-runtime task handoff-envelope interoperability [MERGED]
+
+**Merged PR:** #239, [Verify shared handoff interoperability](https://github.com/mixmasti12-create/darkfinmo/pull/239)  
+**Merge commit:** `2684a7bb2603c83a1b4b230dc1d41d0bab70f4c7`  
+**Exact validated PR head:** `6679d59f614c669941647820ce7bc35f56ead933`
+
+- Extends `scripts/digital-workforce-acceptance-matrix.test.mjs`, already included in the full repository test command.
+- Creates a finance-only mission and task through the real SQLite-backed Node Agent OS core and its read-only handoff projection.
+- Projects bounded Browser Agent OS and Entity Core task fixtures through their respective read-only source adapters.
+- Validates each task envelope against the same `shared/agent-handoff-contract.mjs` validator; checks the source runtime namespace and original task reference remain intact, all three task references remain distinct, and raw/private task inputs, objectives and output values are not exported.
+- This is cross-runtime **metadata interoperability** only. Browser/Entity source rows are bounded fixtures; it does not transfer a task to another runtime, grant permissions, share private memory/workspaces, execute target-side tools or verify a complete cross-runtime deliverable lifecycle.
+
+**Exact PR-head validation [PASSED]:**
+- GitHub Actions PR run [47704705634](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47704705634) passed **1,349/1,349 tests**, TypeScript, production build, built-server/API smoke, full browser regression and isolated Agent OS Function bundle/standalone-entry/artifact publication.
+- Push CI run [47704579861](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47704579861) passed the same test/build/browser suite.
+- The Function bundle was published as a CI artifact only; no function, worker, scheduler or production service was deployed or activated.
+
+**Post-merge validation:** main CI was triggered on merge commit `2684a7bb2603c83a1b4b230dc1d41d0bab70f4c7`; final post-merge status is tracked separately.
 
 ## Validation baseline
 

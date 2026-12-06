@@ -978,12 +978,27 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Dedicated browser-smoke run [47703581575](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581575) passed mobile accessibility and all included analysis, forecast, Stock Intelligence, Mission Control, Entity Core and authenticated workspace browser checks.
 - Push CI run [47703576849](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703576849) passed on the same head.
 
+#### Phase 3A.9 — shared cross-runtime task handoff-envelope interoperability [MERGED]
+
+- **Merged PR:** #239, [Verify shared handoff interoperability](https://github.com/mixmasti12-create/darkfinmo/pull/239).
+- **Merge commit:** `2684a7bb2603c83a1b4b230dc1d41d0bab70f4c7`.
+- **Exact validated PR head:** `6679d59f614c669941647820ce7bc35f56ead933`.
+- Extends `scripts/digital-workforce-acceptance-matrix.test.mjs`, included in the full `npm test` suite.
+- The test creates a finance-only mission/task through the real SQLite-backed Node Agent OS core, then exercises Browser Agent OS and Entity Core read-only handoff projections with bounded source fixtures.
+- All three task envelopes validate against the shared handoff contract. The test verifies source-runtime/task-ID namespace preservation, distinct source-owned task references, read-only projections and exclusion of private inputs, objectives and outputs.
+- **Boundary:** Browser and Entity Core source records are bounded fixtures, not live IndexedDB/Entity Core task execution. The test proves envelope compatibility only; it does not dispatch a task to another runtime, grant or transfer permissions, copy private memory/workspaces, or establish an end-to-end cross-runtime receipt.
+
+**Exact PR-head validation [PASSED]:**
+- GitHub Actions PR run [47704705634](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47704705634) passed **1,349/1,349 tests**, TypeScript, production build, built-server/API smoke, full browser regression and isolated Agent OS Function bundle/standalone-entry/artifact publication.
+- Push CI run [47704579861](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47704579861) passed the same suite.
+- The Function package was published as a CI artifact only; it was not deployed or activated.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt across the three actual source runtimes.
 - Browser Agent OS's real `BrowserAgentOSCore`/Worker/IndexedDB path is now covered by merged PR #237 in Chromium. The test proves six task/run records and their checkpoints, tool/model invocation metadata, artifacts, evidence, calculations, three independent Risk Auditor reviews, model assignments and agent-private memories survive page reload with exact task/run/agent ownership. The deterministic model and source content remain test doubles; production WebLLM weights, live public search/source retrieval, cross-tab contention, physical Android and cross-device durability remain unaccepted.
 - Separately, Browser Agent OS already has an explicitly opt-in, page-local Auto Runtime: it can consume a validated Entity Core public-search report, allowlist up to three approved official-finance/news leads, queue Data Scout/UX tasks, process at most one queued specialist task per interval, enqueue Risk reviews and run Evolution's governed post-mortem after reviews. It requires the site to remain open and the assigned browser model to be loaded; it is not an always-on hosted worker. The Browser Data Scout executor itself still stores supplied source captures rather than performing network search/fetch.
-- Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths; equivalent end-to-end source-ledger verification and cross-runtime handoff acceptance still need to be demonstrated without merging the canonical stores or authorities.
+- Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths. PR #239 proves the three read-only task projections share a valid handoff-envelope contract, but no target-runtime task dispatch or authority transfer is implied. End-to-end cross-runtime execution, receipt correlation and recovery still need to be demonstrated without merging canonical stores or authorities.
 - Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains separate.
 - Complete evidence freshness/provenance, private-memory isolation, unified model eligibility/provider fallback/health/cost/reliability policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
 - Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
