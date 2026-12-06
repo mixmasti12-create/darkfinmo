@@ -335,6 +335,95 @@ test("existing task rows gain parent-task lineage on SQLite migration without da
   core.close();
 });
 
+test("parent tasks wait for child completion and Risk verification before checkpoint-based resumption", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parent } = createQueuedTask(core, "data-scout");
+  const parentRun = core.claimNextTask("data-scout");
+  assert.equal(parentRun.taskId, parent.taskId);
+
+  const checkpoint = core.saveCheckpoint({
+    agentId: "data-scout", taskId: parent.taskId, runId: parentRun.runId,
+    checkpointName: "after-child-delegation",
+    state: {
+      stepCount: 1,
+      resumedFromCheckpoint: false,
+      toolResults: [{ stepNumber: 1, toolId: "agent.task.request", actionSummary: "Delegated a calculation.", resultSummary: "Child queued.", result: { taskId: "child-pending" }, evidenceFactIds: [], calculationIds: [] }],
+    },
+  });
+  const child = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate the hypothetical percentage change from 100 to 105.",
+  });
+
+  assert.throws(
+    () => core.completeTask({ agentId: "data-scout", taskId: parent.taskId, output: { summary: "Must not complete early." } }),
+    error => error.code === "child_tasks_unverified",
+  );
+  const wait = core.waitForChildren({ agentId: "data-scout", taskId: parent.taskId, runId: parentRun.runId });
+  assert.equal(wait.waiting, true);
+  assert.deepEqual(wait.pendingChildTaskIds, [child.taskId]);
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parent.taskId).status, "waiting_children");
+  assert.equal(core.listRuns({ taskId: parent.taskId }).at(-1).status, "completed");
+  assert.equal(core.claimNextTask("data-scout"), null, "waiting parent must not be claimable before child verification");
+
+  const childRun = core.claimNextTask("quant-strategist");
+  assert.equal(childRun.taskId, child.taskId);
+  core.completeTask({
+    agentId: "quant-strategist", taskId: child.taskId,
+    artifactType: "delegated_quant_result",
+    output: { summary: "The hypothetical percentage change is 5%.", evidenceFactIds: [], calculationIds: [] },
+  });
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parent.taskId).status, "waiting_children",
+    "child completion alone does not resume the parent");
+
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: child.taskId,
+    passed: true, reason: "Independent checks passed for the delegated child artifact.",
+  });
+  assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parent.taskId).status, "queued");
+  const resumed = core.claimNextTask("data-scout");
+  assert.equal(resumed.taskId, parent.taskId);
+  assert.notEqual(resumed.runId, parentRun.runId);
+  assert.equal(resumed.latestCheckpoint.checkpointId, checkpoint.checkpointId);
+  assert.equal(resumed.latestCheckpoint.state.toolResults[0].toolId, "agent.task.request");
+
+  const completed = core.completeTask({
+    agentId: "data-scout", taskId: parent.taskId,
+    output: { summary: "Integrated the independently verified 5% hypothetical calculation.", childTaskIds: [child.taskId] },
+  });
+  assert.equal(completed.status, "completed");
+});
+
+test("failed delegated child blocks its waiting parent and sends Commander a review request", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: parent } = createQueuedTask(core, "data-scout");
+  const parentRun = core.claimNextTask("data-scout");
+  const child = core.enqueueTask({
+    missionId: mission.missionId, parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout", agentId: "quant-strategist",
+    objective: "Calculate a delegated quantitative result.",
+  });
+  const gate = core.waitForChildren({ agentId: "data-scout", taskId: parent.taskId, runId: parentRun.runId });
+  assert.equal(gate.waiting, true);
+
+  core.claimNextTask("quant-strategist");
+  core.failTask({ agentId: "quant-strategist", taskId: child.taskId, reason: "The delegated calculation could not be reproduced." });
+  const parentAfterFailure = core.getMission(mission.missionId).tasks.find(item => item.taskId === parent.taskId);
+  assert.equal(parentAfterFailure.status, "blocked");
+  assert.equal(core.getMission(mission.missionId).status, "blocked");
+
+  const review = core.listMessages("commander").find(message =>
+    message.messageType === "review_request" &&
+    message.payload?.reviewScope === "delegated_child_failure" &&
+    message.payload?.parentTaskId === parent.taskId &&
+    message.payload?.childTaskId === child.taskId
+  );
+  assert.ok(review);
+  assert.equal(review.payload.childStatus, "failed");
+});
+
 test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
