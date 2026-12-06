@@ -8,6 +8,8 @@ import {
   validateEvidenceHandoffEnvelope,
   createModelInvocationEnvelope,
   validateModelInvocationEnvelope,
+  createExecutionReceiptEnvelope,
+  validateExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 const hashA = "a".repeat(64);
@@ -96,6 +98,40 @@ function invocation(overrides = {}) {
     usage: { promptTokens: 420, generatedTokens: 180, totalTokens: 600 },
     safetyDisposition: "permitted",
     recordedAt: at,
+    ...overrides,
+  };
+}
+
+function executionReceipt(overrides = {}) {
+  return {
+    sourceRuntime: "browser-agent-os",
+    receiptRef: { runtime: "browser-agent-os", kind: "execution-receipt", id: "receipt_01JEXAMPLE" },
+    taskRef: { runtime: "browser-agent-os", kind: "task", id: "task_01JEXAMPLE" },
+    runRef: { runtime: "browser-agent-os", kind: "run", id: "run_01JEXAMPLE" },
+    stepRef: { runtime: "browser-agent-os", kind: "step", id: "research-and-summarize" },
+    agentId: "data-scout",
+    outcome: "completed",
+    startedAtUtc: "2026-12-06T10:00:00.000Z",
+    endedAtUtc: "2026-12-06T10:01:00.000Z",
+    recordedAtUtc: "2026-12-06T10:03:00.000Z",
+    resultRef: { runtime: "browser-agent-os", kind: "artifact", id: "artifact_01JEXAMPLE" },
+    resultHash: "sha256:" + hashA,
+    modelInvocationRefs: [
+      { runtime: "browser-agent-os", kind: "model-invocation", id: "infer_01JEXAMPLE" },
+    ],
+    toolInvocationRefs: [
+      { runtime: "browser-agent-os", kind: "tool-invocation", id: "tool_01JEXAMPLE" },
+    ],
+    checkpointRefs: [
+      { runtime: "browser-agent-os", kind: "checkpoint", id: "checkpoint_01JEXAMPLE" },
+    ],
+    evidenceRefs: [
+      { runtime: "node-agent-os", kind: "evidence", id: "evidence_01JEXAMPLE" },
+    ],
+    verificationStatus: "passed",
+    reviewerAgentId: "risk-auditor",
+    verificationRef: { runtime: "browser-agent-os", kind: "verification", id: "verification_01JEXAMPLE" },
+    verificationAtUtc: "2026-12-06T10:02:00.000Z",
     ...overrides,
   };
 }
@@ -350,3 +386,131 @@ test("model invocation enforces caller/provider reference boundaries and bounded
     errorCode: "Local model failed: password=abcdef123",
   })), /safe characters|machine-readable/);
 });
+
+test("execution receipt links a real agent outcome to tool, model, checkpoint, evidence and independent review references", () => {
+  const result = createExecutionReceiptEnvelope(executionReceipt());
+  assert.equal(result.kind, "execution_receipt");
+  assert.equal(result.contractId, "execution-receipt:browser-agent-os:receipt_01JEXAMPLE");
+  assert.equal(result.sourceRuntime, "browser-agent-os");
+  assert.equal(result.receiptRef.id, "receipt_01JEXAMPLE");
+  assert.equal(result.taskRef.id, "task_01JEXAMPLE");
+  assert.equal(result.runRef.id, "run_01JEXAMPLE");
+  assert.equal(result.stepRef.id, "research-and-summarize");
+  assert.equal(result.agentId, "data-scout");
+  assert.equal(result.outcome, "completed");
+  assert.equal(result.resultHash, "sha256:" + hashA);
+  assert.equal(result.modelInvocationRefs[0].id, "infer_01JEXAMPLE");
+  assert.equal(result.toolInvocationRefs[0].kind, "tool-invocation");
+  assert.equal(result.checkpointRefs[0].id, "checkpoint_01JEXAMPLE");
+  assert.equal(result.evidenceRefs[0].runtime, "node-agent-os");
+  assert.equal(result.verificationStatus, "passed");
+  assert.equal(result.reviewerAgentId, "risk-auditor");
+  assert.equal(result.verificationRef.id, "verification_01JEXAMPLE");
+  assert.equal(validateExecutionReceiptEnvelope(result), true);
+  assert.ok(Object.isFrozen(result));
+  assert.ok(Object.isFrozen(result.modelInvocationRefs));
+  assert.ok(Object.isFrozen(result.modelInvocationRefs[0]));
+});
+
+test("execution receipt can represent a real blocked or waiting attempt without inventing a deliverable", () => {
+  const waiting = createExecutionReceiptEnvelope(executionReceipt({
+    outcome: "waiting_for_input",
+    resultRef: undefined,
+    resultHash: undefined,
+    verificationStatus: "not_recorded",
+    reviewerAgentId: undefined,
+    verificationRef: undefined,
+    verificationAtUtc: undefined,
+    toolInvocationRefs: [],
+    modelInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs: [],
+  }));
+  assert.equal(waiting.outcome, "waiting_for_input");
+  assert.equal(waiting.resultRef, undefined);
+  assert.deepEqual(waiting.modelInvocationRefs, []);
+  const blocked = createExecutionReceiptEnvelope(executionReceipt({
+    outcome: "blocked",
+    resultRef: undefined,
+    resultHash: undefined,
+    verificationStatus: "not_recorded",
+    reviewerAgentId: undefined,
+    verificationRef: undefined,
+    verificationAtUtc: undefined,
+    errorCode: "permission_denied",
+  }));
+  assert.equal(blocked.errorCode, "permission_denied");
+});
+
+test("completed execution receipt requires a result reference or result hash", () => {
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    resultRef: undefined,
+    resultHash: undefined,
+  })), /required when an execution receipt reports completed work/);
+});
+
+test("execution receipt requires an independent reviewer and proof reference for recorded pass/fail decisions", () => {
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    reviewerAgentId: "data-scout",
+  })), /must identify an agent other than the worker/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    verificationRef: undefined,
+  })), /requires reviewerAgentId, verificationRef and verificationAtUtc/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    verificationAtUtc: undefined,
+  })), /requires reviewerAgentId, verificationRef and verificationAtUtc/);
+});
+
+test("execution receipt enforces time order, local task/run identity and machine-readable failure codes", () => {
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    endedAtUtc: "2026-12-06T09:59:59.000Z",
+  })), /cannot be earlier than its corresponding/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    recordedAtUtc: "2026-12-06T10:00:59.000Z",
+  })), /cannot be earlier than its corresponding/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    taskRef: { runtime: "node-agent-os", kind: "task", id: "task_01JEXAMPLE" },
+  })), /must remain in its owning runtime's local identifier space/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    runRef: { runtime: "node-agent-os", kind: "run", id: "run_01JEXAMPLE" },
+  })), /must remain in its owning runtime's local identifier space/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    outcome: "failed",
+    resultRef: undefined,
+    resultHash: undefined,
+    errorCode: undefined,
+    verificationStatus: "not_recorded",
+    reviewerAgentId: undefined,
+    verificationRef: undefined,
+    verificationAtUtc: undefined,
+  })), /is required for failed, blocked or interrupted/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    outcome: "failed",
+    resultRef: undefined,
+    resultHash: undefined,
+    errorCode: "Provider failed Bearer private-secret-token",
+    verificationStatus: "not_recorded",
+    reviewerAgentId: undefined,
+    verificationRef: undefined,
+    verificationAtUtc: undefined,
+  })), /safe characters|machine-readable/);
+});
+
+test("execution receipt rejects duplicate invocation references and raw payloads", () => {
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    modelInvocationRefs: [
+      { runtime: "browser-agent-os", kind: "model-invocation", id: "infer_01JEXAMPLE" },
+      { runtime: "browser-agent-os", kind: "model-invocation", id: "infer_01JEXAMPLE" },
+    ],
+  })), /cannot contain duplicate references/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    prompt: "private user prompt",
+  })), /cannot carry raw payloads or private content/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    result: { answer: "private answer text" },
+  })), /cannot carry raw payloads or private content/);
+  assert.throws(() => createExecutionReceiptEnvelope(executionReceipt({
+    toolInvocationRefs: [{ runtime: "browser-agent-os", kind: "artifact", id: "wrong-kind" }],
+  })), /must be tool-invocation/);
+});
+
