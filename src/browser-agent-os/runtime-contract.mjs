@@ -43,7 +43,7 @@ export function normalizeAgentResponse(input) {
       const taskType = String(value.taskType ?? "");
       const objective = String(value.objective ?? "").trim();
       if (!Object.prototype.hasOwnProperty.call(allowedDelegationTypes, agentId)) {
-        throw new Error("Delegations may target only the four executable finance specialists.");
+        throw new Error("Delegations may target only Data Scout, Quant Strategist or UX Intelligence.");
       }
       if (!allowedDelegationTypes[agentId].includes(taskType)) {
         throw new Error("Delegated task type " + taskType + " is not permitted for " + agentId + ".");
