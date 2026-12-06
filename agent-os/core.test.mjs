@@ -23,25 +23,17 @@ function createQueuedTask(core, agentId = "data-scout") {
   return { mission, task };
 }
 
-test("initialises six separate agent identities with role-specific permissions and WAL storage", (t) => {
+test("initialises five separate agent identities with role-specific permissions and WAL storage", (t) => {
   const { core } = fixture(t);
   const snapshot = core.getSnapshot();
   assert.equal(snapshot.schemaVersion, 1);
   assert.equal(snapshot.scope, "finance_only");
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
-  assert.equal(snapshot.agents.length, 6);
+  assert.equal(snapshot.agents.length, 5);
   assert.deepEqual(snapshot.agents.map(item => item.agentId), DEFAULT_AGENT_PROFILES.map(item => item.agentId));
   assert.ok(snapshot.agents.find(item => item.agentId === "risk-auditor").permissions.includes("audit.veto"));
   assert.ok(!snapshot.agents.find(item => item.agentId === "data-scout").permissions.includes("missions.create"));
-  const evolution = snapshot.agents.find(item => item.agentId === "evolution-agent");
-  assert.equal(evolution.role, "meta_improvement");
-  assert.ok(evolution.permissions.includes("learning.review"));
-  assert.ok(evolution.permissions.includes("memory.write"));
-  assert.ok(!evolution.permissions.includes("tasks.execute"));
-  assert.ok(!evolution.permissions.includes("tools.manage"));
-  assert.ok(!evolution.permissions.includes("skills.approve"));
-  assert.equal(core.listTools("evolution-agent").length, 0, "Evolution starts without task-execution tools");
 });
 
 test("News Intelligence role migration preserves existing SQLite identity, tasks, private memory and messages", (t) => {
@@ -429,7 +421,7 @@ test("worker ticks persist bounded status summaries and agent rotation cursor", 
   assert.ok(core.listTrace().some(event => event.eventType === "worker.tick"));
 });
 
-test("Evolution Agent records a doctrine candidate and Commander alone approves it into specialist private memory", (t) => {
+test("Commander can record a doctrine candidate and approve it into selected specialist private memory", (t) => {
   const { core } = fixture(t);
   const mission = core.createMission({ objective: "Review official source freshness and improve research operating rules." });
   const fact = core.recordEvidence({
@@ -441,7 +433,7 @@ test("Evolution Agent records a doctrine candidate and Commander alone approves 
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source provenance." });
   const review = core.recordLearningReview({
-    reviewedByAgentId: "evolution-agent", status: "completed",
+    reviewedByAgentId: "commander", status: "completed",
     summary: "Source review identified a reusable primary-source freshness lesson.",
     summaryDetails: { failedTasks: 0, staleFacts: 0 },
     sourceWindowStart: new Date(Date.now() - 60_000).toISOString(),
@@ -457,7 +449,6 @@ test("Evolution Agent records a doctrine candidate and Commander alone approves 
   });
   assert.equal(review.status, "completed");
   assert.equal(review.candidateCount, 1);
-  assert.equal(core.listLearningReviews()[0].reviewedByAgentId, "evolution-agent");
   const candidate = review.candidates[0];
   assert.equal(candidate.status, "candidate");
   assert.equal(candidate.riskStatus, "passed");
@@ -537,10 +528,9 @@ test("doctrine approval blocks rule text that requests privileged or production 
   assert.equal(core.listMemory("quant-strategist").length, 0);
 });
 
-test("only Evolution Agent can submit learning reviews and only Commander can approve doctrine", (t) => {
+test("only Commander can write or approve doctrine and learning review is due after 24 hours", (t) => {
   const { core } = fixture(t);
   assert.throws(() => core.recordLearningReview({ reviewedByAgentId: "risk-auditor", status: "completed", summary: "Not allowed." }), error => error.code === "permission_denied");
-  assert.throws(() => core.recordLearningReview({ reviewedByAgentId: "commander", status: "completed", summary: "Commander must not author its own review." }), error => error.code === "permission_denied");
   const mission = core.createMission({ objective: "Create a trace-backed review." });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect one trace source." });
   const trace = core.listTrace({ missionId: mission.missionId })[0];

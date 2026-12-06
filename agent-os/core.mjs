@@ -12,7 +12,6 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
   // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
   { agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
-  { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "memory.write"] },
 ]);
 
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
@@ -118,7 +117,7 @@ export function createAgentOS(options = {}) {
   db.prepare("INSERT OR IGNORE INTO agent_os_control(singleton,enabled,interval_seconds,max_tasks_per_tick,next_agent_index,last_tick_at,last_tick_status,last_tick_summary_json,updated_at) VALUES(1,0,60,1,0,NULL,'disabled','{}',?)").run(now);
   const insertAgent = db.prepare("INSERT OR IGNORE INTO agent_registry(agent_id,display_name,role,status,permissions_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
   for (const agent of DEFAULT_AGENT_PROFILES) {
-    const permissions = [...new Set([...agent.permissions, ...(agent.agentId === "evolution-agent" ? [] : ["skills.propose"]), ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
+    const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
     insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
   }
   const newsProfile = DEFAULT_AGENT_PROFILES.find(agent => agent.agentId === "ux-intelligence");
@@ -1018,9 +1017,9 @@ export function createAgentOS(options = {}) {
     return { refs, sourceStatus: fresh ? "fresh" : "stale_or_hash_invalid" };
   }
   function recordLearningReview(input = {}) {
-    const reviewerId = clean(input.reviewedByAgentId ?? "evolution-agent", 80, "reviewed_by_agent_id");
-    hasPermission(reviewerId, "learning.review");
-    if (reviewerId !== "evolution-agent") throw fail("evolution_agent_only", "Only Evolution Agent can submit a learning review; Commander retains doctrine approval authority.", 403);
+    const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
+    hasPermission(reviewerId, "tasks.review");
+    if (reviewerId !== "commander") throw fail("commander_only", "Only Commander can record a nightly doctrine review.", 403);
     const status = input.status;
     if (!["completed", "no_candidates", "blocked", "failed"].includes(status)) throw fail("invalid_learning_review_status", "Unsupported learning review status.");
     const summary = clean(input.summary ?? "Learning review completed.", 1200, "learning_review_summary");

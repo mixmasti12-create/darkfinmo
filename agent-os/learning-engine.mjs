@@ -166,7 +166,7 @@ export function createLearningEngine(options = {}) {
   }
   function assignmentsReady() {
     const assignments = modelCentre.listAssignments();
-    return ["evolution-agent", "risk-auditor"].every(agentId => {
+    return ["commander", "risk-auditor"].every(agentId => {
       const item = assignments.find(assignment => assignment.agentId === agentId);
       return Boolean(item?.modelName && item.modelAvailable);
     });
@@ -189,17 +189,12 @@ export function createLearningEngine(options = {}) {
     const force = input.force === true;
     const status = core.getLearningStatus();
     if (!force && !status.due) return { status: "not_due", learningStatus: status, candidates: [] };
-    const evolutionAgent = core.listAgents().find(agent => agent.agentId === "evolution-agent");
-    if (!evolutionAgent || evolutionAgent.status === "paused") {
-      return { status: "blocked", reasonCode: "evolution_agent_unavailable", candidates: [] };
-    }
     const context = collectWindow();
     if (!assignmentsReady()) {
       const blocked = core.recordLearningReview({
-        reviewedByAgentId: "evolution-agent",
         status: "blocked",
-        summary: "Evolution Agent cannot review operations until its own model assignment and the independent Risk Auditor model assignment are available.",
-        summaryDetails: { reasonCode: "learning_models_missing", missingRoles: ["evolution-agent", "risk-auditor"], counts: context.counts },
+        summary: "Nightly review is blocked because Commander and Risk Auditor do not both have installed local model assignments.",
+        summaryDetails: { reasonCode: "learning_models_missing", missingRoles: ["commander", "risk-auditor"], counts: context.counts },
         sourceWindowStart: context.windowStart,
         createdAt: now().toISOString(),
         completedAt: now().toISOString(),
@@ -230,13 +225,13 @@ export function createLearningEngine(options = {}) {
         "Candidate rules are inactive until separately approved by Commander.",
       ],
     };
-    const evolutionOutput = await callModel(
-      "evolution-agent",
-      "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
+    const commanderOutput = await callModel(
+      "commander",
+      "You are Commander performing a bounded post-mortem of DarkFinMo finance-only agent operations. Look for repeatable lessons from failed/recovered tasks, stale sources, calculation verification and model benchmark outcomes. Never invent telemetry. Propose only concise rules that can improve agent work without expanding permissions.",
       promptPayload,
       LEARNING_SCHEMA,
     );
-    const proposed = bounded(evolutionOutput.rules ?? [], MAX_DOCTRINE_CANDIDATES, "doctrine_candidates");
+    const proposed = bounded(commanderOutput.rules ?? [], MAX_DOCTRINE_CANDIDATES, "doctrine_candidates");
     const sourceIndex = buildSourceIndex(context);
     const reviewedCandidates = [];
     const rejectedByValidation = [];
@@ -296,9 +291,8 @@ export function createLearningEngine(options = {}) {
       });
     }
     const review = core.recordLearningReview({
-      reviewedByAgentId: "evolution-agent",
       status: "completed",
-      summary: clean(evolutionOutput.summary, "learning_summary", 1200),
+      summary: clean(commanderOutput.summary, "learning_summary", 1200),
       summaryDetails: {
         counts: context.counts,
         proposedCandidates: proposed.length,
@@ -311,30 +305,6 @@ export function createLearningEngine(options = {}) {
       createdAt: context.windowEnd,
       completedAt: now().toISOString(),
       candidates: reviewedCandidates,
-    });
-    core.recordMemory({
-      agentId: "evolution-agent",
-      memoryType: "lesson",
-      title: "Organizational post-mortem " + review.reviewId,
-      content: JSON.stringify({
-        reviewId: review.reviewId,
-        sourceWindowStart: context.windowStart,
-        sourceWindowEnd: context.windowEnd,
-        summary: review.summary,
-        candidateCount: review.candidateCount,
-        candidates: review.candidates.map(candidate => ({
-          ruleId: candidate.ruleId,
-          title: candidate.title,
-          riskStatus: candidate.riskStatus,
-          status: candidate.status,
-          sourceReferences: candidate.sourceReferences,
-        })),
-        rejectedByValidation,
-        activationRequiresCommanderApproval: true,
-      }),
-      evidenceIds: [...new Set(review.candidates.flatMap(candidate => candidate.sourceReferences
-        .filter(reference => reference.type === "fact")
-        .map(reference => reference.id)))].slice(0, 20),
     });
     return {
       status: review.status,
@@ -354,7 +324,6 @@ export function createLearningEngine(options = {}) {
       return await runReview({ force: false });
     } catch (error) {
       const review = core.recordLearningReview({
-        reviewedByAgentId: "evolution-agent",
         status: "failed",
         summary: "Nightly doctrine review failed before candidates could be safely recorded.",
         summaryDetails: {

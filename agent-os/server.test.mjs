@@ -23,7 +23,7 @@ test("loopback companion requires a bearer token for operational endpoints", asy
   const snapshot = await fetch(base + "/snapshot", { headers: { Authorization: "Bearer " + companion.token } });
   assert.equal(snapshot.status, 200);
   const data = await snapshot.json();
-  assert.equal(data.agents.length, 5);
+  assert.equal(data.agents.length, 6);
   assert.equal(data.storage.journalMode, "wal");
 });
 
