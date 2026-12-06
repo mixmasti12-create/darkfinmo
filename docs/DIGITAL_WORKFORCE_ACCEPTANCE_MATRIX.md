@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.1 Browser Agent OS recipient-side task authorization merged (PR #244); Entity Core maintenance-writer serialization is in progress; full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
-**Baseline main commit:** `11c016fccabf906e0e02b02a06b42dc90385e5d9`  
+**Status:** Phase 3A.10b.2 Entity Core maintenance snapshot serialization merged (PR #245); full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
+**Baseline main commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -213,14 +213,20 @@ The test asserts the exact task/run/agent references across tool calls, checkpoi
 - **Post-merge validation:** main CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI passed on merge commit `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
 - No scheduler or automatic worker was enabled; tasks remain user-triggered. No live trading, credential access, security-policy modification, production deployment or trading capability was added.
 
-## Phase 3A.10b.2 — serialize Entity Core maintenance snapshot writes [PR IN PROGRESS]
+## Phase 3A.10b.2 — serialize Entity Core maintenance snapshot writes [MERGED]
 
-- The canonical account-task outbox reconciliation is a writer to the same browser-local Entity Core snapshot as foreground task execution. It must hold the same origin-scoped profile Web Lock from the initial state reload through all local snapshot writes.
-- The shared lock helper now distinguishes fail-fast foreground task acquisition from queued maintenance acquisition. Foreground tasks still fail immediately when another task owns the profile lane; bounded maintenance waits for the active owner to release it.
-- Startup performs a read-only hydration for rendering, then waits for the profile lock and reloads the latest snapshot before recovery or mission reconciliation.
-- Deterministic unit coverage and a real two-tab Chromium test prove that a competing foreground task is rejected, while maintenance remains queued until the active tab releases the lock.
+**Pull request:** [#245 — serialize maintenance snapshot writes across tabs](https://github.com/mixmasti12-create/darkfinmo/pull/245)  
+**Merge commit:** `035d98a0cc91a3d31be8fa1e2ba581e568168a24`  
+**Exact validated PR head:** `d3208d8a4af832f61d1e695057958f71981a6514`
+
+- The canonical account-task outbox reconciliation now holds the same origin-scoped Entity Core profile Web Lock from the latest snapshot reload through canonical reconciliation and local persistence.
+- The shared lock helper distinguishes fail-fast foreground task acquisition from queued maintenance acquisition. Foreground tasks remain fail-fast when another tab owns the profile lane; bounded maintenance waits for the active owner to release it.
+- Startup performs read-only hydration for rendering, then queues behind the profile lock and reloads the latest snapshot before interruption recovery or mission reconciliation.
+- Deterministic unit coverage and the two-tab Chromium acceptance prove that a competing foreground task is rejected while maintenance remains queued until the active tab releases the lock.
 - **Boundary:** this is browser-profile coordination only. It does not create cross-device locking; the authenticated canonical account task ledger remains the separate server-side task claim authority. Cross-device recovery and generic target-runtime task dispatch remain open.
-- **Validation:** pending exact-head GitHub CI, Chromium acceptance and CircleCI on this PR.
+- **Exact PR-head validation:** GitHub CI [47710811229](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811229), extended browser smoke [47710811231](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47710811231), and CircleCI passed.
+- **Post-merge validation:** main CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), extended browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI, and the isolated Agent OS Function packaging/standalone-entry artifact job all passed. The Function was packaged as a build artifact only; it was not deployed or activated.
+- No database migration, Render change/deployment, worker or scheduler activation, credential access, trading authority or paid service was introduced.
 
 ## Validation baseline
 
@@ -252,6 +258,6 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
-**Latest main verification:** PR #244 post-merge GitHub CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI all passed on `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
+**Latest main verification:** PR #245 post-merge GitHub CI [47711142181](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142181), browser smoke [47711142168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47711142168), CircleCI and isolated Agent OS Function package/standalone-entry verification all passed on `035d98a0cc91a3d31be8fa1e2ba581e568168a24`.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
