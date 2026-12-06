@@ -171,9 +171,10 @@ export function createLearningEngine(options = {}) {
       return Boolean(item?.modelName && item.modelAvailable);
     });
   }
-  async function callModel(agentId, system, payload, schema, temperature = 0.05) {
+  async function callModel(agentId, system, payload, schema, temperature = 0.05, purpose = "agent_task") {
     const response = await modelCentre.generate({
       agentId,
+      purpose,
       messages: [
         { role: "system", content: system + " Use only the supplied source IDs. Do not reveal hidden chain-of-thought. Return only JSON." },
         { role: "user", content: JSON.stringify(payload) },
@@ -235,6 +236,8 @@ export function createLearningEngine(options = {}) {
       "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
       promptPayload,
       LEARNING_SCHEMA,
+      0.05,
+      "learning.review",
     );
     const proposed = bounded(evolutionOutput.rules ?? [], MAX_DOCTRINE_CANDIDATES, "doctrine_candidates");
     const sourceIndex = buildSourceIndex(context);
