@@ -243,7 +243,7 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "GET" && path === "/agents") { send(res, 200, { agents: core.listAgents() }); return; }
       if (req.method === "POST" && path === "/agents/status") { send(res, 200, core.setAgentStatus(await readBody(req))); return; }
       if (req.method === "GET" && path === "/tools") {
-        send(res, 200, { tools: core.listTools(url.searchParams.get("agentId") ?? undefined) });
+        send(res, 200, { tools: agentRuntime.listTools(url.searchParams.get("agentId") ?? undefined) });
         return;
       }
       if (req.method === "POST" && path === "/tools") { send(res, 201, core.registerTool(await readBody(req))); return; }
@@ -260,6 +260,7 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "POST" && path === "/skills") { send(res, 201, core.proposeSkill(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/skills/test") { send(res, 200, await agentRuntime.testSkill(await readBody(req))); return; }
       if (req.method === "POST" && path === "/skills/review") { send(res, 200, core.reviewSkill(await readBody(req))); return; }
       if (req.method === "GET" && path === "/models") { send(res, 200, { models: modelCentre.listModels() }); return; }
       if (req.method === "GET" && path === "/models/status") { send(res, 200, modelCentre.status()); return; }
