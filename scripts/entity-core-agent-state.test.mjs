@@ -131,6 +131,52 @@ test("agent checkpoint records reject invalid phases and oversized or non-object
   assert.throws(() => recordEntityAgentCheckpoint(state, { ...base, executionRunId: "stale-run" }), /active source task/);
 });
 
+test("a started invocation can close when the same run moves to waiting-for-input, but no new call can start", () => {
+  const inputHash = "sha256:" + "c".repeat(64);
+  const outputHash = "sha256:" + "d".repeat(64);
+  let state = runningTaskState();
+  state = startEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-waiting",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    stepId: "source-collection",
+    toolId: "entity-core-public-research",
+    executorId: "entity-core-agent:data-scout",
+    permissionKeys: ["entity.research.read"],
+    attempt: 1,
+    inputHash,
+  }, now);
+  state = {
+    ...state,
+    tasks: state.tasks.map((task) => ({ ...task, status: "waiting-for-input" })),
+  };
+  assert.throws(() => startEntityAgentToolInvocation(state, {
+    invocationId: "late-tool-call",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    stepId: "follow-up",
+    toolId: "entity-core-public-research",
+    executorId: "entity-core-agent:data-scout",
+    permissionKeys: ["entity.research.read"],
+    attempt: 1,
+    inputHash,
+  }, now), /active source task/);
+  state = finishEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-waiting",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    status: "succeeded",
+    outputHash,
+  }, new Date(now.getTime() + 100));
+  assert.equal(state.agentToolInvocations[0].status, "succeeded");
+});
+
 test("Entity Core records hash-only capability tool invocations with exact owner and run fencing", () => {
   const hashA = "sha256:" + "a".repeat(64);
   const hashB = "sha256:" + "b".repeat(64);
