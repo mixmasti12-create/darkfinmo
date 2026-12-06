@@ -633,6 +633,9 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(core, /failedDescendantTaskId/);
   assert.match(core, /failedDescendantAgentId/);
   assert.match(core, /blockDelegationAncestors\(tx, taskRows, runRows, updatedTask/);
+  assert.match(core, /const riskTargetTaskId = updatedTask\.agentId === "risk-auditor"/);
+  assert.match(core, /item\.taskId === riskTargetTaskId/);
+  assert.match(core, /blockDelegationAncestors\(tx, taskRows, runRows, escalationSource/);
   const verificationStart = core.indexOf("async verifyTask(");
   const verificationEnd = core.indexOf("\n  async listModels", verificationStart);
   const verification = core.slice(verificationStart, verificationEnd);
