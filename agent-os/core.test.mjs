@@ -55,7 +55,7 @@ test("Evolution permission migration grants only scoped learning inference", (t)
 
   let core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T00:00:00.000Z") });
   core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='evolution-agent'")
-    .run(JSON.stringify(["learning.review", "memory.write", "tasks.execute"]));
+    .run(JSON.stringify(["learning.review", "memory.write", "tasks.execute", "tools.manage", "models.manage"]));
   core.close();
 
   core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T00:01:00.000Z") });
