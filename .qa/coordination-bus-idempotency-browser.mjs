@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { build as viteBuild } from "vite";
+import { chromium } from "playwright";
+
+const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\\/+$/, "");
+
+async function buildBrowserBundle(input) {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: "error",
+    root: process.cwd(),
+    build: {
+      write: false,
+      minify: false,
+      target: "es2022",
+      rollupOptions: {
+        input: resolve(process.cwd(), input),
+        output: { format: "es" },
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  const chunks = outputs.flatMap((item) => item.output ?? []).filter((item) => item.type === "chunk");
+  assert.equal(chunks.length, 1, "The coordination runtime must bundle as one browser module.");
+  return chunks[0].code;
+}
+
+const runtimeSource = await buildBrowserBundle(".qa/coordination-bus-runtime-entry.ts");
+assert.match(runtimeSource, /BrowserCoordinationBusCore/);
+
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1100, height: 760 } });
+const page = await context.newPage();
+page.setDefaultTimeout(20_000);
+const pageErrors = [];
+page.on("pageerror", (error) => pageErrors.push(error.message));
+
+try {
+  const acceptanceUrl = baseUrl + "/__darkfinmo-coordination-bus-idempotency__";
+  await page.route(acceptanceUrl, (route) => route.fulfill({
+    status: 200,
+    contentType: "text/html; charset=utf-8",
+    body: "<!doctype html><html><head><meta charset=\\\"utf-8\\\"><title>Coordination Bus acceptance</title></head><body></body></html>",
+  }));
+  const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
+
+  const legacySeed = await page.evaluate(async () => {
+    const databaseName = "darkfinmo-coordination-bus";
+    const opening = indexedDB.open(databaseName, 1);
+    const db = await new Promise((resolve, reject) => {
+      opening.onupgradeneeded = () => {
+        const database = opening.result;
+        const messages = database.createObjectStore("messages", { keyPath: "messageId" });
+        for (const [name, keyPath] of [
+          ["senderSystem", "senderSystem"],
+          ["recipientSystem", "recipientSystem"],
+          ["recipientId", "recipientId"],
+          ["status", "status"],
+          ["createdAt", "createdAt"],
+        ]) messages.createIndex(name, keyPath, { unique: false });
+        const knowledge = database.createObjectStore("knowledge", { keyPath: "entryId" });
+        for (const [name, keyPath] of [
+          ["authorSystem", "authorSystem"],
+          ["status", "status"],
+          ["kind", "kind"],
+          ["createdAt", "createdAt"],
+        ]) knowledge.createIndex(name, keyPath, { unique: false });
+      };
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const timestamp = "2026-12-07T00:00:00.000Z";
+    const transaction = db.transaction("messages", "readwrite");
+    transaction.objectStore("messages").add({
+      messageId: "legacy-v1-message",
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Existing task from schema version one",
+      body: "Preserve this record during the coordination schema upgrade.",
+      missionRef: null,
+      entityTaskRef: "legacy-source-task",
+      status: "pending",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    return { databaseName, oldSchemaVersion: 1, seededMessageId: "legacy-v1-message" };
+  });
+  assert.equal(legacySeed.oldSchemaVersion, 1);
+
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+  const firstPass = await page.evaluate(async () => {
+    const runtime = globalThis.__darkfinmoCoordinationBusAcceptance;
+    if (!runtime?.BrowserCoordinationBusCore) throw new Error("Coordination Bus runtime did not load.");
+    const left = new runtime.BrowserCoordinationBusCore();
+    const right = new runtime.BrowserCoordinationBusCore();
+    const health = await left.health();
+    const oldMessages = await left.listMessages("entity-core");
+    const preservedLegacy = oldMessages.some((item) => item.messageId === "legacy-v1-message");
+
+    const draft = {
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Review Entity Core task 42",
+      body: "Commander review is required before an Agent OS mission can begin.",
+      entityTaskRef: "entity-task-idempotency-42",
+    };
+    const [first, concurrentRetry] = await Promise.all([
+      left.sendMessage(draft),
+      right.sendMessage(draft),
+    ]);
+    const afterConcurrentSend = await left.listMessages("entity-core");
+    const duplicateCount = afterConcurrentSend.filter((item) =>
+      item.entityTaskRef === draft.entityTaskRef && item.messageType === "handoff"
+    ).length;
+
+    let changedPayloadRejected = false;
+    try {
+      await right.sendMessage({ ...draft, body: "A different payload must not reuse the same idempotency key." });
+    } catch (error) {
+      changedPayloadRejected = /idempotency key is already bound/.test(String(error?.message ?? error));
+    }
+
+    let wrongRecipientRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: first.messageId,
+        status: "completed",
+        actorSystem: "agent-os",
+        actorId: "data-scout",
+        missionRef: "wrong-mission",
+      });
+    } catch (error) {
+      wrongRecipientRejected = /addressed recipient/.test(String(error?.message ?? error));
+    }
+
+    const accepted = await left.updateMessageStatus({
+      messageId: first.messageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: "commander-approved-mission-42",
+    });
+    const duplicateAfterAcceptance = await right.sendMessage(draft);
+    const messages = await left.listMessages("entity-core");
+    const persisted = messages.find((item) => item.messageId === first.messageId);
+    return {
+      databaseVersion: health.schemaVersion,
+      preservedLegacy,
+      firstMessageId: first.messageId,
+      concurrentRetryMessageId: concurrentRetry.messageId,
+      duplicateCount,
+      idempotencyKeyPresent: typeof first.idempotencyKey === "string" && first.idempotencyKey.length > 0,
+      changedPayloadRejected,
+      wrongRecipientRejected,
+      acceptedStatus: accepted.status,
+      duplicateAfterAcceptanceMessageId: duplicateAfterAcceptance.messageId,
+      persistedStatus: persisted?.status,
+      persistedMissionRef: persisted?.missionRef,
+      messageCount: messages.length,
+    };
+  });
+
+  assert.equal(firstPass.databaseVersion, 2, "Coordination schema must upgrade to version two.");
+  assert.equal(firstPass.preservedLegacy, true, "The schema upgrade must preserve v1 messages.");
+  assert.equal(firstPass.firstMessageId, firstPass.concurrentRetryMessageId, "Concurrent retries must resolve to one message.");
+  assert.equal(firstPass.duplicateCount, 1, "Only one message may exist for a source task and recipient.");
+  assert.equal(firstPass.idempotencyKeyPresent, true);
+  assert.equal(firstPass.changedPayloadRejected, true, "The same key must not be reused for different content.");
+  assert.equal(firstPass.wrongRecipientRejected, true, "Only the addressed Commander may accept this handoff.");
+  assert.equal(firstPass.acceptedStatus, "completed");
+  assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
+  assert.equal(firstPass.persistedStatus, "completed");
+  assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
+  assert.equal(firstPass.messageCount, 2, "The legacy message and one idempotent handoff must remain.");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+  const afterReload = await page.evaluate(async () => {
+    const Runtime = globalThis.__darkfinmoCoordinationBusAcceptance.BrowserCoordinationBusCore;
+    const core = new Runtime();
+    const messages = await core.listMessages("agent-os");
+    const message = messages.find((item) => item.entityTaskRef === "entity-task-idempotency-42");
+    const duplicate = await core.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Review Entity Core task 42",
+      body: "Commander review is required before an Agent OS mission can begin.",
+      entityTaskRef: "entity-task-idempotency-42",
+    });
+    return {
+      messageCount: messages.length,
+      messageId: message?.messageId,
+      status: message?.status,
+      missionRef: message?.missionRef,
+      retryMessageId: duplicate.messageId,
+      retryStatus: duplicate.status,
+    };
+  });
+
+  assert.equal(afterReload.messageCount, 2);
+  assert.equal(afterReload.messageId, firstPass.firstMessageId);
+  assert.equal(afterReload.status, "completed");
+  assert.equal(afterReload.missionRef, "commander-approved-mission-42");
+  assert.equal(afterReload.retryMessageId, firstPass.firstMessageId);
+  assert.equal(afterReload.retryStatus, "completed");
+  assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
+  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, concurrent retry, Commander-only acceptance and reload persistence.");
+  console.log(JSON.stringify({ firstPass, afterReload }));
+} finally {
+  await context.close();
+  await browser.close();
+}
