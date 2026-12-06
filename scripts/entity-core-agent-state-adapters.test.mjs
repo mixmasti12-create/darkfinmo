@@ -4,7 +4,10 @@ import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentStateAdapters } from "../src/entity-core-agent-state-adapters.mjs";
 
 test("state adapters persist per-agent memory and checkpoint data through injected Entity Core storage", async () => {
-  let state = createInitialEntityState();
+  let state = {
+    ...createInitialEntityState(),
+    tasks: [{ taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", status: "running" }],
+  };
   const saves = [];
   const adapters = createEntityCoreAgentStateAdapters({
     loadState: async () => state,
@@ -34,19 +37,50 @@ test("state adapters persist per-agent memory and checkpoint data through inject
   assert.equal(state.agentMemories["data-scout"].length, 1);
   assert.equal(state.memories.length, 0);
 
-  await adapters.checkpoints.save({
-    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+  const checkpoint = await adapters.checkpoints.save({
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", stepId: "collect",
     phase: "completed", recordedAt: "2026-12-05T03:40:00.000Z",
     state: { evidenceRefs: ["official-source-1"] },
   });
-  const checkpoint = await adapters.checkpoints.load({
-    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+  assert.equal(checkpoint.phase, "completed");
+  assert.ok(checkpoint.checkpointId);
+  const loadedCheckpoint = await adapters.checkpoints.load({
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", stepId: "collect",
   });
-  assert.deepEqual(checkpoint, { evidenceRefs: ["official-source-1"] });
+  assert.deepEqual(loadedCheckpoint.state, { evidenceRefs: ["official-source-1"] });
+  assert.equal(loadedCheckpoint.checkpointId, checkpoint.checkpointId);
   assert.equal(await adapters.checkpoints.load({
-    agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", stepId: "collect",
+    agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", stepId: "collect",
   }), null);
-  assert.equal(saves.length, 2);
+
+  const invocation = await adapters.toolInvocations.start({
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    stepId: "collect",
+    toolId: "entity-core-public-research",
+    executorId: "entity-core-agent:data-scout",
+    permissionKeys: ["entity.research.read"],
+    attempt: 1,
+    payload: { query: "PRIVATE USER INPUT MUST NOT BE STORED" },
+  });
+  assert.equal(invocation.status, "running");
+  await adapters.toolInvocations.finish({
+    invocationId: invocation.invocationId,
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    status: "succeeded",
+    output: { summary: "PRIVATE CAPABILITY OUTPUT MUST NOT BE STORED" },
+  });
+  assert.equal(state.agentToolInvocations[0].status, "succeeded");
+  assert.match(state.agentToolInvocations[0].inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(state.agentToolInvocations[0].outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(state).includes("PRIVATE USER INPUT"), false);
+  assert.equal(JSON.stringify(state).includes("PRIVATE CAPABILITY OUTPUT"), false);
+  assert.ok(saves.length >= 4);
 });
 
 test("task workspaces persist bounded artifacts by agent, task and trace", async () => {
@@ -112,7 +146,10 @@ test("task workspaces persist bounded artifacts by agent, task and trace", async
 });
 
 test("parallel agent state writes are serialized and do not overwrite sibling updates", async () => {
-  let state = createInitialEntityState();
+  let state = {
+    ...createInitialEntityState(),
+    tasks: [{ taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", status: "running" }],
+  };
   const adapters = createEntityCoreAgentStateAdapters({
     loadState: async () => state,
     saveState: async (next) => {
@@ -134,7 +171,7 @@ test("parallel agent state writes are serialized and do not overwrite sibling up
       entries: [{ title: "Quant rules", content: "Keep calculation assumptions." }],
     }),
     adapters.checkpoints.save({
-      agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", stepId: "audit",
+      agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", executionRunId: "run-1", stepId: "audit",
       phase: "started", recordedAt: "2026-12-05T03:40:00.000Z", state: { reviewed: false },
     }),
     adapters.workspaces.append({
