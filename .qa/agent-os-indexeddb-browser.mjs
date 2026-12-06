@@ -79,6 +79,7 @@ try {
 
     const client = new runtime.BrowserAgentOSClient();
     const apiCalls = [];
+    const taskIdsByAgent = {};
     let activeClaim = null;
     let evidenceFactId = null;
     let calculationId = null;
@@ -140,9 +141,9 @@ try {
 
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === "TARGET_DATA_SCOUT";
-          const isQuant = targetTaskId === "TARGET_QUANT";
-          const isUx = targetTaskId === "TARGET_UX";
+          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
+          const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           if (!isScout && !isQuant && !isUx) {
             throw new Error("Risk Auditor received a target task outside this acceptance mission.");
           }
@@ -186,7 +187,7 @@ try {
           eventDate: "2026-12-06",
           claim: "Synthetic test fixture: one issuer filing excerpt was supplied.",
           sourceLocation: "https://www.rbi.org.in/",
-          retrievedAtUtc: "2026-12-07T00:00:00.000Z",
+          retrievedAtUtc: new Date().toISOString(),
           ttlSeconds: 3600,
           content: "Synthetic test excerpt only. No real issuer disclosure or market statement is asserted.",
         }] },
@@ -216,6 +217,9 @@ try {
       tasks[spec.agentId] = result;
     }
 
+    for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
+      taskIdsByAgent[agentId] = tasks[agentId].taskId;
+    }
     const riskSpecs = [
       ["data-scout", tasks["data-scout"].taskId],
       ["quant-strategist", tasks["quant-strategist"].taskId],
@@ -287,7 +291,10 @@ try {
     if (missionTasks.length !== 6 || missionTasks.some((item) => item.status !== "completed")) {
       throw new Error("Not all six IndexedDB-backed tasks reached completed status: " + JSON.stringify(missionTasks.map((item) => [item.agentId,item.status])));
     }
-    if (missionTasks.filter((item) => item.agentId === "risk-auditor").some((item) => item.verificationStatus !== "passed")) {
+    const targetTasksPassed = ["data-scout", "quant-strategist", "ux-intelligence"]
+      .every((agentId) => missionTasks.find((item) => item.taskId === tasks[agentId].taskId)?.verificationStatus === "passed");
+    if (!targetTasksPassed || verifications.verifications.length !== 3
+      || verifications.verifications.some((item) => item.passed !== true)) {
       throw new Error("One or more independent Risk Auditor verifications did not pass.");
     }
     if (artifacts.artifacts.length !== 6) throw new Error("Expected six persisted specialist/reviewer artifacts; found " + artifacts.artifacts.length);
