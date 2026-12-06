@@ -1001,9 +1001,18 @@ export function EntityCoreChat() {
   const activeTaskIds = useMemo(() => new Set(
     (active?.messages ?? []).map((message) => message.taskId).filter((value): value is string => typeof value === "string"),
   ), [active]);
-  const activeTaskTrace = useMemo(() => entityTaskTrace
-    .filter((event) => activeTaskIds.has(event.taskId))
-    .slice(-16), [activeTaskIds, entityTaskTrace]);
+  const activeTaskTrace = useMemo(() => {
+    const events = entityTaskTrace.filter((event) => activeTaskIds.has(event.taskId));
+    // Keep the latest plan event(s) visible as execution-trace anchors. A busy
+    // multi-agent task can emit more than sixteen later progress events, and a
+    // plain tail slice would otherwise hide the original persisted plan.
+    const planEventIds = new Set(events
+      .filter((event) => event.orchestrationEventType === "task_planned")
+      .slice(-6)
+      .map((event) => event.eventId));
+    const recentEventIds = new Set(events.slice(-16).map((event) => event.eventId));
+    return events.filter((event) => planEventIds.has(event.eventId) || recentEventIds.has(event.eventId));
+  }, [activeTaskIds, entityTaskTrace]);
   const activeInterruptedTasks = useMemo(() => entityTasks
     .filter((task) => task.status === "interrupted"
       && task.conversationId === active?.conversationId
