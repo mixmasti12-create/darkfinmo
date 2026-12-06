@@ -236,6 +236,10 @@ export interface EntityAgentMemoryDraft {
   evidenceRefs?: string[];
 }
 export interface EntityAgentCheckpoint {
+  /** Stable source-owned checkpoint reference, reused across its lifecycle updates. */
+  checkpointId?: string;
+  /** The exact Entity Core execution attempt that owns this checkpoint. */
+  executionRunId?: string | null;
   agentId: EntityCoreAgentId;
   taskId: string;
   traceId: string;
@@ -244,6 +248,46 @@ export interface EntityAgentCheckpoint {
   attempt: number;
   recordedAt: string;
   state: Record<string, unknown>;
+}
+
+export type EntityCoreToolInvocationStatus = "started" | "succeeded" | "failed" | "interrupted";
+export interface EntityCoreToolInvocation {
+  invocationId: string;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  stepId: string;
+  agentId: EntityCoreAgentId;
+  toolId: string;
+  capabilityId: string;
+  contractId?: string | null;
+  permissionKeys: string[];
+  inputHash: string;
+  outputHash?: string | null;
+  status: EntityCoreToolInvocationStatus;
+  startedAtUtc: string;
+  endedAtUtc?: string | null;
+  durationMs?: number;
+  resultDisposition?: "completed" | "blocked" | "waiting_for_input" | "waiting_for_approval" | "failed";
+  errorCode?: string | null;
+}
+
+export interface EntityCoreExecutionVerification {
+  verificationId: string;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  reviewerAgentId: "risk-auditor";
+  reviewedAgentId: EntityCoreAgentId;
+  reviewedStepId: string;
+  reviewScope: "source-provenance";
+  verificationStatus: "passed" | "failed";
+  reviewedOutputHash: string;
+  reviewOutputHash: string;
+  /** Source URL/timestamp checks do not establish the truth of publisher claims. */
+  claimsIndependentlyVerified: false;
+  evidenceRefs: string[];
+  recordedAtUtc: string;
 }
 
 export interface EntityAgentWorkspaceArtifact {
@@ -365,8 +409,12 @@ export interface EntityState {
   memories: EntityMemoryItem[];
   /** Private namespaces; these records are never added to shared Entity memory. */
   agentMemories?: Partial<Record<EntityCoreAgentId, EntityAgentMemoryItem[]>>;
-  /** Latest per-agent checkpoint for each task step. */
+  /** Per-agent, per-task, per-run checkpoints with stable local references. */
   agentCheckpoints?: EntityAgentCheckpoint[];
+  /** Metadata-only source ledger for actual Entity Core capability executor calls. */
+  executionToolInvocations?: EntityCoreToolInvocation[];
+  /** Independent Risk Auditor decisions linked to a different worker's exact step output. */
+  executionVerifications?: EntityCoreExecutionVerification[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
   hypotheses?: EntityHypothesis[];
@@ -670,6 +718,8 @@ export function createInitialEntityState(): EntityState {
     memories: [],
     agentMemories: {},
     agentCheckpoints: [],
+    executionToolInvocations: [],
+    executionVerifications: [],
     agentWorkspaces: [],
     hypotheses: [],
     learningRecords: [],
@@ -1626,39 +1676,48 @@ function normalizeAgentCheckpointState(value: Record<string, unknown>): Record<s
 
 export function recordEntityAgentCheckpoint(
   state: EntityState,
-  input: Omit<EntityAgentCheckpoint, "attempt" | "recordedAt"> & { recordedAt?: string },
+  input: Omit<EntityAgentCheckpoint, "attempt" | "recordedAt" | "checkpointId"> & {
+    recordedAt?: string;
+    checkpointId?: string;
+  },
   now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
 ): EntityState {
   const agentId = requireEntityAgentId(input.agentId);
   const taskId = cleanText(input.taskId, 120);
   const traceId = cleanText(input.traceId, 120);
   const stepId = cleanText(input.stepId, 100);
+  const executionRunId = input.executionRunId == null ? null : cleanText(input.executionRunId, 180);
   if (!["started", "completed", "failed"].includes(input.phase)) {
     throw new Error("Agent checkpoint phase is invalid.");
   }
   const checkpointState = normalizeAgentCheckpointState(input.state);
   const current = state.agentCheckpoints ?? [];
-  const existing = current.find((item) =>
-    item.agentId === agentId && item.taskId === taskId && item.stepId === stepId,
-  );
+  const sameRun = (item: EntityAgentCheckpoint) =>
+    item.agentId === agentId && item.taskId === taskId && item.stepId === stepId
+    && (item.executionRunId ?? null) === executionRunId;
+  const existing = current.find(sameRun);
   if (existing?.phase === "completed") return state;
   const attempt = existing
     ? existing.attempt + (input.phase === "started" && existing.phase !== "started" ? 1 : 0)
     : 1;
   const checkpoint: EntityAgentCheckpoint = {
+    checkpointId: existing?.checkpointId ?? (input.checkpointId
+      ? cleanText(input.checkpointId, 180) : makeId("agent-checkpoint")),
+    executionRunId,
     agentId,
     taskId,
     traceId,
     stepId,
     phase: input.phase,
     attempt,
-    recordedAt: Number.isFinite(Date.parse(input.recordedAt ?? "")) 
+    recordedAt: Number.isFinite(Date.parse(input.recordedAt ?? ""))
       ? new Date(input.recordedAt as string).toISOString()
       : now.toISOString(),
     state: checkpointState,
   };
   const checkpoints = [
-    ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId && item.stepId === stepId)),
+    ...current.filter((item) => !sameRun(item)),
     checkpoint,
   ].slice(-ENTITY_MAX_AGENT_CHECKPOINTS);
   return { ...state, agentCheckpoints: checkpoints };
@@ -1669,13 +1728,19 @@ export function getEntityAgentCheckpoint(
   agentId: EntityCoreAgentId,
   taskId: string,
   stepId: string,
+  executionRunId?: string | null,
 ): EntityAgentCheckpoint | null {
   const owner = requireEntityAgentId(agentId);
   const task = cleanText(taskId, 120);
   const step = cleanText(stepId, 100);
-  return (state.agentCheckpoints ?? []).find((item) =>
+  const matches = (state.agentCheckpoints ?? []).filter((item) =>
     item.agentId === owner && item.taskId === task && item.stepId === step,
-  ) ?? null;
+  );
+  if (executionRunId) {
+    const exact = matches.find((item) => item.executionRunId === executionRunId);
+    if (exact) return exact;
+  }
+  return matches.at(-1) ?? null;
 }
 
 const ENTITY_MEMORY_STOP_WORDS = new Set([
