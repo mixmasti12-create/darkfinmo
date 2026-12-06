@@ -6,7 +6,7 @@ import {
   validateTaskInputs,
 } from "./runtime-contract.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
-import { getBrowserCoordinationBusClient } from "../coordination-bus/client";
+import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
 import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
