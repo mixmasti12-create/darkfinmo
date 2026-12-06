@@ -91,6 +91,15 @@ test("registered-but-not-executable tools retain ownership and explicit availabi
   ])[0];
   assert.deepEqual(unbound.ownerAgentIds, []);
   assert.equal(unbound.executable, false);
+
+  const sessionOnly = createSharedAgentToolContractRegistry([
+    contract({
+      registrationStatus: "session-only",
+      availabilityReason: "Available for this browser session only.",
+    }),
+  ])[0];
+  assert.equal(sessionOnly.executable, true);
+  assert.deepEqual(sessionOnly.executableAgentIds, ["data-scout"]);
 });
 
 test("shared tool contracts fail closed on malformed runtime, version, owner or availability", () => {
@@ -98,7 +107,7 @@ test("shared tool contracts fail closed on malformed runtime, version, owner or 
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ version: "v1" })]), /semantic major.minor.patch/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ ownerAgentIds: ["data-scout", "data-scout"] })]), /duplicate IDs/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ executableAgentIds: ["quant-strategist"] })]), /subset of ownerAgentIds/);
-  assert.throws(() => createSharedAgentToolContractRegistry([contract({ registrationStatus: "registered" })]), /Only an enabled tool contract/);
+  assert.throws(() => createSharedAgentToolContractRegistry([contract({ registrationStatus: "registered" })]), /Only an enabled or session-only tool contract/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ executable: false })]), /A contract with executable owners must set executable to true/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ unexpectedRuntimeFlag: true })]), /unsupported field/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ approvalGate: "model-does-whatever" })]), /approvalGate is not supported/);
