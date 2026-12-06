@@ -308,7 +308,13 @@ function normalizeTaskHandoff(input) {
   if (row.targetRuntime !== undefined) result.targetRuntime = runtime(row.targetRuntime, "targetRuntime");
   if (row.missionRef !== undefined) result.missionRef = normalizeReference(row.missionRef, "missionRef", "mission", sourceRuntime);
   if (row.parentTaskRef !== undefined) result.parentTaskRef = normalizeReference(row.parentTaskRef, "parentTaskRef", "task", sourceRuntime);
-  if (row.requestRef !== undefined) result.requestRef = normalizeReference(row.requestRef, "requestRef", undefined, sourceRuntime);
+  if (row.requestRef !== undefined) {
+    const requestRef = normalizeReference(row.requestRef, "requestRef", undefined, sourceRuntime);
+    if (!["message", "inbox-message"].includes(requestRef.kind)) {
+      fail("requestRef.kind", "must identify a runtime-local message or inbox message.");
+    }
+    result.requestRef = requestRef;
+  }
   if (row.checkpointRef !== undefined) result.checkpointRef = normalizeReference(row.checkpointRef, "checkpointRef", "checkpoint", sourceRuntime);
   if (row.payloadRef !== undefined) result.payloadRef = normalizeReference(row.payloadRef, "payloadRef", "payload", sourceRuntime);
   if (taskType) result.taskType = taskType;
@@ -349,6 +355,9 @@ function normalizeEvidenceHandoff(input) {
   if (sourceKind === "public_url" && !/^https:\/\/[^\s]+$/i.test(sourceValue)) {
     fail("sourceRef.value", "must be an HTTPS source URL.");
   }
+  if (sourceKind !== "public_url" && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,239}$/.test(sourceValue)) {
+    fail("sourceRef.value", "must be an opaque local reference, not query text or source content.");
+  }
   const retrievedAtUtc = timestamp(row.retrievedAtUtc, "retrievedAtUtc", true);
   const publishedAtUtc = timestamp(row.publishedAtUtc, "publishedAtUtc", true, true);
   const eventAtUtc = timestamp(row.eventAtUtc, "eventAtUtc", true, true);
@@ -357,8 +366,14 @@ function normalizeEvidenceHandoff(input) {
   sameOrLater(expiresAtUtc, retrievedAtUtc, "expiresAtUtc");
   const verificationState = oneOf(row.verificationState, "verificationState", EVIDENCE_VERIFICATION);
   const reviewerAgentId = row.reviewerAgentId === undefined ? undefined : agent(row.reviewerAgentId, "reviewerAgentId");
-  if (verificationState === "verified" && !reviewerAgentId) {
-    fail("reviewerAgentId", "is required when verificationState is verified.");
+  if (["verified", "failed", "disputed", "vetoed"].includes(verificationState) && !reviewerAgentId) {
+    fail("reviewerAgentId", "is required when verificationState records an auditor decision.");
+  }
+  if (verificationState === "vetoed" && row.vetoRef === undefined) {
+    fail("vetoRef", "is required when verificationState is vetoed.");
+  }
+  if (verificationState !== "vetoed" && row.vetoRef !== undefined) {
+    fail("vetoRef", "can be supplied only when verificationState is vetoed.");
   }
   const result = {
     schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
