@@ -7,9 +7,8 @@ import {
 
 function validFixture() {
   const createdAt = "2026-12-01T10:00:00.000Z";
-  const agentIds = ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"];
-  const taskAgentIds = agentIds.filter(agentId => !["commander", "evolution-agent"].includes(agentId));
-  const tasks = taskAgentIds.map((agentId, index) => ({
+  const agentIds = ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
+  const tasks = agentIds.slice(1).map((agentId, index) => ({
     taskId: "task-" + agentId,
     agentId,
     taskType: "finance_review",
@@ -105,7 +104,7 @@ test("commissioning target accepts only plain-HTTP loopback URLs", () => {
 test("full commissioning evidence is classified workflow_observed and sensitive values are redacted", () => {
   const report = buildCommissioningReport(validFixture());
   assert.equal(report.classification, "workflow_observed");
-  assert.equal(report.modelRuntime.assignments.length, 6);
+  assert.equal(report.modelRuntime.assignments.length, 5);
   assert.equal(report.mission.tasks.length, 4);
   assert.equal(report.mission.roundTable[0].roundsUsed, 2);
   assert.ok(report.checks.every(check => check.passed));
@@ -127,22 +126,7 @@ test("full commissioning evidence is classified workflow_observed and sensitive 
   assert.equal(serialized.includes("www.rbi.org.in"), true, "the source host remains as provenance metadata");
 });
 
-test("Evolution requires a dedicated model assignment and invocation but no ordinary task", () => {
-  const missingAssignment = validFixture();
-  missingAssignment.assignments = missingAssignment.assignments.filter(item => item.agentId !== "evolution-agent");
-  const setup = buildCommissioningReport(missingAssignment);
-  assert.equal(setup.classification, "needs_setup");
-  assert.equal(setup.checks.find(item => item.id === "six_agent_assignments").passed, false);
-
-  const missingInvocation = validFixture();
-  missingInvocation.invocations = missingInvocation.invocations.filter(item => item.agentId !== "evolution-agent");
-  const incomplete = buildCommissioningReport(missingInvocation);
-  assert.equal(incomplete.classification, "ready_for_manual_run");
-  assert.equal(incomplete.checks.find(item => item.id === "specialist_tasks_completed").passed, true);
-  assert.equal(incomplete.checks.find(item => item.id === "local_inference_all_agents").passed, false);
-});
-
-test("missing Ollama or six local model assignments is classified needs_setup", () => {
+test("missing Ollama or five local model assignments is classified needs_setup", () => {
   const fixture = validFixture();
   fixture.modelStatus.connected = false;
   const report = buildCommissioningReport(fixture);

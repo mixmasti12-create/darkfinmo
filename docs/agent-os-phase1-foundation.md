@@ -2,15 +2,16 @@
 
 Status: browser-native foundation implemented on the isolated feature branch. The former SQLite/loopback companion specification in this file is historical and is not the active runtime.
 
-## Five registered identities
+## Six registered identities
 
 - Commander — mission planning, delegation, review and staging decisions.
 - Data Scout — source review and provenance.
 - Quant Strategist — deterministic finance calculations and scenarios.
 - Risk Auditor — independent artifact verification and critical veto authority.
 - UX Intelligence — first-party user-supplied UX observation review.
+- Evolution Agent — reviews completed mission evidence and proposes bounded process improvements; it does not claim ordinary specialist tasks, invoke tools or change permissions.
 
-Each identity has versioned role instructions, a permissions allowlist, a private workspace and separate memory namespace. The agent OS database is separate from Entity Core's database.
+Each identity has versioned role instructions, a permissions allowlist, a private workspace and separate memory namespace. Evolution uses a governed review-only loop; the other five identities retain their defined planning and specialist responsibilities. The Agent OS database is separate from Entity Core's database.
 
 ## Browser persistence and task foundation
 

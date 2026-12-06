@@ -4,10 +4,10 @@ Status: implemented and verified on the isolated preview. GitHub CI, browser acc
 
 ## Two separate systems, one shared model kernel
 
-Entity Core and the five-agent Agent OS remain distinct application systems:
+Entity Core and the six-identity Agent OS remain distinct application systems:
 
 - Entity Core keeps its own objective loop, IndexedDB database, state, memory and execution history.
-- Agent OS keeps its five identities, missions, task queues, evidence/calculation ledger, run ledger, checkpoints, private memories, skills, workspaces, tool permissions and veto records.
+- Agent OS keeps six identities, missions, task queues, evidence/calculation ledger, run ledger, checkpoints, private memories, skills, workspaces, tool permissions and veto records. Evolution Agent is a separate governed meta-review role, not an ordinary queued task executor.
 - Both use one page-level Browser Model Kernel instance. Agent OS receives the kernel through dependency injection; it does not create a second WebLLM engine or duplicate model download.
 - The kernel serializes inference. Local tool and storage work remain role-scoped, while model decoding is queued one request at a time.
 - Cross-system messages and user-published knowledge pass only through the separately persisted coordination bridge. Private memories remain private.
@@ -18,13 +18,14 @@ The user selects a mission and clicks Run next task on one specialist. A browser
 
 Output is parsed as one JSON object, bounded and checked against the current mission's evidence/calculation identifiers. The output artifact is hashed and persisted with a checkpoint, run record, trace event and private memory. Failed, malformed or unsupported outputs fail closed.
 
-## Five roles and bounded actions
+## Five operational roles plus Evolution Agent
 
 - Data Scout reviews only source excerpts supplied by the user. It does not perform a remote search or external API request.
 - Quant Strategist runs deterministic allowlisted calculations against supplied inputs.
 - Risk Auditor reviews one completed specialist task and independently recomputes hashes/calculations. Critical integrity failures create an open critical veto.
 - UX Intelligence reviews only user-supplied first-party UX observations; it does not inspect arbitrary browser DOM or private customer data.
 - Commander creates a mission plan preview. It does not automatically enqueue specialist tasks.
+- Evolution Agent reviews completed/failed mission records through the dedicated learning workflow, proposes at most three evidence-linked process improvements, stores a private review note and remains unable to execute normal tasks or call tools. Risk Auditor independently reviews proposals; Commander alone approves doctrine.
 
 ## Boundaries
 

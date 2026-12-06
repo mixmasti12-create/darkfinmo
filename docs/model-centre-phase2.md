@@ -17,7 +17,7 @@ The native Android bridge talks only to `http://127.0.0.1:4317`. It allows model
 
 Android network security keeps cleartext traffic disabled except for the exact loopback IP. The Termux Agent OS binds to loopback only and its CORS origin list is limited to the isolated DarkFinMo candidate website. No public listener, LAN listener, arbitrary shell bridge or remote model endpoint is introduced.
 
-The companion currently exposes five persisted finance-only Agent OS identities: Commander, Data Scout, Quant Strategist, Risk Auditor and the legacy UX/News Intelligence identity. A model must be installed and explicitly assigned before that identity can use the Termux provider. Commander must have an available assignment before Termux can become the main Entity Core chat provider. This local Agent OS roster does not add or replace the separate Evolution Agent or the broader Entity Core agent roster.
+The companion now exposes six persisted finance-only Agent OS identities: Commander, Data Scout, Quant Strategist, Risk Auditor, the stable legacy UX/News Intelligence identity, and Evolution Agent. Evolution has a dedicated meta-review loop and requires its own installed-model assignment for post-mission learning; it does not receive ordinary task-execution tools or queue privileges. A model must be installed and explicitly assigned before an identity can use the Termux provider. Commander must have an available assignment before Termux can become the main Entity Core chat provider.
 
 ## Assignments and commissioning
 

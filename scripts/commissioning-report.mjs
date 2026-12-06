@@ -9,9 +9,8 @@ const REQUIRED_AGENTS = Object.freeze([
   "quant-strategist",
   "risk-auditor",
   "ux-intelligence",
-  "evolution-agent",
 ]);
-const SPECIALIST_AGENTS = Object.freeze(REQUIRED_AGENTS.filter(id => id !== "commander" && id !== "evolution-agent"));
+const SPECIALIST_AGENTS = Object.freeze(REQUIRED_AGENTS.filter(id => id !== "commander"));
 const MAX_SAVED_REPORT_BYTES = 27_000;
 
 function rows(value) {
@@ -143,14 +142,14 @@ export function buildCommissioningReport(data = {}) {
   const checks = [
     { id: "ollama_connected", passed: connected, observed: connected ? "Local Ollama answered inspection." : "Local Ollama is not connected." },
     { id: "installed_model_inventory", passed: installedModels.length > 0, observed: installedModels.length + " installed model(s) observed." },
-    { id: "six_agent_assignments", passed: assignmentsReady && assignmentsReferenceInstalledModels, observed: REQUIRED_AGENTS.filter(id => assignmentByAgent.get(id)?.modelAvailable === true).length + " of 6 roles have an available installed-model assignment." },
+    { id: "five_agent_assignments", passed: assignmentsReady && assignmentsReferenceInstalledModels, observed: REQUIRED_AGENTS.filter(id => assignmentByAgent.get(id)?.modelAvailable === true).length + " of 5 roles have an available installed-model assignment." },
     { id: "model_instruction_benchmark", passed: assignedModelsBenchmarked, observed: assignedModelsBenchmarked ? "Every distinct assigned model has a passing bounded-instruction benchmark." : "One or more assigned models lack a passing instruction-compliance benchmark." },
     { id: "mission_selected", passed: Boolean(mission), observed: mission ? "A local finance-only mission was selected." : "No mission is available; create a mission in Mission Control." },
     { id: "specialist_tasks_completed", passed: specialistTasksCompleted, observed: SPECIALIST_AGENTS.filter(id => selectedTasks[id]?.status === "completed").length + " of 4 specialist task types completed." },
     { id: "quant_risk_verification", passed: quantRiskVerified, observed: quantRiskVerified ? "Quant task has a passed Risk Auditor verification status." : "Quant task has not passed independent Risk Auditor verification." },
     { id: "fresh_source_evidence", passed: freshEvidence.length > 0, observed: freshEvidence.length + " fresh source fact(s) recorded; claims are not reprinted in this report." },
     { id: "deterministic_calculation", passed: calculations.length > 0, observed: calculations.length + " calculation record(s) available; raw inputs and results are excluded." },
-    { id: "local_inference_all_agents", passed: allAgentsInvoked, observed: REQUIRED_AGENTS.filter(id => successfulAgentCalls.has(id)).length + " of 6 roles have a successful local-model invocation at or after the mission start." },
+    { id: "local_inference_all_agents", passed: allAgentsInvoked, observed: REQUIRED_AGENTS.filter(id => successfulAgentCalls.has(id)).length + " of 5 roles have a successful local-model invocation at or after the mission start." },
     { id: "round_table_two_rounds", passed: completedDebates.length > 0, observed: completedDebates.length + " completed two-round debate(s) recorded." },
     { id: "learning_and_doctrine_review", passed: doctrineDecisionSafe, observed: latestReview ? "Latest post-mission review: " + latestReview.status + "; candidate count " + Number(latestReview.candidateCount ?? 0) + "." : "No post-mission learning review recorded." },
     { id: "worker_disabled", passed: workerDisabled, observed: workerDisabled ? "Automatic local worker remains disabled." : "Worker is enabled; disable it before manual commissioning." },
