@@ -731,9 +731,13 @@ export function createAgentOS(options = {}) {
       return { ...parseTask(taskRow(row.task_id)), runId, latestCheckpoint: listCheckpoints({ taskId: row.task_id, limit: 1 })[0] ?? null };
     });
   }
-  function blockParentForChildFailure(parentTaskId, childTask, senderAgentId, reason, now) {
+  function blockParentForChildFailure(parentTaskId, childTask, senderAgentId, reason, now, originatingFailure = childTask) {
     if (!parentTaskId) return null;
     const parent = taskRow(parentTaskId);
+    const originTaskId = originatingFailure.task_id ?? originatingFailure.taskId;
+    const originAgentId = originatingFailure.agent_id ?? originatingFailure.agentId;
+    const originStatus = originatingFailure.status;
+    const originVerificationStatus = originatingFailure.verification_status ?? originatingFailure.verificationStatus;
     if (!["running", "waiting_children"].includes(parent.status)) return null;
     db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?")
       .run(now, parentTaskId);
@@ -753,6 +757,10 @@ export function createAgentOS(options = {}) {
         taskId: parentTaskId, parentTaskId, childTaskId, childAgentId,
         childStatus: childTask.status,
         verificationStatus: childTask.verification_status ?? childTask.verificationStatus,
+        failedDescendantTaskId: originTaskId,
+        failedDescendantAgentId: originAgentId,
+        failedDescendantStatus: originStatus,
+        failedDescendantVerificationStatus: originVerificationStatus,
         reason,
         reviewScope: "delegated_child_failure",
       },
@@ -761,7 +769,12 @@ export function createAgentOS(options = {}) {
       missionId: parent.mission_id, taskId: parentTaskId, agentId: senderAgentId,
       eventType: "task.parent_blocked_by_child",
       summary: "Parent task was blocked because delegated child work failed or failed verification.",
-      details: { parentTaskId, childTaskId, childAgentId, messageId: message.messageId, reason },
+      details: {
+        parentTaskId, childTaskId, childAgentId,
+        failedDescendantTaskId: originTaskId,
+        failedDescendantAgentId: originAgentId,
+        messageId: message.messageId, reason,
+      },
       createdAt: now,
     });
     if (parent.parent_task_id) {
@@ -771,6 +784,7 @@ export function createAgentOS(options = {}) {
         senderAgentId,
         "Delegated descendant failed: " + reason,
         now,
+        originatingFailure,
       );
     }
     return message;
