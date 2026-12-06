@@ -832,9 +832,10 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Aligns Node Agent OS's legacy `ux-intelligence` display name/role to canonical UX Intelligence while preserving the stable ID, historical SQLite ownership, existing permissions and enabled tool set. Legacy telemetry tools remain disabled.
 - Post-merge checks passed: 1,326/1,326 tests, TypeScript, production build, built-server/API smoke, browser regression, Android Companion and CircleCI.
 
-#### Phase 3A.3 — Node Agent OS durable tool invocation ledger [IMPLEMENTED; PR #218 EXACT-HEAD VALIDATED; MERGE PENDING]
+#### Phase 3A.3 — Node Agent OS durable tool invocation ledger [MERGED]
 
-- **PR:** #218, [Persist role-bound tool invocation receipts](https://github.com/mixmasti12-create/darkfinmo/pull/218).
+- **PR #218 [MERGED]:** [Persist role-bound tool invocation receipts](https://github.com/mixmasti12-create/darkfinmo/pull/218).
+- **Merge commit:** `f29a654534c3e73770d7ce5bbeb8811711dd1fff`.
 - **Branch:** `feat/node-agent-os-tool-invocation-ledger`.
 - **Exact validated PR head:** `3f01d99db4d5cff10ae5f5e1dff02133183bb318`.
 - Adds schema v3 table `agent_tool_invocations` with unique per-run step identity and foreign-key links to the exact task, mission, run, agent and registered tool, plus optional approved skill.
