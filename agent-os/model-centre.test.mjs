@@ -153,6 +153,75 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
   assert.equal(typeof chat.body.format, "object");
 });
 
+
+
+test("queued model inference revalidates the agent assignment after acquiring the model lock", async (t) => {
+  const { core } = fixture(t);
+  const firstModel = "qwen2.5:0.5b";
+  const replacementModel = "smollm2:360m";
+  const models = [firstModel, replacementModel].map((name, index) => ({
+    name,
+    size: 360_000_000 + index,
+    digest: "sha256:" + name.replace(/[^a-z0-9]/gi, ""),
+    modified_at: "2026-12-06T10:00:00.000Z",
+    details: { family: index === 0 ? "qwen2" : "smollm", parameter_size: "0.5B", quantization_level: "Q4_0" },
+  }));
+  const chatCalls = [];
+  let signalFirstChat;
+  let releaseFirstChat;
+  const firstChatStarted = new Promise((resolve) => { signalFirstChat = resolve; });
+  const firstChatGate = new Promise((resolve) => { releaseFirstChat = resolve; });
+  const fetcher = async (url, init = {}) => {
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") return response({ models });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/version") return response({ version: "0.13.0" });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/chat") {
+      const body = JSON.parse(init.body);
+      chatCalls.push(body);
+      if (chatCalls.length === 1) {
+        signalFirstChat();
+        await firstChatGate;
+      }
+      return response({
+        message: { content: JSON.stringify({ decision: "request_evidence", explanation: "Assigned local model." }) },
+        prompt_eval_count: 12, eval_count: 8, total_duration: 100_000_000, load_duration: 10_000_000,
+      });
+    }
+    throw new Error("Unexpected URL: " + url);
+  };
+  const centre = createModelCentre({ core, fetcher });
+  await centre.inspect();
+  centre.assignModel({ agentId: "data-scout", modelName: firstModel });
+
+  const request = {
+    agentId: "data-scout",
+    messages: [{ role: "user", content: "Review the supplied finance evidence." }],
+    format: {
+      type: "object",
+      properties: { decision: { type: "string" }, explanation: { type: "string" } },
+      required: ["decision", "explanation"],
+    },
+  };
+  const first = centre.generate({ ...request, sourceTaskId: "task-first" });
+  await firstChatStarted;
+  const queued = centre.generate({ ...request, sourceTaskId: "task-queued" });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // Commander reassigns the agent while the second request waits behind the
+  // first inference. The queued request must not use its stale model snapshot.
+  centre.assignModel({ agentId: "data-scout", modelName: replacementModel });
+  releaseFirstChat();
+
+  const firstResult = await first;
+  assert.equal(firstResult.modelName, firstModel);
+  await assert.rejects(
+    queued,
+    (error) => error.code === "model_assignment_changed",
+  );
+  assert.deepEqual(chatCalls.map((call) => call.model), [firstModel]);
+  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 1);
+  assert.equal(centre.listInvocations({ agentId: "data-scout" })[0].status, "succeeded");
+});
+
 test("failed model inference retains only a generic failure code, never provider diagnostics", async (t) => {
   const { core } = fixture(t);
   const fetcher = async (url) => {

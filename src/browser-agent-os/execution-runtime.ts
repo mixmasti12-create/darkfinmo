@@ -600,6 +600,14 @@ export async function runBrowserAgentTask(
     if (!modelStatus.loaded || !modelStatus.modelId) {
       throw new Error("The assigned browser model became unavailable before inference; no model invocation was recorded.");
     }
+    // Tool execution can take long enough for Commander to change this role's
+    // model assignment. Read the assignment again at the inference boundary;
+    // the earlier context snapshot is not an authorization for a later model.
+    const currentAssignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
+    const currentAssignment = currentAssignments.assignments.find((item) => item.agentId === agentId);
+    if (!currentAssignment?.modelName || currentAssignment.modelName !== modelStatus.modelId) {
+      throw new Error("The agent's model assignment changed before inference; no model invocation was started.");
+    }
     const modelStartedAt = performance.now();
     let modelResult: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
     try {
@@ -818,6 +826,13 @@ export async function planMissionWithCommander(
   const planAttemptId = globalThis.crypto?.randomUUID?.();
   if (!planAttemptId) throw new Error("Secure invocation identity is unavailable; Commander did not start inference.");
   const planIdempotencyKey = "commander-plan:" + missionId + ":" + planAttemptId;
+  const currentModelStatus = modelKernel.getStatus();
+  const currentAssignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
+  const currentCommanderAssignment = currentAssignments.assignments.find((item) => item.agentId === "commander");
+  if (!currentModelStatus.loaded || currentModelStatus.modelId !== status.modelId
+    || currentCommanderAssignment?.modelName !== currentModelStatus.modelId) {
+    throw new Error("Commander's model assignment or loaded model changed before planning inference; no model invocation was started.");
+  }
   const planStartedAt = performance.now();
   let response: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
   try {
