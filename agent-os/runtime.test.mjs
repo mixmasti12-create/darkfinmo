@@ -136,7 +136,7 @@ test("one specialist independently plans, calls only its enabled tool and produc
 
 test("failed trusted executors produce failed tool invocation records without raw diagnostics", async (t) => {
   const { core } = fixture(t);
-  const { task } = missionAndTask(core);
+  const { mission, task } = missionAndTask(core);
   const modelCentre = {
     async generate() {
       return {
@@ -169,7 +169,7 @@ test("failed trusted executors produce failed tool invocation records without ra
   const serializedRows = JSON.stringify(core.db.prepare("SELECT * FROM agent_tool_invocations").all());
   assert.equal(serializedRows.includes("private query payload"), false);
   assert.equal(serializedRows.includes("private endpoint url"), false);
-  const failureTraces = core.listTrace({ missionId: result.artifact?.missionId }).filter(item =>
+  const failureTraces = core.listTrace({ missionId: mission.missionId }).filter(item =>
     item.eventType === "tool.invocation_failed" || item.eventType === "task.failed");
   assert.equal(JSON.stringify(failureTraces).includes("sensitive executor text"), false);
 });
