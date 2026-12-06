@@ -816,6 +816,9 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     outputContractId: "entity-core.device-task-report.output.v1",
   });
 
+  if (status.providerKind === "browser-local" && response.invocationRecorded !== true) {
+    throw new Error("The browser-local model produced a report but its invocation record was not persisted; the task cannot be accepted.");
+  }
   if (response.providerKind !== status.providerKind
     || response.executionLocation !== status.executionLocation
     || response.providerId !== status.providerId) {
