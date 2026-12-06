@@ -52,8 +52,8 @@ export interface TaskHandoffEnvelope {
   readonly idempotencyHash?: string;
   readonly status: string;
   readonly handoffState: string;
-  readonly approvalGate: string;
-  readonly approvalState: string;
+  readonly approvalGate: "none" | "approved-task" | "user-action" | "model-opt-in" | "commander-human-review" | "not_recorded";
+  readonly approvalState: "not-required" | "pending" | "granted" | "denied" | "expired" | "unknown";
   readonly executionPolicy?: "foreground_user_initiated" | "manual_only";
   readonly version?: number;
   readonly eventSequence?: number;

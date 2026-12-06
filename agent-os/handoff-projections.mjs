@@ -1,0 +1,353 @@
+import { createHash } from "node:crypto";
+import {
+  createTaskHandoffEnvelope,
+  createEvidenceHandoffEnvelope,
+  createModelInvocationEnvelope,
+} from "../shared/agent-handoff-contract.mjs";
+
+export const NODE_AGENT_OS_HANDOFF_PROJECTION_VERSION = 1;
+export const NODE_AGENT_OS_TASK_INPUT_CONTRACT_ID =
+  "node-agent-os.task-input.bounded-json-object.48kb.v1";
+export const NODE_AGENT_OS_MODEL_INPUT_CONTRACT_ID =
+  "node-agent-os.model-centre.structured-chat.v1";
+
+const SOURCE_RUNTIME = "node-agent-os";
+const LOCAL_MODEL_PROVIDER_ID = "node-agent-os.local-model-centre";
+const MAX_MISSIONS = 100;
+const MAX_TASKS = 1_000;
+const MAX_EVIDENCE = 200;
+const MAX_MODEL_INVOCATIONS = 200;
+
+const TASK_HANDOFF_STATES = Object.freeze({
+  created: "requested",
+  planned: "requested",
+  queued: "requested",
+  running: "accepted",
+  waiting_for_input: "waiting",
+  waiting_for_approval: "waiting",
+  waiting_children: "waiting",
+  paused: "waiting",
+  delegated: "accepted",
+  blocked: "blocked",
+  needs_review: "review_requested",
+  interrupted: "waiting",
+  completed: "completed",
+  failed: "blocked",
+  cancelled: "cancelled",
+  expired: "blocked",
+  idle: "waiting",
+});
+
+function boundedLimit(value, fallback, maximum) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) return fallback;
+  return Math.max(1, Math.min(maximum, parsed));
+}
+
+function requiredText(value, field) {
+  if (typeof value !== "string" || !value.trim()) {
+    const error = new TypeError(field + " is missing from the source record.");
+    error.code = "missing_source_metadata";
+    throw error;
+  }
+  return value.trim();
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+    && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+}
+
+function hashText(value) {
+  return "sha256:" + createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function hashJson(value, field) {
+  if (!isPlainObject(value)) {
+    const error = new TypeError(field + " is not a JSON object.");
+    error.code = "invalid_source_metadata";
+    throw error;
+  }
+  let encoded;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    const error = new TypeError(field + " is not serialisable JSON.");
+    error.code = "invalid_source_metadata";
+    throw error;
+  }
+  if (typeof encoded !== "string" || Buffer.byteLength(encoded, "utf8") > 48_000) {
+    const error = new TypeError(field + " exceeds the source task input limit.");
+    error.code = "invalid_source_metadata";
+    throw error;
+  }
+  return hashText(encoded);
+}
+
+function safeReferenceId(row, field) {
+  return row && typeof row[field] === "string" ? row[field] : null;
+}
+
+function skipReason(error) {
+  return error && typeof error.code === "string"
+    ? error.code
+    : "contract_validation_failed";
+}
+
+function projectTask(row) {
+  if (!isPlainObject(row)) throw Object.assign(new TypeError("Task row is not an object."), { code: "invalid_source_record" });
+  const taskId = requiredText(row.taskId, "taskId");
+  const missionId = requiredText(row.missionId, "missionId");
+  const agentId = requiredText(row.agentId, "agentId");
+  const requesterAgentId = requiredText(row.requestedByAgentId, "requestedByAgentId");
+  const taskType = requiredText(row.taskType, "taskType");
+  const status = requiredText(row.status, "status");
+  const handoffState = TASK_HANDOFF_STATES[status];
+  if (!handoffState) {
+    const error = new TypeError("Task status cannot be represented by the shared handoff contract.");
+    error.code = "unsupported_source_status";
+    throw error;
+  }
+
+  const inputHash = hashJson(row.input ?? {}, "task input");
+  const input = {
+    sourceRuntime: SOURCE_RUNTIME,
+    taskRef: { runtime: SOURCE_RUNTIME, kind: "task", id: taskId },
+    missionRef: { runtime: SOURCE_RUNTIME, kind: "mission", id: missionId },
+    requesterAgentId,
+    assignedAgentIds: [agentId],
+    taskType,
+    inputContractId: NODE_AGENT_OS_TASK_INPUT_CONTRACT_ID,
+    inputHash,
+    status,
+    handoffState,
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt: requiredText(row.createdAt, "createdAt"),
+    updatedAt: requiredText(row.updatedAt, "updatedAt"),
+  };
+
+  if (typeof row.parentTaskId === "string" && row.parentTaskId.trim()) {
+    input.parentTaskRef = { runtime: SOURCE_RUNTIME, kind: "task", id: row.parentTaskId };
+  }
+  if (typeof row.leaseUntil === "string" && row.leaseUntil.trim()) {
+    input.leaseExpiresAt = row.leaseUntil;
+  }
+  return createTaskHandoffEnvelope(input);
+}
+
+function evidenceSourceReference(row, factId) {
+  const sourceLocation = requiredText(row.sourceLocation, "sourceLocation");
+  if (/^https:\/\//i.test(sourceLocation)) {
+    return { kind: "public_url", value: sourceLocation };
+  }
+  if (/^SELECT\b/i.test(sourceLocation)) {
+    // The query text is source-runtime content; expose only an opaque digest reference.
+    return { kind: "read_only_query_ref", value: hashText(sourceLocation) };
+  }
+  const error = new TypeError("Evidence source is not a supported public URL or read-only query.");
+  error.code = "unsupported_evidence_source";
+  throw error;
+}
+
+function projectEvidence(row) {
+  if (!isPlainObject(row)) throw Object.assign(new TypeError("Evidence row is not an object."), { code: "invalid_source_record" });
+  const factId = requiredText(row.factId, "factId");
+  const retrievedAtUtc = requiredText(row.retrievedAtUtc, "retrievedAtUtc");
+  const ttlSeconds = row.ttlSeconds;
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 31_536_000) {
+    const error = new TypeError("Evidence TTL is missing or invalid.");
+    error.code = "invalid_source_metadata";
+    throw error;
+  }
+  const freshnessStatus = row.freshness?.status;
+  const freshness = freshnessStatus === "fresh" || freshnessStatus === "stale"
+    ? freshnessStatus
+    : "unknown";
+  const expiresAtUtc = typeof row.freshness?.expiresAt === "string"
+    ? row.freshness.expiresAt
+    : new Date(Date.parse(retrievedAtUtc) + ttlSeconds * 1000).toISOString();
+
+  const input = {
+    sourceRuntime: SOURCE_RUNTIME,
+    evidenceRef: { runtime: SOURCE_RUNTIME, kind: "evidence", id: factId },
+    sourceRef: evidenceSourceReference(row, factId),
+    ownerAgentId: requiredText(row.recordedByAgentId, "recordedByAgentId"),
+    evidenceType: "finance-evidence-fact",
+    domain: requiredText(row.domain, "domain"),
+    retrievedAtUtc,
+    ttlSeconds,
+    expiresAtUtc,
+    contentHash: requiredText(row.contentSha256, "contentSha256"),
+    freshness,
+    // Node Agent OS evidence_facts do not contain an independent review decision.
+    verificationState: "unverified",
+  };
+  if (typeof row.missionId === "string" && row.missionId.trim()) {
+    input.missionRef = { runtime: SOURCE_RUNTIME, kind: "mission", id: row.missionId };
+  }
+  return createEvidenceHandoffEnvelope(input);
+}
+
+function numericToken(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function projectModelInvocation(row) {
+  if (!isPlainObject(row)) throw Object.assign(new TypeError("Model invocation row is not an object."), { code: "invalid_source_record" });
+  const status = row.status === "succeeded" || row.status === "failed" ? row.status : null;
+  if (!status) {
+    const error = new TypeError("Model invocation status is not supported.");
+    error.code = "unsupported_source_status";
+    throw error;
+  }
+  const usageSource = isPlainObject(row.usage) ? row.usage : {};
+  const usage = {};
+  const promptTokens = numericToken(usageSource.promptTokens);
+  const generatedTokens = numericToken(usageSource.generatedTokens);
+  if (promptTokens !== undefined) usage.promptTokens = promptTokens;
+  if (generatedTokens !== undefined) usage.generatedTokens = generatedTokens;
+
+  const durationSource = usageSource.totalDurationMs;
+  const durationMs = typeof durationSource === "number" && Number.isFinite(durationSource)
+    && durationSource >= 0 && durationSource <= 3_600_000
+    ? Math.round(durationSource)
+    : undefined;
+
+  const input = {
+    sourceRuntime: SOURCE_RUNTIME,
+    providerRuntime: SOURCE_RUNTIME,
+    invocationRef: {
+      runtime: SOURCE_RUNTIME,
+      kind: "model-invocation",
+      id: requiredText(row.runId, "runId"),
+    },
+    agentId: requiredText(row.agentId, "agentId"),
+    // The persisted inference row does not capture which local backend was selected.
+    // Use a logical local Model Centre identity, not today's provider configuration.
+    providerId: LOCAL_MODEL_PROVIDER_ID,
+    providerKind: "other_local",
+    modelId: requiredText(row.modelName, "modelName"),
+    executionLocation: "node-local",
+    inputContractId: NODE_AGENT_OS_MODEL_INPUT_CONTRACT_ID,
+    status,
+    safetyDisposition: "not_evaluated",
+    recordedAt: requiredText(row.createdAt, "createdAt"),
+  };
+  if (typeof row.outputHash === "string" && row.outputHash.trim()) input.outputHash = row.outputHash;
+  if (durationMs !== undefined) input.durationMs = durationMs;
+  if (Object.keys(usage).length) input.usage = usage;
+  if (status === "failed") {
+    // The source error is unstructured and may contain provider details; do not export it.
+    input.errorCode = "inference_failed";
+  }
+  return createModelInvocationEnvelope(input);
+}
+
+function projectRows(rows, idField, projector) {
+  const projected = [];
+  const skipped = [];
+  for (const row of rows) {
+    try {
+      projected.push(projector(row));
+    } catch (error) {
+      skipped.push(Object.freeze({
+        sourceRef: safeReferenceId(row, idField),
+        reasonCode: skipReason(error),
+      }));
+    }
+  }
+  return {
+    projected: Object.freeze(projected),
+    skipped: Object.freeze(skipped),
+  };
+}
+
+/**
+ * Projects Node Agent OS local records into shared, metadata-only envelopes.
+ *
+ * This adapter uses only the runtime's read methods. It never reads SQLite
+ * directly, writes a source record, copies raw task/evidence/model content,
+ * grants permissions, or changes execution behavior.
+ */
+export function createNodeAgentOSHandoffProjection(options = {}) {
+  const core = options.core;
+  if (!core || typeof core.listMissions !== "function"
+    || typeof core.listEvidence !== "function"
+    || typeof core.listModelInvocations !== "function") {
+    throw new Error("Node Agent OS handoff projection requires mission, evidence and model-invocation read adapters.");
+  }
+  const now = options.now ?? (() => new Date());
+  if (typeof now !== "function") throw new Error("Handoff projection clock must be a function.");
+
+  function project(input = {}) {
+    const missionLimit = boundedLimit(input.missionLimit, 50, MAX_MISSIONS);
+    const taskLimit = boundedLimit(input.taskLimit, 250, MAX_TASKS);
+    const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
+    const invocationLimit = boundedLimit(input.invocationLimit, 100, MAX_MODEL_INVOCATIONS);
+
+    const missions = core.listMissions(missionLimit);
+    if (!Array.isArray(missions)) throw new Error("Node Agent OS returned an invalid mission list.");
+    const allTasks = missions.flatMap((mission) =>
+      Array.isArray(mission?.tasks) ? mission.tasks : []
+    );
+    const taskRows = allTasks.slice(0, taskLimit);
+    const evidenceRows = core.listEvidence(null, evidenceLimit);
+    const invocationRows = core.listModelInvocations({ limit: invocationLimit });
+    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows)) {
+      throw new Error("Node Agent OS returned an invalid evidence or model-invocation list.");
+    }
+
+    const tasks = projectRows(taskRows, "taskId", projectTask);
+    const evidence = projectRows(evidenceRows, "factId", projectEvidence);
+    const modelInvocations = projectRows(invocationRows, "runId", projectModelInvocation);
+
+    const clockValue = now();
+    const generatedAt = (clockValue instanceof Date ? clockValue : new Date(clockValue)).toISOString();
+    return Object.freeze({
+      projectionVersion: NODE_AGENT_OS_HANDOFF_PROJECTION_VERSION,
+      sourceRuntime: SOURCE_RUNTIME,
+      generatedAt,
+      readOnly: true,
+      tasks: tasks.projected,
+      evidence: evidence.projected,
+      modelInvocations: modelInvocations.projected,
+      skipped: Object.freeze({
+        tasks: tasks.skipped,
+        evidence: evidence.skipped,
+        modelInvocations: modelInvocations.skipped,
+      }),
+      summary: Object.freeze({
+        tasks: Object.freeze({
+          sourceRows: allTasks.length,
+          examinedRows: taskRows.length,
+          projected: tasks.projected.length,
+          skipped: tasks.skipped.length,
+          omittedByLimit: Math.max(0, allTasks.length - taskRows.length),
+        }),
+        evidence: Object.freeze({
+          sourceRows: evidenceRows.length,
+          projected: evidence.projected.length,
+          skipped: evidence.skipped.length,
+        }),
+        modelInvocations: Object.freeze({
+          sourceRows: invocationRows.length,
+          projected: modelInvocations.projected.length,
+          skipped: modelInvocations.skipped.length,
+        }),
+      }),
+      metadataCoverage: Object.freeze({
+        taskApproval: "not_recorded_by_source_runtime",
+        taskVersionAndEventSequence: "not_recorded_by_source_runtime",
+        taskInput: "sha256_only",
+        evidenceVerification: "unverified",
+        evidencePublicationAndEventDates: "not_recorded_by_source_runtime",
+        modelTaskAndStepCorrelation: "not_recorded_by_source_runtime",
+        modelProviderIdentity: "generic_local_model_centre",
+        modelSafetyDisposition: "not_evaluated",
+      }),
+    });
+  }
+
+  return Object.freeze({ project });
+}

@@ -11,7 +11,7 @@
     "build": "vite build && node scripts/write-release-manifest.mjs",
     "test:built": "node scripts/test-built-server.mjs",
     "test:coordination-bus": "node --test scripts/coordination-bus.test.mjs",
-    "test:agent-os": "node --test agent-os/commissioning-report.test.mjs agent-os/core.test.mjs agent-os/server.test.mjs agent-os/model-centre.test.mjs agent-os/runtime.test.mjs agent-os/tool-adapters.test.mjs agent-os/round-table.test.mjs agent-os/learning-engine.test.mjs agent-os/end-to-end-workflow.test.mjs"
+    "test:agent-os": "node --test agent-os/commissioning-report.test.mjs agent-os/core.test.mjs agent-os/server.test.mjs agent-os/model-centre.test.mjs agent-os/runtime.test.mjs agent-os/handoff-projections.test.mjs agent-os/tool-adapters.test.mjs agent-os/round-table.test.mjs agent-os/learning-engine.test.mjs agent-os/end-to-end-workflow.test.mjs"
   },
   "engines": {
     "node": ">=22.13.0 <23 || >=24"

@@ -27,6 +27,72 @@ test("loopback companion requires a bearer token for operational endpoints", asy
   assert.equal(data.storage.journalMode, "wal");
 });
 
+
+test("authenticated /handoffs endpoint exposes read-only Node Agent OS metadata projections", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-handoffs-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-handoff-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+
+  const denied = await fetch(base + "/handoffs");
+  assert.equal(denied.status, 401);
+
+  const mission = companion.core.createMission({
+    objective: "Private mission objective must not appear in the projection.",
+  });
+  const task = companion.core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Private task objective must not appear in the projection.",
+    input: { privateQuery: "Private task input must never be copied." },
+  });
+  companion.core.recordEvidence({
+    agentId: "data-scout",
+    missionId: mission.missionId,
+    domain: "financial_research",
+    claim: "Private claim must not appear in the projection.",
+    sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: "2026-12-06T10:00:00.000Z",
+    ttlSeconds: 3600,
+    content: "Private source content must not appear in the projection.",
+  });
+
+  const before = companion.core.getSnapshot().metrics;
+  const response = await fetch(base + "/handoffs", { headers });
+  assert.equal(response.status, 200);
+  const projection = await response.json();
+  assert.equal(projection.readOnly, true);
+  assert.equal(projection.sourceRuntime, "node-agent-os");
+  assert.equal(projection.tasks.length, 1);
+  assert.equal(projection.evidence.length, 1);
+  assert.equal(projection.modelInvocations.length, 0);
+  assert.equal(projection.tasks[0].taskRef.id, task.taskId);
+  assert.equal(projection.tasks[0].approvalGate, "not_recorded");
+  assert.equal(projection.evidence[0].verificationState, "unverified");
+
+  const serialized = JSON.stringify(projection);
+  for (const privateValue of [
+    "Private mission objective must not appear",
+    "Private task objective must not appear",
+    "Private task input must never be copied",
+    "Private claim must not appear",
+    "Private source content must not appear",
+  ]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+
+  const after = companion.core.getSnapshot().metrics;
+  assert.deepEqual(after, before, "GET /handoffs must not mutate source task, evidence or model records");
+});
+
 test("companion can create a mission and return its persisted task record", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-mission-"));
   const companion = createLocalAgentOsServer({
