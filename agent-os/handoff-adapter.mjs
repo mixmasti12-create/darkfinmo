@@ -236,6 +236,7 @@ export function createNodeAgentOSHandoffAdapter(core) {
   function listModelInvocationHandoffs(input = {}) {
     const limit = boundedLimit(input.limit);
     return core.listModelInvocations({ agentId: input.agentId, limit: 200 })
+      .filter(item => !input.agentId || item.agentId === input.agentId)
       .slice(0, limit)
       .map(projectModelInvocation);
   }
