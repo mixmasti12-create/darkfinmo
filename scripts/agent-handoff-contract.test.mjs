@@ -154,6 +154,9 @@ test("task handoffs reject mismatched local references, bad approvals and raw in
   assert.throws(() => createTaskHandoffEnvelope(nodeTask({
     prompt: "raw prompt",
   })), /cannot carry raw payloads or private content/);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    requestRef: { runtime: "node-agent-os", kind: "artifact", id: "unexpected" },
+  })), /message or inbox message/);
   assert.throws(() => validateTaskHandoffEnvelope(null), /plain JSON object/);
 });
 
@@ -194,13 +197,24 @@ test("evidence handoffs reject non-UTC dates, unreviewed verified claims and con
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     verificationState: "verified",
     reviewerAgentId: undefined,
-  })), /is required when verificationState is verified/);
+  })), /is required when verificationState records an auditor decision/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     content: "raw source excerpt",
   })), /cannot carry raw payloads or private content/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     sourceRef: { kind: "public_url", value: "http://example.com" },
   })), /must be an HTTPS source URL/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    sourceRef: { kind: "read_only_query_ref", value: "SELECT * FROM private_records" },
+  })), /opaque local reference, not query text/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    verificationState: "vetoed",
+    vetoRef: undefined,
+  })), /required when verificationState is vetoed/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    verificationState: "failed",
+    reviewerAgentId: undefined,
+  })), /auditor decision/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     contentHash: "not-a-hash",
   })), /SHA-256 digest/);
