@@ -104,7 +104,7 @@ test("registered-but-not-executable tools retain ownership and explicit availabi
 
 test("shared tool contracts fail closed on malformed runtime, version, owner or availability", () => {
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ runtime: "unknown-runtime" })]), /registered DarkFinMo runtime/);
-  assert.throws(() => validateSharedAgentToolContract({ ...contract(), schemaVersion: 2 }), /schemaVersion is not supported/);
+  assert.throws(() => validateSharedAgentToolContract({ ...contract(), schemaVersion: 2 }), /schemaVersion does not match/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ version: "v1" })]), /semantic major.minor.patch/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ ownerAgentIds: ["data-scout", "data-scout"] })]), /duplicate IDs/);
   assert.throws(() => createSharedAgentToolContractRegistry([contract({ executableAgentIds: ["quant-strategist"] })]), /subset of ownerAgentIds/);
