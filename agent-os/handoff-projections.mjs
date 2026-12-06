@@ -361,12 +361,12 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
     .filter((item) => item.missionId === task.missionId && allowedEvidenceIds.has(item.factId))
     .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "factId") }));
 
-  const verificationEvent = traces
+  const verificationEvent = outcome === "completed" ? traces
     .filter((item) => item.taskId === taskId
       && ["task.verified", "risk.veto_issued"].includes(item.eventType)
       && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
       && item.agentId !== agentId)
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1) : null;
   const verificationStatus = verificationEvent
     ? verificationEvent.eventType === "task.verified" ? "passed" : "failed"
     : "not_recorded";
