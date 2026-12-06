@@ -5,6 +5,7 @@ import {
   planMissionWithCommander,
   runBrowserAgentTask,
 } from "../src/browser-agent-os/execution-runtime.ts";
+import { resolveBrowserAgentTool } from "../src/browser-agent-os/tool-manifest.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -368,4 +369,405 @@ test("Commander refreshes its model assignment immediately before mission-planni
   assert.deepEqual(assignmentReads, [initialModel, "browser-model-b"]);
   assert.equal(generateCalls, 0);
   assert.equal(apiCalls.some((path) => path === "/runtime/model-invocations"), false);
+});
+
+
+test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
+  const missionId = "mission-browser-acceptance";
+  const modelId = "approved-browser-model";
+  const factId = "fact-browser-scout-1";
+  const calculationId = "calc-browser-quant-1";
+  const sourceTaskId = "task-browser-scout";
+  const tasks = {
+    "data-scout": {
+      taskId: sourceTaskId,
+      missionId,
+      parentTaskId: null,
+      requestedByAgentId: "commander",
+      agentId: "data-scout",
+      taskType: "finance_research",
+      objective: "Record the supplied issuer filing excerpt with provenance.",
+      status: "queued",
+      input: {
+        sources: [{
+          sourceName: "Issuer filing fixture",
+          publicationDate: "2026-12-06",
+          eventDate: "2026-12-06",
+          claim: "A test issuer filing was supplied for source-record acceptance.",
+          sourceLocation: "https://issuer.example/filings/q3-test",
+          retrievedAtUtc: "2026-12-07T00:00:00.000Z",
+          content: "Synthetic test excerpt. This is not a real issuer filing or market statement.",
+        }],
+      },
+    },
+    "quant-strategist": {
+      taskId: "task-browser-quant",
+      missionId,
+      parentTaskId: null,
+      requestedByAgentId: "commander",
+      agentId: "quant-strategist",
+      taskType: "finance_calculation",
+      objective: "Calculate the percentage change from supplied hypothetical values.",
+      status: "queued",
+      input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+    },
+    "ux-intelligence": {
+      taskId: "task-browser-ux",
+      missionId,
+      parentTaskId: null,
+      requestedByAgentId: "commander",
+      agentId: "ux-intelligence",
+      taskType: "ux_audit",
+      objective: "Review user-supplied first-party mobile UX observations.",
+      status: "queued",
+      input: {
+        uxObservations: [{
+          observationId: "mobile-observation-1",
+          area: "Finance report",
+          observation: "At 320px, the risk summary label wraps and pushes its value below the fold.",
+          severity: "medium",
+          viewport: "320px",
+          reproduction: "Open Finance report at 320px and scroll to Risk summary.",
+        }],
+      },
+    },
+    "risk-auditor": {
+      taskId: "task-browser-risk",
+      missionId,
+      parentTaskId: null,
+      requestedByAgentId: "commander",
+      agentId: "risk-auditor",
+      taskType: "risk_review",
+      objective: "Independently verify the completed Data Scout artifact and its evidence links.",
+      status: "queued",
+      input: { targetTaskId: sourceTaskId },
+    },
+  };
+
+  const runIds = {
+    "data-scout": "run-browser-scout",
+    "quant-strategist": "run-browser-quant",
+    "ux-intelligence": "run-browser-ux",
+    "risk-auditor": "run-browser-risk",
+  };
+  const evidence = [];
+  const calculations = [];
+  const artifacts = [];
+  const invocations = [];
+  const checkpoints = [];
+  const modelInvocations = [];
+  const verifications = [];
+  const memories = [];
+  const waitCalls = [];
+  const failedTasks = [];
+  const taskRecords = Object.values(tasks).map((task) => ({ ...task, status: "queued" }));
+  let activeAgentId = null;
+  let activeTask = null;
+  let modelCalls = 0;
+
+  const api = async (path, method = "GET", body) => {
+    if (path === "/models/assignments") {
+      return {
+        assignments: Object.keys(tasks).map((agentId) => ({ agentId, modelName: modelId })),
+      };
+    }
+
+    if (path === "/runtime/claim-next") {
+      activeAgentId = body.agentId;
+      activeTask = tasks[activeAgentId];
+      if (!activeTask) throw new Error("Acceptance harness has no task for " + activeAgentId + ".");
+      return {
+        status: "claimed",
+        agentId: activeAgentId,
+        task: activeTask,
+        runId: runIds[activeAgentId],
+        latestCheckpoint: null,
+      };
+    }
+
+    if (path.startsWith("/runtime/context?")) {
+      if (!activeAgentId || !activeTask) throw new Error("Context requested without a claimed task.");
+      const tool = resolveBrowserAgentTool(activeAgentId, activeTask.taskType);
+      return {
+        agent: {
+          agentId: activeAgentId,
+          displayName: ({
+            "data-scout": "Data Scout",
+            "quant-strategist": "Quant Strategist",
+            "risk-auditor": "Risk Auditor",
+            "ux-intelligence": "UX Intelligence",
+          })[activeAgentId],
+          status: "active",
+          permissions: ["tasks.execute", "tools.execute", tool.permission],
+          operatingInstructions: "Use only the assigned local tool and report limitations explicitly.",
+        },
+        mission: {
+          missionId,
+          objective: "Exercise a controlled finance-only Browser Agent OS specialist path.",
+          status: "running",
+          scope: "finance_only",
+          priority: 3,
+        },
+        task: activeTask,
+        privateMemories: [],
+        evidence: [...evidence],
+        calculations: [...calculations],
+        priorArtifacts: [...artifacts],
+        delegatedChildren: [],
+        inboxMessages: [],
+        allowedTools: [{
+          toolId: tool.toolId,
+          permission: tool.permission,
+          executable: tool.executable,
+          status: tool.status,
+        }],
+        modelAssignment: { agentId: activeAgentId, modelName: modelId },
+      };
+    }
+
+    if (path === "/runtime/evidence" && method === "POST") {
+      assert.equal(body.agentId, "data-scout");
+      assert.equal(body.taskId, sourceTaskId);
+      assert.equal(body.runId, runIds["data-scout"]);
+      const record = {
+        factId: factId,
+        missionId,
+        taskId: body.taskId,
+        sourceName: body.sourceName,
+        publicationDate: body.publicationDate,
+        eventDate: body.eventDate,
+        claim: body.claim,
+        sourceLocation: body.sourceLocation,
+        retrievedAtUtc: body.retrievedAtUtc,
+        freshness: "fresh",
+        content: body.content,
+        verificationStatus: "unverified_search_lead",
+      };
+      evidence.push(record);
+      return record;
+    }
+
+    if (path === "/runtime/calculations" && method === "POST") {
+      assert.equal(body.agentId, "quant-strategist");
+      assert.equal(body.taskId, tasks["quant-strategist"].taskId);
+      assert.equal(body.runId, runIds["quant-strategist"]);
+      const record = {
+        calcId: calculationId,
+        missionId,
+        taskId: body.taskId,
+        operation: body.operation,
+        formula: body.formula,
+        inputs: body.inputs,
+        result: body.result,
+        inputHash: "sha256:" + "a".repeat(64),
+        resultHash: "sha256:" + "b".repeat(64),
+      };
+      calculations.push(record);
+      return record;
+    }
+
+    if (path === "/runtime/invocations" && method === "POST") {
+      invocations.push({ ...body });
+      return { saved: true };
+    }
+
+    if (path === "/runtime/checkpoint" && method === "POST") {
+      checkpoints.push({ ...body });
+      return { checkpointId: "checkpoint-" + body.taskId };
+    }
+
+    if (path === "/runtime/model-invocations" && method === "POST") {
+      modelInvocations.push({ ...body });
+      return { saved: true };
+    }
+
+    if (path === "/runtime/wait-children" && method === "POST") {
+      waitCalls.push({ ...body });
+      return { blocked: false, waiting: false };
+    }
+
+    if (path === "/runtime/complete" && method === "POST") {
+      const task = tasks[body.agentId];
+      assert.equal(body.taskId, task.taskId);
+      assert.equal(body.runId, runIds[body.agentId]);
+      taskRecords.find((item) => item.taskId === body.taskId).status = "completed";
+      const artifact = {
+        artifactId: "artifact-" + body.taskId,
+        missionId,
+        taskId: body.taskId,
+        agentId: body.agentId,
+        contentHash: "sha256:" + "c".repeat(64),
+        outputHash: "sha256:" + "c".repeat(64),
+        content: body.output,
+        summary: body.summary,
+      };
+      artifacts.push(artifact);
+      return { summary: body.summary, artifactId: artifact.artifactId };
+    }
+
+    if (path === "/missions?limit=120") {
+      return {
+        missions: [{
+          missionId,
+          objective: "Exercise a controlled finance-only Browser Agent OS specialist path.",
+          tasks: taskRecords.map((item) => ({ ...item })),
+        }],
+      };
+    }
+
+    if (path === "/runtime/verify-task" && method === "POST") {
+      verifications.push({ ...body });
+      assert.equal(body.reviewerAgentId, "risk-auditor");
+      assert.equal(body.reviewerTaskId, tasks["risk-auditor"].taskId);
+      assert.equal(body.reviewerRunId, runIds["risk-auditor"]);
+      assert.equal(body.targetTaskId, sourceTaskId);
+      return {
+        passed: true,
+        critical: false,
+        verificationId: "verification-browser-risk",
+        checks: {
+          artifactHashMatchesTask: true,
+          evidenceLinksExist: true,
+          calculationLinksExist: true,
+          calculationHashesMatch: true,
+          independentRecalculationsPass: true,
+        },
+        veto: null,
+      };
+    }
+
+    if (path === "/memory" && method === "POST") {
+      memories.push({ ...body });
+      return { saved: true };
+    }
+
+    if (path === "/runtime/fail" && method === "POST") {
+      failedTasks.push({ ...body });
+      return { saved: true };
+    }
+
+    throw new Error("Unexpected Browser Agent OS API operation: " + method + " " + path);
+  };
+
+  const responses = {
+    "data-scout": {
+      summary: "Recorded the supplied issuer excerpt with timestamps; the claim remains unverified.",
+      findings: ["One user-supplied source record was stored."],
+      limitations: ["No network search or independent publisher-claim verification occurred."],
+      openQuestions: ["The source claim requires independent corroboration."],
+      confidence: 0.55,
+      evidenceFactIds: [factId],
+      calculationIds: [],
+      requestReview: false,
+      reviewReason: "",
+      delegations: [],
+    },
+    "quant-strategist": {
+      summary: "The supplied hypothetical values produce a deterministic 5% change.",
+      findings: ["100 to 105 is a 5% change."],
+      limitations: ["This is arithmetic only, not a market forecast."],
+      openQuestions: [],
+      confidence: 0.9,
+      evidenceFactIds: [],
+      calculationIds: [calculationId],
+      requestReview: false,
+      reviewReason: "",
+      delegations: [],
+    },
+    "ux-intelligence": {
+      summary: "Reviewed the supplied 320px UX observation without inspecting the browser DOM.",
+      findings: ["The supplied report identifies a narrow mobile layout issue."],
+      limitations: ["No live DOM, telemetry or customer records were accessed."],
+      openQuestions: [],
+      confidence: 0.75,
+      evidenceFactIds: [],
+      calculationIds: [],
+      requestReview: false,
+      reviewReason: "",
+      delegations: [],
+    },
+    "risk-auditor": {
+      summary: "The target artifact and referenced records pass the bounded integrity checks.",
+      findings: ["Target task ownership, output hash and evidence links are consistent."],
+      limitations: ["This review does not establish the truth of the publisher's claim."],
+      openQuestions: ["Factual corroboration remains separate."],
+      confidence: 0.85,
+      evidenceFactIds: [factId],
+      calculationIds: [calculationId],
+      requestReview: false,
+      reviewReason: "",
+      delegations: [],
+    },
+  };
+
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => {
+      modelCalls += 1;
+      return {
+        content: JSON.stringify(responses[activeAgentId]),
+        promptTokens: 120,
+        generatedTokens: 64,
+        inferenceTimeMs: 35,
+      };
+    },
+  };
+
+  const runs = [];
+  for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
+    const result = await runBrowserAgentTask(api, modelKernel, agentId, undefined, missionId);
+    runs.push(result);
+    assert.equal(result.status, "completed", agentId + " must finish its supported task path: " + (result.error ?? ""));
+    assert.equal(result.agentId, agentId);
+    assert.equal(result.taskId, tasks[agentId].taskId);
+    assert.equal(result.runId, runIds[agentId]);
+  }
+
+  assert.equal(modelCalls, 4, "each of the four executable specialists should invoke the injected local model once");
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0].factId, factId);
+  assert.equal(evidence[0].verificationStatus, "unverified_search_lead");
+  assert.equal(calculations.length, 1);
+  assert.equal(calculations[0].calcId, calculationId);
+  assert.deepEqual(calculations[0].result, { percentChange: 5 });
+  assert.equal(invocations.length, 3, "Data Scout, Quant and UX own their local tool invocation records; Risk writes its verification through the verifier transaction");
+  assert.deepEqual(invocations.map((item) => [item.agentId, item.taskId, item.runId, item.status]), [
+    ["data-scout", sourceTaskId, runIds["data-scout"], "succeeded"],
+    ["quant-strategist", tasks["quant-strategist"].taskId, runIds["quant-strategist"], "succeeded"],
+    ["ux-intelligence", tasks["ux-intelligence"].taskId, runIds["ux-intelligence"], "succeeded"],
+  ]);
+  assert.equal(checkpoints.length, 4, "every specialist run must persist a bounded tool checkpoint");
+  assert.deepEqual(checkpoints.map((item) => [item.agentId, item.taskId, item.runId]), [
+    ["data-scout", sourceTaskId, runIds["data-scout"]],
+    ["quant-strategist", tasks["quant-strategist"].taskId, runIds["quant-strategist"]],
+    ["ux-intelligence", tasks["ux-intelligence"].taskId, runIds["ux-intelligence"]],
+    ["risk-auditor", tasks["risk-auditor"].taskId, runIds["risk-auditor"]],
+  ]);
+  assert.equal(modelInvocations.length, 4);
+  assert.ok(modelInvocations.every((item) => item.status === "succeeded" && item.executionLocation === "browser"));
+  assert.deepEqual(modelInvocations.map((item) => [item.agentId, item.taskId, item.taskRunId]), [
+    ["data-scout", sourceTaskId, runIds["data-scout"]],
+    ["quant-strategist", tasks["quant-strategist"].taskId, runIds["quant-strategist"]],
+    ["ux-intelligence", tasks["ux-intelligence"].taskId, runIds["ux-intelligence"]],
+    ["risk-auditor", tasks["risk-auditor"].taskId, runIds["risk-auditor"]],
+  ]);
+  assert.equal(artifacts.length, 3);
+  assert.equal(artifacts[0].content.toolId, "public-web-search");
+  assert.deepEqual(artifacts[0].content.evidenceFactIds, [factId]);
+  assert.equal(artifacts[1].content.toolId, "finance-calculator");
+  assert.deepEqual(artifacts[1].content.calculationIds, [calculationId]);
+  assert.equal(artifacts[2].content.toolId, "ux-experience-review");
+  assert.equal(artifacts[2].content.toolOutput.browserDomInspected, false);
+  assert.equal(artifacts[2].content.toolOutput.reviewLimits.telemetryQueried, false);
+  assert.equal(artifacts.some((item) => item.agentId === "risk-auditor"), false,
+    "Risk review is a distinct verifier transaction, not a worker self-completion artifact");
+  assert.equal(verifications.length, 1);
+  assert.equal(verifications[0].reviewerAgentId, "risk-auditor");
+  assert.equal(verifications[0].targetTaskId, sourceTaskId);
+  assert.equal(memories.length, 4);
+  assert.deepEqual(memories.map((item) => item.agentId), [
+    "data-scout", "quant-strategist", "ux-intelligence", "risk-auditor",
+  ]);
+  assert.equal(waitCalls.length, 3);
+  assert.equal(failedTasks.length, 0);
 });
