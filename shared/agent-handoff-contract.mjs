@@ -250,7 +250,7 @@ function normalizeContractVersion(value) {
 }
 
 const TASK_KEYS = new Set([
-  "schemaVersion", "contractId", "sourceRuntime", "targetRuntime",
+  "schemaVersion", "contractId", "kind", "sourceRuntime", "targetRuntime",
   "taskRef", "missionRef", "parentTaskRef", "requestRef", "checkpointRef",
   "payloadRef", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
   "inputContractId", "inputHash", "idempotencyHash", "status", "handoffState",
@@ -261,6 +261,7 @@ const TASK_KEYS = new Set([
 function normalizeTaskHandoff(input) {
   const row = object(input, "taskHandoff", TASK_KEYS);
   normalizeContractVersion(row.schemaVersion);
+  if (row.kind !== undefined && row.kind !== "task_handoff") fail("kind", "must be task_handoff.");
   const sourceRuntime = runtime(row.sourceRuntime, "sourceRuntime");
   const taskRef = normalizeReference(row.taskRef, "taskRef", "task", sourceRuntime);
   const contractId = "task-handoff:" + sourceRuntime + ":" + taskRef.id;
@@ -334,7 +335,7 @@ function normalizeTaskHandoff(input) {
 }
 
 const EVIDENCE_KEYS = new Set([
-  "schemaVersion", "contractId", "sourceRuntime", "evidenceRef", "taskRef",
+  "schemaVersion", "contractId", "kind", "sourceRuntime", "evidenceRef", "taskRef",
   "missionRef", "sourceRef", "ownerAgentId", "domain", "publisher",
   "publishedAtUtc", "eventAtUtc", "retrievedAtUtc", "ttlSeconds", "expiresAtUtc",
   "contentHash", "freshness", "verificationState", "reviewerAgentId", "reviewRef", "vetoRef",
@@ -343,6 +344,7 @@ const EVIDENCE_KEYS = new Set([
 function normalizeEvidenceHandoff(input) {
   const row = object(input, "evidenceHandoff", EVIDENCE_KEYS);
   normalizeContractVersion(row.schemaVersion);
+  if (row.kind !== undefined && row.kind !== "evidence_handoff") fail("kind", "must be evidence_handoff.");
   const sourceRuntime = runtime(row.sourceRuntime, "sourceRuntime");
   const evidenceRef = normalizeReference(row.evidenceRef, "evidenceRef", "evidence", sourceRuntime);
   const contractId = "evidence-handoff:" + sourceRuntime + ":" + evidenceRef.id;
@@ -403,7 +405,7 @@ function normalizeEvidenceHandoff(input) {
 }
 
 const MODEL_KEYS = new Set([
-  "schemaVersion", "contractId", "sourceRuntime", "providerRuntime",
+  "schemaVersion", "contractId", "kind", "sourceRuntime", "providerRuntime,
   "invocationRef", "taskRef", "stepRef", "agentId", "providerId", "providerKind",
   "modelId", "modelVersion", "executionLocation", "promptTemplateId", "promptHash",
   "inputContractId", "outputContractId", "status", "outputHash", "durationMs",
@@ -425,6 +427,7 @@ function normalizeUsage(value) {
 function normalizeModelInvocation(input) {
   const row = object(input, "modelInvocation", MODEL_KEYS);
   normalizeContractVersion(row.schemaVersion);
+  if (row.kind !== undefined && row.kind !== "model_invocation") fail("kind", "must be model_invocation.");
   const sourceRuntime = runtime(row.sourceRuntime, "sourceRuntime");
   const providerRuntime = row.providerRuntime === undefined
     ? sourceRuntime
