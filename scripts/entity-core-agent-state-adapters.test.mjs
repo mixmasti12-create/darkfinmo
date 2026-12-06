@@ -166,3 +166,105 @@ test("state adapters surface non-persistent storage failures instead of reportin
   );
   assert.equal(state.agentMemories["data-scout"], undefined);
 });
+
+
+test("verification adapter stores distinct source-provenance and Quant integrity records without retaining review payloads", async () => {
+  let state = createInitialEntityState();
+  let id = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    now: () => new Date("2026-12-07T08:15:00.000Z"),
+    makeId: (prefix) => prefix + "-verification-" + (++id),
+  });
+
+  await adapters.verifications.record({
+    taskId: "finance-task-1",
+    traceId: "finance-trace-1",
+    executionRunId: "finance-run-1",
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-finance-evidence",
+    reviewScope: "source-provenance",
+    reviewedOutput: { summary: "Collected timestamped finance sources.", evidenceRefs: ["memory-1"] },
+    reviewSummary: "HTTPS URL, retrieval timestamps and duplicates checked.",
+    evidenceRefs: ["memory-1"],
+    verificationStatus: "passed",
+  });
+  const quantitativeMaterial = {
+    materialVersion: 1,
+    symbol: "AAPL",
+    privateClaim: "PRIVATE NUMERIC CLAIM MUST NOT BE STORED",
+  };
+  const quantInput = {
+    taskId: "finance-task-1",
+    traceId: "finance-trace-1",
+    executionRunId: "finance-run-1",
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "quant-strategist",
+    reviewedStepId: "analyze-finance-instrument",
+    reviewScope: "quantitative-output-integrity",
+    reviewedOutput: {
+      summary: "Quant Strategist returned structured instrument research.",
+      evidenceRefs: [],
+      quantitativeReviewMaterial: quantitativeMaterial,
+    },
+    reviewSummary: "Deterministic integrity checks passed; underlying source claims remain unverified.",
+    reviewChecks: [
+      { checkId: "review_material_present", status: "passed" },
+      { checkId: "forecast_horizon_integrity", status: "not_applicable" },
+    ],
+    evidenceRefs: [],
+    verificationStatus: "passed",
+  };
+  await adapters.verifications.record(quantInput);
+  const afterFirstQuant = state.executionVerifications.length;
+  await adapters.verifications.record(quantInput);
+
+  assert.equal(state.executionVerifications.length, 2, "an identical retry is idempotent");
+  assert.equal(state.executionVerifications[0].reviewScope, "source-provenance");
+  assert.equal(state.executionVerifications[1].reviewScope, "quantitative-output-integrity");
+  assert.equal(state.executionVerifications[1].reviewedAgentId, "quant-strategist");
+  assert.equal(state.executionVerifications[1].verificationStatus, "passed");
+  assert.deepEqual(state.executionVerifications[1].reviewChecks, quantInput.reviewChecks);
+  assert.match(state.executionVerifications[1].reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(state.executionVerifications[1].reviewOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE NUMERIC CLAIM"), false);
+
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...quantInput,
+      reviewSummary: "Conflicting reviewer output.",
+    }),
+    /conflicting independent-verification retry/,
+  );
+  assert.equal(state.executionVerifications.length, afterFirstQuant);
+});
+
+test("verification adapter rejects a Quant integrity record without deterministic review checks", async () => {
+  let state = createInitialEntityState();
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true }; },
+  });
+  await assert.rejects(
+    () => adapters.verifications.record({
+      taskId: "finance-task-2",
+      traceId: "finance-trace-2",
+      executionRunId: "finance-run-2",
+      reviewerAgentId: "risk-auditor",
+      reviewedAgentId: "quant-strategist",
+      reviewedStepId: "analyze-finance-instrument",
+      reviewScope: "quantitative-output-integrity",
+      reviewedOutput: { summary: "Quant result.", evidenceRefs: [] },
+      reviewSummary: "No checks.",
+      evidenceRefs: [],
+      verificationStatus: "failed",
+    }),
+    /requires deterministic review checks/,
+  );
+  assert.deepEqual(state.executionVerifications, []);
+});
