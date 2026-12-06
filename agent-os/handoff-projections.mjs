@@ -3,6 +3,7 @@ import {
   createTaskHandoffEnvelope,
   createEvidenceHandoffEnvelope,
   createModelInvocationEnvelope,
+  createExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 export const NODE_AGENT_OS_HANDOFF_PROJECTION_VERSION = 1;
@@ -282,6 +283,126 @@ function projectRows(rows, idField, projector) {
   };
 }
 
+
+function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invocations, evidenceRows) {
+  if (!isPlainObject(run) || !isPlainObject(task)) {
+    const error = new TypeError("Run or task row is not an object.");
+    error.code = "invalid_source_record";
+    throw error;
+  }
+  const runId = requiredText(run.runId, "runId");
+  const taskId = requiredText(run.taskId, "taskId");
+  const agentId = requiredText(run.agentId, "agentId");
+  if (task.taskId !== taskId || task.agentId !== agentId || task.missionId == null) {
+    const error = new TypeError("Run does not match its source task and assigned agent.");
+    error.code = "source_correlation_mismatch";
+    throw error;
+  }
+  if (run.status === "running") {
+    const error = new TypeError("Active runs do not have execution receipts yet.");
+    error.code = "run_not_finished";
+    throw error;
+  }
+  const startedAtUtc = requiredText(run.startedAt, "run.startedAt");
+  const endedAtUtc = requiredText(run.finishedAt, "run.finishedAt");
+  const exactEndEvents = traces.filter((item) =>
+    item.taskId === taskId && item.agentId === agentId
+    && isPlainObject(item.details) && item.details.runId === runId
+    && item.createdAt === endedAtUtc
+  );
+  const terminalEvent = exactEndEvents.find((item) => [
+    "task.completed", "task.waiting_for_children", "task.review_requested",
+    "task.parent_blocked_by_child", "task.failed", "task.lease_expired",
+  ].includes(item.eventType));
+  let outcome;
+  let errorCode;
+  if (run.status === "failed") {
+    outcome = "failed";
+    errorCode = "task_failed";
+  } else if (run.status === "recovered") {
+    outcome = "interrupted";
+    errorCode = "lease_expired";
+  } else if (run.status === "completed" && terminalEvent?.eventType === "task.completed"
+    && task.completedAt === endedAtUtc) {
+    outcome = "completed";
+  } else if (run.status === "completed" && terminalEvent?.eventType === "task.waiting_for_children") {
+    outcome = "waiting_for_children";
+  } else if (run.status === "completed" && terminalEvent?.eventType === "task.review_requested") {
+    outcome = "needs_review";
+  } else if (run.status === "completed" && terminalEvent?.eventType === "task.parent_blocked_by_child") {
+    outcome = "blocked";
+    errorCode = "delegated_child_failed";
+  } else {
+    const error = new TypeError("The source trace does not establish a terminal outcome for this run.");
+    error.code = "outcome_not_recorded";
+    throw error;
+  }
+
+  const traceArtifactId = typeof terminalEvent?.details?.artifactId === "string"
+    ? terminalEvent.details.artifactId : null;
+  const artifact = traceArtifactId
+    ? artifacts.find((item) => item.artifactId === traceArtifactId
+      && item.taskId === taskId && item.missionId === task.missionId)
+    : artifacts.find((item) => item.taskId === taskId
+      && item.missionId === task.missionId && item.createdAt === endedAtUtc);
+  const resultHash = outcome === "completed" && typeof task.outputHash === "string"
+    && task.completedAt === endedAtUtc ? task.outputHash : undefined;
+  if (outcome === "completed" && !artifact && !resultHash) {
+    const error = new TypeError("Completed task has no result artifact or output hash for this run.");
+    error.code = "missing_result_reference";
+    throw error;
+  }
+
+  const modelInvocationRefs = invocations
+    .filter((item) => item.sourceRuntime === SOURCE_RUNTIME
+      && item.sourceTaskId === taskId
+      && Date.parse(item.createdAt) >= Date.parse(startedAtUtc)
+      && Date.parse(item.createdAt) <= Date.parse(endedAtUtc))
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "model-invocation", id: requiredText(item.runId, "model invocation runId") }));
+  const checkpointRefs = checkpoints
+    .filter((item) => item.taskId === taskId && item.runId === runId)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "checkpoint", id: requiredText(item.checkpointId, "checkpointId") }));
+  const allowedEvidenceIds = new Set(Array.isArray(task.output?.evidenceFactIds)
+    ? task.output.evidenceFactIds.filter((value) => typeof value === "string") : []);
+  const evidenceRefs = evidenceRows
+    .filter((item) => item.missionId === task.missionId && allowedEvidenceIds.has(item.factId))
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "factId") }));
+
+  const verificationEvent = outcome === "completed" ? traces
+    .filter((item) => item.taskId === taskId && isPlainObject(item.details) && item.details.runId === runId
+      && ["task.verified", "risk.veto_issued"].includes(item.eventType)
+      && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
+      && item.agentId !== agentId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1) : null;
+  const verificationStatus = verificationEvent
+    ? verificationEvent.eventType === "task.verified" ? "passed" : "failed"
+    : "not_recorded";
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: SOURCE_RUNTIME,
+    receiptRef: { runtime: SOURCE_RUNTIME, kind: "execution-receipt", id: "receipt_" + runId },
+    taskRef: { runtime: SOURCE_RUNTIME, kind: "task", id: taskId },
+    runRef: { runtime: SOURCE_RUNTIME, kind: "run", id: runId },
+    agentId,
+    outcome,
+    startedAtUtc,
+    endedAtUtc,
+    recordedAtUtc: verificationEvent?.createdAt ?? endedAtUtc,
+    ...(artifact ? { resultRef: { runtime: SOURCE_RUNTIME, kind: "artifact", id: artifact.artifactId } } : {}),
+    ...(resultHash ? { resultHash } : {}),
+    modelInvocationRefs,
+    toolInvocationRefs: [],
+    checkpointRefs,
+    evidenceRefs,
+    verificationStatus,
+    ...(verificationEvent ? {
+      reviewerAgentId: requiredText(verificationEvent.agentId, "reviewerAgentId"),
+      verificationRef: { runtime: SOURCE_RUNTIME, kind: "verification", id: requiredText(verificationEvent.traceId, "verification traceId") },
+      verificationAtUtc: verificationEvent.createdAt,
+    } : {}),
+    ...(errorCode ? { errorCode } : {}),
+  });
+}
+
 /**
  * Projects Node Agent OS local records into shared, metadata-only envelopes.
  *
@@ -293,8 +414,10 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
   const core = options.core;
   if (!core || typeof core.listMissions !== "function"
     || typeof core.listEvidence !== "function"
-    || typeof core.listModelInvocations !== "function") {
-    throw new Error("Node Agent OS handoff projection requires mission, evidence and model-invocation read adapters.");
+    || typeof core.listModelInvocations !== "function"
+    || typeof core.listRuns !== "function" || typeof core.listTrace !== "function"
+    || typeof core.listCheckpoints !== "function" || typeof core.listArtifacts !== "function") {
+    throw new Error("Node Agent OS handoff projection requires mission, run, trace, artifact, checkpoint, evidence and model-invocation read adapters.");
   }
   const now = options.now ?? (() => new Date());
   if (typeof now !== "function") throw new Error("Handoff projection clock must be a function.");
@@ -304,6 +427,7 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const taskLimit = boundedLimit(input.taskLimit, 250, MAX_TASKS);
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const invocationLimit = boundedLimit(input.invocationLimit, 100, MAX_MODEL_INVOCATIONS);
+    const receiptLimit = boundedLimit(input.receiptLimit, 200, MAX_MODEL_INVOCATIONS);
 
     const missions = core.listMissions(missionLimit);
     if (!Array.isArray(missions)) throw new Error("Node Agent OS returned an invalid mission list.");
@@ -313,13 +437,40 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const taskRows = allTasks.slice(0, taskLimit);
     const evidenceRows = core.listEvidence(null, evidenceLimit);
     const invocationRows = core.listModelInvocations({ limit: invocationLimit });
-    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows)) {
-      throw new Error("Node Agent OS returned an invalid evidence or model-invocation list.");
+    const runRows = core.listRuns({ limit: receiptLimit });
+    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows) || !Array.isArray(runRows)) {
+      throw new Error("Node Agent OS returned an invalid evidence, invocation or run list.");
+    }
+    const tracesByMission = new Map(missions.map((mission) => [
+      mission.missionId,
+      core.listTrace({ missionId: mission.missionId, limit: 200 }),
+    ]));
+    const artifactsByMission = new Map(missions.map((mission) => [
+      mission.missionId,
+      core.listArtifacts(mission.missionId),
+    ]));
+    if ([...tracesByMission.values(), ...artifactsByMission.values()].some((rows) => !Array.isArray(rows))) {
+      throw new Error("Node Agent OS returned an invalid trace or artifact list.");
     }
 
     const tasks = projectRows(taskRows, "taskId", projectTask);
     const evidence = projectRows(evidenceRows, "factId", projectEvidence);
     const modelInvocations = projectRows(invocationRows, "runId", projectModelInvocation);
+    const taskMap = new Map(allTasks.filter(isPlainObject).map((task) => [task.taskId, task]));
+    const receipts = projectRows(runRows.filter((run) => {
+      const task = taskMap.get(run.taskId);
+      return task && run.agentId === task.agentId;
+    }).slice(0, receiptLimit), "runId", (run) => {
+      const task = taskMap.get(run.taskId);
+      const missionTraces = tracesByMission.get(task.missionId) ?? [];
+      return projectExecutionReceipt(
+        run, task, missionTraces,
+        artifactsByMission.get(task.missionId) ?? [],
+        core.listCheckpoints({ taskId: task.taskId, limit: 100 }),
+        invocationRows,
+        evidenceRows,
+      );
+    });
 
     const clockValue = now();
     const generatedAt = (clockValue instanceof Date ? clockValue : new Date(clockValue)).toISOString();
@@ -331,10 +482,12 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
       tasks: tasks.projected,
       evidence: evidence.projected,
       modelInvocations: modelInvocations.projected,
+      executionReceipts: receipts.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
         modelInvocations: modelInvocations.skipped,
+        executionReceipts: receipts.skipped,
       }),
       summary: Object.freeze({
         tasks: Object.freeze({
@@ -354,6 +507,13 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
           projected: modelInvocations.projected.length,
           skipped: modelInvocations.skipped.length,
         }),
+        executionReceipts: Object.freeze({
+          sourceRows: runRows.length,
+          examinedRows: Math.min(runRows.length, receiptLimit),
+          projected: receipts.projected.length,
+          skipped: receipts.skipped.length,
+          omittedByLimit: Math.max(0, runRows.length - receiptLimit),
+        }),
       }),
       metadataCoverage: Object.freeze({
         taskApproval: "not_recorded_by_source_runtime",
@@ -364,6 +524,8 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
         modelTaskAndStepCorrelation: "persisted_explicitly_when_the_calling_runtime_supplies_task_and_step_references",
         modelProviderIdentity: "local_provider_identity_recorded_at_inference_time",
         modelSafetyDisposition: "not_evaluated",
+        toolInvocations: "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls",
+        executionReceipts: "derived_read_only_from_source_runs_artifacts_checkpoints_traces_model_and_evidence_refs",
       }),
     });
   }

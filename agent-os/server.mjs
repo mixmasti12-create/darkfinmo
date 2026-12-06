@@ -248,6 +248,7 @@ export function createLocalAgentOsServer(options = {}) {
           taskLimit: Number(url.searchParams.get("taskLimit") ?? 250),
           evidenceLimit: Number(url.searchParams.get("evidenceLimit") ?? 100),
           invocationLimit: Number(url.searchParams.get("invocationLimit") ?? 100),
+          receiptLimit: Number(url.searchParams.get("receiptLimit") ?? 200),
         }));
         return;
       }

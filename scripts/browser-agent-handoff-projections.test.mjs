@@ -9,6 +9,7 @@ import {
   validateTaskHandoffEnvelope,
   validateEvidenceHandoffEnvelope,
   validateModelInvocationEnvelope,
+  validateExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 const createdAt = "2026-12-06T10:00:00.000Z";
@@ -105,7 +106,7 @@ function modelInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidenceRows, modelInvocations } = {}) {
+function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts, checkpoints, toolInvocations, verifications, traceRows } = {}) {
   const calls = [];
   return {
     calls,
@@ -115,8 +116,20 @@ function fixtureCore({ missions, evidenceRows, modelInvocations } = {}) {
     },
     async listStored(storeName, input) {
       calls.push(["listStored", storeName, input]);
-      assert.equal(storeName, "evidence");
-      return evidenceRows ?? [evidence()];
+      const rows = {
+        evidence: evidenceRows ?? [evidence()],
+        artifacts: artifacts ?? [],
+        checkpoints: checkpoints ?? [],
+        toolInvocations: toolInvocations ?? [],
+        verifications: verifications ?? [],
+        trace: traceRows ?? [],
+      };
+      if (!Object.hasOwn(rows, storeName)) throw new Error("Unexpected source store: " + storeName);
+      return rows[storeName];
+    },
+    async listRuns(input) {
+      calls.push(["listRuns", input]);
+      return runs ?? [];
     },
     async listModelInvocations(input) {
       calls.push(["listModelInvocations", input]);
@@ -186,13 +199,19 @@ test("Browser Agent OS projects task and evidence records without copying privat
     ["listMissions", 80],
     ["listStored", "evidence", { limit: 100 }],
     ["listModelInvocations", { limit: 200 }],
+    ["listRuns", { limit: 200 }],
+    ["listStored", "artifacts", { limit: 200 }],
+    ["listStored", "checkpoints", { limit: 800 }],
+    ["listStored", "toolInvocations", { limit: 1600 }],
+    ["listStored", "verifications", { limit: 400 }],
+    ["listStored", "trace", { limit: 2400 }],
   ]);
   assert.equal(result.summary.tasks.projected, 1);
   assert.equal(result.summary.evidence.projected, 1);
   assert.equal(result.modelInvocations.length, 0);
   assert.equal(
     result.metadataCoverage.modelInvocations,
-    "source_native_browser_local_model_calls_hashes_and_metadata_only; tool_invocations_are_excluded",
+    "source_native_browser_local_model_calls_hashes_and_metadata_only",
   );
 });
 
@@ -242,6 +261,106 @@ test("Browser Agent OS skips invocation rows whose task, mission or agent correl
   assert.equal(result.skipped.modelInvocations.length, 3, "the non-finance mission is excluded before row projection");
   assert.ok(result.skipped.modelInvocations.every((row) => row.reasonCode));
   assert.equal(JSON.stringify(result.skipped).includes("PRIVATE MODEL"), false);
+});
+
+
+test("Browser Agent OS creates a run-scoped receipt from matching artifacts, tools, checkpoints, evidence, models and Risk verification", async () => {
+  const finishedAt = "2026-12-06T10:40:00.000Z";
+  const taskRow = task({
+    status: "completed",
+    completedAt: finishedAt,
+    outputHash: "sha256:" + "d".repeat(64),
+    output: { evidenceFactIds: ["fact_browser_private_001"] },
+  });
+  const run = {
+    runId: "run_browser_001",
+    taskId: taskRow.taskId,
+    missionId: taskRow.missionId,
+    agentId: taskRow.agentId,
+    status: "completed",
+    startedAt: createdAt,
+    finishedAt,
+  };
+  const core = fixtureCore({
+    missions: [mission({ tasks: [taskRow] })],
+    evidenceRows: [evidence()],
+    runs: [run],
+    artifacts: [{
+      artifactId: "art_browser_001", missionId: taskRow.missionId, taskId: taskRow.taskId,
+      artifactType: "agent_runtime_result", contentHash: taskRow.outputHash, createdAt: finishedAt,
+      content: { privateSummary: "PRIVATE ARTIFACT CONTENT MUST NOT LEAVE" },
+    }],
+    checkpoints: [{
+      checkpointId: "ckpt_browser_001", taskId: taskRow.taskId, runId: run.runId,
+      agentId: taskRow.agentId, createdAt: "2026-12-06T10:20:00.000Z",
+      state: { privateState: "PRIVATE CHECKPOINT STATE MUST NOT LEAVE" },
+    }],
+    toolInvocations: [{
+      invocationId: "tool_browser_001", taskId: taskRow.taskId, runId: run.runId,
+      missionId: taskRow.missionId, agentId: taskRow.agentId, toolId: "public-finance-research",
+      status: "succeeded", createdAt: "2026-12-06T10:25:00.000Z",
+      inputHash: "sha256:" + "1".repeat(64), outputHash: "sha256:" + "2".repeat(64),
+      summary: "PRIVATE TOOL SUMMARY MUST NOT LEAVE",
+    }],
+    verifications: [{
+      verificationId: "verification_browser_001", taskId: taskRow.taskId, missionId: taskRow.missionId,
+      reviewerAgentId: "risk-auditor", passed: true, createdAt: "2026-12-06T10:45:00.000Z",
+    }],
+    traceRows: [{
+      traceId: "trace_browser_001", eventType: "task_completed", agentId: taskRow.agentId,
+      missionId: taskRow.missionId, createdAt: finishedAt,
+      details: { taskId: taskRow.taskId, runId: run.runId, artifactId: "art_browser_001" },
+    }],
+    modelInvocations: [modelInvocation({ taskRunId: run.runId, createdAt: "2026-12-06T10:15:00.000Z" })],
+  });
+  const result = await createBrowserAgentOSHandoffProjection({ core, now: () => new Date("2026-12-06T10:46:00.000Z") }).project();
+  assert.equal(result.executionReceipts.length, 1);
+  const receipt = result.executionReceipts[0];
+  assert.equal(validateExecutionReceiptEnvelope(receipt), true);
+  assert.deepEqual(receipt.receiptRef, { runtime: "browser-agent-os", kind: "execution-receipt", id: "receipt_run_browser_001" });
+  assert.deepEqual(receipt.taskRef, { runtime: "browser-agent-os", kind: "task", id: taskRow.taskId });
+  assert.deepEqual(receipt.runRef, { runtime: "browser-agent-os", kind: "run", id: run.runId });
+  assert.equal(receipt.agentId, "data-scout");
+  assert.equal(receipt.outcome, "completed");
+  assert.deepEqual(receipt.resultRef, { runtime: "browser-agent-os", kind: "artifact", id: "art_browser_001" });
+  assert.deepEqual(receipt.modelInvocationRefs, [{ runtime: "browser-agent-os", kind: "model-invocation", id: "infer_browser_private_001" }]);
+  assert.deepEqual(receipt.toolInvocationRefs, [{ runtime: "browser-agent-os", kind: "tool-invocation", id: "tool_browser_001" }]);
+  assert.deepEqual(receipt.checkpointRefs, [{ runtime: "browser-agent-os", kind: "checkpoint", id: "ckpt_browser_001" }]);
+  assert.deepEqual(receipt.evidenceRefs, [{ runtime: "browser-agent-os", kind: "evidence", id: "fact_browser_private_001" }]);
+  assert.equal(receipt.verificationStatus, "passed");
+  assert.equal(receipt.reviewerAgentId, "risk-auditor");
+  assert.equal(receipt.verificationRef.id, "verification_browser_001");
+  assert.equal(receipt.recordedAtUtc, "2026-12-06T10:45:00.000Z");
+  const serialized = JSON.stringify(receipt);
+  for (const privateValue of ["PRIVATE ARTIFACT CONTENT", "PRIVATE CHECKPOINT STATE", "PRIVATE TOOL SUMMARY", "PRIVATE MODEL PROMPT", "PRIVATE MODEL RESPONSE"]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+});
+
+test("Browser Agent OS records distinct failed and waiting-child outcomes but never emits an active run", async () => {
+  const taskRow = task({ status: "waiting_children" });
+  const runs = [
+    { runId: "run-waiting", taskId: taskRow.taskId, missionId: taskRow.missionId, agentId: taskRow.agentId, status: "completed", startedAt: createdAt, finishedAt: retrievedAt },
+    { runId: "run-failed", taskId: taskRow.taskId, missionId: taskRow.missionId, agentId: taskRow.agentId, status: "failed", startedAt: createdAt, finishedAt: expiresAt },
+    { runId: "run-active", taskId: taskRow.taskId, missionId: taskRow.missionId, agentId: taskRow.agentId, status: "running", startedAt: createdAt, finishedAt: null },
+  ];
+  const result = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [taskRow] })],
+      runs,
+      traceRows: [{
+        traceId: "trace-waiting", eventType: "task_waiting_for_children", agentId: taskRow.agentId,
+        missionId: taskRow.missionId, createdAt: retrievedAt,
+        details: { taskId: taskRow.taskId, runId: "run-waiting" },
+      }],
+    }),
+    now: () => new Date(expiresAt),
+  }).project();
+  assert.deepEqual(result.executionReceipts.map((item) => [item.runRef.id, item.outcome, item.errorCode]), [
+    ["run-waiting", "waiting_for_children", undefined],
+    ["run-failed", "failed", "task_failed"],
+  ]);
+  assert.equal(result.skipped.executionReceipts.length, 0);
 });
 
 test("Browser Agent OS preserves only full timestamped publication and event dates, never fabricating precision", async () => {
@@ -302,6 +421,12 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
     ["listMissions", 200],
     ["listStored", "evidence", { limit: 500 }],
     ["listModelInvocations", { limit: 200 }],
+    ["listRuns", { limit: 200 }],
+    ["listStored", "artifacts", { limit: 200 }],
+    ["listStored", "checkpoints", { limit: 800 }],
+    ["listStored", "toolInvocations", { limit: 1600 }],
+    ["listStored", "verifications", { limit: 400 }],
+    ["listStored", "trace", { limit: 2400 }],
   ]);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.summary.tasks.omittedByLimit, 1);
@@ -311,7 +436,7 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
 test("Browser Agent OS projection exposes only a read method and fails closed without source readers", async () => {
   assert.throws(
     () => createBrowserAgentOSHandoffProjection({ core: {} }),
-    /requires mission, evidence and read-only model-invocation adapters/,
+    /requires read-only mission, run, evidence, artifact, checkpoint, tool, verification and model-invocation adapters/,
   );
   const projection = createBrowserAgentOSHandoffProjection({
     core: fixtureCore({ missions: [], evidenceRows: [] }),
@@ -330,6 +455,7 @@ test("Browser Agent OS core exposes the projection through a GET-only route", as
   assert.match(declarations, /skipped:[\s\S]*modelInvocations/);
   assert.match(core, /createBrowserAgentOSHandoffProjection/);
   assert.match(core, /method === "GET" && route === "\/handoffs"/);
+  assert.match(core, /executionReceiptLimit: limit\(200\)/);
   assert.doesNotMatch(core, /method === "POST" && route === "\/handoffs"/);
   assert.match(core, /listStored\(storeName: "evidence"/);
   assert.match(core, /async recordModelInvocation/);

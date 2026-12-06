@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createEntityCoreHandoffProjection } from "../src/entity-core-handoff-projections.mjs";
-import { validateModelInvocationEnvelope } from "../shared/agent-handoff-contract.mjs";
+import {
+  validateModelInvocationEnvelope,
+  validateExecutionReceiptEnvelope,
+} from "../shared/agent-handoff-contract.mjs";
 
 const at = "2026-12-06T13:00:00.000Z";
 const hash = (value) => "sha256:" + createHash("sha256").update(value).digest("hex");
@@ -345,6 +348,110 @@ test("Entity Core skips model invocation records with unsupported providers or u
   assert.equal(JSON.stringify(result.skipped).includes("PRIVATE MODEL"), false);
 });
 
+
+test("Entity Core projects a receipt only for a persisted single-agent session and keeps the result summary hash-only", async () => {
+  const taskRow = task({
+    status: "completed",
+    summary: "PRIVATE COMPLETED RESULT SUMMARY MUST NOT LEAK",
+    executionSessionId: "shared-browser-tab-session-01",
+    executionRunId: "entity-run-01",
+    createdAt: "2026-12-06T12:00:00.000Z",
+    updatedAt: "2026-12-06T12:20:00.000Z",
+    completedAt: "2026-12-06T12:20:00.000Z",
+    evidenceMemoryIds: ["memory-01"],
+    capabilityCheckpoints: [{
+      stageId: "source-review", stageIndex: 1, status: "completed",
+      inputFingerprint: hash("private task"), agentId: "data-scout",
+      executorId: "entity-core-public-research", summary: "Source review completed",
+      evidenceMemoryIds: ["memory-01"], attempt: 1, recordedAt: "2026-12-06T12:15:00.000Z",
+    }],
+  });
+  const taskTrace = [
+    {
+      eventId: "event-start", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-01", eventType: "status_changed", fromStatus: "created", status: "running",
+      occurredAt: "2026-12-06T12:05:00.000Z", summary: "Execution started", evidenceMemoryIds: [],
+    },
+    {
+      eventId: "event-end", taskId: taskRow.taskId, traceId: taskRow.traceId,
+      executionRunId: "entity-run-01", eventType: "status_changed", fromStatus: "running", status: "completed",
+      occurredAt: "2026-12-06T12:20:00.000Z", summary: "Task completed", evidenceMemoryIds: ["memory-01"],
+    },
+  ];
+  const invocation = modelInvocation({
+    agentId: "data-scout",
+    recordedAt: "2026-12-06T12:12:00.000Z",
+  });
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({
+      tasks: [taskRow],
+      taskTrace,
+      memories: [memory({ recordedAt: "2026-12-06T12:15:00.000Z" })],
+    }),
+    listModelInvocations: async () => [invocation],
+    now: () => at,
+  }).project();
+  assert.equal(result.executionReceipts.length, 1);
+  const receipt = result.executionReceipts[0];
+  assert.equal(validateExecutionReceiptEnvelope(receipt), true);
+  assert.equal(receipt.sourceRuntime, "entity-core");
+  assert.deepEqual(receipt.taskRef, { runtime: "entity-core", kind: "task", id: taskRow.taskId });
+  assert.deepEqual(receipt.runRef, { runtime: "entity-core", kind: "run", id: "entity-run-01" });
+  assert.notEqual(receipt.runRef.id, "shared-browser-tab-session-01");
+  assert.equal(receipt.agentId, "data-scout");
+  assert.equal(receipt.outcome, "completed");
+  assert.match(receipt.resultHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(receipt.modelInvocationRefs, [{ runtime: "entity-core", kind: "model-invocation", id: "entity-infer-01" }]);
+  assert.deepEqual(receipt.evidenceRefs, [{ runtime: "entity-core", kind: "evidence", id: "memory-01" }]);
+  assert.deepEqual(receipt.toolInvocationRefs, []);
+  assert.deepEqual(receipt.checkpointRefs, [], "Entity Core capability snapshots have no persisted unique checkpoint IDs");
+  assert.equal(receipt.verificationStatus, "not_recorded", "a Risk review checkpoint is not an independent verification record");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("PRIVATE COMPLETED RESULT SUMMARY"), false);
+  assert.equal(serialized.includes("PRIVATE MODEL PROMPT"), false);
+  assert.equal(serialized.includes("PRIVATE MODEL RESPONSE"), false);
+  assert.equal(result.summary.executionReceipts.projected, 1);
+  assert.match(result.metadataCoverage.executionCheckpoints, /omitted_not_synthesized/);
+  assert.match(result.metadataCoverage.independentVerification, /not_recorded/);
+});
+
+test("Entity Core does not fabricate receipts for multi-agent sessions or tasks without a persisted session ID", async () => {
+  const multi = task({
+    executionSessionId: "shared-browser-tab-session-multi",
+    executionRunId: "entity-run-multi",
+    status: "completed",
+    summary: "Multi-agent completion",
+    completedAt: "2026-12-06T12:20:00.000Z",
+    capabilityCheckpoints: [
+      {
+        stageId: "research", stageIndex: 1, status: "completed", inputFingerprint: hash("private"),
+        agentId: "data-scout", executorId: "research", summary: "Research done",
+        evidenceMemoryIds: [], attempt: 1, recordedAt: "2026-12-06T12:15:00.000Z",
+      },
+      {
+        stageId: "risk", stageIndex: 2, status: "completed", inputFingerprint: hash("private"),
+        agentId: "risk-auditor", executorId: "audit", summary: "Risk reviewed",
+        evidenceMemoryIds: [], attempt: 1, recordedAt: "2026-12-06T12:18:00.000Z",
+      },
+    ],
+  });
+  const noSession = task({ taskId: "entity-task-no-session", status: "completed", summary: "No session" });
+  const taskTrace = [
+    { eventId: "start", taskId: multi.taskId, traceId: multi.traceId, executionRunId: "entity-run-multi", eventType: "status_changed", fromStatus: "created", status: "running", occurredAt: "2026-12-06T12:05:00.000Z", summary: "Started", evidenceMemoryIds: [] },
+    { eventId: "end", taskId: multi.taskId, traceId: multi.traceId, executionRunId: "entity-run-multi", eventType: "status_changed", fromStatus: "running", status: "completed", occurredAt: "2026-12-06T12:20:00.000Z", summary: "Completed", evidenceMemoryIds: [] },
+  ];
+  const result = await createEntityCoreHandoffProjection({
+    loadState: async () => state({ tasks: [multi, noSession], memories: [], taskTrace }),
+    now: () => at,
+  }).project();
+  assert.equal(result.executionReceipts.length, 0);
+  assert.equal(result.skipped.executionReceipts.length, 2);
+  assert.deepEqual(
+    result.skipped.executionReceipts.map((item) => item.reasonCode),
+    ["ambiguous_multi_agent_session", "missing_execution_run_id"],
+  );
+});
+
 test("Entity Core does not fabricate model invocation records from aggregate usage", async () => {
   const result = await createEntityCoreHandoffProjection({
     loadState: async () => state({
@@ -366,6 +473,7 @@ test("Entity Core projection is read-only, bounded and safe when browser state i
   assert.equal(reads, 1);
   assert.deepEqual(result.tasks, []);
   assert.deepEqual(result.evidence, []);
+  assert.deepEqual(result.executionReceipts, []);
   assert.equal(result.readOnly, true);
 
   const malformed = await createEntityCoreHandoffProjection({
@@ -374,6 +482,7 @@ test("Entity Core projection is read-only, bounded and safe when browser state i
   }).project();
   assert.deepEqual(malformed.tasks, []);
   assert.deepEqual(malformed.evidence, []);
+  assert.deepEqual(malformed.executionReceipts, []);
 });
 
 test("Entity Core task projection skips Evolution Agent execution assignments", async () => {

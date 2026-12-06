@@ -970,6 +970,54 @@ test('queued objectives are executed before another expensive model proposal cal
   assert.equal(second.state.goals.filter((goal) => goal.status === 'queued').length, 0);
 });
 
+test("Entity Core assigns a distinct persisted run ID to each task execution attempt, not to the browser tab", () => {
+  let sequence = 0;
+  const makeId = (prefix) => prefix + "-receipt-" + (++sequence);
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Research public information about programming language memory safety.",
+    conversationId: "conversation-run-receipts",
+    executionSessionId: "shared-browser-tab-session",
+    domain: "general",
+    capabilityId: "general.public-web-research",
+  }, new Date("2026-12-06T10:00:00.000Z"), makeId);
+  assert.equal(created.task.executionRunId, undefined);
+  const firstRun = transitionEntityTaskRecord(
+    created.state, created.task.taskId, "running", {},
+    new Date("2026-12-06T10:01:00.000Z"), makeId,
+  );
+  const firstRunId = firstRun.tasks[0].executionRunId;
+  assert.ok(firstRunId);
+  assert.notEqual(firstRunId, "shared-browser-tab-session");
+  assert.equal(firstRun.taskTrace.at(-1).executionRunId, firstRunId);
+  const yielded = transitionEntityTaskRecord(
+    firstRun, created.task.taskId, "waiting-for-input",
+    { summary: "Waiting for additional user input." },
+    new Date("2026-12-06T10:02:00.000Z"), makeId,
+  );
+  assert.equal(yielded.tasks[0].executionRunId, firstRunId);
+  assert.equal(yielded.taskTrace.at(-1).executionRunId, firstRunId);
+  const resumed = transitionEntityTaskRecord(
+    yielded, created.task.taskId, "running",
+    { summary: "Resumed after new user input." },
+    new Date("2026-12-06T10:03:00.000Z"), makeId,
+  );
+  const secondRunId = resumed.tasks[0].executionRunId;
+  assert.ok(secondRunId);
+  assert.notEqual(secondRunId, firstRunId);
+  assert.equal(resumed.taskTrace.at(-1).executionRunId, secondRunId);
+  const completed = transitionEntityTaskRecord(
+    resumed, created.task.taskId, "completed",
+    { summary: "Completed final result." },
+    new Date("2026-12-06T10:04:00.000Z"), makeId,
+  );
+  assert.equal(completed.tasks[0].executionRunId, secondRunId);
+  assert.equal(completed.taskTrace.at(-1).executionRunId, secondRunId);
+  assert.deepEqual(
+    completed.taskTrace.filter((event) => event.eventType === "status_changed").map((event) => event.executionRunId),
+    [firstRunId, firstRunId, secondRunId, secondRunId],
+  );
+});
+
 test("accepted Finance handoffs become linked delegated tasks without claiming specialist execution", () => {
   const initial = createInitialEntityState();
   const created = createEntityTaskRecord(initial, {
@@ -1350,6 +1398,9 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
   assert.equal(recovered.resumeAttempts, 1);
   assert.equal(recovered.lastResumedAt, '2026-12-05T12:02:00.000Z');
   assert.equal(recovered.executionSessionId, 'tab-after-recovery');
+  assert.ok(recovered.executionRunId);
+  assert.notEqual(recovered.executionRunId, interrupted.tasks.find((task) => task.taskId === created.task.taskId).executionRunId);
+  assert.equal(resumed.taskTrace.at(-2).executionRunId, recovered.executionRunId);
   assert.equal(recovered.executionHeartbeatAt, '2026-12-05T12:02:00.000Z');
   assert.equal(recovered.completedAt, null);
   assert.deepEqual(recovered.evidenceMemoryIds, ['saved-evidence-1', 'saved-evidence-2']);

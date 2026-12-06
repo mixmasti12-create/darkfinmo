@@ -74,6 +74,8 @@ test("authenticated /handoffs endpoint exposes read-only Node Agent OS metadata 
   assert.equal(projection.tasks.length, 1, JSON.stringify(projection.skipped));
   assert.equal(projection.evidence.length, 1);
   assert.equal(projection.modelInvocations.length, 0);
+  assert.deepEqual(projection.executionReceipts, [], "Queued tasks do not receive fabricated execution receipts.");
+  assert.equal(projection.summary.executionReceipts.projected, 0);
   assert.equal(projection.tasks[0].taskRef.id, task.taskId);
   assert.equal(projection.tasks[0].approvalGate, "not_recorded");
   assert.equal(projection.evidence[0].verificationState, "unverified");
