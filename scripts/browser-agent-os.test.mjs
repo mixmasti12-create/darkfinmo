@@ -209,7 +209,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
 test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -314,7 +314,7 @@ test("Finance missions retain paired Entity Core and coordination provenance", a
 
 test("Entity Core mission intake is idempotent per coordination message", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
   assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
   assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
   assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
@@ -658,7 +658,7 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(verification, /openCriticalVeto/);
   assert.match(verification, /otherBlockedTasks/);
   assert.match(verification, /status: "queued"/);
-  assert.match(verification, /BROWSER_AGENT_OS_SCHEMA_VERSION/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
   assert.match(core, /route === "\/runtime\/wait-children"/);
 });
 
