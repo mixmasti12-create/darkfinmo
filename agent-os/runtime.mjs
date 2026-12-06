@@ -128,7 +128,7 @@ export function createAgentRuntime(options = {}) {
         description: tool.description,
         ownerAgentIds,
         executableAgentIds,
-        permissionKey: tool.permissionKey,
+        permissionKeys: [tool.permissionKey],
         inputContractId: "node-agent-os." + tool.toolId + ".input.v" + tool.version,
         outputContractId: "node-agent-os." + tool.toolId + ".output.v1",
         executorId: tool.toolId,
