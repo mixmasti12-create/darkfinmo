@@ -191,7 +191,7 @@ test("target task handoffs preserve exact Entity Core origin without merging run
       coordinationMessageId: "cbmsg-origin-01",
       rawObjective: "must be rejected",
     },
-  })), /unexpected field rawObjective/);
+  })), /contains unsupported field rawObjective/);
 });
 
 test("user-originated Entity Core tasks do not impersonate an agent requester", () => {
