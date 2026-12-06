@@ -276,7 +276,7 @@ function blockDelegationAncestors(
         { parentTaskId, childTaskId: currentChild.taskId, failedDescendantTaskId, messageId, reason },
       ));
       if (!firstMessageId) firstMessageId = messageId;
-      const missionRequest = tx.objectStore("missions").get(parent.missionId);
+      const missionRequest = tx.objectStore("missions").get(String(parent.missionId));
       missionRequest.onsuccess = () => {
         const mission = missionRequest.result as Record<string, unknown> | undefined;
         if (mission) tx.objectStore("missions").put({ ...mission, status: "blocked", updatedAt: timestamp });
@@ -1462,7 +1462,7 @@ export class BrowserAgentOSCore {
     });
     const inboxMessages = allMessages
       .filter((message) => message.recipientAgentId === agentId && message.missionId === task.missionId
-        && message.status === "pending" && message.payload?.taskId === taskId)
+        && message.status === "pending" && (message.payload as Record<string, unknown> | undefined)?.taskId === taskId)
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
       .slice(0, 8)
       .map((message) => ({
@@ -1880,7 +1880,7 @@ export class BrowserAgentOSCore {
       messageId: makeId("msg"), missionId: task.missionId, senderAgentId: agentId, recipientAgentId: "commander",
       messageType: "review_request", payload: { taskId, runId, reason }, status: "pending", createdAt: timestamp, updatedAt: timestamp,
     };
-    const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
     await this.writeForActiveRun(agentId, taskId, runId, ["messages", "trace", "missions"], (tx) => {
@@ -1901,7 +1901,7 @@ export class BrowserAgentOSCore {
           && typeof (updatedTask.input as Record<string, unknown>).targetTaskId === "string"
           ? String((updatedTask.input as Record<string, unknown>).targetTaskId)
           : null;
-        const escalationSource = updatedTask.parentTaskId
+        const escalationSource: Record<string, unknown> | undefined = updatedTask.parentTaskId
           ? updatedTask
           : riskTargetTaskId
             ? taskRows.find((item) => item.taskId === riskTargetTaskId)
@@ -1928,7 +1928,7 @@ export class BrowserAgentOSCore {
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can fail its running task.");
     if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
     const timestamp = nowIso();
-    const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
     await this.writeForActiveRun(agentId, taskId, runId, ["trace", "messages", "missions"], (tx) => {
@@ -2042,7 +2042,7 @@ export class BrowserAgentOSCore {
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
     };
-    const updatedTask = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
+    const updatedTask: Record<string, unknown> = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
     const veto = !passed && critical ? {
       vetoId: makeId("veto"), missionId: targetTask.missionId, taskId: targetTaskId,
       issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
@@ -2117,7 +2117,7 @@ export class BrowserAgentOSCore {
           reviewerAgentId, String(parent.missionId),
           { parentTaskId: parent.taskId, childTaskId: targetTaskId, childCount: siblings.length },
         ));
-        const missionRequest = tx.objectStore("missions").get(parent.missionId);
+        const missionRequest = tx.objectStore("missions").get(String(parent.missionId));
         missionRequest.onsuccess = () => {
           const mission = missionRequest.result as Record<string, unknown> | undefined;
           if (mission && mission.status === "blocked") {
