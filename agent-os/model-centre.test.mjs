@@ -170,8 +170,8 @@ test("Evolution uses purpose-scoped learning inference without ordinary task exe
   );
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 0);
 
-  const result = await centre.generate({
-    agentId: "evolution-agent", purpose: "learning.review", messages, format,
+  const result = await centre.generateLearningReview({
+    agentId: "evolution-agent", messages, format,
   });
   assert.equal(result.agentId, "evolution-agent");
   assert.equal(result.cloudFallbackUsed, false);
