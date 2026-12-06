@@ -1426,6 +1426,20 @@ function requireEntityAgentId(agentId: EntityCoreAgentId): EntityCoreAgentId {
   return agentId;
 }
 
+function normalizeAgentCheckpointState(value: Record<string, unknown>): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Agent checkpoint state must be a structured object.");
+  }
+  let encoded: string;
+  try { encoded = JSON.stringify(value); } catch {
+    throw new Error("Agent checkpoint state must be serialisable JSON.");
+  }
+  if (new TextEncoder().encode(encoded).length > 40_000) {
+    throw new Error("Agent checkpoint state exceeds the 40 KB limit.");
+  }
+  return JSON.parse(encoded) as Record<string, unknown>;
+}
+
 function requireEntityRunIdentity(
   state: EntityState,
   agentId: EntityCoreAgentId,
@@ -1433,7 +1447,7 @@ function requireEntityRunIdentity(
   traceIdInput: string,
   executionRunIdInput: string,
 ): { taskId: string; traceId: string; executionRunId: string } {
-  const owner = requireEntityAgentId(agentId);
+  requireEntityAgentId(agentId);
   const taskId = cleanText(taskIdInput, 120);
   const traceId = cleanText(traceIdInput, 120);
   const executionRunId = cleanText(executionRunIdInput, 180);
@@ -1477,8 +1491,8 @@ export function recordEntityAgentCheckpoint(
   const existing = scoped[0];
   if (existing?.phase === "completed") return state;
 
-  // Starting after a failed attempt creates a new immutable checkpoint identity.
-  // Completion/failure updates the current attempt without erasing prior attempts.
+  // A retry gets a new checkpoint identity; phase changes within one attempt
+  // update that record without overwriting the previous failed attempt.
   const newAttempt = !existing || (input.phase === "started" && existing.phase !== "started");
   const attempt = newAttempt ? (existing?.attempt ?? 0) + 1 : existing.attempt;
   const checkpointId = newAttempt || !existing.checkpointId
@@ -1652,12 +1666,7 @@ export function finishEntityAgentToolInvocation(
   return { ...state, agentToolInvocations: next };
 }
 
-export const ENTITY_MAX_AGENT_WORKSPACES = 80;
-export const ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS = 12;
-export const ENTITY_AGENT_WORKSPACE_MAX_BYTES = 20_000;
-const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
-
-function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceArtifact {const ENTITY_MEMORY_STOP_WORDS = new Set([
+const ENTITY_MEMORY_STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
   "which", "have", "has", "had", "was", "were", "are", "you", "your", "about",
   "into", "onto", "how", "why", "can", "could", "would", "should", "please",
