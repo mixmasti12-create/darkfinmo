@@ -506,10 +506,14 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.equal((submitSegment.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
     "One browser-profile lock must cover the complete submit lifecycle.");
 
-  const startupLock = chat.indexOf('recoveryLock = await acquireEntityTaskExecutionLock({', chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT"));
-  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", startupLock);
-  assert.ok(startupLock >= 0 && startupInterrupt > startupLock,
-    "Startup interruption recovery must acquire the profile lock before examining or mutating task states.");
+  const startupEffect = chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT");
+  const visibleHydration = chat.indexOf("const visibleState = await loadEntityState()", startupEffect);
+  const startupLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock(", startupEffect);
+  const lockedReload = chat.indexOf("const state = await loadEntityState()", startupLock);
+  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", lockedReload);
+  assert.ok(startupEffect >= 0 && visibleHydration > startupEffect && startupLock > visibleHydration
+    && lockedReload > startupLock && startupInterrupt > lockedReload,
+    "Startup may hydrate read-only state first, but must acquire the profile lock and reload before examining or mutating task states.");
 
   const staleWatcher = chat.indexOf("const checkStaleExecutionLeases =");
   const staleLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock({", staleWatcher);
