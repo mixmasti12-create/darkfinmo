@@ -194,15 +194,19 @@ export function createEntityCoreModelCentre(options = {}) {
       const generatedTokens = typeof result?.generatedTokens === "number" ? result.generatedTokens : usageSource.generatedTokens;
       const reportedDuration = typeof result?.inferenceTimeMs === "number" ? result.inferenceTimeMs : null;
       const elapsed = Math.max(0, (globalThis.performance?.now?.() ?? Date.now()) - startedAt);
+      const actualModelId = typeof result?.modelId === "string" && result.modelId.trim()
+        ? result.modelId.trim()
+        : typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
+          ? providerStatus.modelId.trim() : null;
+      // Never create an invocation with a placeholder model identity. A missing
+      // provider identity is a missing observation, not an invitation to infer one.
+      if (!actualModelId || actualModelId === "browser-model-not-reported") return false;
       const record = {
         invocationId: makeInvocationId(),
         agentId: generateOptions.agentId,
         providerId: provider.providerId,
         providerKind: "browser_webllm",
-        modelId: typeof result?.modelId === "string" && result.modelId.trim()
-          ? result.modelId.trim()
-          : typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
-            ? providerStatus.modelId.trim() : "browser-model-not-reported",
+        modelId: actualModelId,
         executionLocation: "browser",
         ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
         ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
