@@ -314,6 +314,50 @@ test("tool registry is role-bound and permission checks prevent tool access esca
   assert.equal(core.listTools("data-scout").find(tool => tool.toolId === candidate.toolId).enabled, true);
 });
 
+test("Tool Registry exposes strict built-in schemas and rechecks revoked permissions at invocation", (t) => {
+  const { core } = fixture(t);
+  const search = core.listTools("data-scout").find(tool => tool.toolId === "finance.public_search");
+  assert.equal(search.enabled, true);
+  assert.deepEqual(search.inputSchema.required, ["query"]);
+  assert.equal(search.inputSchema.additionalProperties, false);
+  assert.equal(search.version, "1.1.0");
+
+  const authorized = core.authorizeToolInvocation("data-scout", "finance.public_search");
+  assert.equal(authorized.enabled, true);
+  assert.equal(authorized.permissionKey, "finance.research");
+
+  const agent = core.listAgents().find(item => item.agentId === "data-scout");
+  core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='data-scout'")
+    .run(JSON.stringify(agent.permissions.filter(permission => permission !== "finance.research")));
+
+  const revoked = core.listTools("data-scout").find(tool => tool.toolId === "finance.public_search");
+  assert.equal(revoked.enabled, false);
+  assert.throws(
+    () => core.authorizeToolInvocation("data-scout", "finance.public_search"),
+    error => error.code === "permission_denied",
+  );
+});
+
+test("Commander cannot register an unsupported or structurally invalid tool schema", (t) => {
+  const { core } = fixture(t);
+  assert.throws(() => core.registerTool({
+    toolId: "finance.invalid.schema",
+    name: "Invalid schema",
+    description: "A schema using an unsupported keyword.",
+    permissionKey: "finance.research",
+    domain: "finance",
+    inputSchema: { type: "object", properties: { query: { type: "mystery" } }, additionalProperties: false },
+  }), error => error.code === "invalid_tool_schema");
+  assert.throws(() => core.registerTool({
+    toolId: "finance.invalid.required",
+    name: "Invalid required field",
+    description: "A required field must be declared in properties.",
+    permissionKey: "finance.research",
+    domain: "finance",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["missing"], additionalProperties: false },
+  }), error => error.code === "invalid_tool_schema");
+});
+
 test("agents can propose skills but only Commander can approve after deterministic tests pass", (t) => {
   const { core } = fixture(t);
   const candidate = core.proposeSkill({
