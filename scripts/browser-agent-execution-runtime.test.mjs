@@ -184,7 +184,9 @@ test("all specialist ledger writes are atomically fenced by the exact active run
   const helperEnd = core.indexOf("\n  async listAgents", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = core.slice(helperStart, helperEnd);
-  assert.match(helper, /new Set<keyof typeof STORES>\(\["tasks", "runs", \.\.\.additionalStores\]\)/);
+  assert.match(helper, /new Set<keyof typeof STORES>\(\["agents", "tasks", "runs", \.\.\.additionalStores\]\)/);
+  assert.match(helper, /tx\.objectStore\("agents"\)\.get\(agentId\)/);
+  assert.match(helper, /assertAgentTaskAuthorization\(agent, agentId, String\(task\.taskType\)/);
   assert.match(helper, /tx\.objectStore\("tasks"\)\.get\(taskId\)/);
   assert.match(helper, /tx\.objectStore\("runs"\)\.get\(runId\)/);
   assert.match(helper, /task\.status !== "running"/);
