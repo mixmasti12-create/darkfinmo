@@ -1,7 +1,8 @@
 import type { BrowserAgentOSCore } from "./core";
+import { resolveBrowserAgentTool } from "./tool-manifest.mjs";
 
 export type BrowserAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-export type BrowserAgentTaskType = "finance_research" | "finance_calculation" | "risk_review" | "ux_audit" | "analysis";
+export type BrowserAgentTaskType = "finance_research" | "finance_calculation" | "risk_review" | "ux_audit";
 
 type JsonObject = Record<string, unknown>;
 type ToolResult = {
@@ -133,23 +134,9 @@ function calculate(input: JsonObject): { operation: string; formula: string; inp
   throw new Error("Unsupported calculation. Use percent_change, compound_growth, loan_payment or risk_reward.");
 }
 
+/** @deprecated Prefer runBrowserAgentTask; task-to-tool routing is sourced from the versioned registry. */
 function resolveTaskType(agentId: BrowserAgentId, taskType: BrowserAgentTaskType): string {
-  const allowed: Record<BrowserAgentId, BrowserAgentTaskType[]> = {
-    commander: [],
-    "data-scout": ["finance_research"],
-    "quant-strategist": ["finance_calculation"],
-    "risk-auditor": ["risk_review"],
-    "ux-intelligence": ["ux_audit"],
-  };
-  if (!allowed[agentId].includes(taskType)) {
-    throw new Error("Task type " + taskType + " is not enabled for " + agentId + ". Assign each task to its specialist role.");
-  }
-  return ({
-    finance_research: "public-web-search",
-    finance_calculation: "finance-calculator",
-    risk_review: "evidence-validator",
-    ux_audit: "ux-heuristic-review",
-  } as Record<string, string>)[taskType];
+  return resolveBrowserAgentTool(agentId, taskType).toolId;
 }
 
 export async function executeBrowserAgentTool(

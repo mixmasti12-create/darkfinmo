@@ -5,11 +5,10 @@ export function parseAgentJson(value) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Model output must be one JSON object.");
   return parsed;
 }
+import { resolveBrowserAgentTool } from "./tool-manifest.mjs";
+
 export function expectedToolForAgent(agentId, taskType = null) {
-  const tools = { "data-scout":"public-web-search", "quant-strategist":"finance-calculator", "risk-auditor":"evidence-validator", "ux-intelligence":"news-source-triage" };
-  if (!tools[agentId]) throw new Error("Commander coordinates missions and does not claim specialist tasks.");
-  if (agentId === "ux-intelligence" && taskType === "ux_audit") return "ux-experience-review";
-  return tools[agentId];
+  return resolveBrowserAgentTool(agentId, taskType).toolId;
 }
 export function normalizeAgentResponse(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Agent response must be a JSON object.");

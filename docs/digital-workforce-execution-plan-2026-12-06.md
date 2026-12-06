@@ -105,6 +105,12 @@ This implementation slice adds a non-executing skill contract preflight and a pe
 
 The Node Agent Runtime now withholds tools without registered trusted adapters from its available-tool list and filters executable skills whose required adapters are absent. The authenticated local Agent OS API exposes this preflight separately from Commander’s approval step. This is a first hardening slice of Phase 2, not yet the complete Entity Core + browser Agent OS + Node Agent OS universal registry unification.
 
+**Next Phase 2 slice — Browser Agent OS registry alignment [IN PROGRESS]:** branch `feat/browser-agent-tool-contract-registry`.
+
+A versioned Browser Agent OS tool manifest is becoming the single source for specialist task-to-tool routing, tool ownership, permissions, input-contract IDs and execution-adapter IDs. The browser runtime contract and legacy browser adapter now resolve tool IDs through that manifest instead of maintaining separate maps. The Browser Agent OS validates skill-to-tool ownership at initialization, preventing a skill from claiming another employee’s private tool. The current registry covers Data Scout research, Quant calculations, Risk Auditor verification and both UX Intelligence capabilities (`news_research` and `ux_audit`).
+
+This remains a browser-runtime registry contract. It does not merge Entity Core’s universal capabilities or the persistent Node Agent OS into one execution engine; those remain separate runtimes coordinated through explicit shared contracts. This slice must pass browser Agent OS tests, full typecheck/build, browser regression and CircleCI before merge.
+
 No worker is activated. No production or candidate database, Render service, credentials, permission grant, Android release, paid provider or trading capability is changed by this slice.
 
 ## Resume and release protocol
