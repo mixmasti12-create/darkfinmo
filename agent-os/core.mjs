@@ -134,9 +134,8 @@ export function createAgentOS(options = {}) {
   const evolutionPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='evolution-agent'").get();
   if (evolutionPermissions) {
     const current = json(evolutionPermissions.permissions_json) ?? [];
-    const required = ["learning.review", "learning.model.invoke", "memory.write"];
-    const permissions = [...new Set([...current.filter(permission => permission !== "tasks.execute"), ...required])];
-    if (permissions.length !== current.length || permissions.some(permission => !current.includes(permission))) {
+    const permissions = ["learning.review", "learning.model.invoke", "memory.write"];
+    if (JSON.stringify(permissions) !== JSON.stringify(current)) {
       db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id='evolution-agent'")
         .run(JSON.stringify(permissions), now);
     }
