@@ -35,12 +35,15 @@ function createLockManager() {
     held,
     request(name, options, callback) {
       assert.equal(options.mode, "exclusive");
-      if (options.ifAvailable === true && held.has(name)) return Promise.resolve(callback(null));
-      assert.equal(options.ifAvailable, undefined,
-        "queued requests must omit ifAvailable so the browser waits for the profile lock");
+      assert.ok(options.ifAvailable === true || options.ifAvailable === undefined);
+      if (held.has(name) && options.ifAvailable === true) {
+        return Promise.resolve(callback(null));
+      }
 
       return new Promise((resolve, reject) => {
         if (held.has(name)) {
+          assert.equal(options.ifAvailable, undefined,
+            "queued requests must omit ifAvailable so the browser waits for the profile lock");
           const queue = queues.get(name) ?? [];
           queue.push({ callback, resolve, reject });
           queues.set(name, queue);
