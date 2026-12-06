@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createTaskHandoffEnvelope,
+  createExecutionReceiptEnvelope,
+} from "../shared/agent-handoff-contract.mjs";
+import { correlateBrowserAgentMissionReceipts } from "../src/entity-core-handoff-receipt-correlation.mjs";
+
+const createdAt = "2026-12-07T10:00:00.000Z";
+const endedAt = "2026-12-07T10:05:00.000Z";
+const recordedAt = "2026-12-07T10:06:00.000Z";
+
+function sourceTask(overrides = {}) {
+  return {
+    taskId: "entity-task-01",
+    coordinationMessageId: "coord-message-01",
+    linkedMissionId: "browser-mission-01",
+    status: "delegated",
+    ...overrides,
+  };
+}
+
+function message(overrides = {}) {
+  return {
+    messageId: "coord-message-01",
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    status: "completed",
+    entityTaskRef: "entity-task-01",
+    missionRef: "browser-mission-01",
+    ...overrides,
+  };
+}
+
+function mission(overrides = {}) {
+  return {
+    missionId: "browser-mission-01",
+    scope: "finance_only",
+    sourceEntityTaskId: "entity-task-01",
+    sourceCoordinationMessageId: "coord-message-01",
+    tasks: [{ taskId: "browser-task-01", agentId: "data-scout" }],
+    ...overrides,
+  };
+}
+
+function taskHandoff(id, overrides = {}) {
+  return createTaskHandoffEnvelope({
+    sourceRuntime: "browser-agent-os",
+    taskRef: { runtime: "browser-agent-os", kind: "task", id },
+    missionRef: { runtime: "browser-agent-os", kind: "mission", id: "browser-mission-01" },
+    requesterAgentId: "commander",
+    assignedAgentIds: ["data-scout"],
+    taskType: "finance_research",
+    inputContractId: "browser-agent-os.input.v1",
+    inputHash: "sha256:" + "a".repeat(64),
+    status: "completed",
+    handoffState: "completed",
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt,
+    updatedAt: endedAt,
+    ...overrides,
+  });
+}
+
+function receipt(id, taskId, overrides = {}) {
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: "browser-agent-os",
+    receiptRef: { runtime: "browser-agent-os", kind: "execution-receipt", id: "receipt_" + id },
+    taskRef: { runtime: "browser-agent-os", kind: "task", id: taskId },
+    runRef: { runtime: "browser-agent-os", kind: "run", id },
+    agentId: "data-scout",
+    outcome: "completed",
+    startedAtUtc: createdAt,
+    endedAtUtc: endedAt,
+    recordedAtUtc: recordedAt,
+    resultHash: "sha256:" + "b".repeat(64),
+    modelInvocationRefs: [],
+    toolInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs: [],
+    verificationStatus: "passed",
+    reviewerAgentId: "risk-auditor",
+    verificationRef: { runtime: "browser-agent-os", kind: "verification", id: "verification_" + id },
+    verificationAtUtc: recordedAt,
+    ...overrides,
+  });
+}
+
+function projection({ tasks, executionReceipts, taskOmitted = 0, receiptOmitted = 0, skippedTasks = [], skippedReceipts = [] } = {}) {
+  return {
+    sourceRuntime: "browser-agent-os",
+    readOnly: true,
+    generatedAt: recordedAt,
+    tasks: tasks ?? [taskHandoff("browser-task-01")],
+    executionReceipts: executionReceipts ?? [receipt("run-01", "browser-task-01")],
+    summary: {
+      tasks: { omittedByLimit: taskOmitted },
+      executionReceipts: { omittedByLimit: receiptOmitted },
+    },
+    skipped: { tasks: skippedTasks, executionReceipts: skippedReceipts },
+  };
+}
+
+function correlate(overrides = {}) {
+  return correlateBrowserAgentMissionReceipts({
+    sourceTask: sourceTask(),
+    message: message(),
+    mission: mission(),
+    handoffProjection: projection(),
+    ...overrides,
+  });
+}
+
+test("correlates exact accepted Entity Core task, Coordination Bus message, Browser Agent OS task and execution receipt", () => {
+  const result = correlate();
+  assert.equal(result.version, 1);
+  assert.equal(result.sourceTaskId, "entity-task-01");
+  assert.equal(result.coordinationMessageId, "coord-message-01");
+  assert.equal(result.missionId, "browser-mission-01");
+  assert.equal(result.targetTaskCount, 1);
+  assert.equal(result.correlatedTaskCount, 1);
+  assert.equal(result.taskCoverage, "complete");
+  assert.equal(result.receiptCoverage, "complete");
+  assert.equal(result.receiptCount, 1);
+  assert.deepEqual(result.receipts, [{
+    targetTaskId: "browser-task-01",
+    receiptId: "receipt_run-01",
+    runId: "run-01",
+    agentId: "data-scout",
+    outcome: "completed",
+    verificationStatus: "passed",
+    endedAtUtc: endedAt,
+    recordedAtUtc: recordedAt,
+    resultHash: "sha256:" + "b".repeat(64),
+    resultArtifactId: null,
+  }]);
+});
+
+test("does not correlate a message, mission or target runtime with a different source task", () => {
+  assert.throws(() => correlate({
+    sourceTask: sourceTask({ taskId: "entity-task-other" }),
+  }), /does not match the source task/);
+  assert.throws(() => correlate({
+    message: message({ messageId: "coord-message-other" }),
+  }), /does not match the source task/);
+  assert.throws(() => correlate({
+    mission: mission({ sourceEntityTaskId: "entity-task-other" }),
+  }), /does not identify this exact source task/);
+  assert.throws(() => correlate({
+    mission: mission({ sourceCoordinationMessageId: "coord-message-other" }),
+  }), /does not identify this exact source task/);
+  assert.throws(() => correlate({
+    message: message({ status: "read" }),
+  }), /does not match the source task/);
+});
+
+test("rejects malformed or duplicate target tasks, receipts and wrong assigned-agent receipts", () => {
+  assert.throws(() => correlate({
+    handoffProjection: projection({ tasks: [
+      taskHandoff("browser-task-01"),
+      taskHandoff("browser-task-01"),
+    ] }),
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01" },
+      { taskId: "browser-task-01" },
+    ] }),
+  }), /duplicate task IDs/);
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      executionReceipts: [
+        receipt("run-01", "browser-task-01"),
+        receipt("run-01", "browser-task-01"),
+      ],
+    }),
+  }), /duplicate receipt or run references/);
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      executionReceipts: [receipt("run-wrong-agent", "browser-task-01", { agentId: "quant-strategist" })],
+    }),
+  }), /does not match the assigned target specialist/);
+});
+
+test("omits receipts outside the exact linked target mission tasks", () => {
+  const otherTask = createTaskHandoffEnvelope({
+    sourceRuntime: "browser-agent-os",
+    taskRef: { runtime: "browser-agent-os", kind: "task", id: "other-mission-task" },
+    missionRef: { runtime: "browser-agent-os", kind: "mission", id: "other-mission" },
+    requesterAgentId: "commander",
+    assignedAgentIds: ["quant-strategist"],
+    taskType: "finance_calculation",
+    inputContractId: "browser-agent-os.input.v1",
+    inputHash: "sha256:" + "c".repeat(64),
+    status: "completed",
+    handoffState: "completed",
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt,
+    updatedAt: endedAt,
+  });
+  const otherReceipt = createExecutionReceiptEnvelope({
+    ...receipt("run-other", "other-mission-task"),
+    receiptRef: { runtime: "browser-agent-os", kind: "execution-receipt", id: "receipt_run-other" },
+    runRef: { runtime: "browser-agent-os", kind: "run", id: "run-other" },
+    agentId: "quant-strategist",
+  });
+  const result = correlate({
+    handoffProjection: projection({
+      tasks: [taskHandoff("browser-task-01"), otherTask],
+      executionReceipts: [receipt("run-01", "browser-task-01"), otherReceipt],
+    }),
+  });
+  assert.equal(result.receiptCount, 1);
+  assert.equal(result.receipts[0].runId, "run-01");
+});
+
+test("marks incomplete projection coverage without promoting missing target rows to receipts", () => {
+  const result = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01" },
+      { taskId: "browser-task-02" },
+    ] }),
+    handoffProjection: projection({
+      taskOmitted: 1,
+    }),
+  });
+  assert.equal(result.targetTaskCount, 2);
+  assert.equal(result.correlatedTaskCount, 1);
+  assert.equal(result.taskCoverage, "partial");
+  assert.equal(result.receiptCount, 1);
+  assert.equal(result.receiptCoverage, "partial");
+});
+
+test("does not leak task objectives, source text, artifact content, workspace or private memory", () => {
+  const serialized = JSON.stringify(correlate());
+  for (const privateValue of [
+    "PRIVATE ENTITY REQUEST", "PRIVATE MISSION OBJECTIVE",
+    "PRIVATE SOURCE EXCERPT", "PRIVATE ARTIFACT CONTENT",
+    "PRIVATE MODEL PROMPT", "PRIVATE AGENT MEMORY",
+  ]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+});
