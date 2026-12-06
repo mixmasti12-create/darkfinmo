@@ -260,6 +260,7 @@ async function projectModelInvocation(row, sourceTasks, missionIds) {
   }
   if (typeof row.promptTemplateId === "string" && row.promptTemplateId.trim()) input.promptTemplateId = row.promptTemplateId.trim();
   if (typeof row.promptHash === "string" && row.promptHash.trim()) input.promptHash = row.promptHash;
+  if (typeof row.outputContractId === "string" && row.outputContractId.trim()) input.outputContractId = row.outputContractId.trim();
   if (typeof row.outputHash === "string" && row.outputHash.trim()) input.outputHash = row.outputHash;
   if (durationMs !== undefined) input.durationMs = durationMs;
   if (Object.keys(usage).length) input.usage = usage;
