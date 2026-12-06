@@ -55,6 +55,15 @@ function safePublicSourceUrl(raw) {
   return url.toString();
 }
 
+function taskHandoffState(task) {
+  if (task.status === "completed") {
+    if (task.verificationStatus === "passed") return "completed";
+    if (task.verificationStatus === "failed") return "blocked";
+    return "review_requested";
+  }
+  return TASK_HANDOFF_STATES[task.status];
+}
+
 function projectTask(task) {
   if (!task || typeof task !== "object") throw new TypeError("Node Agent OS task projection requires a task record.");
   if (!TASK_STATUSES.has(task.status)) {
@@ -78,7 +87,7 @@ function projectTask(task) {
     inputContractId: NODE_AGENT_OS_HANDOFF_INPUT_CONTRACT,
     inputHash: sha256(stableJson(input)),
     status: task.status,
-    handoffState: TASK_HANDOFF_STATES[task.status],
+    handoffState: taskHandoffState(task),
     // The Node task record does not carry a separate approval record. This
     // projection is read-only and grants no execution or approval authority.
     approvalGate: "none",
