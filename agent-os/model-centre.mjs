@@ -373,12 +373,11 @@ export function createModelCentre(options = {}) {
       return recorded;
     });
   }
-  async function generate(input = {}) {
+  async function generateWithPurpose(input = {}, purpose = "agent_task") {
     const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "The requested agent does not exist.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "This agent is paused and cannot request inference.", 409);
-    const purpose = input.purpose ?? "agent_task";
     if (purpose === "learning.review") {
       if (agentId !== "evolution-agent" || !agent.permissions.includes("learning.review") || !agent.permissions.includes("learning.model.invoke")) {
         throw fail("permission_denied", "Only Evolution Agent with its dedicated learning permissions can request learning-review inference.", 403);
