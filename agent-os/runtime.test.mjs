@@ -63,6 +63,9 @@ test("Node Agent Runtime exposes shared contracts without replacing runtime auth
   assert.equal(sourceSearch.executorId, "finance.public_search");
   assert.equal(sourceSearch.registrationStatus, "enabled");
   assert.equal(sourceSearch.executable, true);
+  const evidenceRecord = contracts.find(item => item.toolId === "finance.evidence.record");
+  assert.equal(evidenceRecord.executionMode, "local-evidence-write");
+  assert.equal(evidenceRecord.evidencePolicy, "timestamped-evidence-ledger");
 
   assert.equal(sourceFetch.registrationStatus, "unavailable");
   assert.equal(sourceFetch.executable, false);
