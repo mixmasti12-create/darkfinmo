@@ -5,7 +5,7 @@ export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAg
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 6;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 7;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -125,6 +125,7 @@ const STORES = Object.freeze({
   assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
   benchmarks: { keyPath: "benchmarkId", indexes: [["modelName", "modelName"], ["createdAt", "createdAt"]] },
   invocations: { keyPath: "runId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  modelInvocations: { keyPath: "invocationId", indexes: [["taskId", "taskId"], ["runId", "runId"], ["missionId", "missionId"], ["agentId", "agentId"], ["createdAt", "createdAt"]] },
   toolInvocations: { keyPath: "invocationId", indexes: [["runId", "runId"], ["taskId", "taskId"], ["agentId", "agentId"], ["toolId", "toolId"], ["createdAt", "createdAt"]] },
   verifications: { keyPath: "verificationId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["reviewerAgentId", "reviewerAgentId"], ["createdAt", "createdAt"]] },
   riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
@@ -137,7 +138,7 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
   "missions", "tasks", "messages", "memories", "evidence", "calculations",
   "artifacts", "runs", "checkpoints", "trace", "workspaceEntries", "doctrine",
   "debates", "learningReviews", "schedules", "models", "assignments",
-  "benchmarks", "invocations", "toolInvocations", "verifications", "riskVetoes",
+  "benchmarks", "invocations", "modelInvocations", "toolInvocations", "verifications", "riskVetoes",
   "workerTicks", "commissioningReports",
 ] as const satisfies readonly (keyof typeof STORES)[];
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
@@ -1237,7 +1238,7 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "modelInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
@@ -1377,6 +1378,110 @@ export class BrowserAgentOSCore {
     return result;
   }
 
+
+  async recordModelInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = normalizeAgentId(input.agentId);
+    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "evolution-agent") {
+      throw new Error("Only an executable Browser Agent OS employee may record a model invocation.");
+    }
+    const invocationId = cleanText(input.invocationId, "invocationId", 120);
+    const providerId = cleanText(input.providerId, "providerId", 80);
+    const providerKind = cleanText(input.providerKind, "providerKind", 80);
+    const modelId = cleanText(input.modelId, "modelId", 180);
+    const inputContractId = cleanText(input.inputContractId, "inputContractId", 160);
+    const outputContractId = cleanText(input.outputContractId, "outputContractId", 160);
+    const promptHash = cleanText(input.promptHash, "promptHash", 80);
+    if (!/^sha256:[a-f0-9]{64}$/.test(promptHash)) throw new Error("Model invocation promptHash must be a SHA-256 digest.");
+    const status = input.status;
+    if (status !== "succeeded" && status !== "failed") throw new Error("Model invocation status must be succeeded or failed.");
+    const outputHash = typeof input.outputHash === "string" ? cleanText(input.outputHash, "outputHash", 80) : null;
+    if (outputHash !== null && !/^sha256:[a-f0-9]{64}$/.test(outputHash)) throw new Error("Model invocation outputHash must be a SHA-256 digest.");
+    if (status === "succeeded" && !outputHash) throw new Error("A successful model invocation requires an output hash.");
+    const errorCode = typeof input.errorCode === "string" ? cleanText(input.errorCode, "errorCode", 80) : null;
+    if (status === "failed" && (!errorCode || !/^[a-z][a-z0-9_]{0,79}$/.test(errorCode))) {
+      throw new Error("A failed model invocation requires a safe machine-readable error code.");
+    }
+    const durationMs = Number.isFinite(Number(input.durationMs))
+      ? Math.max(0, Math.min(120_000, Number(input.durationMs)))
+      : null;
+    const usageInput = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage)
+      ? input.usage as Record<string, unknown> : {};
+    const usage: Record<string, number> = {};
+    for (const key of ["promptTokens", "generatedTokens"] as const) {
+      const value = usageInput[key];
+      if (value !== undefined && value !== null) {
+        const parsed = Number(value);
+        if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error("Model usage token counts must be non-negative safe integers.");
+        usage[key] = parsed;
+      }
+    }
+    const safetyDisposition = input.safetyDisposition ?? "not_evaluated";
+    if (!["permitted", "blocked", "requires_review", "not_evaluated"].includes(String(safetyDisposition))) {
+      throw new Error("Model invocation safety disposition is invalid.");
+    }
+    const taskId = typeof input.taskId === "string" ? cleanText(input.taskId, "taskId", 120) : null;
+    const runId = typeof input.runId === "string" ? cleanText(input.runId, "runId", 120) : null;
+    const requestedMissionId = typeof input.missionId === "string" ? cleanText(input.missionId, "missionId", 120) : null;
+    if (Boolean(taskId) !== Boolean(runId)) throw new Error("Task-bound model invocations require both taskId and runId.");
+    const assignment = (await this.listAssignments()).find((item) => item.agentId === agentId);
+    if (!assignment?.modelName || assignment.modelName !== modelId) {
+      throw new Error("Model invocation does not match the model assigned to this agent.");
+    }
+    const existing = await this.getOne<Record<string, unknown>>("modelInvocations", invocationId);
+    if (existing) {
+      const same = existing.agentId === agentId && existing.taskId === taskId && existing.runId === runId
+        && existing.promptHash === promptHash && existing.outputHash === outputHash && existing.status === status
+        && existing.modelId === modelId;
+      if (!same) throw new Error("Model invocation idempotency key was reused for different inference content.");
+      if (taskId && runId) await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+      return existing;
+    }
+    const missionId = taskId
+      ? String((await this.getOne<Record<string, unknown>>("tasks", taskId))?.missionId ?? "")
+      : requestedMissionId;
+    if (!missionId) throw new Error("Model invocation requires an explicit finance mission reference.");
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission || mission.scope !== "finance_only") throw new Error("Model invocation mission is not an existing finance-only mission.");
+    if (!taskId && agentId !== "commander") throw new Error("Only Commander may record an unassigned mission-planning model invocation.");
+    const invocation = {
+      invocationId, agentId, missionId, taskId, runId,
+      providerId, providerKind, modelId,
+      executionLocation: "browser",
+      promptTemplateId: typeof input.promptTemplateId === "string" ? cleanText(input.promptTemplateId, "promptTemplateId", 160) : null,
+      promptHash, inputContractId, outputContractId,
+      status, outputHash, durationMs, usage,
+      errorCode, safetyDisposition, createdAt: nowIso(),
+    };
+    const trace = makeTrace(
+      "model_invocation_" + status,
+      status === "succeeded" ? "Recorded a metadata-only local model invocation." : "Recorded a failed local model invocation.",
+      agentId,
+      missionId,
+      { invocationId, taskId, runId, providerId, modelId, status, promptHash, outputHash, errorCode },
+    );
+    if (taskId && runId) {
+      await this.writeForActiveRun(agentId, taskId, runId, ["modelInvocations", "trace"], (tx, task) => {
+        tx.objectStore("modelInvocations").add({ ...invocation, missionId: task.missionId });
+        tx.objectStore("trace").add(trace);
+      });
+    } else {
+      await this.write(["modelInvocations", "trace"], (tx) => {
+        tx.objectStore("modelInvocations").add(invocation);
+        tx.objectStore("trace").add(trace);
+      });
+    }
+    return invocation;
+  }
+
+  async listModelInvocations(input: { agentId?: string | null; taskId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("modelInvocations");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
+    return sortedNewest(all.filter((item) =>
+      (!agentId || item.agentId === agentId)
+      && (!input.taskId || item.taskId === input.taskId)
+      && (!input.missionId || item.missionId === input.missionId)
+    ), input.limit ?? 100);
+  }
 
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
