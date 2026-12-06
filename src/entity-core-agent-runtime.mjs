@@ -231,8 +231,9 @@ export function createEntityCoreAgentRuntime(options = {}) {
       const task = input.task;
       const step = input.step;
       const context = input.context ?? {};
-      if (!task || typeof task.taskId !== "string" || typeof task.traceId !== "string") {
-        throw new Error("Agent executor requires a task ID and trace ID.");
+      if (!task || typeof task.taskId !== "string" || typeof task.traceId !== "string"
+        || typeof task.executionRunId !== "string" || !task.executionRunId.trim()) {
+        throw new Error("Agent executor requires task, trace and execution-run IDs.");
       }
       if (!step || step.agentId !== agentId || step.executorId !== expectedExecutorId) {
         throw new Error("Agent executor refused a task step outside its registered identity.");
@@ -270,6 +271,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
+        executionRunId: task.executionRunId,
         stepId: step.stepId,
       });
       const skills = normalizeSkills(await loadSkills({
@@ -308,6 +310,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
+        executionRunId: task.executionRunId,
         stepId: step.stepId,
         phase: "started",
         recordedAt: now().toISOString(),
@@ -425,6 +428,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           agentId,
           taskId: task.taskId,
           traceId: task.traceId,
+          executionRunId: task.executionRunId,
           stepId: step.stepId,
           phase: "completed",
           recordedAt: now().toISOString(),
@@ -441,6 +445,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             agentId,
             taskId: task.taskId,
             traceId: task.traceId,
+            executionRunId: task.executionRunId,
             stepId: step.stepId,
             phase: "failed",
             recordedAt: now().toISOString(),
