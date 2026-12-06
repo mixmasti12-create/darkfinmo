@@ -161,7 +161,11 @@ test("Evolution uses purpose-scoped learning inference without ordinary task exe
     error => error.code === "permission_denied",
   );
   await assert.rejects(
-    centre.generate({ agentId: "risk-auditor", purpose: "learning.review", messages, format }),
+    centre.generate({ agentId: "evolution-agent", purpose: "learning.review", messages, format }),
+    error => error.code === "permission_denied",
+  );
+  await assert.rejects(
+    centre.generateLearningReview({ agentId: "risk-auditor", messages, format }),
     error => error.code === "permission_denied",
   );
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 0);
