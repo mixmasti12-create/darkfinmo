@@ -1,3 +1,5 @@
+import { validateTaskInputs } from "./runtime-contract.mjs";
+
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
 export const BROWSER_AGENT_OS_SCHEMA_VERSION = 6;
@@ -879,6 +881,7 @@ export class BrowserAgentOSCore {
       if (FORBIDDEN_TEXT.test(objective)) throw new Error("Delegated objective contains a prohibited action.");
       const taskInput = jsonObject(item.input ?? {}, "delegatedTaskInput", 12_000);
       if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Delegated task input contains a prohibited action.");
+      validateTaskInputs(agentId, taskInput, taskType);
       return {
         agentId, taskType, objective, input: taskInput,
         priority: Number.isInteger(item.priority) ? Math.min(5, Math.max(1, Number(item.priority))) : 3,
@@ -897,7 +900,6 @@ export class BrowserAgentOSCore {
       let mission: Record<string, unknown> | undefined;
       let parent: Record<string, unknown> | undefined;
       let tasks: Array<Record<string, unknown>> = [];
-      const targets = new Map<string, Record<string, unknown>>();
       let settled = false;
       let result: Array<Record<string, unknown>> = [];
       const fail = (error: unknown) => {
@@ -923,7 +925,7 @@ export class BrowserAgentOSCore {
             const target = targetRequests[index].result as Record<string, unknown> | undefined;
             const request = requests[index];
             if (!target || target.status === "paused") throw new Error("Delegated specialist " + request.agentId + " is unavailable or paused.");
-            targets.set(request.agentId, target);
+
           }
 
           const existingChildren = tasks.filter((item) => item.parentTaskId === parentTaskId && item.missionId === missionId);
