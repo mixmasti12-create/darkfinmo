@@ -3067,6 +3067,27 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
+    if (method === "GET" && route === "/handoffs/tasks") {
+      return {
+        schemaVersion: 1,
+        runtime: "browser-agent-os",
+        handoffs: await this.listTaskHandoffEnvelopes({
+          missionId: url.searchParams.get("missionId"),
+          agentId: url.searchParams.get("agentId"),
+          limit: limit(100),
+        }),
+      };
+    }
+    if (method === "GET" && route === "/handoffs/evidence") {
+      return {
+        schemaVersion: 1,
+        runtime: "browser-agent-os",
+        handoffs: await this.listEvidenceArtifactHandoffs({
+          missionId: url.searchParams.get("missionId"),
+          limit: limit(200),
+        }),
+      };
+    }
     if (method === "POST" && route === "/missions") return this.createMission(body);
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
     if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
