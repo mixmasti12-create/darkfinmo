@@ -86,6 +86,15 @@ export interface EntityTaskTraceEvent {
   stepId?: string | null;
   toolId?: string | null;
 }
+export type EntityLinkedMissionExecutionStatus =
+  | "not_dispatched"
+  | "tasks_queued"
+  | "in_progress"
+  | "needs_review"
+  | "completed"
+  | "failed"
+  | "projection_incomplete";
+
 export interface EntityLinkedMissionProgress {
   missionStatus: string;
   totalTasks: number;
@@ -93,6 +102,20 @@ export interface EntityLinkedMissionProgress {
   failedTasks: number;
   activeTasks: number;
   latestSummary: string | null;
+  /** Confirmed metadata-only correlation from Entity Core source task through the target runtime. */
+  handoffCorrelationStatus?: "confirmed" | "unconfirmed";
+  /** Target runtime state derived from source-owned task and execution-receipt projections. */
+  executionStatus?: EntityLinkedMissionExecutionStatus;
+  targetTaskCount?: number;
+  targetTaskCompletedCount?: number;
+  targetTaskFailedCount?: number;
+  targetTaskActiveCount?: number;
+  /** Number of target tasks for which a latest source-owned execution receipt is available. */
+  executionReceiptCount?: number;
+  completedExecutionReceiptCount?: number;
+  riskVerifiedReceiptCount?: number;
+  awaitingRiskVerificationCount?: number;
+  failedVerificationCount?: number;
   updatedAt: string;
 }
 export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
@@ -1280,10 +1303,36 @@ export function updateEntityTaskMissionProgress(
   const updatedAt = cleanText(draft.updatedAt, 80);
   if (!Number.isFinite(Date.parse(updatedAt))) throw new Error("Mission progress timestamp is invalid.");
   const latestSummary = draft.latestSummary === null ? null : cleanText(draft.latestSummary, 500);
+  const optionalCount = (value: number | undefined, field: string): number | undefined =>
+    value === undefined ? undefined : count(value, field);
+  const executionStatus = draft.executionStatus;
+  if (executionStatus !== undefined && ![
+    "not_dispatched", "tasks_queued", "in_progress", "needs_review",
+    "completed", "failed", "projection_incomplete",
+  ].includes(executionStatus)) {
+    throw new Error("Cross-runtime execution status is invalid.");
+  }
+  const handoffCorrelationStatus = draft.handoffCorrelationStatus;
+  if (handoffCorrelationStatus !== undefined
+    && handoffCorrelationStatus !== "confirmed" && handoffCorrelationStatus !== "unconfirmed") {
+    throw new Error("Cross-runtime handoff correlation status is invalid.");
+  }
   const progress: EntityLinkedMissionProgress = {
     missionStatus: cleanText(draft.missionStatus, 60),
     totalTasks, completedTasks, failedTasks, activeTasks,
-    latestSummary, updatedAt: new Date(updatedAt).toISOString(),
+    latestSummary,
+    ...(handoffCorrelationStatus === undefined ? {} : { handoffCorrelationStatus }),
+    ...(executionStatus === undefined ? {} : { executionStatus }),
+    ...(draft.targetTaskCount === undefined ? {} : { targetTaskCount: optionalCount(draft.targetTaskCount, "Target task count") }),
+    ...(draft.targetTaskCompletedCount === undefined ? {} : { targetTaskCompletedCount: optionalCount(draft.targetTaskCompletedCount, "Target completed task count") }),
+    ...(draft.targetTaskFailedCount === undefined ? {} : { targetTaskFailedCount: optionalCount(draft.targetTaskFailedCount, "Target failed task count") }),
+    ...(draft.targetTaskActiveCount === undefined ? {} : { targetTaskActiveCount: optionalCount(draft.targetTaskActiveCount, "Target active task count") }),
+    ...(draft.executionReceiptCount === undefined ? {} : { executionReceiptCount: optionalCount(draft.executionReceiptCount, "Execution receipt task count") }),
+    ...(draft.completedExecutionReceiptCount === undefined ? {} : { completedExecutionReceiptCount: optionalCount(draft.completedExecutionReceiptCount, "Completed execution receipt count") }),
+    ...(draft.riskVerifiedReceiptCount === undefined ? {} : { riskVerifiedReceiptCount: optionalCount(draft.riskVerifiedReceiptCount, "Risk-verified receipt count") }),
+    ...(draft.awaitingRiskVerificationCount === undefined ? {} : { awaitingRiskVerificationCount: optionalCount(draft.awaitingRiskVerificationCount, "Pending Risk Auditor count") }),
+    ...(draft.failedVerificationCount === undefined ? {} : { failedVerificationCount: optionalCount(draft.failedVerificationCount, "Failed verification count") }),
+    updatedAt: new Date(updatedAt).toISOString(),
   };
   if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;
   tasks[index] = { ...current, linkedMissionProgress: progress };
