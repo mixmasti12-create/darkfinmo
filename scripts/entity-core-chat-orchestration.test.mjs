@@ -478,7 +478,9 @@ test("Entity Core skills use the concrete executor map, not hard-coded handler a
   ]);
   assert.match(chat, /const capabilityHandlerImplementations: Record<string,/);
   assert.match(chat, /handlers: capabilityHandlerImplementations/);
-  assert.match(chat, /getEntityCoreSkills\(capabilities, Object\.keys\(capabilityHandlerImplementations\)\)/);
+  assert.match(chat, /const registeredExecutorIds = Object\.keys\(capabilityHandlerImplementations\)/);
+  assert.match(chat, /getEntityCoreToolContracts\(capabilities, registeredExecutorIds\)/);
+  assert.match(chat, /getEntityCoreSkills\(capabilities, registeredExecutorIds\)/);
   assert.doesNotMatch(chat, /chatWithLocalModel:\s*true|readConnectedApps:\s*false/);
   assert.match(skills, /requiredExecutorIds: readonly string\[\]/);
   assert.match(skills, /definition\.requiredExecutorIds\.every\(\(executorId\) => registeredExecutors\.has\(executorId\)\)/);
