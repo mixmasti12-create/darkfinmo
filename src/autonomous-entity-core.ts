@@ -86,6 +86,32 @@ export interface EntityTaskTraceEvent {
   stepId?: string | null;
   toolId?: string | null;
 }
+export interface EntityLinkedMissionExecutionReceipt {
+  targetTaskId: string;
+  receiptId: string;
+  runId: string;
+  agentId: Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+  outcome: "completed" | "failed" | "blocked" | "interrupted" | "waiting_for_input"
+    | "waiting_for_approval" | "waiting_for_children" | "needs_review" | "cancelled" | "expired";
+  verificationStatus: "passed" | "failed" | "pending" | "not_required" | "not_recorded";
+  endedAtUtc: string;
+  recordedAtUtc: string;
+  resultHash: string | null;
+  resultArtifactId: string | null;
+}
+export interface EntityLinkedMissionReceiptSummary {
+  version: 1;
+  sourceTaskId: string;
+  coordinationMessageId: string;
+  missionId: string;
+  targetTaskCount: number;
+  correlatedTaskCount: number;
+  taskCoverage: "complete" | "partial";
+  receiptCoverage: "complete" | "partial";
+  receiptCount: number;
+  receipts: readonly EntityLinkedMissionExecutionReceipt[];
+  projectedAt: string;
+}
 export interface EntityLinkedMissionProgress {
   missionStatus: string;
   totalTasks: number;
@@ -94,6 +120,7 @@ export interface EntityLinkedMissionProgress {
   activeTasks: number;
   latestSummary: string | null;
   updatedAt: string;
+  receiptSummary?: EntityLinkedMissionReceiptSummary;
 }
 export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
 
@@ -1280,10 +1307,113 @@ export function updateEntityTaskMissionProgress(
   const updatedAt = cleanText(draft.updatedAt, 80);
   if (!Number.isFinite(Date.parse(updatedAt))) throw new Error("Mission progress timestamp is invalid.");
   const latestSummary = draft.latestSummary === null ? null : cleanText(draft.latestSummary, 500);
+  let receiptSummary = current.linkedMissionProgress?.receiptSummary;
+  if (Object.hasOwn(draft, "receiptSummary")) {
+    const candidate = draft.receiptSummary;
+    if (candidate === null || candidate === undefined) {
+      receiptSummary = undefined;
+    } else {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        throw new Error("Mission receipt summary must be a structured metadata record.");
+      }
+      const sourceTaskId = cleanText(candidate.sourceTaskId, 180);
+      const coordinationMessageId = cleanText(candidate.coordinationMessageId, 180);
+      const linkedReceiptMissionId = cleanText(candidate.missionId, 180);
+      if (sourceTaskId !== current.taskId
+        || coordinationMessageId !== current.coordinationMessageId
+        || linkedReceiptMissionId !== cleanText(missionId, 120)) {
+        throw new Error("Mission receipt summary must match the originating task, accepted coordination message and linked mission.");
+      }
+      const receiptCountValue = (value: number, field: string, maximum = 1_000) => {
+        if (!Number.isSafeInteger(value) || value < 0 || value > maximum) {
+          throw new Error(field + " must be an integer between 0 and " + maximum + ".");
+        }
+        return value;
+      };
+      const targetTaskCount = receiptCountValue(candidate.targetTaskCount, "Target task count");
+      const correlatedTaskCount = receiptCountValue(candidate.correlatedTaskCount, "Correlated target task count");
+      const summaryReceiptCount = receiptCountValue(candidate.receiptCount, "Execution receipt count", 250);
+      if (correlatedTaskCount > targetTaskCount) throw new Error("Correlated target tasks cannot exceed the target mission task count.");
+      if (!["complete", "partial"].includes(candidate.taskCoverage)
+        || !["complete", "partial"].includes(candidate.receiptCoverage)) {
+        throw new Error("Mission receipt coverage state is unsupported.");
+      }
+      if (candidate.taskCoverage === "complete" && correlatedTaskCount !== targetTaskCount) {
+        throw new Error("Complete target task coverage must account for every mission task.");
+      }
+      if (!Array.isArray(candidate.receipts) || candidate.receipts.length !== summaryReceiptCount
+        || candidate.receipts.length > 250) {
+        throw new Error("Mission execution receipts must match the bounded declared receipt count.");
+      }
+      const receiptIds = new Set<string>();
+      const runIds = new Set<string>();
+      const receipts: EntityLinkedMissionExecutionReceipt[] = candidate.receipts.map((item: unknown) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          throw new Error("Mission execution receipt must be a structured metadata record.");
+        }
+        const row = item as Record<string, unknown>;
+        const targetTaskId = cleanText(row.targetTaskId, 180);
+        const receiptId = cleanText(row.receiptId, 180);
+        const runId = cleanText(row.runId, 180);
+        const agentIdText = cleanText(row.agentId, 80);
+        if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentIdText)) {
+          throw new Error("Mission execution receipt must identify an executable finance specialist.");
+        }
+        const agentId = agentIdText as Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+        if (receiptIds.has(receiptId) || runIds.has(runId)) {
+          throw new Error("Mission execution receipts cannot repeat a receipt or run reference.");
+        }
+        receiptIds.add(receiptId);
+        runIds.add(runId);
+        const outcome = cleanText(row.outcome, 40) as EntityLinkedMissionExecutionReceipt["outcome"];
+        if (!["completed", "failed", "blocked", "interrupted", "waiting_for_input",
+          "waiting_for_approval", "waiting_for_children", "needs_review", "cancelled", "expired"].includes(outcome)) {
+          throw new Error("Mission execution receipt outcome is unsupported.");
+        }
+        const verificationStatus = cleanText(row.verificationStatus, 40) as EntityLinkedMissionExecutionReceipt["verificationStatus"];
+        if (!["passed", "failed", "pending", "not_required", "not_recorded"].includes(verificationStatus)) {
+          throw new Error("Mission execution receipt verification state is unsupported.");
+        }
+        const endedAtUtc = cleanText(row.endedAtUtc, 80);
+        const recordedAtUtc = cleanText(row.recordedAtUtc, 80);
+        if (!Number.isFinite(Date.parse(endedAtUtc)) || !Number.isFinite(Date.parse(recordedAtUtc))
+          || Date.parse(recordedAtUtc) < Date.parse(endedAtUtc)) {
+          throw new Error("Mission execution receipt timestamps are invalid or out of order.");
+        }
+        const resultHash = row.resultHash === null ? null : cleanText(row.resultHash, 80);
+        if (resultHash !== null && !/^(?:sha256:)?[a-f0-9]{64}$/i.test(resultHash)) {
+          throw new Error("Mission execution receipt result hash must be SHA-256.");
+        }
+        const resultArtifactId = row.resultArtifactId === null ? null : cleanText(row.resultArtifactId, 180);
+        return {
+          targetTaskId, receiptId, runId, agentId, outcome, verificationStatus,
+          endedAtUtc: new Date(endedAtUtc).toISOString(),
+          recordedAtUtc: new Date(recordedAtUtc).toISOString(),
+          resultHash, resultArtifactId,
+        };
+      });
+      const projectedAt = cleanText(candidate.projectedAt, 80);
+      if (!Number.isFinite(Date.parse(projectedAt))) throw new Error("Mission receipt projection timestamp is invalid.");
+      receiptSummary = {
+        version: 1,
+        sourceTaskId,
+        coordinationMessageId,
+        missionId: linkedReceiptMissionId,
+        targetTaskCount,
+        correlatedTaskCount,
+        taskCoverage: candidate.taskCoverage,
+        receiptCoverage: candidate.receiptCoverage,
+        receiptCount: summaryReceiptCount,
+        receipts,
+        projectedAt: new Date(projectedAt).toISOString(),
+      };
+    }
+  }
   const progress: EntityLinkedMissionProgress = {
     missionStatus: cleanText(draft.missionStatus, 60),
     totalTasks, completedTasks, failedTasks, activeTasks,
     latestSummary, updatedAt: new Date(updatedAt).toISOString(),
+    ...(receiptSummary ? { receiptSummary } : {}),
   };
   if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;
   tasks[index] = { ...current, linkedMissionProgress: progress };

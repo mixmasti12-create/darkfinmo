@@ -293,3 +293,5 @@
 .entity-core-tools-toggle > .btn {
   color: #ffffff;
 }
+
+.entity-chat-recent-tasks>div>.entity-chat-receipt-summary{grid-column:1/-1;max-width:none;text-align:left;color:var(--muted);font-size:8px;line-height:1.35;overflow-wrap:anywhere}

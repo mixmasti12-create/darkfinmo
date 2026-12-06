@@ -1144,6 +1144,45 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
     ...progress, completedTasks: 4,
   }), /cannot exceed the total number/);
+  const receiptSummary = {
+    version: 1,
+    sourceTaskId: created.task.taskId,
+    coordinationMessageId: "coord-message-1",
+    missionId: "finance-mission-1",
+    targetTaskCount: 2,
+    correlatedTaskCount: 2,
+    taskCoverage: "complete",
+    receiptCoverage: "complete",
+    receiptCount: 1,
+    receipts: [{
+      targetTaskId: "browser-task-1",
+      receiptId: "receipt_run-1",
+      runId: "run-1",
+      agentId: "data-scout",
+      outcome: "completed",
+      verificationStatus: "passed",
+      endedAtUtc: "2026-12-04T12:04:00.000Z",
+      recordedAtUtc: "2026-12-04T12:05:00.000Z",
+      resultHash: "sha256:" + "a".repeat(64),
+      resultArtifactId: "artifact-1",
+    }],
+    projectedAt: "2026-12-04T12:05:00.000Z",
+  };
+  const withReceipts = updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, receiptSummary,
+  });
+  assert.deepEqual(withReceipts.tasks[0].linkedMissionProgress.receiptSummary, receiptSummary);
+  assert.equal(withReceipts.tasks[0].status, "delegated",
+    "Target execution receipts must not complete the source Entity Core task.");
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, receiptSummary: { ...receiptSummary, sourceTaskId: "other-source-task" },
+  }), /match the originating task/);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, receiptSummary: { ...receiptSummary, receipts: [{ ...receiptSummary.receipts[0], resultHash: "not-a-hash" }] },
+  }), /result hash must be SHA-256/);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, receiptSummary: { ...receiptSummary, receipts: [receiptSummary.receipts[0], receiptSummary.receipts[0]], receiptCount: 2 },
+  }), /cannot repeat a receipt or run reference/);
 });
 
 test("Entity Core memory retrieval ranks relevant local records and preserves verification provenance", () => {

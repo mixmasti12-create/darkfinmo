@@ -34,6 +34,7 @@ import {
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
+import { correlateBrowserAgentMissionReceipts } from "./entity-core-handoff-receipt-correlation.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts } from "./entity-core-capability-dispatch.mjs";
@@ -1734,6 +1735,7 @@ export function EntityCoreChat() {
         stateOverride === undefined ? loadEntityState() : Promise.resolve(stateOverride),
         getBrowserCoordinationBusClient().request<{ messages: Array<{
           messageId: string;
+          senderId: string;
           senderSystem: string;
           recipientSystem: string;
           recipientId: string;
@@ -1788,6 +1790,9 @@ export function EntityCoreChat() {
           await agentClient.health();
           const missionData = await agentClient.request<{ missions: Array<{
             missionId: string;
+            scope?: string;
+            sourceEntityTaskId?: string | null;
+            sourceCoordinationMessageId?: string | null;
             status?: string;
             updatedAt?: string;
             tasks?: Array<{
@@ -1798,7 +1803,15 @@ export function EntityCoreChat() {
               updatedAt?: string;
               completedAt?: string | null;
             }>;
-          }> }>("/missions?limit=120");
+          }> }>("/missions?limit=200");
+          let handoffProjection: Record<string, unknown> | null = null;
+          try {
+            handoffProjection = await agentClient.request<Record<string, unknown>>(
+              "/handoffs?limit=250&taskLimit=1000",
+            );
+          } catch {
+            // Mission counts remain useful when the optional read-only receipt projection is unavailable.
+          }
           for (const entityTask of linkedTasks) {
             const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
             if (!mission) continue;
@@ -1819,6 +1832,22 @@ export function EntityCoreChat() {
             ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
             const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
               ?? new Date().toISOString();
+            const acceptedMessage = (inbox.messages ?? []).find((item) =>
+              item.messageId === entityTask.coordinationMessageId,
+            );
+            let receiptSummary: ReturnType<typeof correlateBrowserAgentMissionReceipts> | null = null;
+            if (acceptedMessage && handoffProjection) {
+              try {
+                receiptSummary = correlateBrowserAgentMissionReceipts({
+                  sourceTask: entityTask as unknown as Record<string, unknown>,
+                  message: acceptedMessage as unknown as Record<string, unknown>,
+                  mission: mission as unknown as Record<string, unknown>,
+                  handoffProjection,
+                });
+              } catch {
+                // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
+              }
+            }
             const beforeProgress = next;
             next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
               missionStatus: typeof mission.status === "string" ? mission.status : "queued",
@@ -1827,6 +1856,7 @@ export function EntityCoreChat() {
               failedTasks,
               activeTasks,
               latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
+              ...(receiptSummary ? { receiptSummary } : {}),
               updatedAt,
             });
             if (next !== beforeProgress) hasUnsavedChanges = true;
@@ -4774,6 +4804,20 @@ export function EntityCoreChat() {
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
+                {task.linkedMissionProgress?.receiptSummary ? (
+                  <small className="entity-chat-receipt-summary">
+                    {task.linkedMissionProgress.receiptSummary.receiptCount} terminal execution receipts
+                    {" · "}{task.linkedMissionProgress.receiptSummary.correlatedTaskCount}/{task.linkedMissionProgress.receiptSummary.targetTaskCount} target tasks correlated
+                    {" · "}{task.linkedMissionProgress.receiptSummary.receipts.filter((receipt) => receipt.verificationStatus === "passed").length} Risk Auditor integrity checks passed
+                    {task.linkedMissionProgress.receiptSummary.receiptCoverage === "partial" ? " · projection incomplete" : ""}
+                  </small>
+                ) : null}
+                {task.linkedMissionProgress?.receiptSummary?.receipts.slice(-2).map((receipt) => (
+                  <small className="entity-chat-receipt-summary" key={receipt.receiptId}>
+                    {receipt.agentId} · {receipt.outcome} · {receipt.verificationStatus}
+                    {receipt.resultArtifactId ? " · artifact " + receipt.resultArtifactId : ""}
+                  </small>
+                ))}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
                     type="button"

@@ -645,7 +645,7 @@ test("Commander rejection receipts close the originating Entity Core approval ta
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
   ]);
   const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
-  const syncEnd = chat.indexOf("// Read-only bridge: mirror mission progress", syncStart);
+  const syncEnd = chat.indexOf("\n  const persist = useCallback", syncStart);
   assert.ok(syncStart >= 0 && syncEnd > syncStart, "Expected the source-owned Commander handoff reconciliation block.");
   const sync = chat.slice(syncStart, syncEnd);
 
@@ -661,4 +661,10 @@ test("Commander rejection receipts close the originating Entity Core approval ta
   assert.match(sync, /coordinationMessageId: message\.messageId/);
   assert.match(sync, /linkedMissionId: null/);
   assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted"\]/);
+  assert.match(sync, /correlateBrowserAgentMissionReceipts/);
+  assert.match(sync, /sourceCoordinationMessageId/);
+  assert.match(sync, /sourceEntityTaskId/);
+  assert.match(sync, /\/handoffs\?limit=250&taskLimit=1000/);
+  assert.match(sync, /receiptSummary/);
+  assert.match(sync, /A mismatched or incomplete cross-runtime link is not promoted to a verified receipt/);
 });
