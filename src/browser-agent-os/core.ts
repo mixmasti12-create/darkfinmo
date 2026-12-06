@@ -1286,11 +1286,15 @@ export class BrowserAgentOSCore {
     };
     const promptHash = hash(input.promptHash, "promptHash", true)!;
     const outputHash = hash(input.outputHash, "outputHash");
+    if (status === "succeeded" && !outputHash) throw new Error("A successful model invocation requires an output SHA-256 hash.");
     const modelId = cleanText(input.modelId, "modelId", 180);
+    if (modelId === "unknown-local-model" || modelId === "browser-model-not-reported") {
+      throw new Error("A model invocation requires the observed browser model identity.");
+    }
     const providerId = cleanText(input.providerId, "providerId", 100);
     const providerKind = input.providerKind;
-    if (!["local_ollama", "local_llama_cpp", "browser_webllm", "local_agent_os", "browser-local", "local-companion", "other_local"].includes(String(providerKind))) {
-      throw new Error("Model invocation providerKind is not supported.");
+    if (providerId !== "browser-webgpu" || providerKind !== "browser_webllm" || input.executionLocation !== "browser") {
+      throw new Error("Browser Agent OS invocations must identify the browser-local WebLLM provider and execution location.");
     }
     const promptTemplateId = cleanText(input.promptTemplateId, "promptTemplateId", 180);
     const inputContractId = cleanText(input.inputContractId, "inputContractId", 180);
@@ -1353,11 +1357,18 @@ export class BrowserAgentOSCore {
             && existing.agentId === agentId
             && existing.providerId === providerId
             && existing.modelId === modelId
+            && existing.providerKind === providerKind
+            && existing.executionLocation === executionLocation
+            && existing.promptTemplateId === promptTemplateId
             && existing.promptHash === promptHash
             && existing.inputContractId === inputContractId
             && existing.outputContractId === outputContractId
             && existing.status === status
-            && existing.outputHash === outputHash;
+            && existing.outputHash === outputHash
+            && existing.errorCode === errorCode
+            && existing.safetyDisposition === safetyDisposition
+            && existing.durationMs === durationMs
+            && JSON.stringify(existing.usage ?? {}) === JSON.stringify(usage);
           if (!sameContent) {
             try { tx.abort(); } catch { /* transaction already completed */ }
             return;
