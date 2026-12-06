@@ -70,7 +70,7 @@ function sourceInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidence, invocations, runs, traces, checkpoints, artifacts } = {}) {
+function fixtureCore({ missions, evidence, invocations, toolInvocations, runs, traces, checkpoints, artifacts } = {}) {
   const calls = [];
   return {
     calls,
@@ -85,6 +85,10 @@ function fixtureCore({ missions, evidence, invocations, runs, traces, checkpoint
     listModelInvocations(input) {
       calls.push(["listModelInvocations", input]);
       return invocations ?? [sourceInvocation()];
+    },
+    listToolInvocations(input) {
+      calls.push(["listToolInvocations", input]);
+      return toolInvocations ?? [];
     },
     listRuns(input) {
       calls.push(["listRuns", input]);
@@ -317,6 +321,32 @@ test("Node Agent OS creates a completed receipt only from the matching persisted
       sourceTaskId: task.taskId, sourceStepId: "research",
       createdAt: "2026-12-06T10:20:00.000Z",
     })],
+    toolInvocations: [
+      {
+        invocationId: "tool-invoke-01", taskId: task.taskId, runId: run.runId,
+        agentId: "data-scout", toolId: "finance.public_search", stepNumber: 1,
+        status: "succeeded", startedAt: "2026-12-06T10:10:00.000Z",
+        finishedAt: "2026-12-06T10:12:00.000Z",
+      },
+      {
+        invocationId: "tool-invoke-wrong-run", taskId: task.taskId, runId: "run_previous",
+        agentId: "data-scout", toolId: "finance.public_search", stepNumber: 2,
+        status: "succeeded", startedAt: "2026-12-06T10:15:00.000Z",
+        finishedAt: "2026-12-06T10:16:00.000Z",
+      },
+      {
+        invocationId: "tool-invoke-wrong-owner", taskId: task.taskId, runId: run.runId,
+        agentId: "risk-auditor", toolId: "risk.artifact.verify", stepNumber: 3,
+        status: "succeeded", startedAt: "2026-12-06T10:17:00.000Z",
+        finishedAt: "2026-12-06T10:18:00.000Z",
+      },
+      {
+        invocationId: "tool-invoke-running", taskId: task.taskId, runId: run.runId,
+        agentId: "data-scout", toolId: "finance.source_fetch", stepNumber: 4,
+        status: "running", startedAt: "2026-12-06T10:19:00.000Z",
+        finishedAt: null,
+      },
+    ],
   });
   const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date("2026-12-06T11:02:00.000Z") }).project();
   assert.equal(result.executionReceipts.length, 1);
@@ -332,13 +362,15 @@ test("Node Agent OS creates a completed receipt only from the matching persisted
   assert.deepEqual(receipt.modelInvocationRefs, [{ runtime: "node-agent-os", kind: "model-invocation", id: "infer_receipt_01" }]);
   assert.deepEqual(receipt.checkpointRefs, [{ runtime: "node-agent-os", kind: "checkpoint", id: "ckpt_receipt_01" }]);
   assert.deepEqual(receipt.evidenceRefs, [{ runtime: "node-agent-os", kind: "evidence", id: "fin_private_001" }]);
-  assert.deepEqual(receipt.toolInvocationRefs, []);
+  assert.deepEqual(receipt.toolInvocationRefs, [
+    { runtime: "node-agent-os", kind: "tool-invocation", id: "tool-invoke-01" },
+  ]);
   assert.equal(receipt.verificationStatus, "passed");
   assert.equal(receipt.reviewerAgentId, "risk-auditor");
   assert.equal(receipt.verificationRef.id, "trace-audit");
   assert.equal(receipt.recordedAtUtc, "2026-12-06T11:01:00.000Z");
   assert.equal(result.summary.executionReceipts.projected, 1);
-  assert.equal(result.metadataCoverage.toolInvocations, "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls");
+  assert.equal(result.metadataCoverage.toolInvocations, "persisted_source_owned_metadata_refs; payloads_not_exported");
   const serialized = JSON.stringify(receipt);
   for (const privateValue of ["Do not export", "unstructured provider error", "privateQuery"]) {
     assert.equal(serialized.includes(privateValue), false);
