@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.6 inference-boundary model-assignment guards merged (PR #233), following Phase 3A.5 Quant integrity review and strict Entity Core checkpoint isolation (PRs #228 and #230); complete six-role cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `a4915bc86f0ebe676660227e9dd1117a47be6f14`  
+**Status:** Phase 3A.7 representative Browser Agent OS task-to-verification acceptance merged (PR #235), following Phase 3A.6 inference-boundary model-assignment guards (PR #233); complete six-role cross-runtime operational acceptance remains in progress  
+**Baseline main commit:** `6d4e73f881929dd16eac7f000e9d05123395476f`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -43,6 +43,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
 | Execution receipts | PR #216 added source-owned receipts in all three runtimes; PR #218 added Node tool-call records; PR #223 added Entity Core role-bound tool invocations, run-bound checkpoint IDs and Data Scout provenance reviews; PR #228 adds Quant integrity verification references; PR #230 makes explicit run-ID checkpoint reads strict. | The ledgers remain runtime-local. Node records only trusted Node Agent Runtime calls; Entity Core records plan-bound capability calls through its Universal Agent Runtime. Direct/legacy calls outside those boundaries are not inferred. Explicit Entity Core run IDs now resolve only checkpoints from that exact run; absent/blank matches fail closed. Quant review covers whitelisted response structure and guardrails only, not underlying market or publisher claims. Full six-role acceptance and cross-device durability remain open. |
+| Representative Browser workflow | PR #235 executes the real `runBrowserAgentTask` runtime for Data Scout, Quant Strategist and UX Intelligence, then runs Risk Auditor against another worker's Data Scout task. The test asserts four distinct model invocations, task/run-correlated tool and checkpoint records, evidence and deterministic calculation references, three specialist artifacts and a separate verifier transaction. | The harness injects a model kernel and in-memory API adapter. It does not exercise the production IndexedDB storage path, actual Worker message transport, browser reload, cross-tab contention or physical-device recovery. It also does not include Commander planning or Evolution learning in this integrated run. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -85,7 +86,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2–3A.6
+## Acceptance gates for Phase 3A.2–3A.7
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -102,6 +103,8 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 - [ ] Memory/workspace reads and writes remain agent-scoped, permissions are rechecked, and private records do not leak through handoffs.
 - [ ] Every supported tool execution, checkpoint, evidence item and result is linked to the correct task/run/agent; unsupported references remain absent.
 - [ ] A supplied executionRunId never resumes from another run's checkpoint; unknown/blank explicit run IDs fail closed, while legacy no-run-ID callers remain compatible.
+- [x] A controlled Browser Agent OS workflow executes Data Scout source capture, Quant deterministic calculation, UX observation review and a separate Risk Auditor verification with correlated task/run/tool/checkpoint/model/artifact records. The acceptance uses an injected model and in-memory API adapter; it does not prove IndexedDB persistence or physical-browser recovery.
+- [ ] Repeat the Browser workflow against the real BrowserAgentOSCore storage/API implementation and verify source-owned IndexedDB records across reload/restart; retain the current synthetic harness as a separate fast regression.
 - [ ] Distinct Risk Auditor verification is represented separately from worker completion and Commander/owner approval.
 - [ ] Instrument-specific Quant output integrity review fails closed on missing/malformed review material and blocks Commander synthesis on review failure.
 - [ ] The Quant review is treated as a structural guardrail only; material market/issuer claims still require fact-level evidence validation.
@@ -120,6 +123,19 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 - Evolution Agent's no-task/no-tool advisory-only restriction.
 
 This preflight verifies registry consistency and authority declarations. It **does not** substitute for the full task-to-receipt acceptance flow above.
+
+## Phase 3A.7 — representative Browser Agent OS task-to-verification acceptance
+
+PR #235 adds an executable controlled workflow test in `scripts/browser-agent-execution-runtime.test.mjs`. It invokes the production `runBrowserAgentTask` function for four roles in one finance-only mission:
+
+- Data Scout stores a user-supplied synthetic issuer excerpt with publication/event/retrieval timestamps and an unverified-source status.
+- Quant Strategist runs the allowlisted deterministic percentage-change calculation on hypothetical inputs and retains the calculation reference.
+- UX Intelligence reviews a bounded user-supplied 320px observation and preserves the no-DOM/no-telemetry boundary.
+- Risk Auditor runs a distinct review task against Data Scout's completed artifact and calls the separate verifier route; it is not represented as a worker-completion artifact.
+
+The test asserts the exact task/run/agent references across tool calls, checkpoints, model invocation metadata, evidence, calculations, artifacts and independent verification. It also asserts four distinct model calls, no failed tasks and that publisher claims remain unverified.
+
+**Acceptance boundary:** this is a controlled integration test of the Browser execution function using an injected model kernel and in-memory API adapter. It is not a test of the real IndexedDB API implementation, Worker message channel, browser reload, cross-tab recovery, remote search, live model weights or physical Android. It does not complete the six-role or three-runtime acceptance matrix.
 
 ## Validation baseline
 

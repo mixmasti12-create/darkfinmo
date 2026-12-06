@@ -941,10 +941,33 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged as an artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
+#### Phase 3A.7 — representative Browser Agent OS task-to-verification acceptance [MERGED]
+
+- **Merged PR:** #235, [Exercise specialist task-to-verification flow](https://github.com/mixmasti12-create/darkfinmo/pull/235).
+- **Merge commit:** `6d4e73f881929dd16eac7f000e9d05123395476f`.
+- **Exact validated PR head:** `7092f61d142785dd76d8d615adb18612f5c079b9`.
+- Adds a controlled acceptance workflow that invokes the production Browser `runBrowserAgentTask` function for Data Scout, Quant Strategist, UX Intelligence and Risk Auditor in one finance-only mission.
+- Data Scout records a synthetic user-supplied source excerpt and timestamps; Quant runs deterministic arithmetic on hypothetical inputs; UX reviews a bounded 320px observation without DOM or telemetry access; Risk Auditor claims a separate task and verifies the completed Data Scout artifact through the independent verifier route.
+- The test checks four distinct model invocations and the exact agent/task/run references across tool records, checkpoints, model-invocation metadata, evidence, calculations, artifacts and the separate verification record.
+- **Boundary:** the model kernel and API adapter are injected/in-memory. The test does not verify the production IndexedDB store, Worker message channel, browser reload/restart, cross-tab contention, remote search, physical device or factual verification of publisher claims. Commander planning and Evolution learning are outside this integrated run.
+- No runtime, schema, permission, provider, deployment, worker or scheduler capability changed.
+
+**Exact PR-head validation [PASSED on `7092f61d142785dd76d8d615adb18612f5c079b9`]:**
+- GitHub push [47696312667](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47696312667) and PR [47696318874](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47696318874) passed **1,348/1,348 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- CircleCI `ci/circleci: verify` passed on the exact head.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed on the PR workflow. No Function was deployed or activated.
+
+**Post-merge acceptance [PASSED on `6d4e73f881929dd16eac7f000e9d05123395476f`]:**
+- GitHub Actions full CI [47700007570](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47700007570) passed **1,348/1,348 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- CircleCI `ci/circleci: verify` passed on the merge commit.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. It was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
 #### Remaining Phase 3A acceptance
 
-- Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt.
-- Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains a separate acceptance requirement.
+- Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt across the three actual source runtimes.
+- Browser Agent OS now has a controlled four-role execution-function acceptance test, but a follow-up must exercise `BrowserAgentOSCore` with the real IndexedDB implementation and Worker transport in an actual browser, then verify records across reload/restart. The in-memory harness is a fast contract test, not durable-storage acceptance.
+- Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths; equivalent end-to-end source-ledger verification and cross-runtime handoff acceptance still need to be demonstrated without merging the canonical stores or authorities.
+- Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains separate.
 - Complete evidence freshness/provenance, private-memory isolation, unified model eligibility/provider fallback/health/cost/reliability policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
 - Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
 
