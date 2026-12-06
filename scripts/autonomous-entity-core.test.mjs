@@ -1398,6 +1398,9 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
   assert.equal(recovered.resumeAttempts, 1);
   assert.equal(recovered.lastResumedAt, '2026-12-05T12:02:00.000Z');
   assert.equal(recovered.executionSessionId, 'tab-after-recovery');
+  assert.ok(recovered.executionRunId);
+  assert.notEqual(recovered.executionRunId, interrupted.tasks.find((task) => task.taskId === created.task.taskId).executionRunId);
+  assert.equal(resumed.taskTrace.at(-2).executionRunId, recovered.executionRunId);
   assert.equal(recovered.executionHeartbeatAt, '2026-12-05T12:02:00.000Z');
   assert.equal(recovered.completedAt, null);
   assert.deepEqual(recovered.evidenceMemoryIds, ['saved-evidence-1', 'saved-evidence-2']);
