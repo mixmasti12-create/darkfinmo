@@ -262,7 +262,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
 
   for (const item of [
     "researchAuditResult",
-    "buildFinanceResearchAnswer(userText, research)",
+    "buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary)",
     "requestsCommanderHandoff(userText)",
     'messageType: "handoff"',
     'taskStatus: "waiting-for-approval"',
