@@ -247,6 +247,8 @@ test("specialist delegation records parent lineage and caps children", (t) => {
   assert.equal(children.length, 3);
   assert.equal(children.every(item => item.parentTaskId === parentTask.taskId), true);
   assert.equal(children.every(item => item.verifiedArtifact === null), true);
+  assert.equal(core.listChildTasks(parentTask.taskId, "commander").length, 3,
+    "Commander can inspect the delegated hierarchy through read-only task review authority");
   assert.throws(() => core.listChildTasks(parentTask.taskId, "quant-strategist"),
     error => error.code === "parent_task_owner_mismatch");
 });
