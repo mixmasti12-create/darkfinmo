@@ -100,6 +100,35 @@ try {
       return result;
     };
 
+    const setAgentPermissions = async (agentId, nextPermissions = null) => {
+      const opening = indexedDB.open("darkfinmo-agent-os-browser", 6);
+      const db = await new Promise((resolve, reject) => {
+        opening.onsuccess = () => resolve(opening.result);
+        opening.onerror = () => reject(opening.error ?? new Error("Could not open the Agent OS authorization test database."));
+      });
+      const previous = await new Promise((resolve, reject) => {
+        const tx = db.transaction(["agents"], "readwrite");
+        const store = tx.objectStore("agents");
+        const request = store.get(agentId);
+        let priorPermissions = null;
+        request.onsuccess = () => {
+          if (!request.result) {
+            try { tx.abort(); } catch {}
+            return;
+          }
+          priorPermissions = Array.isArray(request.result.permissions) ? [...request.result.permissions] : [];
+          if (Array.isArray(nextPermissions)) store.put({ ...request.result, permissions: [...nextPermissions] });
+        };
+        request.onerror = () => { try { tx.abort(); } catch {} };
+        tx.oncomplete = () => resolve(priorPermissions);
+        tx.onerror = () => reject(tx.error ?? new Error("Could not update test agent permissions."));
+        tx.onabort = () => reject(tx.error ?? new Error("Agent permission test update was aborted."));
+      });
+      db.close();
+      if (!Array.isArray(previous)) throw new Error("Could not read permissions for " + agentId + ".");
+      return previous;
+    };
+
     const modelKernel = {
       getStatus: () => ({ loaded: true, modelId }),
       generate: async () => {
@@ -216,8 +245,42 @@ try {
       },
     ];
 
+    const taskCollectionPath = "/missions/" + encodeURIComponent(mission.missionId) + "/tasks";
+    let malformedInputRejected = false;
+    try {
+      await api(taskCollectionPath, "POST", {
+        ...taskSpecs[0], input: { sources: [] }, requestedByAgentId: "commander", priority: 3,
+      });
+    } catch (error) {
+      malformedInputRejected = /user-supplied official source records/.test(String(error?.message ?? error));
+    }
+    if (!malformedInputRejected) throw new Error("Malformed task input was accepted into the queue.");
+
+    const savedScoutPermissions = await setAgentPermissions("data-scout");
+    try {
+      await setAgentPermissions("data-scout", savedScoutPermissions.filter((item) => item !== "tasks.execute"));
+      let missingExecutionPermissionRejected = false;
+      try {
+        await api(taskCollectionPath, "POST", { ...taskSpecs[0], requestedByAgentId: "commander", priority: 3 });
+      } catch (error) {
+        missingExecutionPermissionRejected = /tasks.execute/.test(String(error?.message ?? error));
+      }
+      if (!missingExecutionPermissionRejected) throw new Error("A recipient without tasks.execute permission received queued work.");
+
+      await setAgentPermissions("data-scout", savedScoutPermissions.filter((item) => item !== "finance.research.readonly"));
+      let missingToolPermissionRejected = false;
+      try {
+        await api(taskCollectionPath, "POST", { ...taskSpecs[0], requestedByAgentId: "commander", priority: 3 });
+      } catch (error) {
+        missingToolPermissionRejected = /finance.research.readonly/.test(String(error?.message ?? error));
+      }
+      if (!missingToolPermissionRejected) throw new Error("A recipient without its tool-specific permission received queued work.");
+    } finally {
+      await setAgentPermissions("data-scout", savedScoutPermissions);
+    }
+
     for (const spec of taskSpecs) {
-      const result = await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+      const result = await api(taskCollectionPath, "POST", {
         ...spec, requestedByAgentId: "commander", priority: 3,
       });
       tasks[spec.agentId] = result;
@@ -247,6 +310,20 @@ try {
     await api("/models/register", "POST", { modelName });
     for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName });
+    }
+
+    const savedQuantPermissions = await setAgentPermissions("quant-strategist");
+    try {
+      await setAgentPermissions("quant-strategist", savedQuantPermissions.filter((item) => item !== "finance.calculate"));
+      let claimPermissionRevalidated = false;
+      try {
+        await api("/runtime/claim-next", "POST", { agentId: "quant-strategist", missionId: mission.missionId });
+      } catch (error) {
+        claimPermissionRevalidated = /finance.calculate/.test(String(error?.message ?? error));
+      }
+      if (!claimPermissionRevalidated) throw new Error("A queued task was claimed after the target's tool permission had been removed.");
+    } finally {
+      await setAgentPermissions("quant-strategist", savedQuantPermissions);
     }
 
     const runs = [];
@@ -395,6 +472,12 @@ try {
         verifications: verifications.verifications.length,
         privateMemories: Object.values(privateMemories).reduce((total, items) => total + items.length, 0),
         assignedModels: assignments.assignments.filter((item) => item.modelName === modelName && item.modelAvailable).length,
+      },
+      authorization: {
+        malformedInputRejected,
+        missingExecutionPermissionRejected: true,
+        missingToolPermissionRejected: true,
+        claimPermissionRevalidated: true,
       },
       correlation: {
         taskRunLinks: allTaskRunLinksMatch,
