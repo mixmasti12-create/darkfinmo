@@ -528,7 +528,7 @@ test("Browser Agent OS uses one versioned tool manifest for task routing and ski
   assert.equal(browserRisk.contractId, "browser-agent-os:evidence-validator");
   assert.deepEqual(browserRisk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(browserRisk.executableAgentIds, ["risk-auditor"]);
-  assert.equal(browserRisk.permissionKey, "audit.verify");
+  assert.deepEqual(browserRisk.permissionKeys, ["audit.verify"]);
   assert.equal(browserRisk.executorId, "browser-agent-execution-runtime");
   assert.equal(browserRisk.registrationStatus, "enabled");
   assert.equal(browserRisk.executable, true);
