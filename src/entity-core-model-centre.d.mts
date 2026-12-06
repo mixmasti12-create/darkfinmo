@@ -1,3 +1,5 @@
+import type { EntityModelInvocationRecord } from "./autonomous-entity-core";
+
 export type EntityCoreModelKind = "browser-local" | "local-companion";
 export type EntityCoreModelExecutionLocation = "browser" | "paired-local-device";
 export type EntityCoreModelSystem = "entity-core" | "agent-os";
@@ -20,6 +22,13 @@ export type EntityCoreModelStatus = Record<string, unknown> & {
 export type EntityCoreModelGenerateOptions = {
   providerId?: string;
   agentId?: string;
+  sourceRuntime?: "entity-core";
+  sourceTaskId?: string;
+  sourceStepId?: string;
+  promptTemplateId?: string;
+  inputContractId?: string;
+  outputContractId?: string;
+  safetyDisposition?: "permitted" | "blocked" | "requires_review" | "not_evaluated";
   temperature: number;
   maxTokens: number;
   system: EntityCoreModelSystem;
@@ -54,6 +63,7 @@ export const LOCAL_AGENT_OS_PROVIDER_ID: "local-agent-os-companion";
 export function createEntityCoreModelCentre(options: {
   providers: EntityCoreModelProvider[];
   defaultProviderId: string;
+  recordInvocation?: (record: EntityModelInvocationRecord) => boolean | Promise<boolean>;
 }): {
   readonly contractVersion: 1;
   readonly defaultProviderId: string;

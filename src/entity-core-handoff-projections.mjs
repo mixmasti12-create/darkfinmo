@@ -1,6 +1,7 @@
 import {
   createEvidenceHandoffEnvelope,
   createTaskHandoffEnvelope,
+  createModelInvocationEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 export const ENTITY_CORE_HANDOFF_PROJECTION_VERSION = 1;
@@ -226,6 +227,64 @@ async function projectEvidence(memory, task) {
   return createEvidenceHandoffEnvelope(envelope);
 }
 
+async function projectModelInvocation(row, sourceTasks) {
+  if (!isPlainObject(row)) fail("invalid_source_record", "Entity Core model invocation is not an object.");
+  const invocationId = requiredText(row.invocationId, "invocationId", 180);
+  const agentId = requiredText(row.agentId, "agentId", 80);
+  const modelId = requiredText(row.modelId, "modelId", 180);
+  if (modelId === "browser-model-not-reported") {
+    fail("missing_model_identity", "Entity Core did not retain the actual loaded model identity.");
+  }
+  if (row.providerId !== "browser-webgpu" || row.providerKind !== "browser_webllm" || row.executionLocation !== "browser") {
+    fail("unsupported_provider_boundary", "Only Entity Core's browser-local WebLLM invocations belong to this runtime projection.");
+  }
+  const status = row.status === "succeeded" || row.status === "failed" ? row.status : null;
+  if (!status) fail("unsupported_source_status", "Entity Core model invocation status is unsupported.");
+  const recordedAt = sourceTimestamp(row.recordedAt);
+  if (!recordedAt) fail("invalid_source_timestamp", "Entity Core model invocation timestamp is not UTC-qualified.");
+  const taskId = typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null;
+  const stepId = typeof row.stepId === "string" && row.stepId.trim() ? row.stepId.trim() : null;
+  if (stepId && !taskId) fail("invalid_task_correlation", "Model step reference has no source task reference.");
+  if (taskId && !sourceTasks.has(taskId)) {
+    fail("unresolved_task_correlation", "Entity Core model invocation task is not present in the current local task ledger.");
+  }
+  const usageSource = isPlainObject(row.usage) ? row.usage : {};
+  const usage = {};
+  if (Number.isSafeInteger(usageSource.promptTokens) && usageSource.promptTokens >= 0) usage.promptTokens = usageSource.promptTokens;
+  if (Number.isSafeInteger(usageSource.generatedTokens) && usageSource.generatedTokens >= 0) usage.generatedTokens = usageSource.generatedTokens;
+  const input = {
+    sourceRuntime: "entity-core",
+    providerRuntime: "entity-core",
+    invocationRef: { runtime: "entity-core", kind: "model-invocation", id: invocationId },
+    agentId,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId,
+    executionLocation: "browser",
+    inputContractId: requiredText(row.inputContractId, "inputContractId", 180),
+    status,
+    safetyDisposition: ["permitted", "blocked", "requires_review", "not_evaluated"].includes(row.safetyDisposition)
+      ? row.safetyDisposition : "not_evaluated",
+    recordedAt,
+  };
+  if (taskId) input.taskRef = { runtime: "entity-core", kind: "task", id: taskId };
+  if (stepId) input.stepRef = { runtime: "entity-core", kind: "step", id: stepId };
+  if (typeof row.promptTemplateId === "string" && row.promptTemplateId.trim()) {
+    input.promptTemplateId = requiredText(row.promptTemplateId, "promptTemplateId", 180);
+  }
+  input.promptHash = requiredText(row.promptHash, "promptHash", 80);
+  if (typeof row.outputContractId === "string" && row.outputContractId.trim()) {
+    input.outputContractId = requiredText(row.outputContractId, "outputContractId", 180);
+  }
+  if (typeof row.outputHash === "string" && row.outputHash.trim()) input.outputHash = requiredText(row.outputHash, "outputHash", 80);
+  if (Number.isSafeInteger(row.durationMs) && row.durationMs >= 0 && row.durationMs <= 3_600_000) {
+    input.durationMs = row.durationMs;
+  }
+  if (Object.keys(usage).length) input.usage = usage;
+  if (status === "failed") input.errorCode = "inference_failed";
+  return createModelInvocationEnvelope(input);
+}
+
 function projectRows(rows, idField, projector) {
   return Promise.all(rows.map(async (row) => {
     try {
@@ -256,18 +315,22 @@ export function createEntityCoreHandoffProjection(options = {}) {
   if (typeof loadState !== "function") {
     throw new TypeError("Entity Core handoff projection requires a read-only EntityState loader.");
   }
+  const listModelInvocations = typeof options.listModelInvocations === "function"
+    ? options.listModelInvocations : async () => [];
   const now = options.now ?? (() => new Date());
   if (typeof now !== "function") throw new TypeError("Entity Core projection clock must be a function.");
 
   async function project(input = {}) {
     const taskLimit = boundedLimit(input.taskLimit, 100, 200);
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, 200);
+    const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, 500);
     const state = await loadState();
     if (!isPlainObject(state) || state.schemaVersion !== 1 || state.entityId !== "darkfinmo-autonomous-entity") {
       return emptyProjection(checkedNow(now));
     }
 
     const allTasks = Array.isArray(state.tasks) ? state.tasks : [];
+    const sourceTasks = new Map(allTasks.filter(isPlainObject).map((task) => [String(task.taskId), task]));
     const taskRows = allTasks.slice(0, taskLimit);
     const tasks = await projectRows(taskRows, "taskId", projectTask);
 
@@ -285,6 +348,10 @@ export function createEntityCoreHandoffProjection(options = {}) {
       return projectEvidence(memory, links[0]);
     });
 
+    const invocationRows = await listModelInvocations({ limit: modelInvocationLimit });
+    if (!Array.isArray(invocationRows)) fail("invalid_invocation_reader", "Entity Core returned an invalid model invocation list.");
+    const invocations = await projectRows(invocationRows, "invocationId", (row) => projectModelInvocation(row, sourceTasks));
+
     return Object.freeze({
       projectionVersion: ENTITY_CORE_HANDOFF_PROJECTION_VERSION,
       sourceRuntime: "entity-core",
@@ -293,12 +360,11 @@ export function createEntityCoreHandoffProjection(options = {}) {
       readOnly: true,
       tasks: tasks.projected,
       evidence: evidence.projected,
-      // Entity Core currently has no durable per-invocation writer. Do not
-      // mistake aggregate modelUsage or a delegated Node invocation for a local run.
-      modelInvocations: Object.freeze([]),
+      modelInvocations: invocations.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
+        modelInvocations: invocations.skipped,
       }),
       summary: Object.freeze({
         tasks: Object.freeze({
@@ -315,14 +381,19 @@ export function createEntityCoreHandoffProjection(options = {}) {
           skipped: evidence.skipped.length,
           omittedByLimit: Math.max(0, linkedMemories.length - evidenceRows.length),
         }),
-        modelInvocations: Object.freeze({ sourceRows: 0, projected: 0, skipped: 0 }),
+        modelInvocations: Object.freeze({
+          sourceRows: invocationRows.length,
+          projected: invocations.projected.length,
+          skipped: invocations.skipped.length,
+          omittedByLimit: Math.max(0, invocationRows.length - modelInvocationLimit),
+        }),
       }),
       metadataCoverage: Object.freeze({
         taskRequester: "user",
         taskApprovalState: "unknown_when_not_explicitly_recorded",
         evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
         evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
-        modelInvocations: "no_entity_core_per_invocation_persistence_writer;_aggregate_usage_is_not_an_invocation",
+        modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
       }),
     });
   }
@@ -340,7 +411,7 @@ function emptyProjection(generatedAt) {
     tasks: Object.freeze([]),
     evidence: Object.freeze([]),
     modelInvocations: Object.freeze([]),
-    skipped: Object.freeze({ tasks: Object.freeze([]), evidence: Object.freeze([]) }),
+    skipped: Object.freeze({ tasks: Object.freeze([]), evidence: Object.freeze([]), modelInvocations: Object.freeze([]) }),
     summary: Object.freeze({
       tasks: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
       evidence: Object.freeze({ sourceRows: 0, examinedRows: 0, projected: 0, skipped: 0, omittedByLimit: 0 }),
@@ -351,7 +422,7 @@ function emptyProjection(generatedAt) {
       taskApprovalState: "unknown_when_not_explicitly_recorded",
       evidenceVerification: "unverified_until_fact_level_audit_is_recorded",
       evidenceRetrievalTime: "projected_only_from_explicit_search_retrieved_line",
-      modelInvocations: "no_entity_core_per_invocation_persistence_writer;_aggregate_usage_is_not_an_invocation",
+      modelInvocations: "browser_local_webllm_metadata_and_hashes_only;_paired_agent_os_invocations_remain_owned_by_node_runtime",
     }),
   });
 }

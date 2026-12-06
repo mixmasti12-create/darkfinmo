@@ -159,6 +159,47 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
   assert.equal(result.metadataCoverage.modelSafetyDisposition, "not_evaluated");
 });
 
+test("Node Agent OS model projection preserves explicit external caller task and step references", () => {
+  const core = fixtureCore({
+    invocations: [sourceInvocation({
+      sourceRuntime: "entity-core",
+      sourceTaskId: "entity-task-01",
+      sourceStepId: "chat-synthesis",
+      providerId: "local-agent-os-companion",
+      providerKind: "local_agent_os",
+      executionLocation: "paired-local-device",
+      promptTemplateId: "entity-core.chat-conversation.v1",
+      promptHash: "sha256:" + "e".repeat(64),
+      inputContractId: "entity-core.chat.input.v1",
+      outputContractId: "entity-core.chat.output.v1",
+      durationMs: 945,
+      safetyDisposition: "not_evaluated",
+    })],
+  });
+  const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date(createdAt) }).project();
+  assert.equal(result.modelInvocations.length, 1);
+  const invocation = result.modelInvocations[0];
+  assert.equal(validateModelInvocationEnvelope(invocation), true);
+  assert.equal(invocation.sourceRuntime, "entity-core");
+  assert.equal(invocation.providerRuntime, "node-agent-os");
+  assert.equal(invocation.invocationRef.runtime, "node-agent-os");
+  assert.equal(invocation.invocationRef.id, "infer_private_001");
+  assert.deepEqual(invocation.taskRef, {
+    runtime: "entity-core", kind: "task", id: "entity-task-01",
+  });
+  assert.deepEqual(invocation.stepRef, {
+    runtime: "entity-core", kind: "step", id: "chat-synthesis",
+  });
+  assert.equal(invocation.providerId, "local-agent-os-companion");
+  assert.equal(invocation.providerKind, "local_agent_os");
+  assert.equal(invocation.executionLocation, "paired-local-device");
+  assert.equal(invocation.promptTemplateId, "entity-core.chat-conversation.v1");
+  assert.equal(invocation.promptHash, "sha256:" + "e".repeat(64));
+  assert.equal(invocation.inputContractId, "entity-core.chat.input.v1");
+  assert.equal(invocation.outputContractId, "entity-core.chat.output.v1");
+  assert.equal(invocation.durationMs, 945);
+});
+
 test("Node Agent OS projection uses only opaque hashes for read-only query references", () => {
   const core = fixtureCore({
     evidence: [sourceEvidence({ sourceLocation: "SELECT fact_id FROM evidence_facts WHERE domain='market_data'" })],

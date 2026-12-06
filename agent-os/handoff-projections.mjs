@@ -201,6 +201,14 @@ function projectModelInvocation(row) {
     error.code = "unsupported_source_status";
     throw error;
   }
+  const sourceRuntime = row.sourceRuntime ?? SOURCE_RUNTIME;
+  const sourceTaskId = typeof row.sourceTaskId === "string" && row.sourceTaskId.trim() ? row.sourceTaskId.trim() : null;
+  const sourceStepId = typeof row.sourceStepId === "string" && row.sourceStepId.trim() ? row.sourceStepId.trim() : null;
+  if (sourceStepId && !sourceTaskId) {
+    const error = new TypeError("A model step reference is missing its source task reference.");
+    error.code = "invalid_task_correlation";
+    throw error;
+  }
   const usageSource = isPlainObject(row.usage) ? row.usage : {};
   const usage = {};
   const promptTokens = numericToken(usageSource.promptTokens);
@@ -208,14 +216,14 @@ function projectModelInvocation(row) {
   if (promptTokens !== undefined) usage.promptTokens = promptTokens;
   if (generatedTokens !== undefined) usage.generatedTokens = generatedTokens;
 
-  const durationSource = usageSource.totalDurationMs;
+  const durationSource = typeof row.durationMs === "number" ? row.durationMs : usageSource.totalDurationMs;
   const durationMs = typeof durationSource === "number" && Number.isFinite(durationSource)
     && durationSource >= 0 && durationSource <= 3_600_000
     ? Math.round(durationSource)
     : undefined;
 
   const input = {
-    sourceRuntime: SOURCE_RUNTIME,
+    sourceRuntime,
     providerRuntime: SOURCE_RUNTIME,
     invocationRef: {
       runtime: SOURCE_RUNTIME,
@@ -223,23 +231,34 @@ function projectModelInvocation(row) {
       id: requiredText(row.runId, "runId"),
     },
     agentId: requiredText(row.agentId, "agentId"),
-    // The persisted inference row does not capture which local backend was selected.
-    // Use a logical local Model Centre identity, not today's provider configuration.
-    providerId: LOCAL_MODEL_PROVIDER_ID,
-    providerKind: "other_local",
+    providerId: typeof row.providerId === "string" && row.providerId.trim()
+      ? requiredText(row.providerId, "providerId") : LOCAL_MODEL_PROVIDER_ID,
+    providerKind: typeof row.providerKind === "string" && row.providerKind.trim()
+      ? requiredText(row.providerKind, "providerKind") : "other_local",
     modelId: requiredText(row.modelName, "modelName"),
-    executionLocation: "node-local",
-    inputContractId: NODE_AGENT_OS_MODEL_INPUT_CONTRACT_ID,
+    executionLocation: typeof row.executionLocation === "string" && row.executionLocation.trim()
+      ? requiredText(row.executionLocation, "executionLocation") : "node-local",
+    inputContractId: typeof row.inputContractId === "string" && row.inputContractId.trim()
+      ? requiredText(row.inputContractId, "inputContractId") : NODE_AGENT_OS_MODEL_INPUT_CONTRACT_ID,
     status,
-    safetyDisposition: "not_evaluated",
+    safetyDisposition: ["permitted", "blocked", "requires_review"].includes(row.safetyDisposition)
+      ? row.safetyDisposition : "not_evaluated",
     recordedAt: requiredText(row.createdAt, "createdAt"),
   };
+  if (sourceTaskId) {
+    input.taskRef = { runtime: sourceRuntime, kind: "task", id: sourceTaskId };
+    if (sourceStepId) input.stepRef = { runtime: sourceRuntime, kind: "step", id: sourceStepId };
+  }
+  if (typeof row.promptTemplateId === "string" && row.promptTemplateId.trim()) input.promptTemplateId = requiredText(row.promptTemplateId, "promptTemplateId");
+  if (typeof row.promptHash === "string" && row.promptHash.trim()) input.promptHash = row.promptHash;
+  if (typeof row.outputContractId === "string" && row.outputContractId.trim()) input.outputContractId = requiredText(row.outputContractId, "outputContractId");
   if (typeof row.outputHash === "string" && row.outputHash.trim()) input.outputHash = row.outputHash;
   if (durationMs !== undefined) input.durationMs = durationMs;
   if (Object.keys(usage).length) input.usage = usage;
   if (status === "failed") {
     // The source error is unstructured and may contain provider details; do not export it.
-    input.errorCode = "inference_failed";
+    input.errorCode = typeof row.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(row.errorCode)
+      ? row.errorCode : "inference_failed";
   }
   return createModelInvocationEnvelope(input);
 }
@@ -342,8 +361,8 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
         taskInput: "sha256_only",
         evidenceVerification: "unverified",
         evidencePublicationAndEventDates: "not_recorded_by_source_runtime",
-        modelTaskAndStepCorrelation: "not_recorded_by_source_runtime",
-        modelProviderIdentity: "generic_local_model_centre",
+        modelTaskAndStepCorrelation: "persisted_explicitly_when_the_calling_runtime_supplies_task_and_step_references",
+        modelProviderIdentity: "local_provider_identity_recorded_at_inference_time",
         modelSafetyDisposition: "not_evaluated",
       }),
     });

@@ -8,6 +8,7 @@ import {
 import {
   validateTaskHandoffEnvelope,
   validateEvidenceHandoffEnvelope,
+  validateModelInvocationEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
 const createdAt = "2026-12-06T10:00:00.000Z";
@@ -75,7 +76,36 @@ function evidence(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidenceRows } = {}) {
+function modelInvocation(overrides = {}) {
+  return {
+    runId: "infer_browser_private_001",
+    taskRunId: "run_browser_001",
+    taskId: "tsk_browser_private_001",
+    missionId: "mis_browser_private_001",
+    agentId: "data-scout",
+    stepId: "agent-model-action",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "qwen3.5-0.5b",
+    executionLocation: "browser",
+    promptTemplateId: "browser-agent-os.specialist-action.v1",
+    promptHash: "sha256:" + "b".repeat(64),
+    inputContractId: "browser-agent-os.specialist-action.input.v1",
+    outputContractId: "browser-agent-os.specialist-action.output.v1",
+    status: "succeeded",
+    outputHash: "sha256:" + "c".repeat(64),
+    durationMs: 1530,
+    usage: { promptTokens: 420, generatedTokens: 180 },
+    safetyDisposition: "not_evaluated",
+    idempotencyKey: "task:tsk_browser_private_001:run_browser_001:agent-model-action:v1",
+    privatePrompt: "PRIVATE MODEL PROMPT MUST NOT LEAVE",
+    privateResponse: "PRIVATE MODEL RESPONSE MUST NOT LEAVE",
+    createdAt,
+    ...overrides,
+  };
+}
+
+function fixtureCore({ missions, evidenceRows, modelInvocations } = {}) {
   const calls = [];
   return {
     calls,
@@ -87,6 +117,10 @@ function fixtureCore({ missions, evidenceRows } = {}) {
       calls.push(["listStored", storeName, input]);
       assert.equal(storeName, "evidence");
       return evidenceRows ?? [evidence()];
+    },
+    async listModelInvocations(input) {
+      calls.push(["listModelInvocations", input]);
+      return modelInvocations ?? [];
     },
   };
 }
@@ -151,14 +185,63 @@ test("Browser Agent OS projects task and evidence records without copying privat
   assert.deepEqual(core.calls, [
     ["listMissions", 80],
     ["listStored", "evidence", { limit: 100 }],
+    ["listModelInvocations", { limit: 200 }],
   ]);
   assert.equal(result.summary.tasks.projected, 1);
   assert.equal(result.summary.evidence.projected, 1);
   assert.equal(result.modelInvocations.length, 0);
   assert.equal(
     result.metadataCoverage.modelInvocations,
-    "no_model_invocation_writer_found_in_current_browser_runtime; tool_invocations_are_not_model_invocations",
+    "source_native_browser_local_model_calls_hashes_and_metadata_only; tool_invocations_are_excluded",
   );
+});
+
+test("Browser Agent OS projects source-native model invocation metadata without prompt or response content", async () => {
+  const core = fixtureCore({ modelInvocations: [modelInvocation()] });
+  const result = await createBrowserAgentOSHandoffProjection({ core, now: () => new Date(createdAt) }).project();
+  assert.equal(result.modelInvocations.length, 1);
+  const invocation = result.modelInvocations[0];
+  assert.equal(validateModelInvocationEnvelope(invocation), true);
+  assert.equal(invocation.sourceRuntime, "browser-agent-os");
+  assert.equal(invocation.providerRuntime, "browser-agent-os");
+  assert.equal(invocation.invocationRef.id, "infer_browser_private_001");
+  assert.deepEqual(invocation.taskRef, {
+    runtime: "browser-agent-os", kind: "task", id: "tsk_browser_private_001",
+  });
+  assert.deepEqual(invocation.stepRef, {
+    runtime: "browser-agent-os", kind: "step", id: "agent-model-action",
+  });
+  assert.equal(invocation.agentId, "data-scout");
+  assert.equal(invocation.providerId, "browser-webgpu");
+  assert.equal(invocation.providerKind, "browser_webllm");
+  assert.equal(invocation.modelId, "qwen3.5-0.5b");
+  assert.equal(invocation.promptHash, "sha256:" + "b".repeat(64));
+  assert.equal(invocation.inputContractId, "browser-agent-os.specialist-action.input.v1");
+  assert.equal(invocation.outputContractId, "browser-agent-os.specialist-action.output.v1");
+  assert.equal(invocation.outputHash, "sha256:" + "c".repeat(64));
+  assert.equal(invocation.durationMs, 1530);
+  assert.deepEqual(invocation.usage, { promptTokens: 420, generatedTokens: 180 });
+  assert.equal(invocation.safetyDisposition, "not_evaluated");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("PRIVATE MODEL PROMPT"), false);
+  assert.equal(serialized.includes("PRIVATE MODEL RESPONSE"), false);
+  assert.equal(serialized.includes("idempotencyKey"), false);
+  assert.equal(result.summary.modelInvocations.projected, 1);
+  assert.equal(result.skipped.modelInvocations.length, 0);
+});
+
+test("Browser Agent OS skips invocation rows whose task, mission or agent correlation is invalid", async () => {
+  const core = fixtureCore({ modelInvocations: [
+    modelInvocation({ agentId: "quant-strategist" }),
+    modelInvocation({ taskId: "tsk_missing" }),
+    modelInvocation({ missionId: "mis_outside_finance" }),
+    modelInvocation({ status: "invented_status" }),
+  ] });
+  const result = await createBrowserAgentOSHandoffProjection({ core, now: () => new Date(createdAt) }).project();
+  assert.equal(result.modelInvocations.length, 0);
+  assert.equal(result.skipped.modelInvocations.length, 3, "the non-finance mission is excluded before row projection");
+  assert.ok(result.skipped.modelInvocations.every((row) => row.reasonCode));
+  assert.equal(JSON.stringify(result.skipped).includes("PRIVATE MODEL"), false);
 });
 
 test("Browser Agent OS preserves only full timestamped publication and event dates, never fabricating precision", async () => {
@@ -218,6 +301,7 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
   assert.deepEqual(core.calls, [
     ["listMissions", 200],
     ["listStored", "evidence", { limit: 500 }],
+    ["listModelInvocations", { limit: 200 }],
   ]);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.summary.tasks.omittedByLimit, 1);
@@ -227,7 +311,7 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
 test("Browser Agent OS projection exposes only a read method and fails closed without source readers", async () => {
   assert.throws(
     () => createBrowserAgentOSHandoffProjection({ core: {} }),
-    /requires mission and read-only stored-record adapters/,
+    /requires mission, evidence and read-only model-invocation adapters/,
   );
   const projection = createBrowserAgentOSHandoffProjection({
     core: fixtureCore({ missions: [], evidenceRows: [] }),
@@ -239,8 +323,20 @@ test("Browser Agent OS projection exposes only a read method and fails closed wi
 
 test("Browser Agent OS core exposes the projection through a GET-only route", async () => {
   const core = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
+  const declarations = await readFile(new URL("../src/browser-agent-os/handoff-projections.d.mts", import.meta.url), "utf8");
+  assert.match(declarations, /modelInvocationLimit\?: number/);
+  assert.match(declarations, /listModelInvocations\(/);
+  assert.match(declarations, /modelInvocations: readonly Record<string, unknown>\[\]/);
+  assert.match(declarations, /skipped:[\s\S]*modelInvocations/);
   assert.match(core, /createBrowserAgentOSHandoffProjection/);
   assert.match(core, /method === "GET" && route === "\/handoffs"/);
   assert.doesNotMatch(core, /method === "POST" && route === "\/handoffs"/);
   assert.match(core, /listStored\(storeName: "evidence"/);
+  assert.match(core, /async recordModelInvocation/);
+  assert.match(core, /method === "POST" && route === "\/runtime\/model-invocations"/);
+  assert.match(core, /writeForActiveRun\(agentId, taskId, taskRunId, \["invocations", "trace"\]/);
+  assert.match(core, /const sameContent = existing\.missionId === missionId/);
+  assert.match(core, /assignment\.modelName !== modelId/);
+  assert.match(core, /promptHash/);
+  assert.match(core, /outputHash/);
 });
