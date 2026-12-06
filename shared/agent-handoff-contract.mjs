@@ -227,7 +227,7 @@ function normalizeReference(value, field, expectedKind, expectedRuntime) {
     fail(field + ".kind", "must be " + expectedKind + ".");
   }
   if (expectedRuntime && refRuntime !== expectedRuntime) {
-    fail(field + ".runtime", "must remain in the source runtime's local identifier space.");
+    fail(field + ".runtime", "must remain in its owning runtime's local identifier space.");
   }
   return Object.freeze({ runtime: refRuntime, kind, id });
 }
