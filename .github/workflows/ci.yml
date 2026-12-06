@@ -53,6 +53,7 @@ jobs:
           node --check scripts/probe-public-preview-market-history.mjs
           node --check .qa/entity-core-chat-browser.mjs
           node --check .qa/coordination-bus-idempotency-browser.mjs
+          node --check .qa/entity-core-execution-lock-browser.mjs
       - name: Generate or verify dependency lockfile
         run: |
           set -o pipefail
@@ -99,6 +100,7 @@ jobs:
           fi
           DARKFINMO_MOBILE_URL=http://127.0.0.1:4173 node .qa/mobile-navigation-browser.mjs
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-chat-browser.mjs
+          DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-execution-lock-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-indexeddb-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/coordination-bus-idempotency-browser.mjs
