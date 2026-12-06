@@ -24,6 +24,46 @@ export function normalizeAgentResponse(input) {
   }
   const confidence = input.confidence === undefined ? 0.4 : Number(input.confidence);
   if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Agent confidence must be between 0 and 1.");
+  const requestReview = input.requestReview === true;
+  if (requestReview && Array.isArray(input.delegations) && input.delegations.length) {
+    throw new Error("An agent cannot delegate more work while requesting Commander review.");
+  }
+  const allowedDelegationTypes = {
+    "data-scout": ["finance_research"],
+    "quant-strategist": ["finance_calculation"],
+    "risk-auditor": ["risk_review"],
+    "ux-intelligence": ["news_research", "ux_audit"],
+  };
+  const delegations = !requestReview && Array.isArray(input.delegations)
+    ? input.delegations.slice(0, 3).map((value, index) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delegation " + (index + 1) + " must be an object.");
+      const agentId = String(value.agentId ?? "");
+      const taskType = String(value.taskType ?? "");
+      const objective = String(value.objective ?? "").trim();
+      if (!Object.prototype.hasOwnProperty.call(allowedDelegationTypes, agentId)) {
+        throw new Error("Delegations may target only the four executable finance specialists.");
+      }
+      if (!allowedDelegationTypes[agentId].includes(taskType)) {
+        throw new Error("Delegated task type " + taskType + " is not permitted for " + agentId + ".");
+      }
+      if (!objective || objective.length > 500 || prohibited.test(objective)) {
+        throw new Error("Delegated objectives must be bounded finance-only instructions.");
+      }
+      const taskInput = value.input === undefined ? {} : value.input;
+      if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) {
+        throw new Error("Delegated task input must be a JSON object.");
+      }
+      const encoded = JSON.stringify(taskInput);
+      if (!encoded || encoded.length > 12_000 || prohibited.test(encoded)) {
+        throw new Error("Delegated task input is too large or contains a prohibited action.");
+      }
+      return {
+        agentId, taskType, objective,
+        input: JSON.parse(encoded),
+        priority: Number.isInteger(value.priority) ? Math.min(5, Math.max(1, value.priority)) : null,
+      };
+    })
+    : [];
   return {
     summary,
     findings,
@@ -32,8 +72,9 @@ export function normalizeAgentResponse(input) {
     confidence,
     evidenceFactIds: Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
     calculationIds: Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
-    requestReview: input.requestReview === true,
+    requestReview,
     reviewReason: typeof input.reviewReason === "string" ? input.reviewReason.slice(0,500) : "",
+    delegations,
   };
 }
 export function validateTaskInputs(agentId, taskInput, taskType = null) {
