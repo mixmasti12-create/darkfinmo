@@ -278,7 +278,7 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(core, /route === "\/skills"/);
   assert.match(core, /route === "\/tools"/);
   assert.match(core, /BROWSER_AGENT_SKILLS = Object\.freeze/);
-  assert.match(core, /export \{ BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS \}/);
+  assert.match(core, /export \{ BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts \}/);
   assert.match(toolManifest, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
   assert.match(toolManifest, /inputContractId/);
   assert.match(toolManifest, /executionAdapterId/);
