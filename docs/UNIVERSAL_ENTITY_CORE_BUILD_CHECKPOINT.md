@@ -962,10 +962,27 @@ The isolated Function job built and published an artifact only; it did not deplo
 - CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. It was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
+#### Phase 3A.8 — real Browser Agent OS Worker and IndexedDB acceptance [MERGED]
+
+- **Merged PR:** #237, [Chromium Worker and IndexedDB task-recovery acceptance](https://github.com/mixmasti12-create/darkfinmo/pull/237).
+- **Merge commit:** `c20fcddc64af9ee3d687a717958b33f80d2921ce`.
+- **Exact validated PR head:** `5c272d4de165b41d85d54c274dc3a087acd99261`.
+- Adds `.qa/agent-os-indexeddb-browser.mjs` to the CI browser path. It exercises the production Browser Agent OS runtime through an actual Chromium Worker and `BrowserAgentOSCore` IndexedDB implementation, rather than an in-memory API adapter.
+- Executes six source-owned task/run records across Data Scout, Quant Strategist, UX Intelligence and three distinct Risk Auditor review tasks. The assertions cover six checkpoints, tool-invocation records, model-invocation metadata rows and artifacts; evidence, deterministic calculation output, three independent verifier records, assigned models and private memory.
+- Reloads the page and checks persistence and exact mission/task/run/agent correlation, including the separation between worker completion and independent Risk Auditor verification.
+- **Boundary:** the injected model kernel is deterministic test infrastructure, not downloaded WebLLM weights or a live external model. The source excerpt is synthetic and explicitly unverified. The test does not exercise remote public search/source fetching, factual publisher verification, Commander planning, Evolution learning, cross-tab concurrency, physical Android or cross-device cloud durability.
+- The PR also fixed three Entity Core mobile text-contrast failures found by the separate browser-smoke workflow. Exact-head full CI and the dedicated browser smoke passed. The isolated Agent OS Function artifact was packaged/published only; no Function, worker, scheduler, Render service or production database was deployed or activated.
+
+**Exact PR-head validation [PASSED]:**
+- GitHub Actions PR run [47703581591](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581591) passed TypeScript, **1,348/1,348 tests**, production build, built-server/API smoke and full Playwright regression, followed by successful isolated Agent OS Function packaging/artifact publication.
+- Dedicated browser-smoke run [47703581575](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703581575) passed mobile accessibility and all included analysis, forecast, Stock Intelligence, Mission Control, Entity Core and authenticated workspace browser checks.
+- Push CI run [47703576849](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47703576849) passed on the same head.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt across the three actual source runtimes.
-- Browser Agent OS now has a controlled four-role execution-function acceptance test, but a follow-up must exercise `BrowserAgentOSCore` with the real IndexedDB implementation and Worker transport in an actual browser, then verify records across reload/restart. The in-memory harness is a fast contract test, not durable-storage acceptance.
+- Browser Agent OS's real `BrowserAgentOSCore`/Worker/IndexedDB path is now covered by merged PR #237 in Chromium. The test proves six task/run records and their checkpoints, tool/model invocation metadata, artifacts, evidence, calculations, three independent Risk Auditor reviews, model assignments and agent-private memories survive page reload with exact task/run/agent ownership. The deterministic model and source content remain test doubles; production WebLLM weights, live public search/source retrieval, cross-tab contention, physical Android and cross-device durability remain unaccepted.
+- Separately, Browser Agent OS already has an explicitly opt-in, page-local Auto Runtime: it can consume a validated Entity Core public-search report, allowlist up to three approved official-finance/news leads, queue Data Scout/UX tasks, process at most one queued specialist task per interval, enqueue Risk reviews and run Evolution's governed post-mortem after reviews. It requires the site to remain open and the assigned browser model to be loaded; it is not an always-on hosted worker. The Browser Data Scout executor itself still stores supplied source captures rather than performing network search/fetch.
 - Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths; equivalent end-to-end source-ledger verification and cross-runtime handoff acceptance still need to be demonstrated without merging the canonical stores or authorities.
 - Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains separate.
 - Complete evidence freshness/provenance, private-memory isolation, unified model eligibility/provider fallback/health/cost/reliability policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
