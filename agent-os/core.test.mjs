@@ -48,6 +48,25 @@ test("initialises six separate agent identities with role-specific permissions a
   assert.equal(core.listTools("evolution-agent").length, 0, "Evolution starts without task-execution tools");
 });
 
+test("Evolution permission migration grants only scoped learning inference", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-evolution-migration-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T00:00:00.000Z") });
+  core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='evolution-agent'")
+    .run(JSON.stringify(["learning.review", "memory.write", "tasks.execute"]));
+  core.close();
+
+  core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T00:01:00.000Z") });
+  const evolution = core.listAgents().find(item => item.agentId === "evolution-agent");
+  assert.ok(evolution.permissions.includes("learning.review"));
+  assert.ok(evolution.permissions.includes("learning.model.invoke"));
+  assert.ok(evolution.permissions.includes("memory.write"));
+  assert.equal(evolution.permissions.includes("tasks.execute"), false);
+  core.close();
+});
+
 test("News Intelligence role migration preserves existing SQLite identity, tasks, private memory and messages", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-news-migration-"));
   const dbPath = join(dir, "agent-os.sqlite");
