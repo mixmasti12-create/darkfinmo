@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { normalizeAgentResponse } from "../src/browser-agent-os/runtime-contract.mjs";
+import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -518,6 +518,18 @@ test("browser Agent OS delegation response schema accepts only bounded executabl
   assert.equal(normalized.delegations[0].input.toValue, 105);
   assert.equal(normalized.delegations[1].taskType, "finance_research");
   assert.equal(normalized.delegations[2].agentId, "ux-intelligence");
+  assert.equal(
+    validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } }, "finance_calculation").toolId,
+    "finance-calculator",
+  );
+  assert.equal(
+    validateTaskInputs("ux-intelligence", { uxObservations: ["Mobile spacing and keyboard focus"] }, "ux_audit").toolId,
+    "ux-experience-review",
+  );
+  assert.throws(
+    () => validateTaskInputs("quant-strategist", { operation: "percent_change", fromValue: 100, toValue: 105 }, "finance_calculation"),
+    /calculation object/i,
+  );
   assert.throws(() => normalizeAgentResponse({
     summary: "Too many independent child requests.",
     delegations: Array.from({ length: 4 }, (_, index) => ({
@@ -529,7 +541,7 @@ test("browser Agent OS delegation response schema accepts only bounded executabl
   assert.throws(() => normalizeAgentResponse({
     summary: "Risk must independently verify work.",
     delegations: [{ agentId: "risk-auditor", taskType: "risk_review", objective: "Review a child artifact.", input: { targetTaskId: "task-1" } }],
-  }), /only the four executable finance specialists|not permitted/i);
+  }), /only Data Scout, Quant Strategist or UX Intelligence|not permitted/i);
   assert.throws(() => normalizeAgentResponse({
     summary: "Prohibited output.",
     delegations: [{ agentId: "quant-strategist", taskType: "finance_calculation", objective: "Place a live trade.", input: {} }],
