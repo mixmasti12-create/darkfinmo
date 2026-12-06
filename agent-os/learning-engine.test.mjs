@@ -54,7 +54,7 @@ function fakeModels(options = {}) {
       } };
     },
     async generateLearningReview(input) {
-      return this.generate({ ...input, agentId: "evolution-agent" });
+      return modelCentre.generate({ ...input, agentId: "evolution-agent" });
     },
   };
   return { modelCentre, calls };
