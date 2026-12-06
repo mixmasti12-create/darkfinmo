@@ -239,7 +239,7 @@ test("Browser Agent OS skips invocation rows whose task, mission or agent correl
   ] });
   const result = await createBrowserAgentOSHandoffProjection({ core, now: () => new Date(createdAt) }).project();
   assert.equal(result.modelInvocations.length, 0);
-  assert.equal(result.skipped.modelInvocations.length, 4);
+  assert.equal(result.skipped.modelInvocations.length, 3, "the non-finance mission is excluded before row projection");
   assert.ok(result.skipped.modelInvocations.every((row) => row.reasonCode));
   assert.equal(JSON.stringify(result.skipped).includes("PRIVATE MODEL"), false);
 });
@@ -311,7 +311,7 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
 test("Browser Agent OS projection exposes only a read method and fails closed without source readers", async () => {
   assert.throws(
     () => createBrowserAgentOSHandoffProjection({ core: {} }),
-    /requires mission and read-only stored-record adapters/,
+    /requires mission, evidence and read-only model-invocation adapters/,
   );
   const projection = createBrowserAgentOSHandoffProjection({
     core: fixtureCore({ missions: [], evidenceRows: [] }),
