@@ -295,8 +295,9 @@ test("Node Agent OS creates a completed receipt only from the matching persisted
     outputHash: "sha256:" + "d".repeat(64),
   });
   const traceRows = [
-    { traceId: "trace-completed", taskId: task.taskId, agentId: "data-scout", eventType: "task.completed", createdAt: futureAt },
-    { traceId: "trace-audit", taskId: task.taskId, agentId: "risk-auditor", eventType: "task.verified", createdAt: "2026-12-06T11:01:00.000Z" },
+    { traceId: "trace-completed", taskId: task.taskId, agentId: "data-scout", eventType: "task.completed", details: { runId: run.runId, artifactId: "art_receipt_01" }, createdAt: futureAt },
+    { traceId: "trace-audit-old", taskId: task.taskId, agentId: "risk-auditor", eventType: "task.verified", details: { runId: "previous-run" }, createdAt: "2026-12-06T11:00:30.000Z" },
+    { traceId: "trace-audit", taskId: task.taskId, agentId: "risk-auditor", eventType: "task.verified", details: { runId: run.runId }, createdAt: "2026-12-06T11:01:00.000Z" },
   ];
   const core = fixtureCore({
     missions: [{ missionId: task.missionId, tasks: [task] }],
@@ -359,7 +360,7 @@ test("Node Agent OS distinguishes failed, interrupted and waiting runs and skips
     missions: [{ missionId: task.missionId, tasks: [task] }],
     runs,
     traces: [
-      { traceId: "trace-wait", taskId: task.taskId, agentId: task.agentId, eventType: "task.waiting_for_children", createdAt: waitAt },
+      { traceId: "trace-wait", taskId: task.taskId, agentId: task.agentId, eventType: "task.waiting_for_children", details: { runId: "run-waiting" }, createdAt: waitAt },
     ],
   });
   const result = createNodeAgentOSHandoffProjection({ core, now: () => new Date(noTraceAt) }).project();
