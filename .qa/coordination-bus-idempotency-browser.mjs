@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { chromium } from "playwright";
-
+const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\\/+$/, "");
 
 async function buildBrowserBundle(input) {
@@ -41,7 +41,7 @@ try {
   await page.route(acceptanceUrl, (route) => route.fulfill({
     status: 200,
     contentType: "text/html; charset=utf-8",
-    body: "<!doctype html><html><head><meta charset=\\\"utf-8\\\"><title>Coordination Bus acceptance</title></head><body></body></html>",
+    body: "<!doctype html><html><head><meta charset='utf-8'><title>Coordination Bus acceptance</title></head><body></body></html>",
   }));
   const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
