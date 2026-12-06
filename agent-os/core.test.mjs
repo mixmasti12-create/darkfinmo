@@ -40,6 +40,7 @@ test("initialises six separate agent identities with role-specific permissions a
   const evolution = snapshot.agents.find(item => item.agentId === "evolution-agent");
   assert.equal(evolution.role, "meta_improvement");
   assert.ok(evolution.permissions.includes("learning.review"));
+  assert.ok(evolution.permissions.includes("learning.model.invoke"));
   assert.ok(evolution.permissions.includes("memory.write"));
   assert.ok(!evolution.permissions.includes("tasks.execute"));
   assert.ok(!evolution.permissions.includes("tools.manage"));
