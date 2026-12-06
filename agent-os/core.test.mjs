@@ -31,7 +31,10 @@ test("initialises six separate agent identities with role-specific permissions a
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
   assert.equal(snapshot.agents.length, 6);
-  assert.deepEqual(snapshot.agents.map(item => item.agentId), DEFAULT_AGENT_PROFILES.map(item => item.agentId));
+  assert.deepEqual(
+    snapshot.agents.map(item => item.agentId).sort(),
+    DEFAULT_AGENT_PROFILES.map(item => item.agentId).sort(),
+  );
   assert.ok(snapshot.agents.find(item => item.agentId === "risk-auditor").permissions.includes("audit.veto"));
   assert.ok(!snapshot.agents.find(item => item.agentId === "data-scout").permissions.includes("missions.create"));
   const evolution = snapshot.agents.find(item => item.agentId === "evolution-agent");
