@@ -12,7 +12,7 @@ test("Agent OS step checkpoints use the canonical Entity Core ledger and a bound
   assert.match(migration, /source_sequence BETWEEN 1 AND 200/);
   assert.match(migration, /md5\([\s\S]*?p_checkpoint_sequence::text[\s\S]*?\)::uuid/);
   assert.match(migration, /checkpoint_sequence IS DISTINCT FROM v_expected_sequence/);
-  assert.match(migration, /phase IN \('started','progress','completed','waiting','failed'\)/);
+  assert.match(migration, /p_phase NOT IN \('started','progress','completed','waiting','failed'\)/);
 });
 
 test("Agent OS checkpoint writes fence the worker lease and canonical claim generation", async () => {
