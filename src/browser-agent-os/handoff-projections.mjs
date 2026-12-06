@@ -2,6 +2,7 @@ import {
   createTaskHandoffEnvelope,
   createEvidenceHandoffEnvelope,
   createModelInvocationEnvelope,
+  createExecutionReceiptEnvelope,
 } from "../../shared/agent-handoff-contract.mjs";
 
 export const BROWSER_AGENT_OS_HANDOFF_PROJECTION_VERSION = 1;
@@ -269,6 +270,102 @@ async function projectModelInvocation(row, sourceTasks, missionIds) {
 }
 
 
+
+function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tools, verifications, invocations, evidenceRows) {
+  if (!isPlainObject(run) || !isPlainObject(task)) fail("invalid_source_record", "Run or task row is not an object.");
+  const runId = requiredText(run.runId, "runId");
+  const taskId = requiredText(run.taskId, "taskId");
+  const agentId = requiredText(run.agentId, "agentId");
+  if (task.taskId !== taskId || task.agentId !== agentId || task.missionId !== run.missionId) {
+    fail("source_correlation_mismatch", "Run, task, mission and agent references do not match.");
+  }
+  if (run.status === "running" || !run.finishedAt) fail("run_not_finished", "Active run has no execution receipt yet.");
+  const startedAtUtc = sourceTimestamp(run.startedAt);
+  const endedAtUtc = sourceTimestamp(run.finishedAt);
+  if (!startedAtUtc || !endedAtUtc) fail("invalid_source_timestamp", "Run start/end timestamps are missing or invalid.");
+  const runTraces = traces.filter((item) => item.taskId === taskId
+    && item.runId === runId && item.agentId === agentId);
+  let outcome;
+  let errorCode;
+  if (run.status === "failed") {
+    outcome = "failed";
+    errorCode = "task_failed";
+  } else if (run.status === "recovered") {
+    outcome = "interrupted";
+    errorCode = "lease_expired";
+  } else if (run.status === "needs_review" || runTraces.some((item) => item.eventType === "task_review_requested")) {
+    outcome = "needs_review";
+  } else if (runTraces.some((item) => item.eventType === "task_waiting_for_children")) {
+    outcome = "waiting_for_children";
+  } else if (runTraces.some((item) => item.eventType === "task_lease_recovery_exhausted")) {
+    outcome = "needs_review";
+  } else if (run.status === "completed" && task.status === "completed"
+    && task.completedAt === run.finishedAt
+    && runTraces.some((item) => item.eventType === "task_completed")) {
+    outcome = "completed";
+  } else {
+    fail("outcome_not_recorded", "Source trace does not establish this run's terminal outcome.");
+  }
+
+  const completionTrace = runTraces.find((item) => item.eventType === "task_completed");
+  const artifactId = typeof completionTrace?.artifactId === "string" ? completionTrace.artifactId : null;
+  const artifact = artifactId
+    ? artifacts.find((item) => item.artifactId === artifactId && item.taskId === taskId && item.missionId === task.missionId)
+    : artifacts.find((item) => item.taskId === taskId && item.missionId === task.missionId && item.createdAt === run.finishedAt);
+  const resultHash = outcome === "completed" && artifact?.contentHash
+    ? artifact.contentHash
+    : outcome === "completed" && task.completedAt === run.finishedAt ? task.outputHash : undefined;
+  if (outcome === "completed" && !artifact && !resultHash) {
+    fail("missing_result_reference", "Completed run has no matching artifact or task output hash.");
+  }
+
+  const modelInvocationRefs = invocations
+    .filter((item) => item.taskRunId === runId && item.taskId === taskId && item.missionId === task.missionId)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "model-invocation", id: requiredText(item.runId, "model invocation runId") }));
+  const toolInvocationRefs = tools
+    .filter((item) => item.runId === runId && item.taskId === taskId && item.missionId === task.missionId)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "tool-invocation", id: requiredText(item.invocationId, "tool invocation id") }));
+  const checkpointRefs = checkpoints
+    .filter((item) => item.runId === runId && item.taskId === taskId)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "checkpoint", id: requiredText(item.checkpointId, "checkpointId") }));
+  const evidenceRefs = evidenceRows
+    .filter((item) => item.taskId === taskId && item.missionId === task.missionId)
+    .map((item) => ({ runtime: SOURCE_RUNTIME, kind: "evidence", id: requiredText(item.factId, "evidence factId") }));
+
+  const verification = verifications
+    .filter((item) => item.taskId === taskId && item.missionId === task.missionId
+      && Date.parse(item.createdAt) >= Date.parse(endedAtUtc)
+      && item.reviewerAgentId !== agentId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
+  const verificationStatus = verification
+    ? verification.passed === true ? "passed" : verification.passed === false ? "failed" : "not_recorded"
+    : "not_recorded";
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: SOURCE_RUNTIME,
+    receiptRef: { runtime: SOURCE_RUNTIME, kind: "execution-receipt", id: "receipt_" + runId },
+    taskRef: { runtime: SOURCE_RUNTIME, kind: "task", id: taskId },
+    runRef: { runtime: SOURCE_RUNTIME, kind: "run", id: runId },
+    agentId,
+    outcome,
+    startedAtUtc,
+    endedAtUtc,
+    recordedAtUtc: verification && verificationStatus !== "not_recorded" ? verification.createdAt : endedAtUtc,
+    ...(artifact ? { resultRef: { runtime: SOURCE_RUNTIME, kind: "artifact", id: artifact.artifactId } } : {}),
+    ...(resultHash ? { resultHash } : {}),
+    modelInvocationRefs,
+    toolInvocationRefs,
+    checkpointRefs,
+    evidenceRefs,
+    verificationStatus,
+    ...(verification && verificationStatus !== "not_recorded" ? {
+      reviewerAgentId: requiredText(verification.reviewerAgentId, "reviewerAgentId"),
+      verificationRef: { runtime: SOURCE_RUNTIME, kind: "verification", id: requiredText(verification.verificationId, "verificationId") },
+      verificationAtUtc: verification.createdAt,
+    } : {}),
+    ...(errorCode ? { errorCode } : {}),
+  });
+}
+
 /**
  * Projects Browser Agent OS IndexedDB records into metadata-only shared handoffs.
  * The runtime's local IndexedDB records remain authoritative; this adapter performs
@@ -276,9 +373,9 @@ async function projectModelInvocation(row, sourceTasks, missionIds) {
  */
 export function createBrowserAgentOSHandoffProjection(options = {}) {
   const core = options.core;
-  if (!core || typeof core.listMissions !== "function" || typeof core.listStored !== "function"
-    || typeof core.listModelInvocations !== "function") {
-    throw new Error("Browser Agent OS projection requires mission, evidence and read-only model-invocation adapters.");
+  if (!core || typeof core.listMissions !== "function" || typeof core.listRuns !== "function"
+    || typeof core.listStored !== "function" || typeof core.listModelInvocations !== "function") {
+    throw new Error("Browser Agent OS projection requires read-only mission, run, evidence, artifact, checkpoint, tool, verification and model-invocation adapters.");
   }
   const now = options.now ?? (() => new Date());
   if (typeof now !== "function") throw new Error("Browser Agent OS projection clock must be a function.");
@@ -288,14 +385,22 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
     const taskLimit = boundedLimit(input.taskLimit, 250, MAX_TASKS);
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, MAX_MODEL_INVOCATIONS);
+    const executionReceiptLimit = boundedLimit(input.executionReceiptLimit, 200, MAX_MODEL_INVOCATIONS);
 
-    const [missions, evidenceRows, invocationRows] = await Promise.all([
+    const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows] = await Promise.all([
       core.listMissions(missionLimit),
       core.listStored("evidence", { limit: evidenceLimit }),
       core.listModelInvocations({ limit: modelInvocationLimit }),
+      core.listRuns({ limit: executionReceiptLimit }),
+      core.listStored("artifacts", { limit: executionReceiptLimit }),
+      core.listStored("checkpoints", { limit: executionReceiptLimit * 4 }),
+      core.listStored("toolInvocations", { limit: executionReceiptLimit * 8 }),
+      core.listStored("verifications", { limit: executionReceiptLimit * 2 }),
+      core.listStored("trace", { limit: executionReceiptLimit * 12 }),
     ]);
-    if (!Array.isArray(missions) || !Array.isArray(evidenceRows) || !Array.isArray(invocationRows)) {
-      throw new Error("Browser Agent OS returned an invalid mission, evidence or model-invocation list.");
+    if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows]
+      .some((rows) => !Array.isArray(rows))) {
+      throw new Error("Browser Agent OS returned an invalid source read for execution receipt projection.");
     }
 
     const financeMissions = missions.filter((mission) =>
@@ -322,6 +427,21 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       "runId",
       (row) => projectModelInvocation(row, sourceTasks, missionIds),
     );
+    const scopedRuns = runRows.filter((run) => isPlainObject(run)
+      && missionIds.has(String(run.missionId)) && run.status !== "running");
+    const executionReceipts = await projectRows(
+      scopedRuns.slice(0, executionReceiptLimit),
+      "runId",
+      (run) => {
+        const task = sourceTasks.get(String(run.taskId));
+        if (!task) fail("unresolved_task_correlation", "Source run has no task in the finance-only mission ledger.");
+        return projectExecutionReceipt(
+          run, task,
+          traceRows.filter((item) => item.missionId === run.missionId),
+          artifactRows, checkpointRows, toolRows, verificationRows, invocationRows, evidenceRows,
+        );
+      },
+    );
 
     const clockValue = now();
     const clock = clockValue instanceof Date ? clockValue : new Date(clockValue);
@@ -342,10 +462,12 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       tasks: tasks.projected,
       evidence: evidence.projected,
       modelInvocations: modelInvocations.projected,
+      executionReceipts: executionReceipts.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
         modelInvocations: modelInvocations.skipped,
+        executionReceipts: executionReceipts.skipped,
       }),
       summary: Object.freeze({
         missions: Object.freeze({
@@ -372,6 +494,13 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
           projected: modelInvocations.projected.length,
           skipped: modelInvocations.skipped.length,
         }),
+        executionReceipts: Object.freeze({
+          sourceRows: scopedRuns.length,
+          examinedRows: Math.min(scopedRuns.length, executionReceiptLimit),
+          projected: executionReceipts.projected.length,
+          skipped: executionReceipts.skipped.length,
+          omittedByLimit: Math.max(0, scopedRuns.length - executionReceiptLimit),
+        }),
       }),
       metadataCoverage: Object.freeze({
         taskApproval: "not_recorded_by_browser_agent_os",
@@ -381,7 +510,8 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
         evidencePublicationAndEventDates: dateOnlySourceFieldsPresent
           ? "date_only_source_values_omitted_until_shared_contract_supports_day_precision"
           : "projected_only_when_timezone_qualified_timestamps_are_stored",
-        modelInvocations: "source_native_browser_local_model_calls_hashes_and_metadata_only; tool_invocations_are_excluded",
+        modelInvocations: "source_native_browser_local_model_calls_hashes_and_metadata_only",
+        executionReceipts: "read_only_from_source_run_artifact_checkpoint_tool_evidence_and_risk_verification_records",
       }),
     });
   }
