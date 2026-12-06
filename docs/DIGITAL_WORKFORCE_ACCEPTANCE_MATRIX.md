@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.3 Node Agent OS tool-invocation ledger merged (PR #218); complete cross-runtime operational acceptance remains in progress  
-**Baseline main commit:** `3b4d1620660b8a39869f0a8c70bed03d27dbdcfd`  
+**Status:** Phase 3A.4 Entity Core execution-evidence ledger merged (PR #223); complete six-role cross-runtime operational acceptance remains in progress  
+**Baseline main commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`  
 **Updated:** 6 December 2026
 
 ## Purpose and acceptance rule
@@ -42,7 +42,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | Model Centre | Node has a local model registry, role model assignments and an SQLite inference ledger. Browser Agent OS records browser-local WebLLM invocations in IndexedDB. Entity Core records browser-local WebLLM metadata; an explicitly paired Node provider remains recorded by Node. | A unified cross-runtime routing policy with model eligibility, fallback, health, cost and reliability selection is not yet proven end-to-end. |
 | Private memory and workspace | Node Agent OS uses per-agent SQLite memory. Browser Agent OS and Entity Core use browser-local IndexedDB stores/namespaces. | No cross-device shared-memory durability claim. Entity Core private-memory writes remain denied until an owner-approved write policy is designed. Test isolation and recovery for all runtimes. |
 | Task/evidence/model handoffs | Node, Browser Agent OS and Entity Core expose read-only source-owned metadata projections with bounded references and hashes. | Handoffs do not transfer task authority, raw evidence, prompts, responses, workspace contents or permissions. Ambiguous records are skipped. |
-| Execution receipts | PR #216 added read-only source-owned receipts in all three runtimes. PR #218 adds a durable Node Agent OS tool-invocation ledger and run-scoped receipt references. | Merged. Node records only calls made through the trusted Node Agent Runtime; direct/legacy calls outside that runtime are not inferred. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records; these remain omitted. Entity Core emits only unambiguous single-agent run receipts. |
+| Execution receipts | PR #216 added source-owned receipts in all three runtimes; PR #218 added Node tool-call records; PR #223 added Entity Core role-bound tool invocations, run-bound checkpoint IDs, Risk Auditor provenance reviews and per-step multi-agent receipts. | The ledgers remain runtime-local. Node records only trusted Node Agent Runtime calls; Entity Core records plan-bound capability calls through its Universal Agent Runtime. Direct/legacy calls outside those boundaries are not inferred. Entity Core's source-provenance review covers Data Scout evidence metadata, not factual truth of publisher claims. Full six-role acceptance and cross-device durability remain open. |
 | Restart and recovery | Node SQLite WAL, task leases, persistent checkpoints and restricted worker code exist; browser runtimes persist local IndexedDB task/run/checkpoint data. Recovery and stale-generation fencing have targeted tests. | No currently active always-on worker/scheduler is established by this code. Browser-local persistence is device-local. Candidate/production worker activation and Android physical recovery are separate release gates. |
 | Human authority and safety | High-impact actions remain bounded by user/owner approvals and distinct review gates. Autonomous real-money trading is prohibited. | No autonomous production deployment, credential change, external transaction or real-money trade is permitted by this project direction. |
 
@@ -66,10 +66,13 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 
 ### Entity Core
 
-- Receipt correlation requires a persisted unique execution run ID and explicit task start/end transitions owned by one unambiguous agent.
-- Result hashes and model/evidence references are projected only where source correlation is established.
-- Capability snapshots do not have unique persisted checkpoint IDs; tool calls do not yet have distinct persisted tool-invocation IDs; Risk review checkpoints are not independent verification records. The projection reports these as omitted/unrecorded.
-- A multi-agent Entity Core session is not divided into invented per-agent receipts. A per-subrun ownership and persistence model is still required.
+- The browser-local EntityState remains authoritative for Entity Core agent checkpoints, tool invocations and independent-verification records. These records are not copied into a shared mutable ledger or account-wide cloud database.
+- Agent checkpoints have stable source-owned IDs and are correlated to the exact task, agent, step and execution run. Checkpoint history remains recoverable by agent/task/step, with a prior-run fallback where task resumption requires it.
+- A tool invocation is opened at the actual role-bound capability executor boundary after the Universal Agent Runtime has authorized the agent and validated its immutable dispatch binding. The record captures tool/contract identity, permission-key snapshot, start/end time, terminal status, safe error code and SHA-256 hashes; raw inputs, outputs and executor diagnostics are excluded.
+- Risk Auditor source-provenance verification is separately persisted when the public-research or finance-news audit handler reviews Data Scout's corresponding collection step. The record binds reviewer, worker, step, evidence references and output hashes. It explicitly does **not** claim independent verification of the truth of publisher claims.
+- Entity Core now projects per-step receipts for multi-agent sessions when exact run/step/agent events and terminal tool records exist. Tool, checkpoint, model, evidence and verification references are included only when source correlation is established. A completed step receipt requires a trusted tool output hash; unsupported or ambiguous rows are not promoted to success.
+- Older sessions without step-level orchestration records retain the conservative single-agent projection. Direct legacy capability code paths that bypass the plan-bound Universal Agent Runtime are not retroactively inferred as tool calls.
+- This remains browser-local persistence. No cross-device memory/checkpoint durability or active hosted worker is implied.
 
 ## Autonomy-level assessment
 
@@ -80,7 +83,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 | L3 — Autonomous department | Coordinates recurring work, monitors outcomes and handles routine exceptions within approved boundaries. | Not released. Delegation and worker/scheduler code do not establish an active autonomous department. |
 | L4 — Governed AI organization | Coordinates departments against long-running objectives and proposes resource/strategy changes under human authority. | Not released. |
 
-## Acceptance gates for Phase 3A.2 / 3A.3
+## Acceptance gates for Phase 3A.2–3A.4
 
 - [ ] Six stable identities and canonical names agree in Node Agent OS, Browser Agent OS and Entity Core.
 - [ ] For every enabled tool, owner, permission key, executor, input contract and data boundary agree with the runtime registry.
@@ -117,5 +120,7 @@ PR #216 was merged as `a592cb15a078e990f9f54ce4d19c08c2c9eec703`. Exact PR-head 
 PR #217 was merged as `8c4a0786062ac6d691210235626fbbbb613219a9`; its post-merge validation passed 1,326/1,326 tests, TypeScript, production build, built-server/API smoke, browser regression, Android Companion and CircleCI.
 
 PR #218 was merged as `f29a654534c3e73770d7ce5bbeb8811711dd1fff` from exact validated PR head `3f01d99db4d5cff10ae5f5e1dff02133183bb318`. The PR-head workflows passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke, full browser regression, CircleCI, and isolated Agent OS Function bundle/standalone-entry/artifact publication. Post-merge main CI passed the same 1,329-test suite, TypeScript, production build, server/API smoke and browser regression on rerun; post-merge CircleCI and Function packaging also passed. The first post-merge browser attempt exposed three mobile color-contrast assertions; a rerun passed without code changes, so this remains a monitor item rather than a claimed accessibility fix. No worker, Neon Function, scheduler, Render service or production database was deployed or activated.
+
+PR #223 was merged as `9d6091034ab49d4e66c64a5ccac39b7951630fb4` from exact validated head `522ab24a219186aa9da571c710807f45ccc09ca3`. The exact-head GitHub Actions push run passed on retry (run [47686645362](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686645362), attempt 2), including TypeScript, **1,331/1,331 tests**, production build, built-server/API smoke and the full browser regression including interrupted-task recovery. The PR GitHub Actions run [47686650344](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650344) and the extended browser/auth run [47686650312](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47686650312) passed; CircleCI `ci/circleci: verify` passed on the exact head. The isolated Agent OS Function bundle/standalone-entry packaging job passed in the PR workflow and did not deploy or activate a Function. Post-merge GitHub Actions and CircleCI for `9d609103` were still running when this matrix revision was prepared. No worker, scheduler, Neon Function, Render service, production DB migration, secret/permission change or trading path was deployed or activated.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
