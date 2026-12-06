@@ -134,7 +134,7 @@ function projectEvidence(evidence) {
     evidenceRef: { runtime: "node-agent-os", kind: "evidence", id: evidence.factId },
     sourceRef,
     ownerAgentId: evidence.recordedByAgentId,
-    evidenceType: "finance_evidence_fact",
+    evidenceType: "agent_os_evidence_fact",
     contentHash: evidence.contentSha256,
     retrievedAtUtc: evidence.retrievedAtUtc,
     freshness,
