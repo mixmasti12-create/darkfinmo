@@ -58,6 +58,8 @@ export interface TaskHandoffEnvelope {
   readonly eventSequence?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly deadlineAt?: string;
+  readonly leaseExpiresAt?: string;
   readonly expiresAt?: string;
 }
 
@@ -76,7 +78,9 @@ export interface EvidenceHandoffEnvelope {
   readonly taskRef?: LocalHandoffReference;
   readonly missionRef?: LocalHandoffReference;
   readonly sourceRef: EvidenceSourceReference;
+  readonly artifactRef?: LocalHandoffReference;
   readonly ownerAgentId: HandoffAgentId;
+  readonly evidenceType?: string;
   readonly domain?: string;
   readonly publisher?: string;
   readonly publishedAtUtc?: string;
@@ -112,6 +116,7 @@ export interface ModelInvocationEnvelope {
   readonly providerId: string;
   readonly providerKind: string;
   readonly modelId: string;
+  readonly providerVersion?: string;
   readonly modelVersion?: string;
   readonly executionLocation: "node-local" | "browser" | "paired-local-device" | "other-local";
   readonly promptTemplateId?: string;
