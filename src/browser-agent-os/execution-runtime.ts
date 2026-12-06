@@ -815,13 +815,16 @@ export async function planMissionWithCommander(
     },
   ];
   const promptHash = await sha256Text(JSON.stringify(planMessages));
+  const planAttemptId = globalThis.crypto?.randomUUID?.();
+  if (!planAttemptId) throw new Error("Secure invocation identity is unavailable; Commander did not start inference.");
+  const planIdempotencyKey = "commander-plan:" + missionId + ":" + planAttemptId;
   const planStartedAt = performance.now();
   let response: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
   try {
     response = await modelKernel.generate(planMessages, { temperature: 0.1, maxTokens: 320, system: "agent-os" });
   } catch (error) {
     await api("/runtime/model-invocations", "POST", {
-      agentId: "commander", missionId, idempotencyKey: "commander-plan:" + missionId + ":" + promptHash,
+      agentId: "commander", missionId, idempotencyKey: planIdempotencyKey,
       providerId: "browser-webgpu", providerKind: "browser_webllm",
       modelId: status.modelId, executionLocation: "browser",
       promptTemplateId: "browser-agent-os.commander-plan.v1",
@@ -833,7 +836,7 @@ export async function planMissionWithCommander(
     throw error;
   }
   await api("/runtime/model-invocations", "POST", {
-    agentId: "commander", missionId, idempotencyKey: "commander-plan:" + missionId + ":" + promptHash,
+    agentId: "commander", missionId, idempotencyKey: planIdempotencyKey,
     providerId: "browser-webgpu", providerKind: "browser_webllm",
     modelId: status.modelId, executionLocation: "browser",
     promptTemplateId: "browser-agent-os.commander-plan.v1",
