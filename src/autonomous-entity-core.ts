@@ -272,6 +272,11 @@ export interface EntityCoreToolInvocation {
   errorCode?: string | null;
 }
 
+export interface EntityCoreExecutionVerificationCheck {
+  checkId: string;
+  status: "passed" | "failed" | "not_applicable";
+}
+
 export interface EntityCoreExecutionVerification {
   verificationId: string;
   taskId: string;
@@ -280,11 +285,12 @@ export interface EntityCoreExecutionVerification {
   reviewerAgentId: "risk-auditor";
   reviewedAgentId: EntityCoreAgentId;
   reviewedStepId: string;
-  reviewScope: "source-provenance";
+  reviewScope: "source-provenance" | "quantitative-output-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
-  /** Source URL/timestamp checks do not establish the truth of publisher claims. */
+  reviewChecks?: EntityCoreExecutionVerificationCheck[];
+  /** Neither provenance nor structural integrity checks establish the truth of underlying publisher or market claims. */
   claimsIndependentlyVerified: false;
   evidenceRefs: string[];
   recordedAtUtc: string;
