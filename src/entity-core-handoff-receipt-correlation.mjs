@@ -190,7 +190,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
   const receiptProjectionPartial = summaryOmitted(projection.summary, "executionReceipts")
     || (Array.isArray(projection.skipped?.executionReceipts) && projection.skipped.executionReceipts.length > 0);
   const taskCoverage = !taskProjectionPartial && tasksById.size === missionTaskIds.size ? "complete" : "partial";
-  const receiptCoverage = receiptProjectionPartial ? "partial" : "complete";
+  const receiptCoverage = taskCoverage === "partial" || receiptProjectionPartial ? "partial" : "complete";
 
   return Object.freeze({
     version: 1,
