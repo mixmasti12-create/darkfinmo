@@ -52,7 +52,7 @@ function normalizeContract(input) {
   }
   const allowedKeys = new Set([
     "schemaVersion", "contractId", "runtime", "toolId", "version", "name", "description",
-    "ownerAgentIds", "executableAgentIds", "permissionKey", "inputContractId",
+    "ownerAgentIds", "executableAgentIds", "permissionKeys", "inputContractId",
     "outputContractId", "executorId", "executionMode", "dataBoundary",
     "approvalGate", "evidencePolicy", "registrationStatus", "executable",
     "availabilityReason",
@@ -77,6 +77,8 @@ function normalizeContract(input) {
   }
   const ownerAgentIds = ids(input.ownerAgentIds ?? [], "ownerAgentIds", 12);
   const executableAgentIds = ids(input.executableAgentIds ?? [], "executableAgentIds", 12);
+  const permissionKeys = ids(input.permissionKeys, "permissionKeys", 12);
+  if (permissionKeys.length === 0) throw new Error("permissionKeys must contain at least one runtime permission.");
   if (executableAgentIds.some((agentId) => !ownerAgentIds.includes(agentId))) {
     throw new Error("executableAgentIds must be a subset of ownerAgentIds.");
   }
@@ -111,7 +113,7 @@ function normalizeContract(input) {
     description: requiredText(input.description, "description", 1000),
     ownerAgentIds: Object.freeze(ownerAgentIds),
     executableAgentIds: Object.freeze(executableAgentIds),
-    permissionKey: requiredText(input.permissionKey, "permissionKey", 120),
+    permissionKeys: Object.freeze(permissionKeys),
     inputContractId: requiredText(input.inputContractId, "inputContractId", 180),
     outputContractId: requiredText(input.outputContractId, "outputContractId", 180),
     executorId: requiredText(input.executorId, "executorId", 180),
