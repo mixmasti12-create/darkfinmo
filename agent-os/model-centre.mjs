@@ -378,7 +378,16 @@ export function createModelCentre(options = {}) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "The requested agent does not exist.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "This agent is paused and cannot request inference.", 409);
-    if (!agent.permissions.includes("tasks.execute")) throw fail("permission_denied", "This agent is not permitted to execute model-backed tasks.", 403);
+    const purpose = input.purpose ?? "agent_task";
+    if (purpose === "learning.review") {
+      if (agentId !== "evolution-agent" || !agent.permissions.includes("learning.review") || !agent.permissions.includes("learning.model.invoke")) {
+        throw fail("permission_denied", "Only Evolution Agent with its dedicated learning permissions can request learning-review inference.", 403);
+      }
+    } else if (purpose === "agent_task") {
+      if (!agent.permissions.includes("tasks.execute")) throw fail("permission_denied", "This agent is not permitted to execute model-backed tasks.", 403);
+    } else {
+      throw fail("invalid_model_invocation_purpose", "Model invocation purpose must be agent_task or learning.review.");
+    }
     const assignment = core.listModelAssignments().find(item => item.agentId === agentId);
     if (!assignment?.modelName || !assignment.modelAvailable) {
       throw fail("model_unavailable", "No installed local model is assigned to this agent. Inspect the phone runtime and assign an installed model in the Model Centre.", 409);
@@ -407,7 +416,7 @@ export function createModelCentre(options = {}) {
       } catch (error) {
         try {
           core.recordModelInvocation({
-            agentId, modelName: assignment.modelName, status: "failed",
+            agentId, modelName: assignment.modelName, status: "failed", purpose,
             usage: {}, error: String(error?.message ?? error).slice(0, 500),
           });
         } catch { /* logging failure must not hide the actual inference error */ }
@@ -415,7 +424,7 @@ export function createModelCentre(options = {}) {
       }
       const outputHash = "sha256:" + createHash("sha256").update(JSON.stringify(result.parsed)).digest("hex");
       const invocation = core.recordModelInvocation({
-        agentId, modelName: assignment.modelName, status: "succeeded",
+        agentId, modelName: assignment.modelName, status: "succeeded", purpose,
         usage: result.usage, outputHash,
       });
       return {
