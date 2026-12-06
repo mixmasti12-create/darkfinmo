@@ -1060,3 +1060,13 @@ This update supersedes older current-head and next-task statements above where t
 - **Next implementation task:** target-side cross-runtime handoff execution using the existing source-owned ledgers and shared handoff contract. Preserve separate runtime authorities and private memory. Require target-side approval, model and permission revalidation, idempotent accepted/rejected/expired receipts correlated to the originating source message, and restart-safe recovery. Do not merge canonical stores or transfer private memory.
 - **Remaining acceptance:** account/candidate database migration binding, cross-device recovery, actual user-loaded model/device verification, six-role execution receipts across Node/Browser/Entity Core, physical Android acceptance, candidate public UI and shared release parity.
 - **Release boundary:** do not deploy the release candidate or production, apply database migrations, activate workers/schedulers, alter secrets/permissions, add paid providers, or enable real-money/paper trading as part of this phase. The human owner remains the authority.
+
+
+### Continuation implementation update — target-runtime receipt correlation
+
+- Active branch: `feat/entity-core-correlated-handoff-receipts`.
+- Current slice adds a read-only exact join across the accepted source task, Coordination Bus message, Browser Agent OS mission, projected target tasks and execution receipts.
+- Receipt metadata is stored on the originating Entity Core task only after the source task ID, coordination message ID and mission origin all match. Target run, receipt and task identifiers, outcome, timestamps, artifact reference and result hash are retained; raw objective, private task input/output, artifacts, model prompts/responses, memory and workspaces are never copied.
+- Risk Auditor receipt state represents the runtime's stored integrity review only. It does not verify the truth of source claims or financial conclusions.
+- This change does not dispatch target tasks, start a worker, alter approval gates, or change any runtime's authoritative ledger. Exact-head CI and browser acceptance are pending.
+
