@@ -4312,7 +4312,7 @@ export function EntityCoreChat() {
               taskId,
               requiredToolContracts: skill.requiredExecutorIds
                 .map((executorId) => contractsByExecutorId.get(executorId))
-                .filter((contract) => contract?.ownerAgentIds.includes(agentId)),
+                .filter((contract): contract is NonNullable<typeof contract> => Boolean(contract && contract.ownerAgentIds.includes(agentId))),
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,
