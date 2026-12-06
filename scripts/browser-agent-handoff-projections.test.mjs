@@ -216,6 +216,8 @@ test("Browser Agent OS projects source-native model invocation metadata without 
   assert.equal(invocation.providerKind, "browser_webllm");
   assert.equal(invocation.modelId, "qwen3.5-0.5b");
   assert.equal(invocation.promptHash, "sha256:" + "b".repeat(64));
+  assert.equal(invocation.inputContractId, "browser-agent-os.specialist-action.input.v1");
+  assert.equal(invocation.outputContractId, "browser-agent-os.specialist-action.output.v1");
   assert.equal(invocation.outputHash, "sha256:" + "c".repeat(64));
   assert.equal(invocation.durationMs, 1530);
   assert.deepEqual(invocation.usage, { promptTokens: 420, generatedTokens: 180 });
@@ -327,4 +329,9 @@ test("Browser Agent OS core exposes the projection through a GET-only route", as
   assert.match(core, /listStored\(storeName: "evidence"/);
   assert.match(core, /async recordModelInvocation/);
   assert.match(core, /method === "POST" && route === "\/runtime\/model-invocations"/);
+  assert.match(core, /writeForActiveRun\(agentId, taskId, taskRunId, \["invocations", "trace"\]/);
+  assert.match(core, /const sameContent = existing\.missionId === missionId/);
+  assert.match(core, /assignment\.modelName !== modelId/);
+  assert.match(core, /promptHash/);
+  assert.match(core, /outputHash/);
 });
