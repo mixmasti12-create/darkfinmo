@@ -1639,6 +1639,52 @@ export class BrowserAgentOSCore {
         tx.objectStore("runs").put(completedRun);
         tx.objectStore("artifacts").add(artifact);
         tx.objectStore("trace").add(trace);
+
+        // Delegated children always receive a distinct top-level Risk task.
+        // Risk Auditor is not created as the child itself and cannot self-verify.
+        if (typeof activeTask.parentTaskId === "string" && activeTask.parentTaskId) {
+          const existingReview = (childRequest.result as Array<Record<string, unknown>>).find((item) =>
+            item.taskId !== taskId &&
+            item.missionId === activeTask.missionId &&
+            item.agentId === "risk-auditor" &&
+            item.taskType === "risk_review" &&
+            item.input && typeof item.input === "object" &&
+            (item.input as Record<string, unknown>).targetTaskId === taskId &&
+            !["failed", "blocked", "cancelled"].includes(String(item.status))
+          );
+          if (!existingReview) {
+            const reviewTaskId = makeId("tsk");
+            const reviewObjective = "Independently verify delegated child task " + taskId + ": " + String(activeTask.objective ?? "").slice(0, 360);
+            const reviewTask = {
+              taskId: reviewTaskId,
+              missionId: activeTask.missionId,
+              parentTaskId: null,
+              agentId: "risk-auditor",
+              requestedByAgentId: "commander",
+              taskType: "risk_review",
+              objective: reviewObjective,
+              status: "queued",
+              priority: Math.min(5, Math.max(1, Number(activeTask.priority ?? 3))),
+              input: { targetTaskId: taskId },
+              output: null,
+              outputHash: null,
+              verificationStatus: "pending",
+              attempts: 0,
+              leaseUntil: null,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              completedAt: null,
+            };
+            tx.objectStore("tasks").add(reviewTask);
+            tx.objectStore("trace").add(makeTrace(
+              "delegated_child_risk_review_queued",
+              "Commander queued an independent Risk Auditor task for the completed delegated child.",
+              "commander",
+              String(activeTask.missionId),
+              { childTaskId: taskId, riskReviewTaskId: reviewTaskId, parentTaskId: activeTask.parentTaskId },
+            ));
+          }
+        }
       };
       childRequest.onerror = () => abort(childRequest.error ?? new Error("Delegated child task check failed."));
     });
