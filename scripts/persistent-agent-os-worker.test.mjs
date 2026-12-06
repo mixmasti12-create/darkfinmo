@@ -106,6 +106,8 @@ function makeHarness({
   fail = true,
   complete = true,
   executeTask,
+  checkpoints = [],
+  checkpointSaved = true,
   createPoolError,
   logger,
 } = {}) {
@@ -125,6 +127,10 @@ function makeHarness({
       if (sql.includes("public.claim_agent_os_job")) return { rows: job ? [job] : [] };
       if (sql.includes("public.start_agent_os_job")) return { rows: [{ started: start }] };
       if (sql.includes("public.renew_agent_os_job_lease")) return { rows: [{ renewed: renew }] };
+      if (sql.includes("public.list_agent_os_job_checkpoints")) return { rows: checkpoints };
+      if (sql.includes("public.save_agent_os_job_checkpoint")) {
+        return { rows: [{ result: { saved: checkpointSaved, duplicate: false } }] };
+      }
       if (sql.includes("public.agent_os_job_should_stop")) {
         const value = shouldStop[Math.min(shouldStopIndex, shouldStop.length - 1)] ?? false;
         shouldStopIndex += 1;
@@ -326,6 +332,62 @@ test("worker never substitutes a generative or research adapter for an unsupport
   assert.ok(failure);
   assert.equal(failure.values[3], "source_rejected");
   assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
+test("worker reads and persists bounded per-step checkpoints before completing a task", async () => {
+  const h = makeHarness({
+    executeTask: async (_job, _clock, context) => {
+      assert.equal(context.attemptCount, 1);
+      assert.deepEqual(context.previousCheckpoints, []);
+      await Promise.all([
+        context.checkpoint("custom.step.one", "started", 20, { resumable: false }),
+        context.checkpoint("custom.step.two", "started", 20, { resumable: false }),
+      ]);
+      await context.checkpoint("custom.step.one", "completed", 100, { resumable: true, output: "one" });
+      return { schemaVersion: 1, outcome: "verified" };
+    },
+  });
+  const response = await h.handler(h.request, h.env);
+  const body = await responseJson(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "completed");
+  const writes = h.calls.filter(call => call.sql.includes("public.save_agent_os_job_checkpoint"));
+  assert.equal(writes.length, 5);
+  assert.deepEqual(writes.map(call => call.values[3]), [1, 2, 3, 4, 5]);
+  assert.deepEqual(writes.map(call => call.values[4]), [
+    "worker.execution", "custom.step.one", "custom.step.two", "custom.step.one", "worker.result_validation",
+  ]);
+  assert.equal(h.calls.some(call => call.sql.includes("public.list_agent_os_job_checkpoints")), true);
+});
+
+test("worker makes previous attempt checkpoints available to its executor", async () => {
+  const prior = [{
+    attempt_count: 1, checkpoint_sequence: 2, agent_id: "quant-strategist",
+    step_id: "finance.calculation", phase: "completed", progress: 100,
+    state_json: { resumable: true, artifact: { schemaVersion: 1, resumed: true } },
+  }];
+  let seen;
+  const h = makeHarness({
+    checkpoints: prior,
+    executeTask: async (_job, _clock, context) => { seen = context.previousCheckpoints; return { schemaVersion: 1, resumed: true }; },
+  });
+  const response = await h.handler(h.request, h.env);
+  assert.equal(response.status, 200);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].step_id, "finance.calculation");
+});
+
+test("worker never completes a task after a checkpoint lease rejection", async () => {
+  const h = makeHarness({
+    checkpointSaved: false,
+    executeTask: async (_job, _clock, context) => {
+      await context.checkpoint("custom.step", "completed", 100, { resumable: true });
+      return { schemaVersion: 1, outcome: "must-not-complete" };
+    },
+  });
+  const response = await h.handler(h.request, h.env);
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+  assert.notEqual(response.status, 200);
 });
 
 test("worker preserves provider rate-limit failures as retryable database failure codes", async () => {

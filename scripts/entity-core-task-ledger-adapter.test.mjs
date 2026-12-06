@@ -156,6 +156,7 @@ test("event adapter sends expected version and idempotency key and validates ack
   });
   const result = await adapter.recordEvent({
     taskId, accountId: userId, expectedVersion: 1, idempotencyKey: uuid(2),
+    claimantId: uuid(9), claimGeneration: 4,
     eventType: "task_started", status: "running", sourceSurface: "entity_core_web",
     actorType: "system", summary: "Entity Core started the task.",
   });
@@ -164,6 +165,8 @@ test("event adapter sends expected version and idempotency key and validates ack
   assert.equal(calls[0].name, "record_entity_core_task_event");
   assert.equal(calls[0].args.p_expected_version, 1);
   assert.equal(calls[0].args.p_idempotency_key, uuid(2));
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_claim_generation, 4);
 });
 
 test("checkpoint adapter sends agent-owned progress with an expected task version", async () => {
@@ -177,6 +180,7 @@ test("checkpoint adapter sends agent-owned progress with an expected task versio
   });
   const result = await adapter.saveCheckpoint({
     taskId, accountId: userId, expectedVersion: 2, idempotencyKey: uuid(3),
+    claimantId: uuid(9), claimGeneration: 4,
     agentId: "data-scout", stepId: "collect-public-evidence",
     phase: "progress", progress: 40, state: { acceptedSourceCount: 2 },
   });
@@ -185,6 +189,8 @@ test("checkpoint adapter sends agent-owned progress with an expected task versio
   assert.equal(calls[0].name, "save_entity_core_task_checkpoint");
   assert.equal(calls[0].args.p_agent_id, "data-scout");
   assert.equal(calls[0].args.p_expected_version, 2);
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_claim_generation, 4);
 });
 
 test("adapter rejects malformed server acknowledgements and does not expose an unchecked task row", async () => {
@@ -193,4 +199,107 @@ test("adapter rejects malformed server acknowledgements and does not expose an u
     rpc: async () => ({ data: { taskId: "not-a-uuid", status: "running" } }),
   });
   await assert.rejects(adapter.createTask(createInput()), /did not confirm a valid task identity/);
+});
+
+
+test("canonical execution claim is account-bound and returns a server-confirmed fencing generation", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: {
+        acquired: true, taskId, claimantId: uuid(9), generation: 4,
+        leaseExpiresAt: "2026-12-05T10:02:00.000Z", status: "running", version: 7,
+      } };
+    },
+  });
+  const result = await adapter.claimExecution({
+    taskId, claimantId: uuid(9), accountId: userId, leaseSeconds: 90,
+    sourceSurface: "entity_core_web",
+  });
+  assert.equal(result.status, "claimed");
+  assert.equal(result.generation, 4);
+  assert.equal(result.version, 7);
+  assert.equal(calls[0].name, "claim_entity_core_task_execution");
+  assert.equal(calls[0].args.p_task_id, taskId);
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_lease_seconds, 90);
+  assert.equal("p_user_id" in calls[0].args, false);
+});
+
+test("canonical execution claims report competing owners and ineligible tasks without exposing the owner token", async () => {
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => ({ data: { acquired: false, reason: "already_claimed", taskId, status: "running", version: 5 } }),
+  });
+  const result = await adapter.claimExecution({ taskId, claimantId: uuid(10) });
+  assert.deepEqual(result, { status: "denied", reason: "already_claimed", taskId, accountId: userId });
+});
+
+test("execution lease renewal and release are fenced by claimant and generation", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "renew_entity_core_task_execution_claim") {
+        return { data: { renewed: false, taskId, generation: 4, leaseExpiresAt: null } };
+      }
+      return { data: { released: false, taskId, generation: 4 } };
+    },
+  });
+  const renewed = await adapter.renewExecutionClaim({ taskId, claimantId: uuid(9), generation: 4 });
+  const released = await adapter.releaseExecutionClaim({ taskId, claimantId: uuid(9), generation: 4 });
+  assert.equal(renewed.status, "lost");
+  assert.equal(released.status, "released");
+  assert.equal(released.released, false);
+  assert.equal(calls[0].name, "renew_entity_core_task_execution_claim");
+  assert.equal(calls[0].args.p_generation, 4);
+  assert.equal(calls[1].name, "release_entity_core_task_execution_claim");
+  assert.equal(calls[1].args.p_generation, 4);
+});
+
+test("execution lease adapter rejects malformed claims and out-of-range lease durations before RPC", async () => {
+  let calls = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => { calls += 1; return { data: {} }; },
+  });
+  await assert.rejects(
+    adapter.claimExecution({ taskId, claimantId: uuid(11), leaseSeconds: 10 }),
+    /between 30 and 180/,
+  );
+  await assert.rejects(
+    adapter.renewExecutionClaim({ taskId, claimantId: uuid(11), generation: 0 }),
+    /positive integer/,
+  );
+  assert.equal(calls, 0);
+});
+
+
+test("event and checkpoint writes refuse to call the server without a current claimant and generation", async () => {
+  let calls = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => { calls += 1; return { data: {} }; },
+  });
+  await assert.rejects(adapter.recordEvent({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(12),
+    eventType: "task_progress",
+  }), /claimantId must be a UUID/);
+  await assert.rejects(adapter.recordEvent({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(12),
+    claimantId: uuid(9), claimGeneration: 0, eventType: "task_progress",
+  }), /claimGeneration must be a positive integer/);
+  await assert.rejects(adapter.saveCheckpoint({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(13),
+    agentId: "data-scout", stepId: "fetch", phase: "progress", progress: 5,
+  }), /claimantId must be a UUID/);
+  await assert.rejects(adapter.saveCheckpoint({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(13),
+    claimantId: uuid(9), claimGeneration: 0,
+    agentId: "data-scout", stepId: "fetch", phase: "progress", progress: 5,
+  }), /claimGeneration must be a positive integer/);
+  assert.equal(calls, 0);
 });

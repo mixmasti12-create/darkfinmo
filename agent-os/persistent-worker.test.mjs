@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPersistentAgentOSWorker } from "./persistent-worker.mjs";
+import { createPersistentAgentOSWorker, executePersistentAgentOSTask } from "./persistent-worker.mjs";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
 
 const VALID_IDENTITY = Object.freeze({
@@ -100,7 +100,7 @@ function calculationJob(overrides = {}) {
   };
 }
 
-function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, fetchImpl = globalThis.fetch } = {}) {
+function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, checkpoints = [], checkpointSaved = true, fetchImpl = globalThis.fetch } = {}) {
   const calls = [];
   const released = [];
   let stopIndex = 0;
@@ -117,6 +117,10 @@ function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = []
         return { rows: [{ should_stop: shouldStop }], rowCount: 1 };
       }
       if (sql.includes("public.renew_agent_os_job_lease")) return { rows: [{ renewed }], rowCount: 1 };
+      if (sql.includes("public.list_agent_os_job_checkpoints")) return { rows: checkpoints, rowCount: checkpoints.length };
+      if (sql.includes("public.save_agent_os_job_checkpoint")) {
+        return { rows: [{ result: { saved: checkpointSaved, duplicate: false } }], rowCount: 1 };
+      }
       if (sql.includes("public.acknowledge_agent_os_job_cancel")) return { rows: [{ acknowledged }], rowCount: 1 };
       if (sql.includes("public.fail_agent_os_job")) return { rows: [{ failed: true }], rowCount: 1 };
       if (sql.includes("sha256(convert_to($1::jsonb::text")) return { rows: [{ digest: "a".repeat(64) }], rowCount: 1 };
@@ -492,3 +496,58 @@ test("handles an incompatible trigger payload without touching Postgres", async 
   assert.equal(response.status, 400);
   assert.equal(h.createdPools.length, 0);
 });
+
+test("Data Scout resumes a completed source step from a safe canonical checkpoint", async () => {
+  const source = {
+    query: "RBI monetary policy statement",
+    url: "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+    contentType: "text/html",
+    title: "RBI monetary policy statement",
+    retrievedAt: "2026-12-06T10:00:00.000Z",
+    publicationDate: "2026-12-05T10:00:00.000Z",
+    publicationDateStatus: "metadata_extracted_not_independently_verified",
+    publicationDateSource: "article:published_time",
+    text: "The Reserve Bank of India published its monetary policy statement. The policy rate was unchanged.",
+    sourceSha256: "b".repeat(64),
+  };
+  let fetchCount = 0;
+  const artifact = await executePersistentAgentOSTask({
+    task_type: "finance_research", requested_agent_id: "data-scout",
+    provider_class: "public_sources_only", objective: "Research the RBI monetary policy statement.",
+    input_json: { query: "RBI monetary policy statement", sourceUrl: source.url },
+  }, () => new Date("2026-12-06T11:00:00.000Z"), async () => {
+    fetchCount += 1;
+    throw new Error("A completed source checkpoint should avoid another fetch.");
+  }, { previousCheckpoints: [{
+    attempt_count: 1, checkpoint_sequence: 2, agent_id: "data-scout",
+    step_id: "research.source.1", phase: "completed", progress: 100,
+    state_json: { sourceUrl: source.url, resumable: true, source },
+  }] });
+  assert.equal(fetchCount, 0);
+  assert.equal(artifact.source.url, source.url);
+  assert.equal(artifact.source.text, source.text);
+  assert.equal(artifact.provenance.contentSha256, "b".repeat(64));
+});
+
+test("Quant Strategist reuses a completed deterministic calculation checkpoint", async () => {
+  const artifact = {
+    schemaVersion: 1, taskType: "finance_calculation", requestedAgentId: "quant-strategist",
+    executionMode: "deterministic_only", providerClass: "deterministic_only",
+    calculatedAt: "2026-12-06T10:00:00.000Z",
+    provenance: { kind: "user_supplied_parameters", externalSources: [] },
+    calculation: { operation: "risk_reward", rewardToRiskRatio: 3 },
+  };
+  const resumed = await executePersistentAgentOSTask({
+    task_type: "finance_calculation", requested_agent_id: "quant-strategist",
+    provider_class: "deterministic_only", objective: "Calculate a supplied long risk/reward setup.",
+    input_json: { operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 },
+  }, () => new Date("2026-12-06T11:00:00.000Z"), undefined, {
+    previousCheckpoints: [{
+      attempt_count: 1, checkpoint_sequence: 2, agent_id: "quant-strategist",
+      step_id: "finance.calculation", phase: "completed", progress: 100,
+      state_json: { resumable: true, artifact },
+    }],
+  });
+  assert.deepEqual(resumed, artifact);
+});
+

@@ -2,6 +2,7 @@ export type EntityTaskExecutionLockErrorCode =
   | "unsupported"
   | "unavailable"
   | "already_running"
+  | "lease_lost"
   | "release_failed";
 
 export class EntityTaskExecutionLockError extends Error {
