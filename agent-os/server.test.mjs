@@ -85,7 +85,7 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   const researchContract = sharedContracts.contracts.find(item => item.toolId === "finance.public_search");
   assert.equal(researchContract.contractId, "node-agent-os:finance.public_search");
   assert.deepEqual(researchContract.ownerAgentIds, ["data-scout"]);
-  assert.equal(researchContract.permissionKey, "finance.research");
+  assert.deepEqual(researchContract.permissionKeys, ["finance.research"]);
   assert.ok(researchContract.inputContractId);
   assert.ok(researchContract.outputContractId);
   assert.equal(typeof researchContract.executable, "boolean");
