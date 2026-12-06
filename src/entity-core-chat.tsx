@@ -10,7 +10,7 @@ import {
 } from "./autonomous-entity-core";
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
-  recordEntityModelInvocation, listEntityModelInvocations,
+  recordEntityModelInvocation,
 } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
