@@ -383,7 +383,11 @@ test("Entity Core projects a receipt only for a persisted single-agent session a
     recordedAt: "2026-12-06T12:12:00.000Z",
   });
   const result = await createEntityCoreHandoffProjection({
-    loadState: async () => state({ tasks: [taskRow], taskTrace }),
+    loadState: async () => state({
+      tasks: [taskRow],
+      taskTrace,
+      memories: [memory({ recordedAt: "2026-12-06T12:15:00.000Z" })],
+    }),
     listModelInvocations: async () => [invocation],
     now: () => at,
   }).project();
