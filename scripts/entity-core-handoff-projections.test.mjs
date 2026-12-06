@@ -548,7 +548,7 @@ test("Entity Core projects per-step multi-agent receipts with tool, checkpoint a
   assert.equal(result.summary.executionReceipts.projected, 3);
   assert.equal(JSON.stringify(result).includes("PRIVATE TASK SUMMARY MUST NOT LEAK"), false);
   assert.match(result.metadataCoverage.executionTools, /source-owned capability invocation records/);
-  assert.match(result.metadataCoverage.independentVerification, /source claim truth remains explicitly unverified/);
+  assert.match(result.metadataCoverage.independentVerification, /neither verifies underlying publisher or market claims/);
 });
 
 test("Entity Core does not fabricate receipts for multi-agent sessions or tasks without a persisted session ID", async () => {
