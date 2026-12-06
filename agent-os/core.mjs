@@ -764,6 +764,15 @@ export function createAgentOS(options = {}) {
       details: { parentTaskId, childTaskId, childAgentId, messageId: message.messageId, reason },
       createdAt: now,
     });
+    if (parent.parent_task_id) {
+      blockParentForChildFailure(
+        parent.parent_task_id,
+        { ...parent, status: "blocked" },
+        senderAgentId,
+        "Delegated descendant failed: " + reason,
+        now,
+      );
+    }
     return message;
   }
   function waitForChildren(input = {}) {
