@@ -188,7 +188,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE MERGED; END-TO-END ACCEPTANCE REMAINS]
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, CROSS-RUNTIME MATRIX, NODE AND ENTITY CORE EXECUTION EVIDENCE, QUANT INTEGRITY REVIEW MERGED; END-TO-END ACCEPTANCE REMAINS]
 
 **Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
 
@@ -264,10 +264,34 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED on `9d6091034ab49d4e66c64a5ccac39b7951630fb4`]:** GitHub Actions full CI [47687114396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114396) passed TypeScript, 1,331/1,331 tests, production build, built-server/API smoke and full Playwright browser regression. The isolated Agent OS Function bundle/standalone-entry/artifact publication job also passed. Browser/auth acceptance [47687114297](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47687114297) and CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Function artifact was not deployed or activated.
 
-**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Expand independent review beyond the currently recorded Data Scout source-provenance cases; validate fact-level review for material Quant outputs separately. Continue testing model assignment/fallback policy, evidence freshness, private-memory isolation, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery. Entity Core tool/checkpoint/verification source records are no longer an unimplemented gap, but their use in every supported workflow has not yet been fully accepted.
+**Remaining Phase 3A acceptance:** Complete a combined six-role, task-to-deliverable acceptance path across all three runtimes. Phase 3A.5 adds deterministic structural integrity review for the supported instrument-specific Quant output path, but this is not fact-level verification of market prices, issuer facts, publisher claims or forecast accuracy. Expand independent Risk Auditor review to material outputs and workflows beyond the currently supported Data Scout and Quant paths. Continue testing model assignment/fallback policy, evidence freshness, private-memory isolation, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery. Entity Core source records now exist for supported tool/checkpoint/verification paths, but their coverage across every workflow has not yet been accepted.
 
 **Architecture and release boundary:** These phases add source-owned ledgers and projections, not a shared mutable ledger or common executor. They do not activate a recurring scheduler, worker, autonomous department manager or L3/L4 organization. Human owner approval remains the final authority. Autonomous real-money trading remains prohibited.
 
+
+### Phase 3A.5 — Entity Core Quant output integrity review [MERGED]
+
+**PR #228 [MERGED]:** [Independently review Quant output integrity](https://github.com/mixmasti12-create/darkfinmo/pull/228)  
+**Merge commit:** `9f677132aeff215b58d6b88b374aadb5722c5237`  
+**Exact validated PR head:** `36144687f135417b0a941b65b984349a06b13bd7`
+
+- Adds a deterministic Risk Auditor review module that receives an allowlisted, versioned reduction of Stock Intelligence output metadata. Raw prices/candles, source URLs, publisher titles/excerpts/claims, user query text and raw fundamentals values are excluded.
+- Checks exact/unambiguous instrument resolution, explicitly unverified reference-catalog semantics, research status/result-count consistency, retrieval timestamps, publication-date limits, quote/candle exposure boundaries, historical-summary consistency, finite metrics and existing abstention gates.
+- When experimental forecast output is present, checks the explicit validation state, positive sample count, bounded probability values with a total near 100%, and ordered percentile returns. Existing model-research horizons must remain abstentions while their trial/validation inventory is incomplete.
+- Extends the source-owned verification ledger with a separate `quantitative-output-integrity` scope and bounded deterministic check records. It remains distinct from Data Scout `source-provenance` records, uses separate idempotency identity, rejects malformed checks, and cannot persist a passed result containing failed checks.
+- Carries only the bounded review material through the Quant capability/checkpoint path. Legacy checkpoints without the material are re-fetched rather than silently accepted as reviewed.
+- Risk Auditor reviews the exact Quant Strategist step for supported instrument-specific Finance & News tasks. Missing or failed review material is recorded as failed and converts the Risk step to blocked, preventing the dependent Commander synthesis step. A passing review is disclosed to Commander and the finance report and linked to the Quant step receipt.
+- The review is a structural/safety guardrail, not a fact-checker: it does not independently verify market prices, issuer facts, source claims, or forecast accuracy. No permissions, provider, API key, trading capability or deployment path was added.
+
+**Exact PR-head validation [PASSED on `36144687f135417b0a941b65b984349a06b13bd7`]:**
+- GitHub push run [47689880241](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689880241) and PR run [47689886539](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886539) passed **1,343/1,343 tests**, TypeScript, production build, built-server/API smoke and full Playwright browser regression.
+- Extended browser/auth run [47689886605](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886605), Android Companion [47689886531](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47689886531), and CircleCI `ci/circleci: verify` passed.
+- The PR workflow's isolated Agent OS Function bundle/standalone-entry/artifact publication job passed; it did not deploy or activate a Function.
+
+**Post-merge acceptance [PASSED on `9f677132aeff215b58d6b88b374aadb5722c5237`]:**
+- GitHub Actions full CI [47690218304](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218304) passed **1,343/1,343 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
+- Extended browser/auth [47690218379](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218379), Android Companion [47690218368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218368), and CircleCI `ci/circleci: verify` passed.
+- The post-merge isolated Agent OS Function bundle/standalone-entry test and artifact publication also passed. The Function was packaged as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
 ## Resume and release protocol
 
