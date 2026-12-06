@@ -188,7 +188,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Post-merge acceptance [PASSED; isolated packaging distinction recorded]:** on merge commit `e83f63b0a0a208d273d3033d5e20969a59191693`, GitHub Actions full CI [47673658226](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658226) passed TypeScript, 1,306/1,306 repository tests, production build, built-server/API smoke and full browser regression. Extended browser/auth acceptance [47673658188](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47673658188) passed Entity Core/Mission Control, responsive/accessibility, finance workflow and mock-auth account-isolation checks. CircleCI `ci/circleci: verify` passed on the merge commit. The isolated Agent OS Function packaging job in the post-merge workflow was cancelled, not failed; its bundle/standalone-entry test and artifact publication had passed on the exact validated PR head before merge. No Neon Function was deployed or activated.
 
-## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS MERGED; CROSS-RUNTIME MATRIX MERGED; NODE TOOL LEDGER IN VALIDATION]
+## Phase 3A — independent employee runtime acceptance [ACTIVE — RECEIPTS, MATRIX AND NODE LEDGER MERGED; ENTITY CORE EVIDENCE IN VALIDATION]
 
 **Phase 3A foundation — PR #215 [MERGED]:** [Governed agent execution receipt contract](https://github.com/mixmasti12-create/darkfinmo/pull/215), merge commit `ce24f9e034bca8704ce01b8236e6921c9436bb05`; exact validated PR head `77806746e5b1412c9e38854cd63a40343a993b4b`.
 
@@ -203,7 +203,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 **PR #216 [MERGED]:** [Source-owned execution receipt adapters](https://github.com/mixmasti12-create/darkfinmo/pull/216), merge commit `a592cb15a078e990f9f54ce4d19c08c2c9eec703`, exact validated PR head `51fd1868bc7740895e66f1b4b9a285fe7c0ce564`.
 
 - Adds read-only, source-owned receipt projections in Node Agent OS, Browser Agent OS and Entity Core. Runtime-local task/run/trace/artifact/checkpoint/model/evidence/tool/verification records remain authoritative.
-- Node Agent OS originally had no separate tool-call ledger; PR #218 below closes that specific gap. Browser Agent OS has distinct local tool-invocation rows. Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records; those remain omitted rather than inferred.
+- Node Agent OS originally had no separate tool-call ledger; PR #218 below closes that specific gap. Browser Agent OS has distinct local tool-invocation rows. At the time of PR #216, Entity Core also lacked run-scoped tool-invocation and unique checkpoint IDs; Phase 3A.4 below introduces those source-owned records. Dedicated independent-verification records remain a separate open gate.
 - Entity Core receipts require unambiguous single-agent run IDs and persisted task start/end transitions. Multi-agent shared sessions are not synthesized into invented per-agent receipts.
 - Adapters are bounded and read-only. Raw task text, prompts, responses, private memory/workspaces, credentials and permission grants are not exported.
 
@@ -240,6 +240,19 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - No Neon Function, Render service, recurring scheduler or worker was deployed or activated. No production database migration/mutation, secret or permission change, external write or trading action occurred.
 
 **Remaining limitation:** This ledger covers tool calls made through the trusted Node Agent Runtime. It does not automatically audit direct legacy calls outside that runtime. Browser Agent OS retains its own source ledger; Entity Core still lacks distinct tool-invocation IDs, unique checkpoint IDs and dedicated independent-verification records.
+
+### Phase 3A.4 — Entity Core run-scoped execution evidence [IMPLEMENTED ON FEATURE BRANCH; NOT MERGED]
+
+**Branch:** `feat/entity-core-run-scoped-evidence-ledger`  
+**Base:** `a2ec69995e44eb2e68ade6daa2895e98a1b28f4a`
+
+- Propagates the canonical task's persisted `executionRunId` into the Universal Entity task envelope and each role-bound Entity Core agent checkpoint.
+- Adds source-owned Entity Core tool-invocation records around actual capability executor calls. Records contain agent/task/trace/run/step/tool/executor identity, permission-key snapshot, attempt, UTC timestamps, terminal state, safe error code and SHA-256 input/output hashes. Raw prompts, task text, capability inputs/outputs and private memory are not stored in the invocation ledger.
+- Gives each Universal Agent Runtime checkpoint a stable ID and run identity. Failed attempts remain as separate records; retries do not overwrite earlier attempts; legacy rows without IDs remain readable but are not promoted into new receipt references.
+- Extends the read-only Entity Core receipt projection to include only terminal tool invocations and checkpoint IDs that match the exact task, trace, run, agent and execution time window. Malformed, stale-run, incomplete and legacy-without-ID records are omitted.
+- Adds tests for actual capability-call lifecycle, hash-only persistence, run/agent isolation, checkpoint retry identity, exact receipt refs and rejection of stale/incomplete/malformed records.
+
+**Not yet accepted:** This change has not been merged or CI-validated. It does not create a dedicated independent-verification record. The existing Risk Auditor source-provenance checkpoint still does not prove source claims or independently certify the final deliverable. Multi-agent Entity Core sessions still do not receive synthetic per-agent receipts; a per-subrun identity/authority model is required first.
 
 **Remaining Phase 3A acceptance:** Prove every role's complete task-to-deliverable path where tools exist; confirm separate Risk Auditor review, evidence freshness/provenance, model assignment and fallback controls, private memory isolation, cancellation, bounded retry, stale-run fencing and restart/resume. Entity Core's missing tool/checkpoint/verification source records remain a separate gap.
 
