@@ -203,7 +203,7 @@ test("evidence handoffs reject non-UTC dates, unreviewed verified claims and con
   })), /cannot carry raw payloads or private content/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     sourceRef: { kind: "public_url", value: "http://example.com" },
-  })), /must be an HTTPS source URL/);
+  })), /must be HTTPS and cannot contain embedded credentials/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     sourceRef: { kind: "public_url", value: "https://user:pass@example.com/report" },
   })), /embedded credentials/);
