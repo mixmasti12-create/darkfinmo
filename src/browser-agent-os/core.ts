@@ -669,14 +669,15 @@ export class BrowserAgentOSCore {
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = normalizeAgentId(input.agentId);
-    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
-    if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
-    if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
-    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
-    if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
-    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
-    if (!mission) throw new Error("Mission not found.");
+    if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
+    const allowedTypes: Record<string, string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "ux_audit"],
+    };
+    if (!allowedTypes[agentId]?.includes(taskType)) throw new Error("Task type " + taskType + " is not permitted for " + agentId + ".");
     if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
     const objective = cleanText(input.objective, "task objective", 500);
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
@@ -684,19 +685,104 @@ export class BrowserAgentOSCore {
     if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
     const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
-    const task = {
-      taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
-      status: "queued", priority: Number.isInteger(input.priority) ? Number(input.priority) : Number(mission.priority ?? 3),
-      input: taskInput, output: null, outputHash: null,
-      verificationStatus: "pending", attempts: 0, leaseUntil: null, createdAt: nowIso(), updatedAt: nowIso(), completedAt: null,
-    };
-    const trace = makeTrace("task_queued", "Commander queued a task for " + agent.displayName + ".", requestedByAgentId, missionId, { taskId: task.taskId, assignedAgentId: agentId });
-    await this.write(["tasks", "trace", "missions"], (tx) => {
-      tx.objectStore("tasks").add(task);
-      tx.objectStore("trace").add(trace);
-      tx.objectStore("missions").put({ ...mission, status: "queued", updatedAt: nowIso() });
+    const parentTaskIdInput = typeof input.parentTaskId === "string" ? cleanText(input.parentTaskId, "parentTaskId", 120) : null;
+    if (requestedByAgentId === "commander" && parentTaskIdInput) throw new Error("Commander mission assignments cannot impersonate a specialist parent task.");
+    if (requestedByAgentId !== "commander" && !parentTaskIdInput) throw new Error("A specialist task request must identify its active parent task.");
+    if (requestedByAgentId === agentId) throw new Error("An agent cannot delegate a child task to itself.");
+    const priority = Number.isInteger(input.priority) ? Number(input.priority) : 3;
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db().transaction(["agents", "missions", "tasks", "messages", "trace"], "readwrite");
+      const requesterRequest = tx.objectStore("agents").get(requestedByAgentId);
+      const targetRequest = tx.objectStore("agents").get(agentId);
+      const missionRequest = tx.objectStore("missions").get(missionId);
+      const taskRequest = tx.objectStore("tasks").getAll();
+      let remaining = 4;
+      let requester: Record<string, unknown> | undefined;
+      let target: Record<string, unknown> | undefined;
+      let mission: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let settled = false;
+      let result: Record<string, unknown> | null = null;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Task delegation could not be committed."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!requester || !target || !mission) throw new Error("The requesting agent, target specialist or mission was not found.");
+          if (requester.status === "paused" || target.status === "paused") throw new Error("Paused agents cannot create or receive tasks.");
+          const permissions = Array.isArray(requester.permissions) ? requester.permissions as string[] : [];
+          if (requestedByAgentId === "commander") {
+            if (!permissions.includes("tasks.assign")) throw new Error("Commander requires the tasks.assign permission to create mission work.");
+          } else if (!permissions.includes("tasks.request")) {
+            throw new Error("The requesting specialist does not have tasks.request permission.");
+          }
+          if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
+          let parent: Record<string, unknown> | null = null;
+          if (parentTaskIdInput) {
+            parent = tasks.find((item) => item.taskId === parentTaskIdInput) ?? null;
+            if (!parent) throw new Error("The parent task was not found.");
+            if (parent.agentId !== requestedByAgentId) throw new Error("A specialist can delegate only from its own task.");
+            if (parent.status !== "running") throw new Error("Delegation is allowed only while the parent task is running.");
+            if (parent.missionId !== missionId) throw new Error("Parent and child tasks must belong to the same mission.");
+            if (!DELEGABLE_SPECIALIST_IDS.has(String(parent.agentId))) throw new Error("The parent task owner is not an executable finance specialist.");
+            if (delegationDepth(parentTaskIdInput, tasks) >= MAX_TASK_DELEGATION_DEPTH) {
+              throw new Error("Delegation is limited to two levels below the original specialist task.");
+            }
+            const childCount = tasks.filter((item) => item.parentTaskId === parentTaskIdInput).length;
+            if (childCount >= MAX_CHILD_TASKS_PER_PARENT) throw new Error("A parent task may delegate at most three child tasks.");
+          } else if (requestedByAgentId !== "commander") {
+            throw new Error("Specialist delegation requires an active parent task.");
+          }
+
+          const timestamp = nowIso();
+          const taskId = makeId("tsk");
+          const handoffMessageId = parent ? makeId("msg") : null;
+          const task = {
+            taskId, missionId, parentTaskId: parent?.taskId ?? null, handoffMessageId,
+            agentId, requestedByAgentId, taskType, objective,
+            status: "queued", priority: Math.min(5, Math.max(1, priority)),
+            input: taskInput, output: null, outputHash: null,
+            verificationStatus: "pending", attempts: 0, leaseUntil: null,
+            createdAt: timestamp, updatedAt: timestamp, completedAt: null,
+          };
+          const taskTrace = makeTrace(
+            parent ? "task_delegated" : "task_queued",
+            parent ? BROWSER_AGENT_PROFILES.find((item) => item.agentId === requestedByAgentId)!.displayName + " delegated a bounded child task to " + target.displayName + "." : "Commander queued a task for " + target.displayName + ".",
+            requestedByAgentId, missionId,
+            { taskId, assignedAgentId: agentId, parentTaskId: parent?.taskId ?? null, taskType, priority: task.priority, handoffMessageId },
+          );
+          tx.objectStore("tasks").add(task);
+          tx.objectStore("trace").add(taskTrace);
+          if (parent && handoffMessageId) {
+            tx.objectStore("messages").add({
+              messageId: handoffMessageId,
+              missionId, senderAgentId: requestedByAgentId, recipientAgentId: agentId,
+              messageType: "task_request",
+              payload: { taskId, parentTaskId: parent.taskId, taskType, objective, priority: task.priority, handoffKind: "delegated_child_task" },
+              status: "pending", createdAt: timestamp, updatedAt: timestamp,
+            });
+          }
+          tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: timestamp });
+          result = task;
+        } catch (error) { fail(error); }
+      };
+      requesterRequest.onsuccess = () => { requester = requesterRequest.result as Record<string, unknown> | undefined; ready(); };
+      targetRequest.onsuccess = () => { target = targetRequest.result as Record<string, unknown> | undefined; ready(); };
+      missionRequest.onsuccess = () => { mission = missionRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { tasks = taskRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [requesterRequest, targetRequest, missionRequest, taskRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Task delegation validation read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result ?? {}); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task delegation transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task delegation transaction was aborted.")); } };
     });
-    return task;
   }
 
   async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
