@@ -455,6 +455,7 @@ test("Browser Agent OS core exposes the projection through a GET-only route", as
   assert.match(declarations, /skipped:[\s\S]*modelInvocations/);
   assert.match(core, /createBrowserAgentOSHandoffProjection/);
   assert.match(core, /method === "GET" && route === "\/handoffs"/);
+  assert.match(core, /executionReceiptLimit: limit\(200\)/);
   assert.doesNotMatch(core, /method === "POST" && route === "\/handoffs"/);
   assert.match(core, /listStored\(storeName: "evidence"/);
   assert.match(core, /async recordModelInvocation/);
