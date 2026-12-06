@@ -349,18 +349,32 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
   const runScopedCheckpoints = checkpointRows.filter((item) => isPlainObject(item)
     && item.taskId === taskId && item.traceId === task.traceId
     && item.executionRunId === runId
-    && typeof item.checkpointId === "string" && item.checkpointId.trim()
+    && typeof item.checkpointId === "string" && item.checkpointId.trim().length <= 180
     && AGENT_IDS.has(item.agentId)
+    && typeof item.stepId === "string" && item.stepId.trim()
+    && ["started", "completed", "failed"].includes(item.phase)
+    && Number.isSafeInteger(item.attempt) && item.attempt >= 1
     && sourceTimestamp(item.recordedAt)
     && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
     && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc));
   const runScopedToolInvocations = toolInvocationRows.filter((item) => isPlainObject(item)
     && item.taskId === taskId && item.traceId === task.traceId
     && item.executionRunId === runId
-    && typeof item.invocationId === "string" && item.invocationId.trim()
+    && typeof item.invocationId === "string" && item.invocationId.trim().length <= 180
     && AGENT_IDS.has(item.agentId)
+    && typeof item.stepId === "string" && item.stepId.trim()
+    && typeof item.toolId === "string" && item.toolId.trim()
+    && item.executorId === "entity-core-agent:" + item.agentId
+    && Array.isArray(item.permissionKeys) && item.permissionKeys.length > 0 && item.permissionKeys.length <= 16
+    && item.permissionKeys.every((key) => typeof key === "string" && key.trim().length > 0 && key.length <= 120)
+    && Number.isSafeInteger(item.attempt) && item.attempt >= 1
+    && typeof item.inputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(item.inputHash)
     && ["succeeded", "failed", "interrupted"].includes(item.status)
+    && (item.status === "succeeded"
+      ? typeof item.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(item.outputHash)
+      : typeof item.errorCode === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.errorCode))
     && sourceTimestamp(item.startedAt) && sourceTimestamp(item.endedAt)
+    && Date.parse(item.endedAt) >= Date.parse(item.startedAt)
     && Date.parse(item.startedAt) >= Date.parse(startedAtUtc)
     && Date.parse(item.endedAt) <= Date.parse(endedAtUtc));
   const sessionEvents = taskTrace.filter((event) => isPlainObject(event)
