@@ -358,6 +358,25 @@ test("Commander cannot register an unsupported or structurally invalid tool sche
   }), error => error.code === "invalid_tool_schema");
 });
 
+test("Commander-disabled built-in tool bindings remain disabled after Agent OS restart", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-tool-binding-restart-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath });
+  core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: false });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === "finance.public_search").enabled, false);
+  core.close();
+
+  core = createAgentOS({ dbPath });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === "finance.public_search").enabled, false);
+  assert.throws(
+    () => core.authorizeToolInvocation("data-scout", "finance.public_search"),
+    error => error.code === "tool_not_enabled_for_agent",
+  );
+  core.close();
+});
+
 test("agents can propose skills but only Commander can approve after deterministic tests pass", (t) => {
   const { core } = fixture(t);
   const candidate = core.proposeSkill({
