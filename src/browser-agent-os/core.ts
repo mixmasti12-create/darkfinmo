@@ -1888,7 +1888,19 @@ export class BrowserAgentOSCore {
       const escalate = () => {
         remaining -= 1;
         if (remaining !== 0) return;
-        if (updatedTask.parentTaskId) blockDelegationAncestors(tx, taskRows, runRows, updatedTask, agentId, reason, timestamp);
+        const riskTargetTaskId = updatedTask.agentId === "risk-auditor"
+          && updatedTask.input && typeof updatedTask.input === "object"
+          && typeof (updatedTask.input as Record<string, unknown>).targetTaskId === "string"
+          ? String((updatedTask.input as Record<string, unknown>).targetTaskId)
+          : null;
+        const escalationSource = updatedTask.parentTaskId
+          ? updatedTask
+          : riskTargetTaskId
+            ? taskRows.find((item) => item.taskId === riskTargetTaskId)
+            : undefined;
+        if (escalationSource?.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, escalationSource, agentId, reason, timestamp);
+        }
       };
       tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
       runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
@@ -1923,7 +1935,19 @@ export class BrowserAgentOSCore {
       const escalate = () => {
         remaining -= 1;
         if (remaining !== 0) return;
-        if (updatedTask.parentTaskId) blockDelegationAncestors(tx, taskRows, runRows, updatedTask, agentId, reason, timestamp);
+        const riskTargetTaskId = updatedTask.agentId === "risk-auditor"
+          && updatedTask.input && typeof updatedTask.input === "object"
+          && typeof (updatedTask.input as Record<string, unknown>).targetTaskId === "string"
+          ? String((updatedTask.input as Record<string, unknown>).targetTaskId)
+          : null;
+        const escalationSource = updatedTask.parentTaskId
+          ? updatedTask
+          : riskTargetTaskId
+            ? taskRows.find((item) => item.taskId === riskTargetTaskId)
+            : undefined;
+        if (escalationSource?.parentTaskId) {
+          blockDelegationAncestors(tx, taskRows, runRows, escalationSource, agentId, reason, timestamp);
+        }
       };
       tasksRequest.onsuccess = () => { taskRows = tasksRequest.result as Array<Record<string, unknown>>; escalate(); };
       runsRequest.onsuccess = () => { runRows = runsRequest.result as Array<Record<string, unknown>>; escalate(); };
