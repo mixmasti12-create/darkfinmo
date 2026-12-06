@@ -77,6 +77,18 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   assert.ok(toolList.some(tool => tool.toolId === "finance.public_search"));
   assert.equal(typeof toolList.find(tool => tool.toolId === "finance.public_search").executorAvailable, "boolean",
     "the Tool Registry reports trusted executor availability separately from permission and binding state");
+  const sharedContractsResponse = await fetch(base + "/tool-contracts", { headers });
+  assert.equal(sharedContractsResponse.status, 200);
+  const sharedContracts = await sharedContractsResponse.json();
+  assert.equal(sharedContracts.schemaVersion, 1);
+  assert.equal(sharedContracts.runtime, "node-agent-os");
+  const researchContract = sharedContracts.contracts.find(item => item.toolId === "finance.public_search");
+  assert.equal(researchContract.contractId, "node-agent-os:finance.public_search");
+  assert.deepEqual(researchContract.ownerAgentIds, ["data-scout"]);
+  assert.equal(researchContract.permissionKey, "finance.research");
+  assert.ok(researchContract.inputContractId);
+  assert.ok(researchContract.outputContractId);
+  assert.equal(typeof researchContract.executable, "boolean");
   const skill = await fetch(base + "/skills", { method: "POST", headers, body: JSON.stringify({
     agentId: "data-scout", name: "Policy evidence pack", description: "A source-verified policy research workflow.",
     toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
