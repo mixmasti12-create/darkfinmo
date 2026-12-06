@@ -815,7 +815,7 @@ test("tool invocation ledger persists owner-bound hashes and terminal metadata w
   });
   assert.equal(started.status, "running");
   assert.match(started.inputHash, /^sha256:[a-f0-9]{64}$/);
-  assert.equal(started.toolVersion, "1.0.0");
+  assert.equal(started.toolVersion, "1.2.0");
   assert.equal(started.permissionKey, "finance.research");
   assert.equal(started.executorId, "finance.public_search");
   assert.equal(Object.hasOwn(started, "input"), false);
