@@ -738,6 +738,9 @@ export class BrowserAgentOSCore {
     if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
     const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
+    if (requestedByAgentId !== "commander" && !DELEGABLE_SPECIALIST_IDS.has(agentId)) {
+      throw new Error("Specialists may delegate only to Data Scout, Quant Strategist or UX Intelligence; Risk Auditor remains an independent reviewer.");
+    }
     const parentTaskIdInput = typeof input.parentTaskId === "string" ? cleanText(input.parentTaskId, "parentTaskId", 120) : null;
     if (requestedByAgentId === "commander" && parentTaskIdInput) throw new Error("Commander mission assignments cannot impersonate a specialist parent task.");
     if (requestedByAgentId !== "commander" && !parentTaskIdInput) throw new Error("A specialist task request must identify its active parent task.");
