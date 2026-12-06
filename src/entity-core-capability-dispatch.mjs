@@ -1,3 +1,5 @@
+import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+
 const AGENT_IDS = new Set([
   "commander",
   "data-scout",
@@ -123,6 +125,89 @@ export function getEntityCoreCapabilityExecutorId(capabilityId, route) {
     throw new Error("No registered Entity Core executor is available for capability " + id + " on route " + selectedRoute + ".");
   }
   return definition.executorId;
+}
+
+const ENTITY_CAPABILITY_REGISTRATION_STATUS = Object.freeze({
+  available: "enabled",
+  "session-only": "session-only",
+  "inbox-handoff": "handoff-only",
+  "user-opt-in": "user-opt-in",
+  "not-enabled": "disabled",
+  unavailable: "unavailable",
+});
+
+function entityEvidencePolicy(capabilityId) {
+  if (capabilityId === "general.public-web-research" || capabilityId === "finance-news.direct-research") {
+    return "source-linked";
+  }
+  if (capabilityId === "general.local-document-analysis") return "local-document";
+  if (capabilityId === "general.local-evidence-memory") return "local-memory";
+  if (capabilityId === "general.first-party-experience-review") return "user-observation";
+  return "none";
+}
+
+/**
+ * Describe only capability-scoped executors actually present in the live
+ * Entity Core handler registry. Permission checks and task-step authorization
+ * remain in Entity Core's dispatcher and orchestrator.
+ */
+export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) {
+  if (!Array.isArray(capabilities)) {
+    throw new Error("Entity Core tool contracts require the live capability catalogue.");
+  }
+  if (!Array.isArray(registeredExecutorIds)
+    || registeredExecutorIds.some((id) => typeof id !== "string" || !id.trim())) {
+    throw new Error("Entity Core tool contracts require the actual registered executor IDs.");
+  }
+  const uniqueExecutorIds = new Set(registeredExecutorIds);
+  if (uniqueExecutorIds.size !== registeredExecutorIds.length) {
+    throw new Error("Entity Core executor IDs cannot contain duplicates.");
+  }
+  const knownExecutorIds = new Set(ALL_EXECUTORS.map((item) => item.executorId));
+  const unknown = [...uniqueExecutorIds].filter((id) => !knownExecutorIds.has(id));
+  if (unknown.length) {
+    throw new Error("Entity Core tool registry received unregistered executors: " + unknown.join(", ") + ".");
+  }
+  const capabilitiesById = new Map(capabilities.map((capability) => [capability.id, capability]));
+  const contracts = ALL_EXECUTORS
+    .filter((executor) => uniqueExecutorIds.has(executor.executorId))
+    .map((executor) => {
+      const capability = capabilitiesById.get(executor.capabilityId);
+      if (!capability) {
+        throw new Error("Entity Core executor " + executor.executorId + " has no live capability definition.");
+      }
+      const registrationStatus = ENTITY_CAPABILITY_REGISTRATION_STATUS[capability.status];
+      if (!registrationStatus) {
+        throw new Error("Entity Core capability " + executor.capabilityId + " has an unsupported availability state.");
+      }
+      const executableAgentIds = capability.status === "available" ? [executor.agentId] : [];
+      const approvalGate = capability.executionMode === "user-opt-in"
+        ? "model-opt-in"
+        : capability.executionMode === "handoff-only"
+          ? "commander-human-review"
+          : "user-action";
+      return {
+        runtime: "entity-core",
+        toolId: executor.executorId,
+        version: "1.0.0",
+        name: executor.executorId,
+        description: capability.description,
+        ownerAgentIds: [executor.agentId],
+        executableAgentIds,
+        permissionKey: capability.permission,
+        inputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".input.v1",
+        outputContractId: "entity-core." + executor.capabilityId + "." + executor.executorId + ".output.v1",
+        executorId: executor.executorId,
+        executionMode: capability.executionMode,
+        dataBoundary: capability.domain === "finance-news" ? "finance-news-read-only" : "entity-core-general",
+        approvalGate,
+        evidencePolicy: entityEvidencePolicy(executor.capabilityId),
+        registrationStatus,
+        executable: executableAgentIds.length > 0,
+        availabilityReason: executableAgentIds.length === 0 ? capability.statusLabel : undefined,
+      };
+    });
+  return createSharedAgentToolContractRegistry(contracts);
 }
 
 function isInstrumentResearchRequest(value) {
