@@ -139,7 +139,7 @@ test("task handoffs reject mismatched local references, bad approvals and raw in
     () => createTaskHandoffEnvelope(nodeTask({
       missionRef: { runtime: "entity-core", kind: "mission", id: "other-runtime" },
     })),
-    /source runtime's local identifier space/,
+    /owning runtime's local identifier space/,
   );
   assert.throws(() => createTaskHandoffEnvelope(nodeTask({
     assignedAgentIds: ["data-scout", "data-scout"],
@@ -249,10 +249,10 @@ test("model invocation failure metadata requires a sanitized error code and pres
 test("model invocation enforces caller/provider reference boundaries and bounded usage", () => {
   assert.throws(() => createModelInvocationEnvelope(invocation({
     invocationRef: { runtime: "browser-agent-os", kind: "model-invocation", id: "inv_wrong_runtime" },
-  })), /must remain in the source runtime's local identifier space/);
+  })), /must remain in the owning runtime's local identifier space/);
   assert.throws(() => createModelInvocationEnvelope(invocation({
     stepRef: { runtime: "node-agent-os", kind: "step", id: "step_wrong_runtime" },
-  })), /must remain in the source runtime's local identifier space/);
+  })), /must remain in the owning runtime's local identifier space/);
   assert.throws(() => createModelInvocationEnvelope(invocation({
     usage: { promptTokens: -1 },
   })), /must be an integer/);
