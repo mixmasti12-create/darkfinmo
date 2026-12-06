@@ -102,6 +102,17 @@ async function projectTask(row, missionIds) {
   const handoffState = TASK_HANDOFF_STATES[status];
   if (!handoffState) fail("unsupported_source_status", "Task status is not supported by the shared handoff contract.");
 
+  const sourceEntityTaskId = typeof row.sourceEntityTaskId === "string" && row.sourceEntityTaskId.trim()
+    ? row.sourceEntityTaskId.trim() : null;
+  const sourceCoordinationMessageId = typeof row.sourceCoordinationMessageId === "string" && row.sourceCoordinationMessageId.trim()
+    ? row.sourceCoordinationMessageId.trim() : null;
+  if (Boolean(sourceEntityTaskId) !== Boolean(sourceCoordinationMessageId)) {
+    fail("incomplete_entity_core_origin", "A Browser Agent OS task must retain both Entity Core source identifiers or neither.");
+  }
+  if (sourceEntityTaskId && (sourceEntityTaskId.length > 180 || sourceCoordinationMessageId.length > 180)) {
+    fail("invalid_entity_core_origin", "Entity Core source identifiers exceed the bounded handoff contract.");
+  }
+
   const input = {
     sourceRuntime: SOURCE_RUNTIME,
     taskRef: { runtime: SOURCE_RUNTIME, kind: "task", id: taskId },
@@ -119,6 +130,12 @@ async function projectTask(row, missionIds) {
     updatedAt: requiredText(row.updatedAt, "updatedAt"),
   };
 
+  if (sourceEntityTaskId && sourceCoordinationMessageId) {
+    input.originRef = {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: sourceEntityTaskId },
+      coordinationMessageId: sourceCoordinationMessageId,
+    };
+  }
   if (typeof row.parentTaskId === "string" && row.parentTaskId.trim()) {
     input.parentTaskRef = { runtime: SOURCE_RUNTIME, kind: "task", id: row.parentTaskId };
   }
