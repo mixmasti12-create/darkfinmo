@@ -55,8 +55,8 @@ test("Commander previews a draft and cannot bypass an open critical veto", async
 
 test("Commander records every explicit planning inference as a distinct invocation attempt", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
-  assert.match(runtime, /planAttemptId = globalThis\.crypto\?\.randomUUID\?\(\)/);
-  assert.match(runtime, /planIdempotencyKey = "commander-plan:" \+ missionId \+ ":" \+ planAttemptId/);
+  assert.ok(runtime.includes("const planAttemptId = globalThis.crypto?.randomUUID?.();"));
+  assert.ok(runtime.includes('const planIdempotencyKey = "commander-plan:" + missionId + ":" + planAttemptId;'));
   assert.match(runtime, /idempotencyKey: planIdempotencyKey/);
   assert.match(runtime, /\/runtime\/model-invocations/);
   assert.match(runtime, /outputHash: await sha256Text\(response\.content\)/);
