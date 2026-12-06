@@ -138,6 +138,39 @@ function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts
   };
 }
 
+test("Browser Agent OS projects exact Entity Core origin IDs onto specialist task envelopes", async () => {
+  const taskRow = task({
+    sourceEntityTaskId: "entity-task-origin-01",
+    sourceCoordinationMessageId: "cbmsg-origin-01",
+  });
+  const result = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [taskRow] })],
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(result.tasks.length, 1);
+  assert.deepEqual(result.tasks[0].originRef, {
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-origin-01" },
+    coordinationMessageId: "cbmsg-origin-01",
+  });
+  assert.equal(validateTaskHandoffEnvelope(result.tasks[0]), true);
+  const serialized = JSON.stringify(result.tasks[0]);
+  assert.equal(serialized.includes("A private research task objective"), false);
+  assert.equal(serialized.includes("Private task input"), false);
+});
+
+test("Browser Agent OS skips a task with an incomplete Entity Core origin pair", async () => {
+  const taskRow = task({ sourceEntityTaskId: "entity-task-origin-01" });
+  const result = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({ missions: [mission({ tasks: [taskRow] })] }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(result.tasks.length, 0);
+  assert.equal(result.skipped.tasks.length, 1);
+  assert.equal(result.skipped.tasks[0].reasonCode, "incomplete_entity_core_origin");
+});
+
 test("Browser Agent OS projects task and evidence records without copying private content", async () => {
   const core = fixtureCore();
   const projection = createBrowserAgentOSHandoffProjection({
