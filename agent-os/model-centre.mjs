@@ -418,6 +418,16 @@ export function createModelCentre(options = {}) {
     const outputContractId = input.outputContractId ?? null;
     const safetyDisposition = input.safetyDisposition ?? "not_evaluated";
     return withModelLock(assignment.modelName, async () => {
+      // A caller may wait behind another inference while Commander changes
+      // this agent's assignment. Revalidate after acquiring the model lock so
+      // a queued request cannot invoke a model that is no longer assigned.
+      const currentAssignment = core.listModelAssignments().find(item => item.agentId === agentId);
+      if (!currentAssignment?.modelName || !currentAssignment.modelAvailable) {
+        throw fail("model_unavailable", "The agent no longer has an available assigned model; no inference request was sent.", 409);
+      }
+      if (currentAssignment.modelName !== assignment.modelName) {
+        throw fail("model_assignment_changed", "The agent's model assignment changed while the request was queued; no inference request was sent.", 409);
+      }
       let result;
       const startedAt = performance.now();
       try {
