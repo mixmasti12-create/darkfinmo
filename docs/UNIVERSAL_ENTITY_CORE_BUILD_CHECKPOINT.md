@@ -832,19 +832,20 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Aligns Node Agent OS's legacy `ux-intelligence` display name/role to canonical UX Intelligence while preserving the stable ID, historical SQLite ownership, existing permissions and enabled tool set. Legacy telemetry tools remain disabled.
 - Post-merge checks passed: 1,326/1,326 tests, TypeScript, production build, built-server/API smoke, browser regression, Android Companion and CircleCI.
 
-#### Phase 3A.3 — Node Agent OS durable tool invocation ledger [IMPLEMENTED ON BRANCH; PR VALIDATION PENDING]
+#### Phase 3A.3 — Node Agent OS durable tool invocation ledger [MERGED]
 
-- **Branch:** `feat/node-agent-os-tool-invocation-ledger`.
-- **Code baseline with full CI passing:** `90005c3a4c610bf908d16955ecae4e885ac7da6b`.
-- **Latest branch head with documentation synchronization:** `bc5f4e8e1cd6af25cd6cc0f211d7be1ef79e9a03`. This later head contains the same validated code plus plan/checkpoint alignment; exact-head CI is being rerun.
-- Adds Agent OS schema v3 table `agent_tool_invocations`, with unique run/step identity and foreign-key links to task, mission, run, agent and registered tool, plus optional approved skill.
-- Persists tool/adapter key, version, permission key, executor key, UTC start/end, duration, terminal state, safe error code and SHA-256 input/output hashes. Raw input/output and executor diagnostics are not persisted in this invocation ledger.
-- Starts a record only after current tool ownership, permission and binding, input schema, task/run ownership, active lease and optional approved-skill checks. The trusted Node Agent Runtime wraps the real executor and result/evidence validation, then closes the record as succeeded or failed.
-- Unfinished records are marked interrupted during lease recovery, task completion/failure, review handoff, or parent yield/failure. A late completion cannot overwrite an interrupted record.
-- Node receipt projection now reads a bounded invocation list and links only terminal records matching exact task/run/agent ownership and timestamps inside the run window. Model invocations and generic traces are never treated as tool execution.
-- Tests cover owner/permission isolation, hashes, raw-payload exclusion, one-time terminal transitions, real runtime success/failure, lease-expiry interruption and receipt correlation.
-- On code head `90005c3a4c610bf908d16955ecae4e885ac7da6b`, GitHub CI passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke and full browser regression; CircleCI passed. No live worker/Function/cron activation or production infrastructure change occurred.
-- Remaining: exact PR-head validation for the synchronized documentation commit; the Node ledger only covers executions through the trusted Node Agent Runtime. It does not automatically audit direct legacy calls outside that runtime.
+- **Merged PR:** #218, [Persist role-bound tool invocation receipts](https://github.com/mixmasti12-create/darkfinmo/pull/218).
+- **Merge commit:** `f29a654534c3e73770d7ce5bbeb8811711dd1fff`; exact validated PR head: `3f01d99db4d5cff10ae5f5e1dff02133183bb318`.
+- Adds Agent OS schema v3 table `agent_tool_invocations` with a unique `(run_id, step_number)` boundary and foreign-key ownership across task, mission, run, agent and registered tool, plus optional approved skill.
+- Persists tool/adapter ID, tool version, permission key, executor key, UTC start/end, duration, terminal state, safe error code and SHA-256 input/output hashes. It does not persist raw tool input, output or executor diagnostics.
+- Starts a record only after tool ownership, current permission/binding, input contract, assigned task/run ownership, active lease and optional approved-skill checks. The trusted Node Agent Runtime wraps the real executor and result/evidence validation, then records success or safe failure.
+- Unfinished records are marked interrupted during lease recovery, task completion/failure, review handoff and parent yield/failure. Late completion cannot overwrite a terminal state.
+- The Node receipt projection queries a maximum of 12 invocations for each exact run and links only terminal records matching task/run/agent ownership and the run timestamp window. This avoids a global recent-call cap and never infers tool execution from model calls or generic traces.
+- Tests cover owner/permission isolation, metadata-only hashes, raw-payload exclusion, one-way terminal transitions, lease-expiry interruption, trusted-runtime success/failure and per-run receipt correlation.
+- **Exact PR-head validation [PASSED]:** GitHub push and PR workflows passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke and full browser regression. CircleCI passed. The isolated Agent OS Function bundle/standalone-entry test and artifact publication passed.
+- **Post-merge main validation [PASSED]:** GitHub Actions passed 1,329/1,329 tests, TypeScript, production build, built-server/API smoke and full browser regression on rerun; CircleCI and the isolated Function bundle/standalone-entry/artifact publication passed. The first post-merge browser attempt reported mobile color-contrast violations; the browser job passed on rerun without code changes. Treat this as a non-reproduced accessibility monitor item, not as a code fix.
+- No live worker, Neon Function, scheduled job, Render deployment, production database migration or external write was activated.
+
 
 #### Remaining Phase 3A acceptance
 
