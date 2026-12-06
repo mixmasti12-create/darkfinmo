@@ -267,13 +267,31 @@ export function createEntityCoreAgentRuntime(options = {}) {
         objective: task.objective,
         limit: maxMemoryItems,
       }), maxMemoryItems);
-      const resumeCheckpoint = await options.checkpoints.load({
+      const resumeCheckpointRecord = await options.checkpoints.load({
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
         executionRunId: task.executionRunId,
         stepId: step.stepId,
       });
+      // Source adapters return the full record so its stable ID remains available
+      // for traceability. Agent handlers receive only the saved state payload,
+      // preserving the pre-ledger resume contract.
+      const resumeCheckpoint = resumeCheckpointRecord
+        && typeof resumeCheckpointRecord.checkpointId === "string"
+        && resumeCheckpointRecord.state
+        && typeof resumeCheckpointRecord.state === "object"
+        && !Array.isArray(resumeCheckpointRecord.state)
+          ? resumeCheckpointRecord.state
+          : resumeCheckpointRecord;
+      const resumeCheckpointRef = resumeCheckpointRecord
+        && typeof resumeCheckpointRecord.checkpointId === "string"
+          ? {
+              runtime: "entity-core",
+              kind: "checkpoint",
+              id: resumeCheckpointRecord.checkpointId,
+            }
+          : null;
       const skills = normalizeSkills(await loadSkills({
         agentId,
         taskId: task.taskId,
@@ -328,6 +346,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           resumeCheckpoint: resumeCheckpoint == null
             ? null
             : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
+          resumeCheckpointRef,
           skills,
           workspace,
           modelCentre: options.modelCentre ?? null,
