@@ -329,9 +329,11 @@ test("local companion requires an object response schema and supports buffered s
     () => companion.generate(messages, { agentId: "data-scout" }),
     /requires an object JSON Schema/,
   );
+  const invocationRecords = [];
   const centre = createEntityCoreModelCentre({
     providers: [companion, browserProvider()],
     defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+    recordInvocation: async (record) => { invocationRecords.push(record); return true; },
   });
   const partials = [];
   const result = await centre.generateStreaming(messages, {
@@ -345,6 +347,7 @@ test("local companion requires an object response schema and supports buffered s
   assert.equal(result.content, JSON.stringify({ summary: "local streamed result" }));
   assert.deepEqual(partials, [result.content]);
   assert.equal(calls.some((call) => call.path === "/models/chat" && call.method === "POST"), true);
+  assert.deepEqual(invocationRecords, [], "Node Agent OS owns and records its own local model invocation.");
 });
 
 
