@@ -26,6 +26,32 @@ test("Entity Core can send a bounded handoff to one Agent OS identity", () => {
   assert.equal(draft.missionRef, null);
 });
 
+test("Entity Core source-task handoffs derive stable recipient-scoped idempotency keys", () => {
+  const source = { ...validEntityMessage, entityTaskRef: "entity-task-retry-17" };
+  const first = normalizeMessageDraft(source);
+  const retry = normalizeMessageDraft({ ...source });
+  const otherRecipient = normalizeMessageDraft({ ...source, recipientId: "commander" });
+  const otherTask = normalizeMessageDraft({ ...source, entityTaskRef: "entity-task-retry-18" });
+
+  assert.equal(first.idempotencyKey, retry.idempotencyKey);
+  assert.notEqual(first.idempotencyKey, otherRecipient.idempotencyKey);
+  assert.notEqual(first.idempotencyKey, otherTask.idempotencyKey);
+  assert.match(first.idempotencyKey, /entity-task-retry-17/);
+  assert.equal(normalizeMessageDraft(validEntityMessage).idempotencyKey, undefined);
+});
+
+test("Explicit coordination idempotency keys are bounded and preserved", () => {
+  const draft = normalizeMessageDraft({
+    ...validEntityMessage,
+    idempotencyKey: "entity-core/manual-review/attempt-2",
+  });
+  assert.equal(draft.idempotencyKey, "entity-core/manual-review/attempt-2");
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    idempotencyKey: "x".repeat(181),
+  }), /Idempotency key.*character limit/);
+});
+
 test("The canonical News Intelligence identity maps to its legacy persisted message key", () => {
   const incoming = normalizeMessageDraft({
     ...validEntityMessage,
@@ -151,7 +177,11 @@ test("The UI and worker share a separate persistent coordination database", asyn
   ]);
   assert.match(core, /COORDINATION_BUS_DB_NAME/);
   assert.match(protocol, /darkfinmo-coordination-bus/);
+  assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 2/);
   assert.match(core, /indexedDB\.open/);
+  assert.match(core, /createIndex\("idempotencyKey", "idempotencyKey", \{ unique: true \}\)/);
+  assert.match(core, /findMessageByIdempotencyKey/);
+  assert.match(core, /assertSameIdempotentMessage/);
   assert.match(core, /durability: "strict"/);
   assert.match(worker, /BrowserCoordinationBusCore/);
   assert.match(client, /BroadcastChannel/);
