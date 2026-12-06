@@ -1,5 +1,6 @@
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { normalizeModelInvocationHandoff } from "../shared/agent-handoff-contracts.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -403,6 +404,19 @@ export function createModelCentre(options = {}) {
     const format = input.format;
     const encoded = JSON.stringify(format);
     if (Buffer.byteLength(encoded, "utf8") > 16_000 || format.type !== "object") throw fail("invalid_output_schema", "Model output schema must be a JSON object under 16 KiB.");
+    const systemTemplate = messages.find(message => message.role === "system")?.content ?? "";
+    const promptTemplateId = typeof input.promptTemplateId === "string" && input.promptTemplateId.trim()
+      ? input.promptTemplateId.trim().slice(0, 160)
+      : purpose === "learning.review" ? "agent-os.evolution-learning-review.v1" : "agent-os.agent-task.v1";
+    const promptTemplateHash = "sha256:" + createHash("sha256")
+      .update(JSON.stringify({ systemTemplate, format })).digest("hex");
+    const inputHash = "sha256:" + createHash("sha256")
+      .update(JSON.stringify(messages.filter(message => message.role !== "system"))).digest("hex");
+    const inputContractId = typeof input.inputContractId === "string" && input.inputContractId.trim()
+      ? input.inputContractId.trim().slice(0, 200) : "node-agent-os.model-request.v1";
+    const outputContractId = typeof input.outputContractId === "string" && input.outputContractId.trim()
+      ? input.outputContractId.trim().slice(0, 200) : "node-agent-os.model-response.v1";
+    const startedAt = now().toISOString();
     return withModelLock(assignment.modelName, async () => {
       let result;
       try {
@@ -413,22 +427,84 @@ export function createModelCentre(options = {}) {
           throw fail("invalid_model_json", "Local model did not return a JSON object matching the required output format.", 502);
         }
       } catch (error) {
+        let failedInvocation = null;
         try {
-          core.recordModelInvocation({
+          const recorded = core.recordModelInvocation({
             agentId, modelName: assignment.modelName, status: "failed", purpose,
             usage: {}, error: String(error?.message ?? error).slice(0, 500),
           });
-        } catch { /* logging failure must not hide the actual inference error */ }
+          failedInvocation = normalizeModelInvocationHandoff({
+            invocationId: recorded.runId,
+            runtime: "node-agent-os",
+            agentId,
+            taskId: input.taskId ?? null,
+            stepId: input.stepId ?? null,
+            providerId: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
+            modelId: assignment.modelName,
+            promptTemplateId,
+            promptTemplateHash,
+            inputContractId,
+            outputContractId,
+            inputHash,
+            status: "failed",
+            createdAt: recorded.createdAt ?? startedAt,
+            startedAt,
+            completedAt: now().toISOString(),
+            usage: {},
+            latencyMs: null,
+            safetyDisposition: "not_evaluated",
+            errorCode: typeof error?.code === "string" && /^[a-z][a-z0-9_.-]{0,99}$/.test(error.code) ? error.code : "model_inference_failed",
+            retryAttempt: Number.isInteger(input.retryAttempt) ? input.retryAttempt : 0,
+            executionLocation: "node_local_agent_os",
+            cloudFallbackUsed: false,
+          });
+        } catch { /* invocation metadata must never hide the original inference error */ }
+        if (failedInvocation && error && typeof error === "object") {
+          try { error.modelInvocationHandoff = failedInvocation; } catch { /* preserve original error */ }
+        }
         throw error;
       }
+      const completedAt = now().toISOString();
       const outputHash = "sha256:" + createHash("sha256").update(JSON.stringify(result.parsed)).digest("hex");
       const invocation = core.recordModelInvocation({
         agentId, modelName: assignment.modelName, status: "succeeded", purpose,
         usage: result.usage, outputHash,
       });
+      const totalTokens = Number.isSafeInteger(result.usage?.promptTokens) && Number.isSafeInteger(result.usage?.generatedTokens)
+        ? result.usage.promptTokens + result.usage.generatedTokens : undefined;
+      const modelInvocationHandoff = normalizeModelInvocationHandoff({
+        invocationId: invocation.runId,
+        runtime: "node-agent-os",
+        agentId,
+        taskId: input.taskId ?? null,
+        stepId: input.stepId ?? null,
+        providerId: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
+        modelId: assignment.modelName,
+        promptTemplateId,
+        promptTemplateHash,
+        inputContractId,
+        outputContractId,
+        inputHash,
+        outputHash,
+        status: "succeeded",
+        createdAt: invocation.createdAt ?? startedAt,
+        startedAt,
+        completedAt,
+        usage: {
+          promptTokens: result.usage?.promptTokens,
+          generatedTokens: result.usage?.generatedTokens,
+          ...(totalTokens === undefined ? {} : { totalTokens }),
+        },
+        latencyMs: Number.isFinite(result.usage?.totalDurationMs) ? Math.max(0, Math.round(result.usage.totalDurationMs)) : null,
+        safetyDisposition: "not_evaluated",
+        retryAttempt: Number.isInteger(input.retryAttempt) ? input.retryAttempt : 0,
+        executionLocation: "node_local_agent_os",
+        cloudFallbackUsed: false,
+      });
       return {
         runId: invocation.runId, agentId, modelName: assignment.modelName, content: result.content,
         output: result.parsed, usage: result.usage, outputHash, provider: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
+        modelInvocationHandoff,
         cloudFallbackUsed: false, toolsProvidedToModel: false,
       };
     });
