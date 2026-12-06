@@ -73,7 +73,10 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
   const tools = await fetch(base + "/tools?agentId=data-scout", { headers });
   assert.equal(tools.status, 200);
-  assert.ok((await tools.json()).tools.some(tool => tool.toolId === "finance.public_search"));
+  const toolList = (await tools.json()).tools;
+  assert.ok(toolList.some(tool => tool.toolId === "finance.public_search"));
+  assert.equal(typeof toolList.find(tool => tool.toolId === "finance.public_search").executorAvailable, "boolean",
+    "the Tool Registry reports trusted executor availability separately from permission and binding state");
   const skill = await fetch(base + "/skills", { method: "POST", headers, body: JSON.stringify({
     agentId: "data-scout", name: "Policy evidence pack", description: "A source-verified policy research workflow.",
     toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
@@ -83,9 +86,26 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   assert.equal(candidate.status, "candidate");
   const candidateAvailability = await fetch(base + "/skills/available?agentId=data-scout", { headers });
   assert.equal((await candidateAvailability.json()).skills.length, 0, "candidate skills are never exposed as executable");
-  const approval = await fetch(base + "/skills/review", {
+  const forgedApproval = await fetch(base + "/skills/review", {
     method: "POST", headers,
     body: JSON.stringify({ skillId: candidate.skillId, status: "approved", testStatus: "passed" }),
+  });
+  assert.equal(forgedApproval.status, 400);
+  assert.equal((await forgedApproval.json()).error, "skill_test_status_server_managed",
+    "Commander cannot mark an untested skill as passed by supplying a request field");
+  const preflight = await fetch(base + "/skills/test", {
+    method: "POST", headers, body: JSON.stringify({ skillId: candidate.skillId }),
+  });
+  assert.equal(preflight.status, 200);
+  const preflightResult = await preflight.json();
+  assert.equal(preflightResult.status, "passed");
+  assert.equal(preflightResult.toolsInvoked, false);
+  assert.equal(preflightResult.remoteCallsMade, false);
+  assert.ok(preflightResult.checks.length === candidate.toolIds.length);
+  assert.ok(preflightResult.checks.every(check => check.passed));
+  const approval = await fetch(base + "/skills/review", {
+    method: "POST", headers,
+    body: JSON.stringify({ skillId: candidate.skillId, status: "approved" }),
   });
   assert.equal(approval.status, 200);
   const available = await fetch(base + "/skills/available?agentId=data-scout", { headers });

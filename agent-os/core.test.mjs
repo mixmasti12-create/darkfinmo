@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createAgentOS, DEFAULT_AGENT_PROFILES } from "./core.mjs";
+import { validateToolSchema } from "./tool-contracts.mjs";
 
 function fixture(t, now = "2026-11-30T12:00:00.000Z") {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-"));
@@ -22,11 +23,41 @@ function createQueuedTask(core, agentId = "data-scout") {
   });
   return { mission, task };
 }
+function attestSkill(core, skillId) {
+  const context = core.getSkillRegistryTestContext({ skillId });
+  const checks = context.tools.map(tool => {
+    let schemaValid = false;
+    if (tool.registered && tool.inputSchema) {
+      try { validateToolSchema(tool.inputSchema); schemaValid = true; } catch { schemaValid = false; }
+    }
+    const authorizationAllowed = context.agent.status !== "paused" && tool.registered
+      && tool.toolEnabled && tool.bindingEnabled && tool.permissionGranted;
+    const passed = Boolean(tool.registered && tool.toolEnabled && tool.bindingEnabled
+      && tool.permissionGranted && schemaValid && authorizationAllowed);
+    return {
+      toolId: tool.toolId, registered: Boolean(tool.registered),
+      toolEnabled: Boolean(tool.toolEnabled), bindingEnabled: Boolean(tool.bindingEnabled),
+      permissionGranted: Boolean(tool.permissionGranted), schemaValid,
+      executorAvailable: true, authorizationAllowed, passed,
+    };
+  });
+  const passed = checks.length > 0 && checks.every(check => check.passed);
+  return core.recordSkillTestAttestation({
+    skillId, manifestHash: context.manifestHash, suiteVersion: "core-test/1",
+    status: passed ? "passed" : "failed",
+    report: {
+      schemaVersion: 1, testKind: "tool_contract_preflight",
+      testedAt: "2026-12-06T00:00:00.000Z", passed,
+      toolsInvoked: false, remoteCallsMade: false,
+      executionLocation: "node_local_agent_os", checks,
+    },
+  });
+}
 
 test("initialises six separate agent identities with role-specific permissions and WAL storage", (t) => {
   const { core } = fixture(t);
   const snapshot = core.getSnapshot();
-  assert.equal(snapshot.schemaVersion, 1);
+  assert.equal(snapshot.schemaVersion, 2);
   assert.equal(snapshot.scope, "finance_only");
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
@@ -825,7 +856,7 @@ test("Commander cannot register an unsupported or structurally invalid tool sche
   }), error => error.code === "invalid_tool_schema");
 });
 
-test("only Commander-approved passed skills with live tool authorization are executable", (t) => {
+test("only Commander-approved skills with current contract attestations and live tool authorization are executable", (t) => {
   const { core } = fixture(t);
   const skill = core.proposeSkill({
     agentId: "data-scout",
@@ -835,15 +866,42 @@ test("only Commander-approved passed skills with live tool authorization are exe
     toolIds: ["finance.public_search", "finance.source_fetch"],
   });
   assert.equal(core.listExecutableSkills("data-scout").length, 0, "candidate skills are not executable");
+  assert.throws(
+    () => core.reviewSkill({ skillId: skill.skillId, status: "approved", testStatus: "passed" }),
+    error => error.code === "skill_test_status_server_managed",
+    "the approval request cannot self-attest a passed test",
+  );
+  assert.throws(
+    () => core.reviewSkill({ skillId: skill.skillId, status: "approved" }),
+    error => error.code === "skill_tests_required",
+  );
 
-  const approved = core.reviewSkill({ skillId: skill.skillId, status: "approved", testStatus: "passed" });
+  const attestation = attestSkill(core, skill.skillId);
+  assert.equal(attestation.status, "passed");
+  assert.equal(attestation.report.toolsInvoked, false);
+  assert.equal(attestation.report.remoteCallsMade, false);
+  const approved = core.reviewSkill({ skillId: skill.skillId, status: "approved" });
   assert.equal(approved.status, "approved");
+  assert.equal(approved.testStatus, "passed");
+  assert.ok(approved.testAttestation?.attestationId);
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true);
 
   core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false });
   assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
     "one disabled required tool makes the entire skill unavailable");
+  const failedPreflight = attestSkill(core, skill.skillId);
+  assert.equal(failedPreflight.status, "failed");
   core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: true });
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false,
+    "a later failed preflight supersedes the older passed attestation");
+  assert.throws(
+    () => core.reviewSkill({ skillId: skill.skillId, status: "approved" }),
+    error => error.code === "skill_tests_required",
+  );
+  attestSkill(core, skill.skillId);
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true,
+    "a fresh preflight for the restored manifest restores eligibility");
+
   const agent = core.listAgents().find(item => item.agentId === "data-scout");
   core.db.prepare("UPDATE agent_registry SET permissions_json=? WHERE agent_id='data-scout'")
     .run(JSON.stringify(agent.permissions.filter(permission => permission !== "finance.research")));
@@ -851,7 +909,35 @@ test("only Commander-approved passed skills with live tool authorization are exe
     "revoking the shared permission makes the skill unavailable");
 });
 
-test("Commander cannot approve a skill after one of its required tool bindings is disabled", (t) => {
+test("skill contract attestations persist across Agent OS restart and remain manifest-bound", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-skill-attestation-restart-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => { try { core?.close(); } catch {} rmSync(dir, { recursive: true, force: true }); });
+  let core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T08:00:00.000Z") });
+  const skill = core.proposeSkill({
+    agentId: "data-scout", name: "Persisted source preflight", version: "1.0.0",
+    description: "Verify that approved skill evidence is durable across restart.",
+    toolIds: ["finance.public_search"],
+  });
+  const attestation = attestSkill(core, skill.skillId);
+  core.reviewSkill({ skillId: skill.skillId, status: "approved" });
+  core.close();
+
+  core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T08:01:00.000Z") });
+  const restored = core.listSkills("data-scout").find(item => item.skillId === skill.skillId);
+  assert.equal(restored.status, "approved");
+  assert.equal(restored.testStatus, "passed");
+  assert.equal(restored.testAttestation.attestationId, attestation.attestationId);
+  assert.equal(core.getSnapshot().metrics.skillTestAttestations, 1);
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true);
+
+  core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: false });
+  assert.equal(core.listSkills("data-scout").find(item => item.skillId === skill.skillId).testStatus, "pending",
+    "a changed binding invalidates the persisted attestation after restart");
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false);
+});
+
+test("Commander cannot approve a skill while one of its required tool bindings is disabled", (t) => {
   const { core } = fixture(t);
   const skill = core.proposeSkill({
     agentId: "data-scout",
@@ -861,7 +947,7 @@ test("Commander cannot approve a skill after one of its required tool bindings i
   });
   core.bindTool({ agentId: "data-scout", toolId: "finance.source_fetch", enabled: false });
   assert.throws(
-    () => core.reviewSkill({ skillId: skill.skillId, status: "approved", testStatus: "passed" }),
+    () => core.reviewSkill({ skillId: skill.skillId, status: "approved" }),
     error => error.code === "skill_tool_not_bound",
   );
 });
@@ -885,7 +971,7 @@ test("Commander-disabled built-in tool bindings remain disabled after Agent OS r
   core.close();
 });
 
-test("agents can propose skills but only Commander can approve after deterministic tests pass", (t) => {
+test("agents can propose skills but only Commander can approve a current passed contract attestation", (t) => {
   const { core } = fixture(t);
   const candidate = core.proposeSkill({
     agentId: "data-scout", name: "Central-bank policy evidence pack", version: "0.1.0",
@@ -894,9 +980,16 @@ test("agents can propose skills but only Commander can approve after determinist
   });
   assert.equal(candidate.status, "candidate");
   assert.equal(candidate.testStatus, "pending");
-  assert.throws(() => core.reviewSkill({ reviewedByAgentId: "data-scout", skillId: candidate.skillId, testStatus: "passed", status: "approved" }), error => error.code === "permission_denied");
-  assert.throws(() => core.reviewSkill({ skillId: candidate.skillId, testStatus: "failed", status: "approved" }), error => error.code === "skill_tests_required");
-  const approved = core.reviewSkill({ skillId: candidate.skillId, testStatus: "passed", status: "approved" });
+  assert.throws(
+    () => core.reviewSkill({ reviewedByAgentId: "data-scout", skillId: candidate.skillId, status: "approved" }),
+    error => error.code === "permission_denied",
+  );
+  assert.throws(
+    () => core.reviewSkill({ skillId: candidate.skillId, status: "approved" }),
+    error => error.code === "skill_tests_required",
+  );
+  attestSkill(core, candidate.skillId);
+  const approved = core.reviewSkill({ skillId: candidate.skillId, status: "approved" });
   assert.equal(approved.status, "approved");
   assert.equal(approved.testStatus, "passed");
   assert.throws(() => core.proposeSkill({

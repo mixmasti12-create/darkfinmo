@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 
-export const AGENT_OS_SCHEMA_VERSION = 1;
+export const AGENT_OS_SCHEMA_VERSION = 2;
 export const AGENT_OS_SCOPE = "finance_only";
 export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
@@ -98,6 +98,8 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS agent_tool_bindings (agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), tool_id TEXT NOT NULL REFERENCES agent_tools(tool_id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), bound_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, PRIMARY KEY(agent_id,tool_id));",
     "CREATE TABLE IF NOT EXISTS agent_skills (skill_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, tool_ids_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('candidate','approved','disabled')), test_status TEXT NOT NULL CHECK(test_status IN ('pending','passed','failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS agent_skills_agent_idx ON agent_skills(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS skill_test_attestations (attestation_id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES agent_skills(skill_id) ON DELETE CASCADE, manifest_hash TEXT NOT NULL, suite_version TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('passed','failed')), report_json TEXT NOT NULL, report_hash TEXT NOT NULL, tested_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS skill_test_attestations_latest_idx ON skill_test_attestations(skill_id, created_at DESC);",
     "CREATE TABLE IF NOT EXISTS task_checkpoints (checkpoint_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), checkpoint_name TEXT NOT NULL, state_json TEXT NOT NULL, state_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS task_checkpoints_task_idx ON task_checkpoints(task_id, created_at);",
     "CREATE TABLE IF NOT EXISTS local_model_registry (model_name TEXT PRIMARY KEY, size_bytes INTEGER, digest TEXT, modified_at TEXT, family TEXT, parameter_size TEXT, quantization_level TEXT, details_json TEXT NOT NULL, installed INTEGER NOT NULL CHECK(installed IN (0,1)), first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_verified_at TEXT NOT NULL);",
@@ -509,17 +511,177 @@ export function createAgentOS(options = {}) {
     writeTrace({ agentId, eventType: "skill.proposed", summary: "Agent proposed a candidate skill using only its current tool bindings.", details: { skillId, name, version, toolIds }, createdAt: now });
     return listSkills(agentId).find(item => item.skillId === skillId);
   }
+  function buildSkillTestContext(skillId) {
+    const cleanSkillId = clean(skillId, 100, "skill_id");
+    const row = db.prepare("SELECT * FROM agent_skills WHERE skill_id=?").get(cleanSkillId);
+    if (!row) throw fail("skill_not_found", "Skill candidate was not found.", 404);
+    const agent = parseAgent(agentRow(row.agent_id));
+    const toolIds = (json(row.tool_ids_json) ?? []).slice().sort();
+    const tools = toolIds.map(toolId => {
+      const tool = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(toolId);
+      const binding = db.prepare("SELECT enabled,bound_by_agent_id FROM agent_tool_bindings WHERE agent_id=? AND tool_id=?").get(row.agent_id, toolId);
+      if (!tool) {
+        return {
+          toolId, registered: false, name: null, description: null, inputSchema: null,
+          permissionKey: null, domain: null, version: null, toolEnabled: false,
+          bindingEnabled: false, boundByAgentId: null, permissionGranted: false,
+        };
+      }
+      return {
+        toolId, registered: true, name: tool.name, description: tool.description,
+        inputSchema: json(tool.input_schema_json), permissionKey: tool.permission_key,
+        domain: tool.domain, version: tool.version,
+        toolEnabled: Boolean(tool.enabled), bindingEnabled: Boolean(binding?.enabled),
+        boundByAgentId: binding?.bound_by_agent_id ?? null,
+        permissionGranted: agent.permissions.includes(tool.permission_key),
+      };
+    });
+    const skill = {
+      skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version,
+      description: row.description, toolIds,
+    };
+    const manifest = {
+      schemaVersion: 1,
+      agent: { agentId: agent.agentId, status: agent.status, permissions: agent.permissions.slice().sort() },
+      skill,
+      tools: tools.map(tool => ({
+        toolId: tool.toolId, registered: tool.registered, name: tool.name,
+        description: tool.description, inputSchema: tool.inputSchema,
+        permissionKey: tool.permissionKey, domain: tool.domain, version: tool.version,
+        toolEnabled: tool.toolEnabled, bindingEnabled: tool.bindingEnabled,
+        boundByAgentId: tool.boundByAgentId, permissionGranted: tool.permissionGranted,
+      })),
+    };
+    return { skill, agent, tools, manifestHash: sha256(JSON.stringify(manifest)) };
+  }
+  function getSkillRegistryTestContext(input = {}) {
+    const testedByAgentId = clean(input.testedByAgentId ?? "commander", 80, "tested_by_agent_id");
+    hasPermission(testedByAgentId, "tools.manage");
+    return { ...buildSkillTestContext(input.skillId), testedByAgentId };
+  }
+  function latestSkillTestAttestation(skillId) {
+    const row = db.prepare("SELECT * FROM skill_test_attestations WHERE skill_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(skillId);
+    if (!row) return null;
+    return {
+      attestationId: row.attestation_id, skillId: row.skill_id,
+      manifestHash: row.manifest_hash, suiteVersion: row.suite_version,
+      status: row.status, report: json(row.report_json) ?? {},
+      reportHash: row.report_hash, testedByAgentId: row.tested_by_agent_id,
+      createdAt: row.created_at,
+    };
+  }
+  function currentSkillTestAttestation(skillId) {
+    const attestation = latestSkillTestAttestation(skillId);
+    if (!attestation) return null;
+    const current = buildSkillTestContext(skillId);
+    return attestation.manifestHash === current.manifestHash ? attestation : null;
+  }
+  function recordSkillTestAttestation(input = {}) {
+    const testedByAgentId = clean(input.testedByAgentId ?? "commander", 80, "tested_by_agent_id");
+    hasPermission(testedByAgentId, "tools.manage");
+    const context = buildSkillTestContext(input.skillId);
+    if (input.manifestHash !== context.manifestHash) {
+      throw fail("skill_manifest_changed", "The skill or one of its tool contracts changed during testing. Re-run the registry contract test.", 409);
+    }
+    const suiteVersion = clean(input.suiteVersion, 80, "skill_test_suite_version");
+    const status = input.status;
+    if (!["passed", "failed"].includes(status)) throw fail("invalid_skill_test_status", "Skill contract test status must be passed or failed.");
+    const report = input.report;
+    if (!report || typeof report !== "object" || Array.isArray(report)
+      || report.schemaVersion !== 1 || report.testKind !== "tool_contract_preflight"
+      || report.toolsInvoked !== false || report.remoteCallsMade !== false
+      || report.executionLocation !== "node_local_agent_os"
+      || !Array.isArray(report.checks) || report.checks.length !== context.tools.length) {
+      throw fail("invalid_skill_test_report", "A skill test attestation must contain a bounded non-executing Node Agent OS contract report.");
+    }
+    const checksByTool = new Map();
+    for (const check of report.checks) {
+      if (!check || typeof check !== "object" || Array.isArray(check)
+        || typeof check.toolId !== "string" || checksByTool.has(check.toolId)
+        || !["registered","toolEnabled","bindingEnabled","permissionGranted","schemaValid","executorAvailable","authorizationAllowed","passed"].every(key => typeof check[key] === "boolean")) {
+        throw fail("invalid_skill_test_report", "Each skill test check must contain one unique tool ID and explicit boolean contract results.");
+      }
+      const liveTool = context.tools.find(tool => tool.toolId === check.toolId);
+      if (!liveTool
+        || check.registered !== Boolean(liveTool.registered)
+        || check.toolEnabled !== Boolean(liveTool.toolEnabled)
+        || check.bindingEnabled !== Boolean(liveTool.bindingEnabled)
+        || check.permissionGranted !== Boolean(liveTool.permissionGranted)) {
+        throw fail("invalid_skill_test_report", "A skill test check does not match the current registered tool, binding and permission state.");
+      }
+      let liveSchemaValid = false;
+      if (liveTool.registered && liveTool.inputSchema) {
+        try { validateToolSchema(liveTool.inputSchema); liveSchemaValid = true; } catch { liveSchemaValid = false; }
+      }
+      let liveAuthorizationAllowed = false;
+      if (liveTool.registered) {
+        try { authorizeToolInvocation(context.skill.agentId, liveTool.toolId); liveAuthorizationAllowed = true; } catch { liveAuthorizationAllowed = false; }
+      }
+      if (check.schemaValid !== liveSchemaValid || check.authorizationAllowed !== liveAuthorizationAllowed) {
+        throw fail("invalid_skill_test_report", "A skill test check does not match the current schema or live authorization result.");
+      }
+      const passed = check.registered && check.toolEnabled && check.bindingEnabled
+        && check.permissionGranted && check.schemaValid && check.executorAvailable && check.authorizationAllowed;
+      if (check.passed !== passed) throw fail("invalid_skill_test_report", "A skill test check has an inconsistent pass result.");
+      checksByTool.set(check.toolId, check);
+    }
+    const expectedIds = context.tools.map(tool => tool.toolId).sort();
+    if (JSON.stringify([...checksByTool.keys()].sort()) !== JSON.stringify(expectedIds)) {
+      throw fail("invalid_skill_test_report", "Skill test checks must cover every tool in the skill exactly once.");
+    }
+    const checksPassed = context.tools.every(tool => {
+      const check = checksByTool.get(tool.toolId);
+      return Boolean(tool.registered && tool.toolEnabled && tool.bindingEnabled
+        && tool.permissionGranted && check?.passed);
+    });
+    if (report.passed !== checksPassed || status !== (checksPassed ? "passed" : "failed")) {
+      throw fail("invalid_skill_test_report", "The skill test status does not match its contract checks.");
+    }
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    const attestationId = id("skilltest");
+    const reportJson = objectJson(report, "skill_test_report", 8_000);
+    const reportHash = sha256(reportJson);
+    transaction(() => {
+      db.prepare("INSERT INTO skill_test_attestations(attestation_id,skill_id,manifest_hash,suite_version,status,report_json,report_hash,tested_by_agent_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .run(attestationId, context.skill.skillId, context.manifestHash, suiteVersion, status, reportJson, reportHash, testedByAgentId, now);
+      db.prepare("UPDATE agent_skills SET test_status=?,updated_at=? WHERE skill_id=?")
+        .run(status, now, context.skill.skillId);
+      writeTrace({
+        agentId: testedByAgentId, eventType: "skill.contract_tested",
+        summary: status === "passed"
+          ? "Completed a non-executing skill contract preflight; every required tool has a valid schema, live binding, permission and trusted local adapter."
+          : "Skill contract preflight failed; the skill remains unavailable until its tool contracts are corrected and re-tested.",
+        details: { skillId: context.skill.skillId, attestationId, manifestHash: context.manifestHash, suiteVersion, status, reportHash },
+        createdAt: now,
+      });
+    });
+    return latestSkillTestAttestation(context.skill.skillId);
+  }
   function listSkills(agentId) {
     if (agentId) agentRow(agentId);
     const rows = agentId
       ? db.prepare("SELECT * FROM agent_skills WHERE agent_id=? ORDER BY created_at DESC").all(agentId)
       : db.prepare("SELECT * FROM agent_skills ORDER BY created_at DESC").all();
-    return rows.map(row => ({ skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version, description: row.description, toolIds: json(row.tool_ids_json) ?? [], status: row.status, testStatus: row.test_status, createdAt: row.created_at, updatedAt: row.updated_at }));
+    return rows.map(row => {
+      const attestation = currentSkillTestAttestation(row.skill_id);
+      return {
+        skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version,
+        description: row.description, toolIds: json(row.tool_ids_json) ?? [],
+        status: row.status, testStatus: attestation?.status ?? "pending",
+        testAttestation: attestation ? {
+          attestationId: attestation.attestationId, manifestHash: attestation.manifestHash,
+          suiteVersion: attestation.suiteVersion, reportHash: attestation.reportHash,
+          testedByAgentId: attestation.testedByAgentId, createdAt: attestation.createdAt,
+        } : null,
+        createdAt: row.created_at, updatedAt: row.updated_at,
+      };
+    });
   }
   function listExecutableSkills(agentId) {
     const targetAgentId = clean(agentId, 80, "agent_id");
     return listSkills(targetAgentId).filter(skill => {
-      if (skill.status !== "approved" || skill.testStatus !== "passed" || !skill.toolIds.length) return false;
+      if (skill.status !== "approved" || skill.testStatus !== "passed" || !skill.testAttestation || !skill.toolIds.length) return false;
       try {
         for (const toolId of skill.toolIds) authorizeToolInvocation(targetAgentId, toolId);
         return true;
@@ -531,11 +693,12 @@ export function createAgentOS(options = {}) {
   function reviewSkill(input = {}) {
     const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
     hasPermission(reviewerId, "skills.approve");
+    if (Object.hasOwn(input, "testStatus")) {
+      throw fail("skill_test_status_server_managed", "Skill test status is created by the trusted runtime contract preflight, not supplied during approval.", 400);
+    }
     const skillId = clean(input.skillId, 100, "skill_id");
     const row = db.prepare("SELECT * FROM agent_skills WHERE skill_id=?").get(skillId);
     if (!row) throw fail("skill_not_found", "Skill candidate was not found.", 404);
-    if (!["passed", "failed"].includes(input.testStatus)) throw fail("invalid_skill_test_status", "A skill review must report passed or failed deterministic tests.");
-    if (input.status === "approved" && input.testStatus !== "passed") throw fail("skill_tests_required", "A skill cannot be approved until deterministic tests pass.", 409);
     if (!["candidate", "approved", "disabled"].includes(input.status)) throw fail("invalid_skill_status", "Skill status must be candidate, approved or disabled.");
     if (input.status === "approved") {
       for (const toolId of json(row.tool_ids_json) ?? []) {
@@ -545,10 +708,21 @@ export function createAgentOS(options = {}) {
           throw fail("skill_tool_not_bound", "A skill can be approved only while every required tool is enabled and authorized.", 409);
         }
       }
+      const attestation = currentSkillTestAttestation(skillId);
+      if (!attestation || attestation.status !== "passed") {
+        throw fail("skill_tests_required", "A skill cannot be approved until the trusted runtime has passed a contract preflight for this exact skill and tool-manifest version.", 409);
+      }
     }
     const now = iso(options.now ? options.now() : new Date(), "updated_at");
-    db.prepare("UPDATE agent_skills SET status=?,test_status=?,updated_at=? WHERE skill_id=?").run(input.status, input.testStatus, now, skillId);
-    writeTrace({ agentId: reviewerId, eventType: "skill.reviewed", summary: input.status === "approved" ? "Commander approved a skill after its reported tests passed." : "Commander reviewed a skill candidate.", details: { skillId, status: input.status, testStatus: input.testStatus }, createdAt: now });
+    const testStatus = currentSkillTestAttestation(skillId)?.status ?? "pending";
+    db.prepare("UPDATE agent_skills SET status=?,test_status=?,updated_at=? WHERE skill_id=?").run(input.status, testStatus, now, skillId);
+    writeTrace({
+      agentId: reviewerId, eventType: "skill.reviewed",
+      summary: input.status === "approved"
+        ? "Commander approved a skill after reviewing its current server-generated contract-test attestation."
+        : "Commander reviewed a skill candidate.",
+      details: { skillId, status: input.status, testStatus }, createdAt: now,
+    });
     return listSkills(row.agent_id).find(item => item.skillId === skillId);
   }
 
@@ -1523,7 +1697,7 @@ export function createAgentOS(options = {}) {
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
@@ -1533,7 +1707,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,

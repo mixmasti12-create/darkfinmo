@@ -1,4 +1,4 @@
-import { validateToolInput } from "./tool-contracts.mjs";
+import { validateToolInput, validateToolSchema } from "./tool-contracts.mjs";
 
 export const AGENT_RUNTIME_VERSION = 1;
 export const AGENT_RUNTIME_MAX_STEPS = 6;
@@ -73,16 +73,106 @@ export function createAgentRuntime(options = {}) {
     return ids;
   }
 
+  function listTools(agentId) {
+    return core.listTools(agentId).map(tool => ({
+      ...tool,
+      executorAvailable: typeof executors.get(tool.toolId) === "function",
+      executionLocation: "node_local_agent_os",
+    }));
+  }
+
+  async function testSkill(input = {}) {
+    const skillId = text(input.skillId, "skill_id", 100);
+    const testedByAgentId = text(input.testedByAgentId ?? "commander", "tested_by_agent_id", 80);
+    if (typeof core.getSkillRegistryTestContext !== "function"
+      || typeof core.recordSkillTestAttestation !== "function") {
+      throw fail("skill_attestation_unavailable", "The persistent core does not support skill contract attestations.", 503);
+    }
+    const context = core.getSkillRegistryTestContext({ skillId, testedByAgentId });
+    const checks = context.tools.map(tool => {
+      let schemaValid = false;
+      if (tool.registered && tool.inputSchema) {
+        try {
+          validateToolSchema(tool.inputSchema);
+          schemaValid = true;
+        } catch {
+          schemaValid = false;
+        }
+      }
+      let authorizationAllowed = false;
+      if (tool.registered) {
+        try {
+          core.authorizeToolInvocation(context.agent.agentId, tool.toolId);
+          authorizationAllowed = true;
+        } catch {
+          authorizationAllowed = false;
+        }
+      }
+      const executorAvailable = typeof executors.get(tool.toolId) === "function";
+      const passed = Boolean(tool.registered && tool.toolEnabled && tool.bindingEnabled
+        && tool.permissionGranted && schemaValid && executorAvailable && authorizationAllowed);
+      return {
+        toolId: tool.toolId,
+        registered: Boolean(tool.registered),
+        toolEnabled: Boolean(tool.toolEnabled),
+        bindingEnabled: Boolean(tool.bindingEnabled),
+        permissionGranted: Boolean(tool.permissionGranted),
+        schemaValid,
+        executorAvailable,
+        authorizationAllowed,
+        passed,
+      };
+    });
+    const passed = checks.length > 0 && checks.every(check => check.passed);
+    const report = {
+      schemaVersion: 1,
+      testKind: "tool_contract_preflight",
+      testedAt: now().toISOString(),
+      passed,
+      toolsInvoked: false,
+      remoteCallsMade: false,
+      executionLocation: "node_local_agent_os",
+      checks,
+    };
+    const attestation = core.recordSkillTestAttestation({
+      skillId,
+      testedByAgentId,
+      manifestHash: context.manifestHash,
+      suiteVersion: "agent-os-tool-contract-preflight/1.0.0",
+      status: passed ? "passed" : "failed",
+      report,
+    });
+    return {
+      skillId, agentId: context.agent.agentId,
+      status: attestation.status, attestationId: attestation.attestationId,
+      manifestHash: attestation.manifestHash, reportHash: attestation.reportHash,
+      toolsInvoked: false, remoteCallsMade: false,
+      checks, summary: passed
+        ? "Non-executing contract preflight passed. Every required tool has a valid schema, current binding, permission and trusted local adapter; provider/network health was not tested."
+        : "Non-executing contract preflight failed. The skill remains unavailable until each required tool contract passes and Commander re-runs the preflight.",
+    };
+  }
+
+  function availableSkills(agentId) {
+    return core.listExecutableSkills(agentId).filter(skill => skill.toolIds.length > 0
+      && skill.toolIds.every(toolId => typeof executors.get(toolId) === "function"
+        && core.listTools(agentId).some(tool => tool.toolId === toolId && tool.enabled)));
+  }
+
   function taskContext(agentId, task, state) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "Paused agents cannot run tasks.", 409);
     const mission = core.getMission(task.missionId);
-    const tools = core.listTools(agentId).filter(item => item.enabled);
-    const skills = core.listExecutableSkills(agentId).map(skill => ({
-      skillId: skill.skillId, name: skill.name, version: skill.version,
-      description: skill.description, toolIds: skill.toolIds,
-    }));
+    const tools = core.listTools(agentId).filter(item =>
+      item.enabled && typeof executors.get(item.toolId) === "function");
+    const enabledToolIds = new Set(tools.map(tool => tool.toolId));
+    const skills = availableSkills(agentId)
+      .filter(skill => skill.toolIds.every(toolId => enabledToolIds.has(toolId)))
+      .map(skill => ({
+        skillId: skill.skillId, name: skill.name, version: skill.version,
+        description: skill.description, toolIds: skill.toolIds,
+      }));
     const memory = core.listMemory(agentId, 4).map(item => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
       content: item.content.slice(0, 360), evidenceIds: item.evidenceIds,
@@ -311,8 +401,8 @@ export function createAgentRuntime(options = {}) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
     if (agent.status === "paused") return { status: "blocked", agentId, reasonCode: "agent_paused", reason: "This agent is paused." };
-    if (!core.listTools(agentId).some(tool => tool.enabled)) {
-      return { status: "blocked", agentId, reasonCode: "no_enabled_tools", reason: "No trusted tool is enabled for this agent." };
+    if (!agent.permissions.includes("tasks.execute")) {
+      return { status: "idle", agentId, reasonCode: "task_execution_not_permitted" };
     }
     if (typeof modelCentre.listAssignments === "function") {
       const assignment = modelCentre.listAssignments().find(item => item.agentId === agentId);
@@ -330,6 +420,10 @@ export function createAgentRuntime(options = {}) {
     maxSteps,
     runNext,
     executeClaimedTask,
-    availableTools: agentId => core.listTools(agentId).filter(item => item.enabled),
+    listTools,
+    availableSkills,
+    testSkill,
+    availableTools: agentId => core.listTools(agentId).filter(item =>
+      item.enabled && typeof executors.get(item.toolId) === "function"),
   };
 }

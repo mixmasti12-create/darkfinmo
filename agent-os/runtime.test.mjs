@@ -221,7 +221,16 @@ test("runtime exposes approved skills to specialists and records the skill used 
     description: "Find public finance sources and retain source provenance.",
     toolIds: ["finance.public_search"],
   });
-  core.reviewSkill({ skillId: candidate.skillId, status: "approved", testStatus: "passed" });
+  const contractRuntime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => ({ output: action("complete") }) },
+    toolExecutors: { "finance.public_search": async () => ({ summary: "preflight fixture", result: {} }) },
+  });
+  const attestation = await contractRuntime.testSkill({ skillId: candidate.skillId });
+  assert.equal(attestation.status, "passed");
+  assert.equal(attestation.toolsInvoked, false);
+  assert.equal(attestation.remoteCallsMade, false);
+  core.reviewSkill({ skillId: candidate.skillId, status: "approved" });
 
   let modelCalls = 0;
   let executorCalled = false;
@@ -275,8 +284,6 @@ test("runtime rejects a tool that is not part of the selected approved skill", a
     description: "Retrieve a source page after a lead is supplied.",
     toolIds: ["finance.source_fetch"],
   });
-  core.reviewSkill({ skillId: candidate.skillId, status: "approved", testStatus: "passed" });
-
   let executorCalled = false;
   const runtime = createAgentRuntime({
     core,
@@ -294,14 +301,76 @@ test("runtime rejects a tool that is not part of the selected approved skill", a
         executorCalled = true;
         return { summary: "Must not run outside the selected skill.", result: {} };
       },
+      "finance.source_fetch": async () => ({ summary: "Contract-test adapter fixture.", result: {} }),
     },
   });
+  const attestation = await runtime.testSkill({ skillId: candidate.skillId });
+  assert.equal(attestation.status, "passed");
+  core.reviewSkill({ skillId: candidate.skillId, status: "approved" });
 
   const result = await runtime.runNext("data-scout");
   assert.equal(result.status, "failed");
   assert.equal(result.errorCode, "skill_tool_not_in_skill");
   assert.equal(executorCalled, false);
   assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+});
+
+test("runtime excludes registered tools without trusted adapters and fails closed if selected", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  const tool = core.registerTool({
+    createdByAgentId: "commander",
+    toolId: "finance.test.adapter_missing",
+    name: "Adapter readiness test",
+    description: "Test-only tool definition with no executor.",
+    permissionKey: "finance.research",
+    domain: "finance",
+    version: "1.0.0",
+    inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  });
+  core.setToolEnabled({ toolId: tool.toolId, enabled: true });
+  core.bindTool({ agentId: "data-scout", toolId: tool.toolId, enabled: true });
+  const candidate = core.proposeSkill({
+    agentId: "data-scout",
+    name: "Missing-adapter playbook",
+    description: "Must remain unavailable until the trusted executor is registered.",
+    toolIds: [tool.toolId],
+  });
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      generate: async () => ({
+        output: action("call_tool", {
+          toolId: tool.toolId,
+          toolInput: {},
+        }),
+      }),
+    },
+    toolExecutors: {},
+  });
+  assert.equal(runtime.listTools("data-scout").find(item => item.toolId === tool.toolId).executorAvailable, false);
+  assert.equal(runtime.availableTools("data-scout").some(item => item.toolId === tool.toolId), false);
+  assert.equal(runtime.availableSkills("data-scout").some(item => item.skillId === candidate.skillId), false,
+    "the advertised executable-skill catalog must apply the same trusted-adapter gate as task planning");
+  let executorCalled = false;
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "tool_not_enabled_for_agent");
+  assert.equal(executorCalled, false,
+    "an enabled registry row without a trusted executor is never offered to the model or executed");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+  const preflight = await runtime.testSkill({ skillId: candidate.skillId });
+  assert.equal(preflight.status, "failed");
+  assert.equal(preflight.toolsInvoked, false);
+  assert.equal(preflight.checks[0].executorAvailable, false);
+  assert.equal(preflight.checks[0].passed, false);
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === candidate.skillId), false);
+  assert.throws(
+    () => core.reviewSkill({ skillId: candidate.skillId, status: "approved" }),
+    error => error.code === "skill_tests_required",
+  );
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed",
+    "registry preflight does not change task state after the failed no-adapter invocation");
 });
 
 test("an agent cannot select a tool outside its own enabled binding", async (t) => {
