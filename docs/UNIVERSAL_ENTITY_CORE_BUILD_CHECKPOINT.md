@@ -8,6 +8,43 @@ DarkFinMo is one universal, chat-first AI operating system. Entity Core is the s
 
 The platform includes a strong Finance & News department but is not finance-only. Universal Entity Core and the specialist Agent OS are separate responsibilities connected through a shared Core, task contract and event bus.
 
+## Central design principle — governed Digital Workforce
+
+DarkFinMo is to evolve from an AI-powered finance application into a **governed digital organization**. The agents are operational AI employees, not chat personas. This is an operational capability target, not a claim that AI has human-equivalent judgment, accountability, or unrestricted authority. Finance and market intelligence remain DarkFinMo's primary product identity; the shared workforce infrastructure may also operate approved technology, data, operations, compliance, quality, product, and customer workflows.
+
+### Employee contract
+
+Every agent is an independently governed role connected through the shared Core. Its operational contract must define:
+
+- **Identity and ownership:** stable role, job description, objectives, scope, owner, and measurable deliverables.
+- **Working context:** private memory, approved knowledge, dedicated workspace, task queue, execution history, and durable checkpoints.
+- **Capabilities:** registered skills, tools, model assignments, data boundaries, execution location, and explicit permission scope.
+- **Execution:** a bounded plan → permission check → tool execution → inspection → verification → reporting loop, with pause, cancellation, retry, and recovery behavior.
+- **Collaboration:** task delegation and handoff through the shared task/event contract; private memory is not implicitly shared.
+- **Accountability:** timestamped task records, tool/model traces, source provenance, outputs, errors, approvals, checkpoints, and audit history.
+- **Performance and improvement:** task completion and quality measures, reliability, evidence coverage, cost/resource use, user feedback, and evaluated improvement proposals.
+
+The eight workforce capabilities are intelligence, memory, execution, communication, ownership, collaboration, accountability, and improvement. Each must be backed by a real implementation and observable evidence; a role card, prompt, personality, status label, or explanation of what an agent *could* do is not proof of capability.
+
+### Operational definition
+
+An agent counts as operational for a particular job only when it can accept an authorized task, select and invoke a real registered executor, produce the requested work, persist evidence and checkpoints in the canonical task record, verify the result against explicit acceptance criteria, record measurable outcome/error status, and report what it accomplished. Unavailable tools, denied permissions, missing data, and unverified conclusions must be surfaced as blockers rather than represented as success.
+
+### Autonomy and authority
+
+Autonomy is assigned per workflow and capability, not inferred from the presence of an agent:
+
+1. **Assisted employee:** researches, plans, prepares outputs, and recommends actions for owner review.
+2. **Operational employee:** executes bounded tasks through permitted tools, verifies results, and maintains its workspace and records.
+3. **Autonomous department:** coordinates multiple agents, manages approved recurring work, monitors outcomes, and resolves routine exceptions inside policy.
+4. **Autonomous organization:** coordinates departments against owner-approved objectives, proposes resource allocation and strategic changes, and reports organizational performance.
+
+The human owner remains the authority. High-impact financial decisions, external communications, security or permission changes, repository writes, production deployments, and other consequential side effects require explicit approval at the appropriate boundary. DarkFinMo must not perform autonomous real-money trading or reintroduce paper trading. The Evolution Agent may learn from evaluated failures and propose versioned changes; it may not silently expand its permissions, alter secrets, or deploy itself.
+
+### Free-first operating constraint
+
+The workforce must tolerate service restarts and intermittent execution. Use durable task state, idempotent operations, bounded leases, checkpoints, explicit resumption, and request-driven or scheduled execution where the free hosting plan permits it. Website-open autonomy is distinct from always-on background execution. No phase may assume a continuously running paid worker or a paid model/API dependency by default.
+
 ## Non-negotiable architecture
 
 1. **Entity Core:** one chat interface, conversation history, uploads, projects/workspaces, research, coding, tasks, activity, memory, models and connections.
@@ -36,6 +73,24 @@ Required durable fields: task ID, conversation ID, account/user owner, objective
 Statuses: `created`, `planned`, `running`, `waiting_for_input`, `waiting_for_approval`, `blocked`, `completed`, `failed`, `cancelled`.
 
 Support idempotency, bounded retries, leases, cancellation, pause/resume, reconnect recovery and traceable agent/tool/model events.
+
+## Digital Workforce maturity snapshot — 2026-12-06
+
+This is an evidence-based implementation snapshot, not a percentage-complete claim.
+
+| Area | Current evidence | Maturity |
+| --- | --- | --- |
+| Entity Core and orchestration | One chat-first entry point, task contract/ledger, orchestrator, capability dispatch, and merged chat-to-specialist-runtime wiring exist. Several routes still use dedicated executors rather than a general-purpose planner. | Partial |
+| Six specialist roles | The six roles and runtime handlers exist, with role-specific task execution and shared coordination. Fully independent employee-grade memory, workspace, permission, performance, and recovery behavior is not yet demonstrated end to end for every role. | Partial |
+| Execution and persistence | Browser task state/outbox and execution locking exist; Android device-runner and persistent Node Agent OS queue code exist. PR #189 adds cross-client canonical claims and stale-generation fencing, but remains unmerged. | Partial; cross-client release gate open |
+| Model Centre | Shared browser WebLLM routing and local Ollama/llama.cpp adapters exist. Provider availability, capability discovery, agent-specific routing, and fallback are not yet proven as one complete live system across website, Node worker, and Android. | Partial |
+| Tool and business capabilities | Public research, document intake, finance/data analysis, and selected GitHub/Render read-only integrations exist. A complete universally health-checked, permissioned Tool/Skill Registry and broad operations/customer workflows remain unfinished. | Partial |
+| Accountability and quality | Canonical task events, evidence/provenance structures, checkpoints for supported surfaces, and Risk Auditor/evidence-review tests exist. Common outcome metrics and independent substantive verification are not yet consistently wired to every agent and workflow. | Partial |
+| Evolution and learning | Learning/evolution modules and evaluation-oriented tests exist. Continuous production self-modification is not enabled; changes must remain proposals with isolated evaluation and approval. | Bounded foundation |
+| Autonomy and scheduling | Browser Agent OS is documented as manually triggered; the persistent worker source exists, but live worker/scheduler activation and exact database binding are not verified. Level 3 and Level 4 autonomy are future stages. | Limited Level 1/2; higher levels not active |
+| Website and Android acceptance | The Render candidate is on the Free plan with auto-deploy off. Current PR-189 migrations are tested on a disposable Neon child, not candidate or production. Physical Android pairing/execution/recovery/revocation and matching signed-session candidate acceptance remain open. | Not release-accepted |
+
+The isolated candidate E2E Neon branch checked on 2026-12-06 does not contain `entity_core_task_execution_claims`; the disposable PR-189 test branch does. Do not assume either branch is the live Render candidate's database until the service's exact database binding is confirmed. No PR-189 migration is authorized for candidate or production by this checkpoint.
 
 ## Approved implementation phases
 
@@ -343,3 +398,210 @@ Nine capability areas have distinct behavioral implementations registered with t
 6. If work is interrupted, leave the active phase, current task and resume instructions accurate.
 7. Do not touch production, databases, secrets, permissions, paid providers or worker activation without explicit phase-specific review and authorization.
 8. Delete this checkpoint only after Phase 8 is accepted and a final release record captures full website + Android acceptance. Do not delete it merely because an individual phase is complete.
+
+
+### Canonical cross-profile execution lease — 2026-12-05
+
+- **PR #189 opened:** https://github.com/mixmasti12-create/darkfinmo/pull/189, branch `feat/canonical-task-execution-claims`, current head `6413d2b05351597b7f90c127fe085fa9f0c4dfca`.
+- Adds source-only migration `0018_entity_core_task_execution_claims.sql`: an account-owned task claim row, parent-task row locking for first claims, 30–180 second leases, renewal, release tombstones and generation increments on expired-lease takeover. Only authenticated users can invoke the three RPCs; no direct table access, worker, scheduler or background grant is added.
+- Adds the claim/renew/release functions to the canonical task-ledger adapter, TypeScript declarations/wrappers, static migration tests and adapter tests. Main Entity Core chat claims a canonical account-linked task before specialist dispatch, renews the lease during execution, and stops at the next capability/checkpoint boundary when a renewal is lost or unconfirmed. Local/unlinked tasks continue to use the existing browser-profile Web Lock.
+- **PR-head validation evidence on `6413d2b...`:** GitHub CI run [47554321021](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47554321021) completed its typecheck, existing test/smoke, production build, built-server/API smoke and full browser regression steps successfully; the job reports success, although the overall Actions run was still in post-job cleanup at checkpoint time. Browser/workspace run [47554321051](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47554321051) passed, including Entity Core/Mission Control, mock-auth sign-up/sign-in/persistence/sign-out/account-isolation. Android Companion run [47554321068](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47554321068) passed shell-security regression and debug APK build. Required CircleCI `ci/circleci: verify` is success on this exact head.
+- **Known incomplete fencing:** the existing canonical event and checkpoint RPCs still authorize by account and expected task version, but do not yet require the current claimant ID and generation on every write. The lease reduces simultaneous task starts across browser profiles, but this PR must not be described as a complete stale-writer fencing guarantee. Renewal loss is acted on at the next capability/checkpoint boundary, not by forcibly cancelling an already-running provider request.
+- **Not yet integrated:** Android native runner and Node Agent OS worker do not call the new lease APIs. Physical Android acceptance, cross-device contention/recovery, and separate-device stale-owner tests remain outstanding.
+- **Database/release boundary:** migration 0018 exists in GitHub source only. It has not been applied to a disposable Neon branch, the candidate Neon branch or production. No Render deploy was triggered; candidate auto-deploy remains disabled. Production Render and production Neon were not changed. No APK was installed on a device, no worker was activated and no permission/secret/provider/trading setting was changed.
+- **Next exact task:** harden the ledger write boundary so event/checkpoint writes from a stale claimant/generation are rejected after lease takeover, with idempotent retry behavior preserved. Then run two-claimant contention, renewal, expiry/takeover, stale-writer rejection and account-isolation tests against a disposable Neon child branch. Only after that integrate the same protocol into Android and any cloud runner; perform physical-device acceptance before claiming website+APK cross-device execution.
+
+
+### Canonical task write fencing and disposable database acceptance — 2026-12-06
+
+- **PR #189 latest verified source head:** `6f8e17ccc401947b6920391f27acf331bb8357d7`. It remains open and separate from `main`; no merge or deployment was made.
+- **Application changes:** migration `0019_entity_core_task_write_fencing.sql` drops the old unfenced event/checkpoint RPC signatures and installs new signatures that require both `p_claimant_id` and `p_claim_generation`. A SECURITY DEFINER assertion helper locks the account-owned lease row and rejects a missing, expired, or superseded claim (SQLSTATE 42501). Event/checkpoint writes lock the parent task before the claim row, use the same lock order as takeover, and check the current claim before the idempotent replay path. Lease acquire/renew/release uses `clock_timestamp()` rather than transaction-start `now()` for expiry comparisons. The client adapter, TypeScript wrapper/declarations and Entity Core chat outbox now pass the claimant/generation; outbox flushing is skipped unless the current browser session still has the matching claim.
+- **Regression coverage:** added `scripts/entity-core-task-write-fencing-migration.test.mjs` to the test command; updated adapter tests to assert the claimant/generation RPC arguments and fail closed before RPC when they are missing or invalid.
+- **GitHub validation on this exact head:** Actions CI [47555772378](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47555772378), browser/workspace [47555772383](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47555772383), and Android Companion [47555772354](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47555772354) all completed successfully. This includes TypeScript, the full configured test suite, production build, built-server/API smoke, browser regression, authenticated mock-auth account-isolation checks and Android shell-security/debug APK build. Required CircleCI `ci/circleci: verify` is success on `6f8e17ccc401947b6920391f27acf331bb8357d7`.
+- **Disposable Neon runtime acceptance:** created child branch `br-little-wave-ao0lva5u` (`darkfinmo-write-fence-pr189-20261206`) from isolated E2E branch `br-snowy-mountain-ao4nw3an`; configured automatic expiry at `2026-12-07T00:00:00Z`. Migrations 0018 and 0019 each applied successfully (13 SQL statements each) on this child only. The first SQL splitter attempt failed before applying anything; a post-failure query confirmed the child was unchanged, and the corrected splitter applied both migrations successfully.
+- **Database behavior results:** under the PostgreSQL `authenticated` role with per-user request JWT claims, test account A created canonical task `276ca869-4c15-406b-b727-a8269e672206`. Claimant A acquired generation 1; its event and Data Scout checkpoint writes succeeded. After the lease expired, claimant B on the same account acquired generation 2. The old generation-1 event and checkpoint writes were both rejected by the database with SQLSTATE 42501. Generation 2 then successfully wrote a new event and checkpoint; retries using the same idempotency keys returned `duplicate=true` without adding rows. Claimant C on the same account was denied with `already_claimed` while generation 2 was active. The old generation-1 renewal and release both returned `false` and did not affect generation 2. Account B's task list was empty and its attempt to claim A's task was rejected with SQLSTATE 42501. Final child-branch inspection shows one canonical task at version 7, event sequence 7 and checkpoint sequence 2, with claimant B/generation 2 as the current active claim; no duplicate event/checkpoint rows were created by idempotent retries.
+- **Test authentication boundary:** this Neon acceptance used synthetic users, the real PostgreSQL `authenticated` role and manually set request JWT claims. It is database/RLS/RPC behavior acceptance, not a new signed-in browser-session test, not physical Android testing, and not proof of cross-device execution.
+- **Database cleanup/release boundary:** the two synthetic Auth users and fixture task remain only on the isolated child branch, which is configured to expire automatically on 2026-12-07. The parent E2E branch, isolated candidate parent branch, Neon default/production branch, candidate Render service and production Render service were not modified. No connection string or secret was exposed. No database migration was applied to candidate or production.
+- **Remaining execution integration:** Android native device-runner and Node Agent OS worker still do not call the canonical claim/renew/release protocol. Physical-device acceptance, website-to-APK task transfer, cross-device recovery, and stale Android/worker checkpoint rejection remain outstanding. Migration 0019 is source plus disposable-child tested only; it must be reviewed and applied to the candidate branch separately before any candidate website using this protocol can execute account-linked tasks.
+- **Next exact task:** integrate claim credentials into the Android device-runner and Node Agent OS worker protocols and their queue/checkpoint mirroring, with account/task/claimant/generation validated server-side. Then run real signed-session browser and physical Android acceptance against a disposable/candidate-only database. Keep PR #189 open until this is complete; do not enable candidate execution against migration 0019 until the candidate database has the migration and its signed-session/Android checks pass.
+
+---
+
+# Master Product Roadmap — adopted 2026-12-06
+
+This is the active product roadmap derived from the owner's DarkFinMo plan and mobile screenshots. It expands the original eight phases; it does not replace the single-product DarkFinMo architecture above. All implementation remains inside this repository and preserves the Entity Core / Agent OS separation.
+
+## Target product
+
+DarkFinMo is one connected, finance-focused AI operating system with one chat-first Entity Core entry point. The goal is real agent execution, not dashboard simulation. Every displayed agent, tool, model, chart, readiness score, workflow stage and recommendation must be backed by a real executor, measured evidence or a clearly labelled unavailable/unverified state.
+
+The visual reference calls for a polished, compact, mobile-first workspace with a central chat/research/analysis surface; specialist agent factory; agent intelligence matrix; 12-agent governed matrix; orchestration pipeline; evidence and research ledger; market/forecast analysis; round-table review; risk controls; model centre; memory; and connection controls. Visual hierarchy and navigation may be inspired by the supplied screenshots, but no FinPilot branding, FinPilot codebase, FinPilot data, or second application is part of this project.
+
+## Agent hierarchy
+
+### Six permanent Core agents
+
+1. **Commander:** universal planning, orchestration, delegation, synthesis and final response.
+2. **Data Scout:** search, primary-source discovery, retrieval, document intake and evidence extraction.
+3. **Quant Strategist:** reproducible calculations, quantitative analysis, financial models and scenario construction.
+4. **Risk Auditor:** independent source/logic review, adversarial checks, policy validation and authority to veto an unsupported or unsafe result.
+5. **UX Intelligence:** interface usability, accessibility, interaction quality and workflow evaluation.
+6. **Evolution Agent / Meta-Improver:** failure analysis, targeted re-research, benchmark evaluation and versioned improvement proposals.
+
+Each Core agent must have its own persistent identity, objectives, reasoning loop, private memory, tools/skills, workspace, permissions, execution history and checkpoints. The six agents communicate through shared task/evidence/event contracts; their private memory and permissions are not merged.
+
+### Twelve domain-specialist agents
+
+- **CFO:** liquidity, cash flow, capital allocation and balance-sheet capacity.
+- **Debt:** debt structure, interest burden, repayment priority and refinancing risk.
+- **Goals:** financial goals, funding paths and time horizons.
+- **Risk:** concentration, downside, resilience, stress and failure modes.
+- **Investment:** valuation, diversification, portfolio analysis and expected return.
+- **Markets:** macro conditions, rates, sectors, liquidity and market regimes.
+- **Tax:** tax drag, tax treatment, compliance and governance.
+- **Security:** fraud, account/privacy protection and operational security.
+- **Business:** business quality, operations, strategy, execution and deals.
+- **Assets:** tangible assets, real estate and asset-side balance-sheet durability.
+- **Research:** primary-source evidence, source diversity, contradiction testing and provenance.
+- **RedTeam:** adversarial challenge, hidden assumptions, model risk and failure hunting.
+
+These 12 are domain specialists under the Agent OS, not 12 new top-level operating systems. They should be independently addressable and executable through the shared runtime. Activate only relevant specialists for a task; do not run all 12 by default. Their identity, tools, model, private memory, permissions, output and review status must be traceable.
+
+## Governed orchestration
+
+Complex investigations use this 12-stage governed pipeline:
+
+1. Financial Brain — interpret the objective, identify domain and task scope.
+2. Evidence — collect source-linked information with publication and retrieval timestamps kept distinct.
+3. Specialist thesis — relevant specialists independently assess their areas.
+4. Simulation — perform reproducible calculations and scenario analysis.
+5. Probability — estimate uncertainty only when the method supports it; label uncalibrated estimates.
+6. Risk — assess exposure, downside, stress and constraints.
+7. RedTeam — challenge the strongest assumptions and search for contradictory evidence.
+8. Round Table — specialists exchange objections and revise using shared evidence.
+9. CEO/CFO/Judge — Commander synthesizes; relevant decision roles challenge and reconcile.
+10. Approval — pause for human authorization whenever an external side effect or restricted action is requested.
+11. Monitoring — track approved task execution, source freshness and unresolved conditions.
+12. Learning — Evolution Agent reviews outcomes and proposes evaluated improvements.
+
+This is a conditional pipeline, not a mandatory 12-stage ceremony for every message. Simple conversation and deterministic calculations remain lightweight. A workflow stage is marked complete only after its executor and output are verified.
+
+## Main product workspaces
+
+- **Entity Core Chat:** the only default entry point; messages become canonical tasks, progress is streamed into the originating conversation, and results are saved there.
+- **Analyze / Market Intelligence:** exact instrument resolution; timestamped price and historical chart; technical calculations; fundamentals and official filings where available; news; evidence; scenarios; risk/reward; downside stress; specialist views; final audit and source links.
+- **Research Lab:** queries, source provenance, page retrieval status, publication/retrieval times, contradictions and evidence-ledger records.
+- **Agent Factory:** six Core agents plus 12 domain specialists, real runtime state, private workspace, model and tool assignments, pause/resume and task history.
+- **Agent Intelligence Matrix:** measured domain coverage, source freshness, risk checks, calibration status, verified runtime evidence and explicit failure modes. No arbitrary scores or synthetic readiness percentages.
+- **12-Agent Governed Matrix / Council:** specialist evidence, challenges, objections, recommendation, confidence methodology, audit result and approval state.
+- **Orchestrator Pipeline:** the 12 conditional stages above, with real task dependencies, timestamps, outputs and error states.
+- **Model Centre:** model inventory, provider health, capability support, hardware requirements, per-agent assignment, benchmarks, inference history and cost/privacy classification.
+- **Tool and Skill Registry:** schemas, executor, permission scopes, data boundaries, health, cost/rate limits, evidence rules, audit events and regression tests.
+- **Tasks and Activity:** canonical task lifecycle, agent/tool/model traces, checkpoints, cancellation, recovery, failures and approvals.
+- **Memory:** separate agent-private memory plus explicitly shared, evidence-linked memory.
+- **Connections:** explicitly selected, least-privilege external integrations with their actual granted scopes and live status.
+- **Android Companion:** the same account-owned task system, task IDs, evidence, checkpoints and audit trail as the website.
+
+## Forecast and financial-analysis integrity
+
+- A quote is called live only when the provider and timestamp support it; delayed, historical, unavailable and unverified data must be labelled precisely.
+- Technical indicators and quantitative outputs must be reproducible from recorded input series and methodology.
+- Scenario estimates, model opinions and statistically calibrated probabilities are different output types and must never be conflated.
+- Calibration scores remain unavailable until sufficient independent, settled, matching-provider outcomes meet the registered evaluation threshold.
+- Risk/reward calculations must disclose assumptions, scenario boundaries, costs where known, maximum planned loss and data limitations.
+- No paper-trading module, simulated orders, autonomous broker integration or autonomous real-money trades are part of DarkFinMo.
+
+## Delivery sequence and acceptance gates
+
+### Milestone A — Finish canonical execution and cross-client safety (Phase 1)
+Complete the canonical account-owned task contract across browser, Android and Node Agent OS. Enforce claimant/generation fencing at every event/checkpoint write, cancellation and terminal transition; ensure queue mirrors cannot overwrite a newer claim. Confirm task ownership, retries, idempotency, account isolation, lock ordering, worker renewal and stale-owner rejection with SQL runtime tests. Then validate real signed-session website behavior and physical Android pairing/execution against a disposable/candidate-only backend. Do not merge/deploy or apply candidate migrations until the reviewed acceptance path passes.
+
+### Milestone B — Universal Tool and Skill Registry (Phase 2)
+Inventory all existing adapters and their actual state. Normalize contracts and error handling; add capability health checks, permission and data-scope enforcement, timeout/rate limits, retries and structured evidence. Advertise only verified executors.
+
+### Milestone C — Executable Core and domain-specialist fleet (Phase 3)
+Complete independent runtimes for all six Core agents and instantiate the 12 specialist agents with domain objectives, private memory, permissions, schemas and tests. Add dependency-aware parallel work, delegation, agent messaging, round-table objections, RedTeam challenge and Risk Auditor veto. Demonstrate one real investigation from the main chat to final verified synthesis before scaling to all routes.
+
+### Milestone D — Unified Model Centre (Phase 4)
+Route all supported agent inference through one provider-neutral gateway. Verify browser-local WebLLM and compatible Android-local inference in their actual target environments; integrate Ollama and llama.cpp where they are reachable. Record model capability, assignment, result schema, latency/resource use and failure. Keep remote/paid model use disabled unless explicitly approved. Deterministic fallback may perform permitted calculations and controls but must not fabricate generative reasoning.
+
+### Milestone E — Shared evidence, memory, persistence and controlled autonomy (Phase 5)
+Use one canonical task/evidence/event ledger. Keep browser IndexedDB as a cache/offline workspace with explicit sync. Add durable event delivery, task recovery, worker health, idempotent scheduling and visible opt-in autonomy. Every background task needs a registered purpose, consent/expiry, lease, budget, stop control and audit trail.
+
+### Milestone F — Android execution parity (Phase 6)
+Complete secure pairing, credential/session rotation, task claims, heartbeats, allowlisted specialist execution, checkpoint return, pause/resume/cancel, reconnection and revocation. Test on a physical Android device; debug APK compilation alone is not acceptance.
+
+### Milestone G — Evolution and measured learning (Phase 7)
+Collect failures, outcomes, source errors, disagreements and user feedback. Re-research targeted failures. Propose versioned prompt/skill/routing/model changes, benchmark in isolation and require human approval for protected changes. Do not self-modify permissions, secrets, production code or deployment settings.
+
+### Milestone H — Full release acceptance (Phase 8)
+Exercise the complete product on the candidate website and matching physical APK: ordinary questions, current research, multi-agent investigation, document work, coding/static review, financial analysis, provider/model unavailability, browser reload, session recovery, cross-client recovery, Android interruption, cancellation, account isolation and permission denial. Require complete unit/integration tests, build, server/API smoke, browser automation, worker tests, Android security/build, physical-device acceptance and release-identity verification. Production release and production database changes remain separate approvals.
+
+## Global done definition
+
+A feature is not complete merely because its UI renders, a task row exists, or a model/agent appears in a registry. It is complete only when its executor is available, the real operation succeeds, evidence/output is persisted, permissions are enforced, failure behavior is truthful, and regression tests cover success and denial paths. No placeholder progress, hardcoded results, fake live prices, unearned confidence badges or fictional agent health states.
+
+## Current execution pointer — 2026-12-06
+
+- Main is f58ac2674a5270a0d73be413a587f53680b9f017.
+- PR #189 remains open (not merged) from feat/canonical-task-execution-claims, head 366eea6cc62cebd45f0e68134d6f47291766b173, targeting main f58ac2674a5270a0d73be413a587f53680b9f017.
+- PR #189 now contains migrations 0018–0021: canonical execution claims, strict task event/checkpoint write fencing, Android queue/mirror lease integration, and Node Agent OS worker claim/renewal/mirror integration. It also contains Android runtime heartbeat changes, static migration tests, adapter tests, and this checkpoint.
+- Exact-head GitHub Actions: CI run 47558359878 success, Browser/Workspace run 47558359922 success, Android Companion run 47558359851 success. Required CircleCI ci/circleci: verify on the same head was reported success. Separate Actions run 47558638788 for commit 21c435e4e1db25a78df6e85e8f5ec30f3912d47f also passed CI, but that commit is not the PR head returned by the current pull request API; do not use it as PR-head validation.
+- Disposable Neon child br-little-wave-ao0lva5u, configured to expire at 2026-12-07T00:00:00Z, was branched from isolated E2E parent br-snowy-mountain-ao4nw3an. Migrations 0018–0021 applied on this child only. Verified browser-style claim generation 1 → generation 2 takeover and stale event/checkpoint rejection; verified account isolation and idempotent retries. Verified Android queue claim, device start and heartbeat; competing web claim was denied while device owned the task; after forced lease expiry, web took over and stale Android completion was rejected with SQLSTATE 42501. Verified Node Agent OS worker claim and canonical lease renewal; competing web claim was denied; after forced expiry, web took over and stale worker renewal returned false and stale completion was rejected with SQLSTATE 42501. All tests used synthetic identities and isolated child data; they are database runtime acceptance, not signed-in Android or live candidate website acceptance.
+- The Android heartbeat initially exposed a JSON-versus-boolean renewal return mismatch; migration 0020 now parses the renewed field. Worker SQL migration required the dedicated agent_os_execution_owner role pattern from migration 0010 and a column-scoped UPDATE grant for the two new claim fields. The execution role retains no table-wide UPDATE on agent_os_job_queue; no scheduler or worker activation was added.
+- Still outstanding for Milestone A: review the four migrations and lock order as one integrated change; add/verify Android and Agent OS stale checkpoint rejection (not only event/completion), prove queue mirror behavior across all expiry/cancel/retry paths, and run a real signed-session candidate browser test plus physical Android install/pair/task/recovery against the same candidate-only Neon backend. Migrations 0019–0021 are not applied to candidate or production. No Render deploy, merge, worker activation, paid provider, permission expansion, secret change or production database mutation has been performed.
+- Next exact task: perform a security/consistency review of migrations 0018–0021, especially task-row / queue-row / claim-row lock ordering, terminal status consistency, expiry cleanup, cancellation and retries. Add disposable-Neon tests for Android checkpoint and Agent OS checkpoint mirroring after takeover, and for queue retry/reclaim generation changes. Only after those tests pass, design a controlled candidate-only signed-session and physical-device acceptance run. PR #189 remains open until the full Milestone A gate is complete.
+
+
+### Milestone A security review follow-up — 2026-12-06
+
+- **Current PR #189 head:** `ffafff953af3b3dcc208125a6d2b219123aeaef6`; PR remains open and mergeable against main `f58ac2674a5270a0d73be413a587f53680b9f017`. It is not merged.
+- **Exact-head CI:** GitHub CI PR run `47562310431` passed; push CI run `47562305217` passed. Browser/Workspace run `47562310392` passed. Android Companion run `47562310471` passed. Required CircleCI `ci/circleci: verify` is success on this head. The earlier failure on `2550d709...` was a static test's outdated substring boundary; it was corrected in `ffafff953...`, after which the full test/smoke suite and browser regression passed.
+- **Agent OS queued cancellation fix:** disposable-child testing reproduced that a never-claimed Agent OS queue job could not cancel its canonical task. Migration 0021 now has a dedicated `status='cancelled'` mirror branch. On child fixture job `c2d6f3f3-cbf5-4751-b52b-fdae24bb88e7`, the authenticated `cancel_agent_os_job` RPC returned true; queue and canonical task both became `cancelled`, with canonical version/event sequence advancing to 2.
+- **Stale Agent OS cancellation after takeover:** on child fixture job `d3a1ceba-0348-4bbd-933f-5f455fc1964f`, worker attempt 1 used canonical generation 1, browser took over generation 2, and worker retry subsequently acquired generation 3. The old queue record was then marked with stale generation 2 and the authenticated cancellation RPC returned true. Final state: queue record is `cancelled`, while canonical parent remains `running` under the current active generation 3. Its event history has no stale `task_cancelled` event. A stale queue owner therefore cannot cancel the newer canonical owner.
+- **Worker expiry cleanup after a newer owner takes over:** on the same job, queue and global worker-slot leases were expired while browser generation 2 remained active. Running `claim_agent_os_job` cleaned the old queue lease into `failed_retryable` and did not alter the canonical task, which remained running at version 3 / event sequence 3 with browser generation 2 active. The stale expiry event was ignored by the mirror.
+- **Retry/reclaim generation:** after browser generation 2 expired, the worker claimed the retry as attempt 2 of 2, and both queue and canonical claim recorded generation 3. Canonical task version advanced to 4; current owner and queue owner generation matched. This validates retry generation increment rather than reuse of the old claim.
+- **Android stale checkpoint runtime acceptance:** on child device task `80325a6a-5c6f-4aca-88ff-fdf493f75a9e` linked to canonical task `83adca18-c23e-4cfc-a4af-a8078f61f451`, device generation 1 was superseded by browser generation 2. The Android device queue lease was kept valid on the disposable child only; an attempted checkpoint through `checkpoint_device_runner_task` triggered `mirror_device_runner_checkpoint_to_entity_core` and was rejected by `assert_entity_core_task_execution_claim` with SQLSTATE 42501. The checkpoint transaction rolled back. This complements the earlier stale Android completion rejection.
+- **Agent OS checkpoint capability gap:** the persistent Node Agent OS worker currently stores a task-level result and queue status/events; it does not expose a per-step checkpoint table/API/mirror in its current queue contract. Thus stale Agent OS checkpoint mirroring is not a testable path yet. Do not label Node worker checkpoint parity complete. Add a real bounded checkpoint contract in a later reviewed unit if persistent worker tasks require intermediate step recovery; until then the worker must report task-level execution/result state only.
+- **Lock-order/security review findings so far:** browser claim and canonical writes use task row then claim row. Agent OS claim/renew helpers use canonical task row then claim row; worker queue/slot locks are held before canonical ownership and are not acquired by browser task claims. Android queue claim locks its device and queue rows before calling canonical task/claim RPC; its mirror triggers acquire canonical task then claim. This is not yet a substitute for a full concurrency stress test, but disposable runtime checks show expired/stale queue events do not overwrite a newer generation. No direct table privilege was granted to authenticated or worker roles to make cancellation work.
+- **Permission/release boundary:** tests used synthetic account/device/worker identities on Neon child `br-little-wave-ao0lva5u` only. The child is configured to expire at `2026-12-07T00:00:00Z`. Candidate and production Neon, Render services, secrets, worker schedules and permissions remain unchanged; no production/candidate migration or deploy was performed.
+- **Remaining Milestone A gate:** finish a concurrency-focused SQL review and test cancellation/expiry races across browser, Android and Agent OS; confirm physical Android install/pair/task interruption/recovery/revocation; confirm signed-session candidate acceptance after candidate-only migrations with a verified backend binding. Keep PR #189 open until those gates pass. Next broader milestone after Milestone A is Phase 2 Tool/Skill Registry, followed by the independent Core/specialist runtime work in Phase 3.
+
+
+### Android expiry cleanup and latest PR verification — 2026-12-06
+
+- **Android stale expiry-event runtime test:** on the disposable child, device queue task `80325a6a-5c6f-4aca-88ff-fdf493f75a9e` carried canonical claimant generation 1 while the canonical claim row had already advanced to generation 2. Its device queue and task expiry timestamps were advanced to the past and the authenticated `claim_device_runner_task` cleanup path was invoked. The device queue became `failed` with `task_expired`, but the canonical parent remained `running` at version 4 / event sequence 4 and the stored canonical claim generation remained 2. The event ledger contains only the original claim/start and generation-2 browser claim; no stale device `task_expired`/interrupted event was appended.
+- **Concurrent first-claim contention:** created isolated canonical task `765b5a2f-7430-451a-a2f8-fb920b54483f` and submitted two claim RPC transactions concurrently from different claimant UUIDs under the same authenticated account. Exactly one claimant acquired generation 1 and advanced the task to version 2; the competing claimant received `acquired=false, reason=already_claimed`, and no second claim event/version increment was created. This directly exercises parent-task row-lock serialization when the initial claim row is absent.
+- **Latest exact PR revision:** `4354f8a3b7d561139f53a6a41555efcd52a9dace`. GitHub PR CI run `47562810311` passed, including typecheck, full automated test suite, production build, built-server/API smoke, full browser regression and the existing Agent OS function bundle validation. Browser/Workspace run `47562810269` passed; Android Companion run `47562810216` passed; required CircleCI `ci/circleci: verify` is success on the same revision. PR #189 remains open and unmerged.
+- **Updated remaining work:** database-level lease contention, stale event/checkpoint fencing, Android stale checkpoint/completion/expiry, worker stale completion/renewal/expiry, never-claimed and stale-generation queue cancellation, and worker retry/reclaim generation increments have now been exercised on the disposable child. These tests are not a physical-device acceptance, signed-session candidate website test or full distributed concurrency stress test. The persistent Node Agent OS worker still lacks a per-step checkpoint API/mirror. Physical Android install/pair/execution/interruption/recovery/revocation and candidate-only signed-session acceptance remain mandatory before merge/release.
+
+
+### Agent OS queue fairness and least-privilege follow-up — 2026-12-06
+
+- **Queue head-of-line issue reproduced:** an oldest `failed_retryable` Agent OS queue row whose canonical task had an active browser claim was selected ahead of a later ready queue row. The original claim function called the canonical claim helper only after selecting one row; a denied canonical claim returned no row and prevented progress on the next eligible job.
+- **Migration 0021 correction:** adds two narrow `SECURITY DEFINER` helpers with fixed `search_path`: `retire_superseded_agent_os_jobs()` terminalizes old queue rows whose canonical parent is terminal or whose current unexpired canonical claimant/generation differs from the queue's stored claimant/generation; `agent_os_entity_core_task_is_claimable(task_id,user_id)` returns only the runnable/no-active-claim decision for queue selection. Worker queue claim uses these helpers instead of direct reads of Entity Core task/claim tables. Direct worker table grants remain absent; new queue write permission is limited to the two claimant/generation columns.
+- **Disposable Neon queue fairness runtime test:** created two ordered, separately consented deterministic test jobs. The older job's canonical task was actively claimed from the browser before worker scheduling. Calling the worker claim RPC terminalized the old queued record as `failed_terminal/lease_expired` without altering the browser-owned canonical task (still `running`, version/event sequence 2, generation 1), then correctly claimed the second ready job as `leased`, attempt 1, canonical generation 1. This demonstrates the obsolete row no longer blocks subsequent ready work.
+- **Current branch work:** migration 0021 queue helper/fairness changes are in commits `2cc08abccbf23532bb5ead4e84310ee74cc6c28f` and test updates `d5f76f937c7c5db517eb4a26e9e5646b2be14d07` plus `f48ea3905a1430edd07ed0e0fd98a71e03a4a46d`. The PR head is now `f48ea3905a1430edd07ed0e0fd98a71e03a4a46d`; fresh CI is pending/in progress. Earlier exact head `4354f8a3...` passed all checks, but it does not include these latest queue fairness changes.
+- **Important validation note:** the worker queue role intentionally lacks direct SELECT on Entity Core tasks and claims. The first queue fairness helper version queried those tables directly from the worker-owned RPC and Neon correctly denied it; this was replaced by the two narrow definer helpers, and the queue-fairness runtime test above passed after applying that version to the disposable child. The new helper privilege assertions are included in the latest test revision; wait for exact-head CI before calling them accepted.
+- **Remaining Phase 1 gates unchanged:** signed-session candidate website acceptance, physical Android pairing/execution/interruption/recovery/revocation, full distributed concurrency stress and final integrated lock-order/security review. Node worker per-step checkpoints remain unimplemented and should not be claimed as available.
+
+
+### Latest queue-fairness helper revision — 2026-12-06
+
+- Current PR #189 / feature branch head: `e9940b7d5d3d01e83624f746e62c6d2404518fc5`; main remains `f58ac2674a5270a0d73be413a587f53680b9f017`. PR is open, unmerged, mergeable. Exact-head GitHub CI, browser/workspace and Android workflows are running; CircleCI status is pending at the time of this checkpoint.
+- The Agent OS claimability helper uses `clock_timestamp()`; it is now deliberately left VOLATILE (PostgreSQL default) rather than incorrectly declared STABLE. The helper catalog inspection on disposable Neon confirms `provolatile='v'`, `prosecdef=true`, owner `neondb_owner`.
+- Latest migration 0021 was reapplied successfully to disposable Neon child `br-little-wave-ao0lva5u` (23 statements). The queue fairness runtime test was run against the preceding version with identical queue selection logic; the volatility-only refinement was then applied and verified in the catalog. The static test suite now asserts the helper is not declared STABLE and that task/claim reads remain behind fixed-search-path definer helpers.
+- Queue fairness result: the superseded oldest queue record was safely terminalized while its canonical task stayed running under the browser; the subsequent ready queue job was leased and its canonical generation stored. Worker table access remains column-scoped for the two new queue claim fields only, with no direct SELECT grant on canonical task/claim tables.
+- Exact-head workflows still need to finish before validation is accepted; do not cite earlier green runs as validation for `e9940b7d...`.
+
+
+### Lease expiry clock consistency and current Phase 1 checkpoint — 2026-12-06
+
+- **Current verified feature code head before this checkpoint-doc update:** `0a7e3bf351a2edf53305bd6b7fc1ab2f06fec8bb`. Main remains `f58ac2674a5270a0d73be413a587f53680b9f017`. PR #189 remains open, unmerged and mergeable.
+- **Lease timing refinement:** migration 0018 previously used transaction-start `now()` to decide whether a claim was active and to set/renew/release expiry timestamps. It now uses `clock_timestamp()` for every lease-time comparison and expiry calculation in browser acquire/renew/release. Audit `created_at` / `updated_at` timestamps may still use `now()`; they do not determine lease validity. Migration 0018 was reapplied to the disposable Neon child and `pg_get_functiondef` verified the actual stored definitions for all three RPCs use wall-clock time.
+- **Static regression test correction:** the first test revision overmatched the legitimate `updated_at = now()` audit timestamp; the next revision had an over-escaped whitespace expression. Both were corrected. The passing test now asserts exact wall-clock lease expiry creation/renewal, stale renewal/release rejection, and absence of `lease_expires_at = now()` or `lease_expires_at > now()` patterns.
+- **Latest exact-head validation:** GitHub CI run `47619691538` passed, including typecheck, full repository test/smoke suite, production build, built-server/API smoke, full browser regression, Agent OS Function bundle test and artifact publication. Browser/Workspace run `47619691570` passed, including Mission Control/Entity Core, local analysis, forecasts, SEC filing/mobile checks, sign-up/sign-in, persistence, sign-out and account isolation. Android Companion run `47619691636` passed, including shell security and debug APK. Required CircleCI `ci/circleci: verify` passed on `0a7e3bf351a2edf53305bd6b7fc1ab2f06fec8bb`. The earlier failed test revision `51c70633...` is superseded; do not use it as the latest status.
+- **Function package boundary:** the Agent OS Neon Function bundle was tested for successful standalone import and unauthenticated trigger rejection, then published to dedicated artifact branch `automation/agent-os-worker-build`. This is a build artifact only; no Render deploy, Neon migration or worker activation occurred.
+- **Existing-runner inventory:** read-only aggregate queries against isolated E2E parent branch `br-snowy-mountain-ao4nw3an` found 0 device-runner tasks, 0 active device leases, 0 Agent OS queue jobs and 0 active worker leases at the time checked. This is not a query of the production or live candidate database; the live candidate remains untouched.
+- **Candidate acceptance boundary:** the checked-in signed-session acceptance workflow is hard-pinned to candidate Render branch `release/entity-core-main-2026-12-04` / commit `8ec10edeea5888655b28b941d12dba1bcbd09c1f` and the isolated validation Auth/Data API hosts. That candidate build predates migrations 0018–0021 and the new chat claimant/generation arguments. Running it now would test the old release, not this PR. Do not dispatch it until a candidate-only deployment serves the new code and the matching candidate Neon database has the reviewed migrations applied. The workflow creates synthetic candidate Auth accounts; treat that as candidate test-data mutation, not a read-only smoke check.
+- **Next Phase 1 gates:** (1) confirm the candidate Render service and database binding via the authorized workspace; (2) stage the PR code and migrations on candidate only, with auto-deploy still controlled and no production changes; (3) run signed-session two-account acceptance on that exact candidate build; (4) install/pair the debug APK on a physical Android device and test task start, heartbeat, checkpoint, interruption, recovery, cancellation and revocation against the same candidate backend; (5) perform final distributed concurrency stress and review before merge. The Node Agent OS queue still lacks per-step checkpoint persistence; do not claim this feature.

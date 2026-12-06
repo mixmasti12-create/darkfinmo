@@ -27,6 +27,7 @@ final class DeviceRunnerLoop {
     }
 
     private static final long POLL_INTERVAL_MS = 7_000L;
+    private static final long CLAIM_HEARTBEAT_INTERVAL_MS = 30_000L;
     private static final long MAX_TASK_RUNTIME_MS = 4 * 60_000L;
     private static final Set<String> ALLOWED_TASK_TYPES = new HashSet<>(Arrays.asList(
             "research", "repository_inspection", "code_review",
@@ -202,8 +203,33 @@ final class DeviceRunnerLoop {
                 }
                 listener.onStatus("Running an explicitly approved task on this device.", true);
                 listener.onTaskClaimed(current.toPagePayload(claimed));
+                long lastCanonicalHeartbeatAt = System.currentTimeMillis();
                 while (running.get() && activeTask == current
                         && System.currentTimeMillis() - current.claimedAtMs < MAX_TASK_RUNTIME_MS) {
+                    long heartbeatNow = System.currentTimeMillis();
+                    if (heartbeatNow - lastCanonicalHeartbeatAt >= CLAIM_HEARTBEAT_INTERVAL_MS) {
+                        DeviceCredentialStore.RunnerCredentials heartbeatCredentials =
+                                credentialStore.getRunnerCredentials(accountId);
+                        if (heartbeatCredentials == null || !heartbeatCredentials.isUsable()) {
+                            throw new SecurityException("Refresh the signed-in session to keep the canonical Android task lease alive.");
+                        }
+                        JSONObject heartbeatRequest = new JSONObject()
+                                .put("p_device_id", heartbeatCredentials.deviceId)
+                                .put("p_task_id", current.taskId)
+                                .put("p_lease_token", current.leaseToken)
+                                .put("p_device_token", heartbeatCredentials.deviceToken);
+                        Object renewed = DeviceRunnerApi.call(
+                                "heartbeat_device_runner_task", heartbeatRequest, heartbeatCredentials);
+                        if (!Boolean.TRUE.equals(renewed)) {
+                            // An unconfirmed canonical renewal is lease loss. Stop this runner
+                            // without writing another checkpoint or completion as the old owner.
+                            activeTask = null;
+                            running.set(false);
+                            listener.onStatus("The canonical Android task lease was lost. This device stopped execution without writing further results.", false);
+                            break;
+                        }
+                        lastCanonicalHeartbeatAt = heartbeatNow;
+                    }
                     sleep(500L);
                 }
                 if (activeTask == current && running.get()) {
@@ -244,6 +270,7 @@ final class DeviceRunnerLoop {
         String objective = claimed.optString("objective", "");
         String leaseToken = lease == null ? "" : lease.optString("token", "");
         String leaseOwner = lease == null ? "" : lease.optString("ownerDeviceId", "");
+        int canonicalClaimGeneration = claimed.optInt("entityCoreClaimGeneration", 0);
         JSONObject approval = claimed.optJSONObject("approval");
         String approvedByAccountId = approval == null ? "" : approval.optString("approvedByAccountId", "");
         if (claimed.optInt("protocolVersion", 0) != 1
@@ -251,6 +278,7 @@ final class DeviceRunnerLoop {
                 || expectedAccountId == null || !expectedAccountId.equals(accountId)
                 || !expectedAccountId.equals(approvedByAccountId)
                 || !leaseOwner.equals(expectedDeviceId) || !isUuid(leaseToken)
+                || canonicalClaimGeneration < 1
                 || !ALLOWED_TASK_TYPES.contains(taskType)
                 || objective.trim().isEmpty() || objective.length() > 500
                 || input == null
@@ -258,7 +286,7 @@ final class DeviceRunnerLoop {
             throw new SecurityException("The device runner rejected a malformed or unapproved task.");
         }
         long now = System.currentTimeMillis();
-        return new ActiveTask(taskId, leaseToken, taskType, objective, input, now);
+        return new ActiveTask(taskId, leaseToken, canonicalClaimGeneration, taskType, objective, input, now);
     }
 
     private boolean failActiveTask(ActiveTask current, String failureCode) {
@@ -313,14 +341,17 @@ final class DeviceRunnerLoop {
     private static final class ActiveTask {
         final String taskId;
         final String leaseToken;
+        final int canonicalClaimGeneration;
         final String taskType;
         final String objective;
         final JSONObject input;
         final long claimedAtMs;
 
-        ActiveTask(String taskId, String leaseToken, String taskType, String objective, JSONObject input, long claimedAtMs) {
+        ActiveTask(String taskId, String leaseToken, int canonicalClaimGeneration,
+                   String taskType, String objective, JSONObject input, long claimedAtMs) {
             this.taskId = taskId;
             this.leaseToken = leaseToken;
+            this.canonicalClaimGeneration = canonicalClaimGeneration;
             this.taskType = taskType;
             this.objective = objective;
             this.input = input;
@@ -335,6 +366,7 @@ final class DeviceRunnerLoop {
                     .put("objective", objective)
                     .put("input", input)
                     .put("attempt", original.optInt("attempt", 1))
+                    .put("entityCoreClaimGeneration", canonicalClaimGeneration)
                     .put("expiresAt", original.optString("expiresAt", ""));
         }
     }
