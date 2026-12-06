@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10a durable idempotent Entity Core → Commander handoff merged (PR #241); first Browser Agent OS recipient-side authorization slice is under review in PR #244; full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
-**Baseline main commit:** `4d3c63fcdff45731b87553d186000f79118d95c4`  
+**Status:** Phase 3A.10b.1 Browser Agent OS recipient-side task authorization merged (PR #244); Entity Core maintenance-writer serialization is in progress; full target-runtime dispatch and six-role cross-runtime operational acceptance remain in progress  
+**Baseline main commit:** `11c016fccabf906e0e02b02a06b42dc90385e5d9`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -198,19 +198,29 @@ The test asserts the exact task/run/agent references across tool calls, checkpoi
 
 **Post-merge validation:** main workflows were triggered on merge commit `e0cfdf5dac60244ca79b229033cc1df7e92f5588`; final post-merge status is tracked separately.
 
-## Phase 3A.10b.1 — Browser Agent OS recipient-side task authorization [PR #244 — PENDING]
+## Phase 3A.10b.1 — Browser Agent OS recipient-side task authorization [MERGED]
 
 **Pull request:** [#244 — enforce recipient-side task authorization](https://github.com/mixmasti12-create/darkfinmo/pull/244)  
-**Base commit:** `4d3c63fcdff45731b87553d186000f79118d95c4`
+**Merge commit:** `11c016fccabf906e0e02b02a06b42dc90385e5d9`  
+**Exact validated PR head:** `a1581e804087200c2dc5566b26d25c06d156c71a`
 
-- `src/browser-agent-os/task-authorization.mjs` binds a recipient identity and task type to the commissioned Browser Agent OS tool registry, validates the task input contract, and requires `tasks.execute`, `tools.execute`, the exact tool permission and, for research evidence tools, `evidence.create`.
-- `BrowserAgentOSCore` applies this check before Commander task assignment and delegated child-task creation. Specialist delegation also revalidates the parent's own task authority and every receiving specialist's authority before the atomic task/inbox write.
-- The same authority is rechecked when a task is claimed, when execution context is released, during Risk Auditor verification, and inside the active-run write transaction. The transaction now reads the agent row alongside the task and run so a permission change before a write fails closed.
-- `scripts/browser-agent-os.test.mjs` covers all four executable role families, tool bindings, malformed input, paused agents, missing base/tool/evidence permissions and the advisory-only Evolution boundary.
-- `.qa/agent-os-indexeddb-browser.mjs` uses the real browser Worker and IndexedDB to prove malformed input and removed recipient permissions reject enqueue, and that removing Quant Strategist's tool permission after enqueue rejects claim. The original permission set is restored before the six-task synthetic end-to-end acceptance continues.
-- **Security boundary:** these are application-level least-privilege checks over browser-local state. They are not a server-side security boundary against an owner who can directly edit their own browser profile's IndexedDB.
-- **Validation:** CI and CircleCI are pending on the exact PR head. Do not treat this slice as merged or accepted until the exact-head and post-merge tests pass.
-- **Boundary:** this closes only the Browser Agent OS recipient-side authorization gap. It does not create a source-message-to-target-task atomic transaction, implement complete cross-runtime payload/model/approval acceptance, create correlated accepted/rejected/expired receipts in both ledgers, or complete six-role three-runtime execution. Browser Data Scout remains user-capture-only.
+- `src/browser-agent-os/task-authorization.mjs` binds recipient identity and task type to an enabled Browser Agent OS tool contract, validates task input, and requires `tasks.execute`, `tools.execute`, the exact tool permission and, for evidence-producing research tools, `evidence.create`.
+- Authorization is checked before Commander task assignment and specialist delegation, when tasks are claimed, when execution context is released, during Risk Auditor verification, and inside the active-run write transaction.
+- The transactional write fence reads the agent row with the task and run, so permission removal before a write fails closed.
+- Node regression coverage includes executable roles, tool bindings, malformed inputs, paused agents, missing base/tool/evidence permissions and the advisory-only Evolution boundary. Chromium/IndexedDB acceptance verifies rejected enqueue and claim after permission removal.
+- **Security boundary:** these are application-level least-privilege checks over browser-local state. They are not a server-side security boundary against an owner who can directly edit their browser profile's IndexedDB.
+- **Exact-head validation:** GitHub CI [47708929899](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47708929899), browser-smoke [47708929911](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47708929911), and CircleCI passed.
+- **Post-merge validation:** main CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI passed on merge commit `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
+- No scheduler or automatic worker was enabled; tasks remain user-triggered. No live trading, credential access, security-policy modification, production deployment or trading capability was added.
+
+## Phase 3A.10b.2 — serialize Entity Core maintenance snapshot writes [PR IN PROGRESS]
+
+- The canonical account-task outbox reconciliation is a writer to the same browser-local Entity Core snapshot as foreground task execution. It must hold the same origin-scoped profile Web Lock from the initial state reload through all local snapshot writes.
+- The shared lock helper now distinguishes fail-fast foreground task acquisition from queued maintenance acquisition. Foreground tasks still fail immediately when another task owns the profile lane; bounded maintenance waits for the active owner to release it.
+- Startup performs a read-only hydration for rendering, then waits for the profile lock and reloads the latest snapshot before recovery or mission reconciliation.
+- Deterministic unit coverage and a real two-tab Chromium test prove that a competing foreground task is rejected, while maintenance remains queued until the active tab releases the lock.
+- **Boundary:** this is browser-profile coordination only. It does not create cross-device locking; the authenticated canonical account task ledger remains the separate server-side task claim authority. Cross-device recovery and generic target-runtime task dispatch remain open.
+- **Validation:** pending exact-head GitHub CI, Chromium acceptance and CircleCI on this PR.
 
 ## Validation baseline
 
@@ -241,5 +251,7 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - GitHub Actions full CI [47694351997](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351997) passed TypeScript, **1,347/1,347 tests**, production build, built-server/API smoke and full Playwright browser regression.
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
+
+**Latest main verification:** PR #244 post-merge GitHub CI [47709317422](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317422), browser smoke [47709317499](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47709317499), and CircleCI all passed on `11c016fccabf906e0e02b02a06b42dc90385e5d9`.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.
