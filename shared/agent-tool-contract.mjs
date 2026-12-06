@@ -51,7 +51,7 @@ function normalizeContract(input) {
     throw new Error("A shared tool contract must be an object.");
   }
   const allowedKeys = new Set([
-    "schemaVersion", "contractId", "runtime", "toolId", "version", "name", "description",
+    "schemaVersion", "schemaVersion", "contractId", "runtime", "toolId", "version", "name", "description",
     "ownerAgentIds", "executableAgentIds", "permissionKeys", "inputContractId",
     "outputContractId", "executorId", "executionMode", "dataBoundary",
     "approvalGate", "evidencePolicy", "registrationStatus", "executable",
@@ -63,6 +63,9 @@ function normalizeContract(input) {
 
   if (input.schemaVersion !== undefined && input.schemaVersion !== SHARED_AGENT_TOOL_CONTRACT_SCHEMA_VERSION) {
     throw new Error("schemaVersion does not match the shared tool contract schema.");
+  }
+  if (input.schemaVersion !== undefined && input.schemaVersion !== SHARED_AGENT_TOOL_CONTRACT_SCHEMA_VERSION) {
+    throw new Error("schemaVersion is not supported by this shared contract validator.");
   }
   const runtime = requiredText(input.runtime, "runtime", 40);
   if (!RUNTIMES.has(runtime)) throw new Error("runtime must identify a registered DarkFinMo runtime.");
