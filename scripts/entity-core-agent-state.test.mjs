@@ -6,6 +6,8 @@ import {
   getEntityAgentCheckpoint,
   recordEntityAgentCheckpoint,
   retrieveEntityAgentMemories,
+  startEntityAgentToolInvocation,
+  finishEntityAgentToolInvocation,
 } from "../src/autonomous-entity-core.ts";
 
 const now = new Date("2026-12-05T03:30:00.000Z");
@@ -55,51 +57,67 @@ test("agent memory deduplicates within its owner, stays separate across owners a
   }], now.toISOString()), /twenty evidence records/);
 });
 
-test("per-agent task-step checkpoints preserve attempts and do not downgrade completed work", () => {
-  let state = createInitialEntityState();
+function runningTaskState(taskId = "task-1", traceId = "trace-1", executionRunId = "run-1") {
+  const state = createInitialEntityState();
+  return {
+    ...state,
+    tasks: [{ taskId, traceId, executionRunId, status: "running" }],
+  };
+}
+
+test("per-agent task-step checkpoints preserve run IDs, attempts and completed immutability", () => {
+  let id = 0;
+  let state = runningTaskState();
   const checkpoint = {
     agentId: "data-scout",
     taskId: "task-1",
     traceId: "trace-1",
+    executionRunId: "run-1",
     stepId: "source-collection",
     phase: "started",
     state: { adapter: "public-search", cursor: 0 },
   };
-  state = recordEntityAgentCheckpoint(state, checkpoint, now);
-  let saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  state = recordEntityAgentCheckpoint(state, checkpoint, now, (prefix) => prefix + "-" + (++id));
+  let saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "trace-1", "run-1", "source-collection");
   assert.equal(saved.phase, "started");
   assert.equal(saved.attempt, 1);
+  const firstCheckpointId = saved.checkpointId;
 
-  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "failed", state: { reason: "temporary timeout" } }, now);
-  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "failed", state: { reason: "temporary timeout" } }, now, (prefix) => prefix + "-" + (++id));
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "trace-1", "run-1", "source-collection");
   assert.equal(saved.phase, "failed");
   assert.equal(saved.attempt, 1);
+  assert.equal(saved.checkpointId, firstCheckpointId);
 
-  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { adapter: "public-search", cursor: 2 } }, now);
-  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { adapter: "public-search", cursor: 2 } }, now, (prefix) => prefix + "-" + (++id));
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "trace-1", "run-1", "source-collection");
   assert.equal(saved.attempt, 2);
+  assert.notEqual(saved.checkpointId, firstCheckpointId);
+  assert.equal(state.agentCheckpoints.length, 2, "retry retains the prior failed attempt");
 
   state = recordEntityAgentCheckpoint(state, {
     ...checkpoint,
     phase: "completed",
     state: { evidenceRefs: ["source-1", "source-2"] },
-  }, now);
-  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  }, now, (prefix) => prefix + "-" + (++id));
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "trace-1", "run-1", "source-collection");
   assert.equal(saved.phase, "completed");
   assert.equal(saved.attempt, 2);
 
   const completedState = state;
-  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { cursor: 0 } }, now);
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { cursor: 0 } }, now, (prefix) => prefix + "-" + (++id));
   assert.equal(state, completedState, "completed checkpoints are immutable and cannot be restarted");
-  assert.equal(getEntityAgentCheckpoint(state, "risk-auditor", "task-1", "source-collection"), null);
+  assert.equal(getEntityAgentCheckpoint(state, "risk-auditor", "task-1", "trace-1", "run-1", "source-collection"), null);
+  assert.equal(getEntityAgentCheckpoint(state, "data-scout", "task-1", "trace-1", "different-run", "source-collection"), null);
 });
 
 test("agent checkpoint records reject invalid phases and oversized or non-object state", () => {
-  const state = createInitialEntityState();
+  const state = runningTaskState();
   const base = {
     agentId: "risk-auditor",
     taskId: "task-1",
     traceId: "trace-1",
+    executionRunId: "run-1",
     stepId: "review",
     phase: "started",
     state: { finding: "No unsupported claims found." },
@@ -110,4 +128,60 @@ test("agent checkpoint records reject invalid phases and oversized or non-object
     ...base,
     state: { content: "x".repeat(41_000) },
   }), /40 KB limit/);
+  assert.throws(() => recordEntityAgentCheckpoint(state, { ...base, executionRunId: "stale-run" }), /active source task/);
+});
+
+test("Entity Core records hash-only capability tool invocations with exact owner and run fencing", () => {
+  const hashA = "sha256:" + "a".repeat(64);
+  const hashB = "sha256:" + "b".repeat(64);
+  const startedAt = new Date("2026-12-06T10:00:00.000Z");
+  let state = runningTaskState();
+  state = startEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-1",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    stepId: "collect",
+    toolId: "entity-core-public-research",
+    executorId: "entity-core-agent:data-scout",
+    permissionKeys: ["entity.research.read", "entity.evidence.write"],
+    attempt: 1,
+    inputHash: hashA,
+  }, startedAt);
+  assert.equal(state.agentToolInvocations.length, 1);
+  assert.equal(state.agentToolInvocations[0].status, "running");
+  assert.equal(JSON.stringify(state).includes("PRIVATE USER INPUT"), false);
+
+  state = finishEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-1",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    status: "succeeded",
+    outputHash: hashB,
+  }, new Date("2026-12-06T10:00:02.500Z"));
+  assert.equal(state.agentToolInvocations[0].status, "succeeded");
+  assert.equal(state.agentToolInvocations[0].durationMs, 2500);
+  assert.equal(state.agentToolInvocations[0].outputHash, hashB);
+  assert.equal(JSON.stringify(state).includes("PRIVATE CAPABILITY OUTPUT"), false);
+  assert.throws(() => finishEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-1",
+    agentId: "risk-auditor",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    status: "succeeded",
+    outputHash: hashB,
+  }), /owner or run/);
+  assert.throws(() => finishEntityAgentToolInvocation(state, {
+    invocationId: "tool-call-1",
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    executionRunId: "run-1",
+    status: "succeeded",
+    outputHash: hashB,
+  }), /terminal state/);
 });
