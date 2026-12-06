@@ -1788,6 +1788,21 @@ export function EntityCoreChat() {
         try {
           const agentClient = getBrowserAgentOSClient();
           await agentClient.health();
+          const missionData = await agentClient.request<{ missions: Array<{
+            missionId: string;
+            scope?: string;
+            sourceEntityTaskId?: string | null;
+            sourceCoordinationMessageId?: string | null;
+            status?: string;
+            updatedAt?: string;
+            tasks?: Array<{
+              taskId: string;
+              status: string;
+              summary?: string | null;
+              createdAt?: string;
+              updatedAt?: string;
+              completedAt?: string | null;
+            }>;
           }> }>("/missions?limit=200");
           let handoffProjection: Record<string, unknown> | null = null;
           try {
