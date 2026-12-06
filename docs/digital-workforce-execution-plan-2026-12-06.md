@@ -30,7 +30,7 @@ The initial organization remains finance-focused: financial research, quantitati
 
 ## Implementation phases and gates
 
-### Phase 1 — Six employee identities and role separation [ACTIVE]
+### Phase 1 — Six employee identities and role separation [MERGED]
 - Ensure Entity Core and the persistent Agent OS use the same six canonical role IDs.
 - Seed Evolution Agent as a first-class persistent identity without changing the legacy `ux-intelligence` primary key or linked tasks/memory/messages.
 - Give Evolution only its review and private-memory permissions; no task execution, tool bindings, approval privileges or permission-management rights.
@@ -97,19 +97,24 @@ The initial organization remains finance-focused: financial research, quantitati
 
 ## Completed foundation and current implementation slice
 
-**Phase 1 — six employee identities:** PR #190, `feat(agent-os): make Evolution a first-class organizational role`, merged on 6 December 2026 as `41c1d310a6ea58b225470d7610c0dd3df8628cb5`. The persistent Agent OS now registers all six role identities. Evolution has a separate learning role and private memory, with no ordinary task execution, tool management or skill-approval permission. Risk Auditor remains the independent reviewer; Commander remains the doctrine approver. The migration preserves the legacy `ux-intelligence` identity and linked records.
+**Phase 1 — six employee identities [MERGED]:** PR #190 was merged on 6 December 2026 as `41c1d310a6ea58b225470d7610c0dd3df8628cb5`. The persistent Agent OS registers all six canonical employee roles. Evolution has a distinct advisory-learning role and private memory with no ordinary task execution, tool management or skill-approval permission. Risk Auditor remains independent reviewer; Commander remains the doctrine approver. The migration preserves the legacy `ux-intelligence` identity and linked records.
 
-**Phase 2 — Tool and Skill Registry [ACTIVE]:** current branch `feat/skill-contract-attestations-and-executor-readiness`.
+**Phase 2A — Node Agent OS registry hardening [MERGED]:** PR #200 was merged as `bc974457989d073081bf8b22787f2e62896c7230`. SQLite schema v2 stores skill-test attestations bound to the skill definition, agent permission set and tool schema/version/enabled/binding manifest. A caller cannot submit `testStatus: passed`; Commander approval requires a current passed server-generated preflight. Node runtime tool/skill availability is filtered by trusted local executor presence. Authenticated `GET /tool-contracts` now exposes the Node runtime's shared contract envelope. The preflight validates schema, live authorization and adapter presence but does not invoke tools or make network calls.
 
-This implementation slice adds a non-executing skill contract preflight and a persistent, manifest-bound attestation. Commander cannot mark a skill passed by supplying a request field. Approval requires a current passed attestation for the exact skill definition, agent permission set, tool schema/version, tool enablement and agent binding. A changed permission, schema, tool version or binding invalidates the old attestation. The preflight confirms schema validity, current authorization and presence of a trusted local executor; it does not invoke tools, make network calls or prove upstream provider availability.
+**Phase 2B — Browser Agent OS registry alignment [MERGED]:** PR #201 was merged as `c9eef7bca3e7d302a87282d2c5d0aeca89abfcae`. Browser Agent OS uses one versioned tool manifest for task routing, tool ownership, permissions, input-contract references and adapter IDs. The browser runtime contract and legacy adapter resolve through that manifest. Startup validation prevents a skill from claiming another employee's tool; Data Scout's provenance skill no longer references Risk Auditor's verifier. Routes cover Data Scout, Quant Strategist, Risk Auditor and both UX Intelligence task paths.
 
-The Node Agent Runtime now withholds tools without registered trusted adapters from its available-tool list and filters executable skills whose required adapters are absent. The authenticated local Agent OS API exposes this preflight separately from Commander’s approval step. This is a first hardening slice of Phase 2, not yet the complete Entity Core + browser Agent OS + Node Agent OS universal registry unification.
+**Phase 2C — Shared cross-runtime tool contract envelope [ACTIVE]:** branch `feat/shared-agent-tool-contract-envelope`.
 
-**Next Phase 2 slice — Browser Agent OS registry alignment [IN PROGRESS]:** branch `feat/browser-agent-tool-contract-registry`.
+A metadata-only shared schema now defines a consistent envelope for runtime, tool ID/version, owning agents, currently executable owner IDs, permission key, input/output contract references, executor identity, execution mode, data boundary, approval gate, evidence policy and availability state. The shared library validates and freezes envelopes; it does not own runtime JSON Schemas, invoke adapters, authorize work or store private memory.
 
-A versioned Browser Agent OS tool manifest is becoming the single source for specialist task-to-tool routing, tool ownership, permissions, input-contract IDs and execution-adapter IDs. The browser runtime contract and legacy browser adapter now resolve tool IDs through that manifest instead of maintaining separate maps. The Browser Agent OS validates skill-to-tool ownership at initialization, preventing a skill from claiming another employee’s private tool. The current registry covers Data Scout research, Quant calculations, Risk Auditor verification and both UX Intelligence capabilities (`news_research` and `ux_audit`).
+- **Node Agent OS:** generates envelopes from persistent tool definitions, actual owner bindings, permission checks and the trusted executor map. It passes only the current specialist's executable contracts to that specialist's planning context; the authenticated local API exposes the full runtime catalogue.
+- **Browser Agent OS:** exports shared envelopes from its canonical versioned tool manifest while retaining its browser-specific schema, routing and adapter logic.
+- **Entity Core:** derives envelopes from the live capability descriptors and actual registered handler map. It attaches only owner-matched required contracts to the skill loaded for each agent. Role-specific permissions are explicit for Quant, Risk Auditor and Commander auxiliary executors.
+- **Availability semantics:** disabled, unregistered/unbound, missing-adapter, user-opt-in, handoff-only and session-only states remain distinguishable. Session-only tools may execute only within the current owner session. An envelope never grants permission or overrides the runtime's final authorization check.
 
-This remains a browser-runtime registry contract. It does not merge Entity Core’s universal capabilities or the persistent Node Agent OS into one execution engine; those remain separate runtimes coordinated through explicit shared contracts. This slice must pass browser Agent OS tests, full typecheck/build, browser regression and CircleCI before merge.
+This milestone aligns metadata and skill-to-tool references without merging the three runtimes, tool adapters, identities or private memory namespaces. It is not yet a claim of unified task persistence, event-bus semantics or universal execution.
+
+**Phase 2 acceptance still outstanding:** exact-head shared-envelope tests, full typecheck/test/build/built-server/browser regression and CircleCI must pass; then the PR can be reviewed and merged. After this, continue with contract conformance for task/evidence handoffs and model invocation metadata. No candidate or production release is implied.
 
 No worker is activated. No production or candidate database, Render service, credentials, permission grant, Android release, paid provider or trading capability is changed by this slice.
 
