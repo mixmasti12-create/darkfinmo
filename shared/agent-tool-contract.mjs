@@ -29,7 +29,7 @@ const APPROVAL_GATES = new Set([
 function requiredText(value, field, maxLength = 180) {
   if (typeof value !== "string") throw new Error(field + " must be text.");
   const cleaned = value.trim();
-  if (!cleaned || cleaned.length > maxLength || /[\\u0000-\\u001f\\u007f]/.test(cleaned)) {
+  if (!cleaned || cleaned.length > maxLength || /[\u0000-\u001f\u007f]/.test(cleaned)) {
     throw new Error(field + " must contain 1 to " + maxLength + " printable characters.");
   }
   return cleaned;
@@ -69,7 +69,7 @@ function normalizeContract(input) {
     throw new Error("contractId must equal runtime + ':' + toolId.");
   }
   const version = requiredText(input.version, "version", 32);
-  if (!/^\\d+\\.\\d+\\.\\d+$/.test(version)) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) {
     throw new Error("version must use semantic major.minor.patch notation.");
   }
   const ownerAgentIds = ids(input.ownerAgentIds ?? [], "ownerAgentIds", 12);
