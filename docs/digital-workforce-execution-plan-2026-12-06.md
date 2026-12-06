@@ -116,7 +116,7 @@ This aligns tool metadata and skill-to-tool references without merging the three
 
 **Pre-merge acceptance passed:** exact-head GitHub CI, duplicate push-triggered CI, full Playwright regression, extended browser acceptance, Android shell tests/debug APK and CircleCI all passed for PR #202. The PR-triggered GitHub workflow also successfully bundled and smoke-tested the isolated Agent OS Neon Function and published its package/checksum/manifest to the dedicated `automation/agent-os-worker-build` artifact branch. This did not deploy or activate a worker.
 
-**Post-merge acceptance:** GitHub Actions and CircleCI reruns on merge commit `5b25a72d23e863cea611a51f5a214bf3b88a4239` were still running at the last checkpoint. Verify those exact post-merge conclusions separately; do not equate pre-merge success with post-merge verification.
+**Post-merge acceptance [PASSED]:** on merge commit `5b25a72d23e863cea611a51f5a214bf3b88a4239`, GitHub Actions full CI and isolated Agent OS Function packaging passed (run [47644285835](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47644285835)), extended browser acceptance passed (run [47644285832](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47644285832)), Android shell security/debug APK passed (run [47644285809](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47644285809)), and CircleCI `ci/circleci: verify` passed. This is code-level/build/browser acceptance; it does not prove physical Android pairing, signed-session access to the deployed Render candidate or persistent 24/7 background autonomy.
 
 ## Next Phase 2D — cross-runtime task, evidence and model-invocation handoff contracts [NEXT]
 
