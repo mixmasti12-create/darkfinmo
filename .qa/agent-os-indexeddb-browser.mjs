@@ -268,7 +268,7 @@ try {
       runs.push(result);
     }
 
-    const [missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList] = await Promise.all([
+    const [missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,scoutMemory,quantMemory,uxMemory,riskMemory] = await Promise.all([
       api("/missions?limit=80"),
       api("/evidence?missionId=" + encodeURIComponent(mission.missionId)),
       api("/calculations?missionId=" + encodeURIComponent(mission.missionId)),
@@ -278,6 +278,11 @@ try {
       api("/models/invocations?missionId=" + encodeURIComponent(mission.missionId)),
       api("/verifications?missionId=" + encodeURIComponent(mission.missionId)),
       api("/runs?limit=100"),
+      api("/models/assignments"),
+      api("/memory?agentId=data-scout"),
+      api("/memory?agentId=quant-strategist"),
+      api("/memory?agentId=ux-intelligence"),
+      api("/memory?agentId=risk-auditor"),
     ]);
 
     const missionRecord = missionList.missions.find((item) => item.missionId === mission.missionId);
@@ -291,6 +296,51 @@ try {
     const missionCheckpoints = checkpoints.checkpoints.filter((item) => expectedTaskIds.includes(item.taskId));
     const missionTools = toolInvocations.invocations.filter((item) => expectedTaskIds.includes(item.taskId));
     const missionRuns = runList.runs.filter((item) => expectedTaskIds.includes(item.taskId));
+    const taskOwners = new Map(missionTasks.map((item) => [item.taskId, item.agentId]));
+    const runByTask = new Map(missionRuns.map((item) => [item.taskId, item]));
+    const targetTaskIds = [tasks["data-scout"].taskId, tasks["quant-strategist"].taskId, tasks["ux-intelligence"].taskId];
+    const allTaskRunLinksMatch = missionRuns.every((item) =>
+      item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId) && item.status === "completed"
+    );
+    const allToolRunLinksMatch = missionTools.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.missionId === mission.missionId && item.agentId === run.agentId && item.runId === run.runId);
+    });
+    const allCheckpointRunLinksMatch = missionCheckpoints.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.agentId === run.agentId && item.runId === run.runId);
+    });
+    const allModelRunLinksMatch = modelInvocations.invocations.every((item) => {
+      const run = runByTask.get(item.taskId);
+      return Boolean(run && item.missionId === mission.missionId && item.agentId === run.agentId
+        && item.taskRunId === run.runId && item.modelId === modelName && item.status === "succeeded");
+    });
+    const allArtifactsMatchOwners = artifacts.artifacts.every((item) =>
+      item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId)
+    );
+    const allVerificationsAreIndependent = verifications.verifications.every((item) =>
+      item.reviewerAgentId === "risk-auditor" && targetTaskIds.includes(item.taskId) && item.passed === true
+    );
+    const privateMemories = {
+      "data-scout": scoutMemory.memories,
+      "quant-strategist": quantMemory.memories,
+      "ux-intelligence": uxMemory.memories,
+      "risk-auditor": riskMemory.memories,
+    };
+    const expectedMemoryTaskIds = {
+      "data-scout": [tasks["data-scout"].taskId],
+      "quant-strategist": [tasks["quant-strategist"].taskId],
+      "ux-intelligence": [tasks["ux-intelligence"].taskId],
+      "risk-auditor": tasks["risk-auditor"].map((item) => item.taskId),
+    };
+    const privateMemoryOwnershipValid = Object.entries(privateMemories).every(([agentId, memories]) =>
+      memories.length === expectedMemoryTaskIds[agentId].length
+      && memories.every((item) => item.agentId === agentId && expectedMemoryTaskIds[agentId].includes(item.taskId))
+    );
+    const persistedAssignmentsValid = ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
+      .every((agentId) => assignments.assignments.some((item) =>
+        item.agentId === agentId && item.modelName === modelName && item.modelAvailable === true
+      ));
     const evidenceId = evidence.evidence[0]?.factId;
     const calcId = calculations.calculations[0]?.calcId;
     if (!evidenceId || !calcId) throw new Error("Evidence or calculation did not persist to IndexedDB.");
@@ -308,8 +358,17 @@ try {
     if (missionTools.length !== 6) throw new Error("Expected six persisted tool records, including the three independent verifier invocations; found " + missionTools.length);
     if (modelInvocations.invocations.length !== 6) throw new Error("Expected six model-invocation metadata records; found " + modelInvocations.invocations.length);
     if (verifications.verifications.length !== 3) throw new Error("Expected three Risk Auditor verification records; found " + verifications.verifications.length);
-    if (missionRuns.length !== 6 || missionRuns.some((item) => item.status !== "completed")) {
-      throw new Error("Expected six completed source-owned execution runs.");
+    if (missionRuns.length !== 6 || missionRuns.some((item) => item.status !== "completed") || !allTaskRunLinksMatch) {
+      throw new Error("Expected six completed source-owned execution runs with exact task and agent ownership.");
+    }
+    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
+      throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
+    }
+    if (!privateMemoryOwnershipValid) {
+      throw new Error("Private memory was missing, crossed agent boundaries or linked to the wrong task.");
+    }
+    if (!persistedAssignmentsValid) {
+      throw new Error("One or more specialist model assignments did not persist with the commissioned model identity.");
     }
     if (evidence.evidence[0].verificationStatus !== "unverified_search_lead") {
       throw new Error("The test source must remain explicitly unverified.");
@@ -334,6 +393,18 @@ try {
         modelInvocations: modelInvocations.invocations.length,
         artifacts: artifacts.artifacts.length,
         verifications: verifications.verifications.length,
+        privateMemories: Object.values(privateMemories).reduce((total, items) => total + items.length, 0),
+        assignedModels: assignments.assignments.filter((item) => item.modelName === modelName && item.modelAvailable).length,
+      },
+      correlation: {
+        taskRunLinks: allTaskRunLinksMatch,
+        toolRunLinks: allToolRunLinksMatch,
+        checkpointRunLinks: allCheckpointRunLinksMatch,
+        modelRunLinks: allModelRunLinksMatch,
+        artifactOwners: allArtifactsMatchOwners,
+        independentReviewers: allVerificationsAreIndependent,
+        privateMemoryOwnership: privateMemoryOwnershipValid,
+        modelAssignments: persistedAssignmentsValid,
       },
       resultStatuses: runs.map((item) => [item.agentId,item.status]),
       apiRequests: apiCalls.length,
@@ -349,7 +420,8 @@ try {
     const client = new runtime.BrowserAgentOSClient();
     const request = (path) => client.request(path);
     const [
-      missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,
+      missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
+      scoutMemory,quantMemory,uxMemory,riskMemory,
     ] = await Promise.all([
       request("/missions?limit=80"),
       request("/evidence?missionId=" + encodeURIComponent(missionId)),
@@ -360,6 +432,11 @@ try {
       request("/models/invocations?missionId=" + encodeURIComponent(missionId)),
       request("/verifications?missionId=" + encodeURIComponent(missionId)),
       request("/runs?limit=100"),
+      request("/models/assignments"),
+      request("/memory?agentId=data-scout"),
+      request("/memory?agentId=quant-strategist"),
+      request("/memory?agentId=ux-intelligence"),
+      request("/memory?agentId=risk-auditor"),
     ]);
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
@@ -378,6 +455,23 @@ try {
       sourceStillUnverified: evidence.evidence.length === 1 && evidence.evidence[0].verificationStatus === "unverified_search_lead",
       deterministicCalculationStillPresent: calculations.calculations.length === 1
         && calculations.calculations[0].result.percentChange === 5,
+      allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
+        .every((agentId) => assignments.assignments.some((item) => item.agentId === agentId
+          && item.modelName === "SmolLM2-360M-Instruct-q4f32_1-MLC" && item.modelAvailable === true)),
+      privateMemorySurvivedWithoutCrossAgentLeakage:
+        scoutMemory.memories.length === 1 && scoutMemory.memories.every((item) => item.agentId === "data-scout" && taskIds.includes(item.taskId))
+        && quantMemory.memories.length === 1 && quantMemory.memories.every((item) => item.agentId === "quant-strategist" && taskIds.includes(item.taskId))
+        && uxMemory.memories.length === 1 && uxMemory.memories.every((item) => item.agentId === "ux-intelligence" && taskIds.includes(item.taskId))
+        && riskMemory.memories.length === 3 && riskMemory.memories.every((item) => item.agentId === "risk-auditor" && taskIds.includes(item.taskId)),
+      allPersistedRecordsRetainTaskRunOwnership: runsForMission.every((run) =>
+        tasks.some((task) => task.taskId === run.taskId && task.agentId === run.agentId)
+      ) && toolsForMission.every((item) => runsForMission.some((run) =>
+        run.runId === item.runId && run.taskId === item.taskId && run.agentId === item.agentId
+      )) && checkpointsForMission.every((item) => runsForMission.some((run) =>
+        run.runId === item.runId && run.taskId === item.taskId && run.agentId === item.agentId
+      )) && modelInvocations.invocations.every((item) => runsForMission.some((run) =>
+        run.runId === item.taskRunId && run.taskId === item.taskId && run.agentId === item.agentId
+      )),
     };
     await client.dispose();
     return { assertions, taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]) };
