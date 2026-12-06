@@ -31,11 +31,13 @@ export function normalizeAgentResponse(input) {
   const allowedDelegationTypes = {
     "data-scout": ["finance_research"],
     "quant-strategist": ["finance_calculation"],
-    "risk-auditor": ["risk_review"],
     "ux-intelligence": ["news_research", "ux_audit"],
   };
+  if (Array.isArray(input.delegations) && input.delegations.length > 3) {
+    throw new Error("A specialist may request at most three delegated child tasks in one run.");
+  }
   const delegations = !requestReview && Array.isArray(input.delegations)
-    ? input.delegations.slice(0, 3).map((value, index) => {
+    ? input.delegations.map((value, index) => {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delegation " + (index + 1) + " must be an object.");
       const agentId = String(value.agentId ?? "");
       const taskType = String(value.taskType ?? "");
