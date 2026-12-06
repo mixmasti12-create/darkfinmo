@@ -993,12 +993,29 @@ The isolated Function job built and published an artifact only; it did not deplo
 - Push CI run [47704579861](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47704579861) passed the same suite.
 - The Function package was published as a CI artifact only; it was not deployed or activated.
 
+#### Phase 3A.10a — durable idempotent Entity Core → Commander handoff [MERGED]
+
+- **Merged PR:** #241, [Make Entity Core handoffs idempotent](https://github.com/mixmasti12-create/darkfinmo/pull/241).
+- **Merge commit:** `e0cfdf5dac60244ca79b229033cc1df7e92f5588`.
+- **Exact validated PR head:** `475a801ea762b0a5c5a5d0350df2debb0a67acba`.
+- Advances the browser-local Coordination Bus IndexedDB database from schema v1 to v2 and creates a unique `idempotencyKey` index on messages.
+- Entity Core → Agent OS handoffs with a source task reference derive a deterministic key scoped to the source task and addressed recipient. Identical resubmission returns the original message; changed immutable payload under the same key is rejected, and IndexedDB arbitrates simultaneous sends from multiple clients.
+- Completed and rejected messages are immutable terminal decisions. Existing addressed-recipient controls and Commander-only mission linking remain enforced.
+- Real Chromium acceptance seeds a schema-v1 database, confirms the v2 upgrade preserves the legacy message, concurrently submits the same handoff from two bus clients, asserts one message ID/row, rejects a changed payload and a non-Commander acknowledgement, accepts/links as Commander, rejects terminal reversal, reloads, and confirms the same terminal decision and message ID remain.
+- **Boundary:** this is a durable, idempotent source-side coordination message and an immutable decision. It is not an atomic transaction across Coordination Bus and Agent OS mission storage, generic cross-runtime task dispatch, target-side model/permission/capability revalidation or two-ledger accepted/rejected/expired receipts.
+
+**Exact PR-head validation [PASSED]:**
+- Full CI [47706477798](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47706477798) passed **1,351/1,351 tests**, TypeScript, production build, built-server/API smoke and full Chromium/Playwright browser regression; the new coordination browser test emitted its explicit PASS result.
+- PR workflow [47706482551](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47706482551) passed the full test/build/browser regression and isolated Agent OS Function bundle/standalone-entry/artifact publication.
+- Extended browser/auth [47706482591](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47706482591) passed mobile/accessibility, analysis, forecast, Stock Intelligence, Mission Control, Entity Core and authenticated workspace/account-isolation checks.
+- The isolated Function package was published as a CI artifact only; no Function, worker, scheduler, Render service or production database was deployed or activated.
+
 #### Remaining Phase 3A acceptance
 
 - Prove each role's complete authorised task-to-deliverable path, including assigned model, tool execution, evidence provenance, checkpoint, independent review and source-owned receipt across the three actual source runtimes.
 - Browser Agent OS's real `BrowserAgentOSCore`/Worker/IndexedDB path is now covered by merged PR #237 in Chromium. The test proves six task/run records and their checkpoints, tool/model invocation metadata, artifacts, evidence, calculations, three independent Risk Auditor reviews, model assignments and agent-private memories survive page reload with exact task/run/agent ownership. The deterministic model and source content remain test doubles; production WebLLM weights, live public search/source retrieval, cross-tab contention, physical Android and cross-device durability remain unaccepted.
 - Separately, Browser Agent OS already has an explicitly opt-in, page-local Auto Runtime: it can consume a validated Entity Core public-search report, allowlist up to three approved official-finance/news leads, queue Data Scout/UX tasks, process at most one queued specialist task per interval, enqueue Risk reviews and run Evolution's governed post-mortem after reviews. It requires the site to remain open and the assigned browser model to be loaded; it is not an always-on hosted worker. The Browser Data Scout executor itself still stores supplied source captures rather than performing network search/fetch.
-- Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths. PR #239 proves the three read-only task projections share a valid handoff-envelope contract, but no target-runtime task dispatch or authority transfer is implied. End-to-end cross-runtime execution, receipt correlation and recovery still need to be demonstrated without merging canonical stores or authorities.
+- Node Agent OS has a separate local-HTTP end-to-end workflow, and Entity Core has supported plan-bound specialist paths. PR #239 proves the three read-only task projections share a valid handoff-envelope contract. PR #241 makes the Entity Core → Commander source message idempotent and terminal decisions immutable, but no target-runtime task execution or authority transfer is implied. End-to-end cross-runtime task creation, target-side permission/model/capability revalidation, two-ledger receipt correlation and recovery still need to be demonstrated without merging canonical stores or authorities.
 - Entity Core now persists both Data Scout source-provenance reviews and Quant Strategist quantitative-output-integrity reviews for supported paths. Fact-level verification of underlying publisher claims, market prices, issuer facts and forecast accuracy remains separate.
 - Complete evidence freshness/provenance, private-memory isolation, unified model eligibility/provider fallback/health/cost/reliability policy, cancellation, bounded retries, stale-run fencing, restart/resume and cross-device recovery acceptance.
 - Prove direct/legacy execution paths either route through the plan-bound runtime or remain explicitly outside operational receipt coverage.
