@@ -220,7 +220,7 @@ BEGIN
      AND user_id = v_user_id
      AND claimant_id = p_claimant_id
      AND claim_generation = p_generation
-     AND lease_expires_at > now()
+     AND lease_expires_at > clock_timestamp()
    RETURNING true INTO v_released;
 
   RETURN jsonb_build_object(
