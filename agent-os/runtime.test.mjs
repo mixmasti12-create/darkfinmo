@@ -110,6 +110,14 @@ test("a specialist delegates a child task, the second specialist executes it, an
         };
       }
       if (agentId === "quant-strategist" && count === 1) {
+        const userPrompt = input.messages.at(-1).content;
+        const payload = JSON.parse(userPrompt.slice(userPrompt.indexOf("{")));
+        assert.equal(payload.task.parentTaskId, parentTask.taskId);
+        assert.equal(payload.task.requestedByAgentId, "data-scout");
+        assert.equal(payload.inboxMessages.length, 1);
+        assert.equal(payload.inboxMessages[0].messageType, "task_request");
+        assert.equal(payload.inboxMessages[0].senderAgentId, "data-scout");
+        assert.equal(payload.inboxMessages[0].payload.taskId, payload.task.taskId);
         return {
           output: action("call_tool", {
             toolId: "quant.decimal.calculate",
