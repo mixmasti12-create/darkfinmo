@@ -156,6 +156,44 @@ test("task handoff preserves runtime-local identifiers and freezes metadata-only
   assert.equal(validateTaskHandoffEnvelope(result), true);
 });
 
+test("target task handoffs preserve exact Entity Core origin without merging runtime-local IDs", () => {
+  const result = createTaskHandoffEnvelope(nodeTask({
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-origin-01" },
+      coordinationMessageId: "cbmsg-origin-01",
+    },
+  }));
+  assert.deepEqual(result.originRef, {
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-origin-01" },
+    coordinationMessageId: "cbmsg-origin-01",
+  });
+  assert.equal(result.taskRef.runtime, "node-agent-os");
+  assert.equal(result.taskRef.id, "tsk_01JEXAMPLE");
+  assert.ok(Object.isFrozen(result.originRef));
+  assert.ok(Object.isFrozen(result.originRef.sourceTaskRef));
+  assert.equal(validateTaskHandoffEnvelope(result), true);
+
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    originRef: {
+      sourceTaskRef: { runtime: "browser-agent-os", kind: "task", id: "entity-task-origin-01" },
+      coordinationMessageId: "cbmsg-origin-01",
+    },
+  })), /must remain in its owning runtime/);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-origin-01" },
+      coordinationMessageId: "",
+    },
+  })), /coordinationMessageId/);
+  assert.throws(() => createTaskHandoffEnvelope(nodeTask({
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-origin-01" },
+      coordinationMessageId: "cbmsg-origin-01",
+      rawObjective: "must be rejected",
+    },
+  })), /unexpected field rawObjective/);
+});
+
 test("user-originated Entity Core tasks do not impersonate an agent requester", () => {
   const result = createTaskHandoffEnvelope({
     sourceRuntime: "entity-core",
