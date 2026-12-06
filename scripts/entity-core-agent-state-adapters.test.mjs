@@ -268,3 +268,30 @@ test("verification adapter rejects a Quant integrity record without deterministi
   );
   assert.deepEqual(state.executionVerifications, []);
 });
+
+
+test("verification adapter refuses a passed Quant review containing a failed integrity check", async () => {
+  let state = createInitialEntityState();
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true }; },
+  });
+  await assert.rejects(
+    () => adapters.verifications.record({
+      taskId: "finance-task-3",
+      traceId: "finance-trace-3",
+      executionRunId: "finance-run-3",
+      reviewerAgentId: "risk-auditor",
+      reviewedAgentId: "quant-strategist",
+      reviewedStepId: "analyze-finance-instrument",
+      reviewScope: "quantitative-output-integrity",
+      reviewedOutput: { summary: "Quant output.", evidenceRefs: [] },
+      reviewSummary: "Failed one check.",
+      reviewChecks: [{ checkId: "instrument_resolution_unambiguous", status: "failed" }],
+      evidenceRefs: [],
+      verificationStatus: "passed",
+    }),
+    /passed verification with failed deterministic checks/,
+  );
+  assert.deepEqual(state.executionVerifications, []);
+});
