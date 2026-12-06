@@ -435,6 +435,68 @@ export function createTrustedToolExecutors(options = {}) {
         evidenceFactIds: [],
       };
     },
+    "agent.task.request": async (input, context) => {
+      validMissionContext(context);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(context.agentId)) {
+        throw fail("specialist_delegation_only", "Only an executable finance specialist can request delegated work.", 403);
+      }
+      if (!context.taskId) throw fail("parent_task_required", "Delegation must originate from an active parent task.");
+      const agentId = record(input.agentId, "target_agent_id", 80);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId) || agentId === context.agentId) {
+        throw fail("delegation_target_invalid", "Delegated work must target a different executable finance specialist.");
+      }
+      const task = core.enqueueTask({
+        missionId: context.missionId,
+        parentTaskId: context.taskId,
+        agentId,
+        requestedByAgentId: context.agentId,
+        taskType: record(input.taskType ?? "analysis", "task_type", 64),
+        objective: record(input.objective, "task_objective", 500),
+        priority: Number.isInteger(input.priority) ? input.priority : undefined,
+        input: input.taskInput && typeof input.taskInput === "object" && !Array.isArray(input.taskInput) ? input.taskInput : {},
+      });
+      return {
+        summary: "Requested a bounded child task from another specialist. The child is queued independently; its work is not complete until that specialist runs and submits a result.",
+        result: {
+          taskId: task.taskId, parentTaskId: task.parentTaskId, missionId: task.missionId,
+          requestedByAgentId: task.requestedByAgentId, agentId: task.agentId,
+          taskType: task.taskType, objective: task.objective, status: task.status,
+          verificationStatus: task.verificationStatus,
+        },
+        evidenceFactIds: [],
+      };
+    },
+    "agent.task.children.inspect": async (_input, context) => {
+      validMissionContext(context);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(context.agentId)) {
+        throw fail("specialist_delegation_only", "Only an executable finance specialist can inspect delegated work.", 403);
+      }
+      if (!context.taskId) throw fail("parent_task_required", "Child-task inspection must originate from a parent task.");
+      const children = core.listChildTasks(context.taskId, context.agentId);
+      return {
+        summary: "Inspected child tasks delegated by the current parent. Only independently verified child artifacts are included; pending or failed outputs remain unavailable.",
+        result: {
+          parentTaskId: context.taskId,
+          childCount: children.length,
+          children: children.map(child => ({
+            taskId: child.taskId, agentId: child.agentId, taskType: child.taskType,
+            objective: child.objective, status: child.status,
+            verificationStatus: child.verificationStatus, outputHash: child.outputHash,
+            completedAt: child.completedAt,
+            verifiedArtifact: child.verifiedArtifact ? {
+              artifactId: child.verifiedArtifact.artifactId,
+              artifactType: child.verifiedArtifact.artifactType,
+              contentHash: child.verifiedArtifact.contentHash,
+              summary: child.verifiedArtifact.content?.summary ?? null,
+              evidenceFactIds: child.verifiedArtifact.content?.evidenceFactIds ?? [],
+              calculationIds: child.verifiedArtifact.content?.calculationIds ?? [],
+              createdAt: child.verifiedArtifact.createdAt,
+            } : null,
+          })),
+        },
+        evidenceFactIds: [],
+      };
+    },
     "news.source.triage": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only UX Intelligence can use the finance-news triage capability.", 403);
