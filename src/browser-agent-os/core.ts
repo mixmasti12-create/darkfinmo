@@ -1011,7 +1011,7 @@ export class BrowserAgentOSCore {
       for (let index = 0; index < targetRequests.length; index += 1) {
         targetRequests[index].onsuccess = () => {
           const target = targetRequests[index].result as Record<string, unknown> | undefined;
-          if (target) targets.set(requests[index].agentId, target);
+
           ready();
         };
       }
