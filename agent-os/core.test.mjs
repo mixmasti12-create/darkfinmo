@@ -907,6 +907,35 @@ test("only Commander-approved skills with current contract attestations and live
     "revoking the shared permission makes the skill unavailable");
 });
 
+test("skill contract attestations persist across Agent OS restart and remain manifest-bound", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-skill-attestation-restart-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => { try { core?.close(); } catch {} rmSync(dir, { recursive: true, force: true }); });
+  let core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T08:00:00.000Z") });
+  const skill = core.proposeSkill({
+    agentId: "data-scout", name: "Persisted source preflight", version: "1.0.0",
+    description: "Verify that approved skill evidence is durable across restart.",
+    toolIds: ["finance.public_search"],
+  });
+  const attestation = attestSkill(core, skill.skillId);
+  core.reviewSkill({ skillId: skill.skillId, status: "approved" });
+  core.close();
+
+  core = createAgentOS({ dbPath, now: () => new Date("2026-12-06T08:01:00.000Z") });
+  const restored = core.listSkills("data-scout").find(item => item.skillId === skill.skillId);
+  assert.equal(restored.status, "approved");
+  assert.equal(restored.testStatus, "passed");
+  assert.equal(restored.testAttestation.attestationId, attestation.attestationId);
+  assert.equal(core.getSnapshot().metrics.skillTestAttestations, 1);
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), true);
+
+  core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: false });
+  core.bindTool({ agentId: "data-scout", toolId: "finance.public_search", enabled: true });
+  assert.equal(core.listSkills("data-scout").find(item => item.skillId === skill.skillId).testStatus, "pending",
+    "a changed binding invalidates the persisted attestation after restart");
+  assert.equal(core.listExecutableSkills("data-scout").some(item => item.skillId === skill.skillId), false);
+});
+
 test("Commander cannot approve a skill while one of its required tool bindings is disabled", (t) => {
   const { core } = fixture(t);
   const skill = core.proposeSkill({
