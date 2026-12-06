@@ -425,6 +425,21 @@ test("source-linked specialist dispatch requires the exact completed Entity Core
   assert.equal(calls.includes("/runtime/claim-next"), false,
     "a pending/read handoff must not claim a target specialist task");
 
+  for (const mismatchedMessage of [
+    { ...acceptedMessage, messageId: "different-message" },
+    { ...acceptedMessage, entityTaskRef: "different-source-task" },
+    { ...acceptedMessage, missionRef: "different-target-mission" },
+  ]) {
+    calls.length = 0;
+    const rejected = await runBrowserAgentTask(
+      api, modelKernel, "data-scout", undefined, mission.missionId,
+      async () => mismatchedMessage,
+    );
+    assert.equal(rejected.status, "blocked");
+    assert.equal(calls.includes("/runtime/claim-next"), false,
+      "message, source-task and mission references must all match before claim");
+  }
+
   calls.length = 0;
   const accepted = await runBrowserAgentTask(
     api, modelKernel, "data-scout", undefined, mission.missionId,
@@ -433,6 +448,40 @@ test("source-linked specialist dispatch requires the exact completed Entity Core
   assert.equal(accepted.status, "idle");
   assert.equal(calls.includes("/runtime/claim-next"), true,
     "the exact accepted handoff allows the normal target task-claim path");
+});
+
+test("Commander-created finance missions remain runnable without a cross-system handoff", async () => {
+  const mission = {
+    missionId: "commander-created-mission",
+    scope: "finance_only",
+    intakeSource: "commander-created",
+    tasks: [{
+      taskId: "ordinary-task",
+      missionId: "commander-created-mission",
+      agentId: "data-scout",
+      status: "queued",
+    }],
+  };
+  const calls = [];
+  const api = async (path) => {
+    calls.push(path);
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+    }
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") return { status: "idle", agentId: "data-scout" };
+    throw new Error("Unexpected Agent OS request: " + path);
+  };
+  const result = await runBrowserAgentTask(
+    api,
+    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    "data-scout",
+    undefined,
+    mission.missionId,
+    async () => { throw new Error("Commander-created missions must not read the cross-system handoff bus."); },
+  );
+  assert.equal(result.status, "idle");
+  assert.equal(calls.includes("/runtime/claim-next"), true);
 });
 
 test("source-linked dispatch fails closed on mismatched mission, message or target task origin", async () => {
