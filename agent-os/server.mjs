@@ -8,6 +8,7 @@ import { createAgentRuntime } from "./runtime.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { createRoundTableEngine } from "./round-table.mjs";
 import { createLearningEngine } from "./learning-engine.mjs";
+import { createNodeAgentOSHandoffAdapter } from "./handoff-adapter.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -95,6 +96,7 @@ export function createLocalAgentOsServer(options = {}) {
     dbPath: options.dbPath ?? process.env.DARKFINMO_AGENT_OS_DB_PATH ?? resolve(join(homedir(), ".darkfinmo", "agent-os.sqlite")),
     now: options.now,
   });
+  const handoffAdapter = createNodeAgentOSHandoffAdapter(core);
   const modelProvider = options.modelProvider ?? process.env.DARKFINMO_MODEL_PROVIDER ?? "ollama";
   const modelOrigin = options.modelOrigin ?? (
     modelProvider === "llama.cpp"
@@ -238,6 +240,18 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (!authToken(req, token)) {
         send(res, 401, { error: "unauthorized", message: "A valid local Agent OS bearer token is required." });
+        return;
+      }
+      if (req.method === "GET" && path === "/handoffs") {
+        const rawLimit = Number(url.searchParams.get("limit") ?? 100);
+        const limit = Number.isInteger(rawLimit) ? Math.max(1, Math.min(200, rawLimit)) : 100;
+        const agentId = url.searchParams.get("agentId") ?? undefined;
+        send(res, 200, {
+          schemaVersion: 1,
+          runtime: "node-agent-os",
+          readOnly: true,
+          ...handoffAdapter.listAll({ limit, agentId }),
+        });
         return;
       }
       if (req.method === "GET" && path === "/agents") { send(res, 200, { agents: core.listAgents() }); return; }
