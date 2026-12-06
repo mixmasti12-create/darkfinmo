@@ -95,11 +95,17 @@ The initial organization remains finance-focused: financial research, quantitati
 - Data Scout records facts separately from interpretation; source publication date, event date and retrieval timestamp remain distinct.
 - No unsupported claim of execution, verification, scheduling or deployment.
 
-## Current implementation slice
+## Completed foundation and current implementation slice
 
-Branch: `feat/evolution-agent-first-class-role`
+**Phase 1 — six employee identities:** PR #190, `feat(agent-os): make Evolution a first-class organizational role`, merged on 6 December 2026 as `41c1d310a6ea58b225470d7610c0dd3df8628cb5`. The persistent Agent OS now registers all six role identities. Evolution has a separate learning role and private memory, with no ordinary task execution, tool management or skill-approval permission. Risk Auditor remains the independent reviewer; Commander remains the doctrine approver. The migration preserves the legacy `ux-intelligence` identity and linked records.
 
-The first slice reconciles the persistent Agent OS five-role roster with the six-role Entity Core roster. Evolution becomes the author of post-mortem reviews, Risk Auditor remains the independent reviewer, Commander remains the only doctrine approver, and Evolution stores a bounded private learning record. This does not activate a background worker, change production or candidate databases, deploy services, add paid providers or introduce trading.
+**Phase 2 — Tool and Skill Registry [ACTIVE]:** current branch `feat/skill-contract-attestations-and-executor-readiness`.
+
+This implementation slice adds a non-executing skill contract preflight and a persistent, manifest-bound attestation. Commander cannot mark a skill passed by supplying a request field. Approval requires a current passed attestation for the exact skill definition, agent permission set, tool schema/version, tool enablement and agent binding. A changed permission, schema, tool version or binding invalidates the old attestation. The preflight confirms schema validity, current authorization and presence of a trusted local executor; it does not invoke tools, make network calls or prove upstream provider availability.
+
+The Node Agent Runtime now withholds tools without registered trusted adapters from its available-tool list and filters executable skills whose required adapters are absent. The authenticated local Agent OS API exposes this preflight separately from Commander’s approval step. This is a first hardening slice of Phase 2, not yet the complete Entity Core + browser Agent OS + Node Agent OS universal registry unification.
+
+No worker is activated. No production or candidate database, Render service, credentials, permission grant, Android release, paid provider or trading capability is changed by this slice.
 
 ## Resume and release protocol
 
