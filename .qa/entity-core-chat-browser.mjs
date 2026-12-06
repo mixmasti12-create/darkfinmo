@@ -158,6 +158,12 @@ try {
     });
     const task = state?.tasks?.slice().reverse().find((item) => item.status === "waiting-for-input");
     if (!task) throw new Error("Could not find the waiting task to simulate interruption.");
+    const sessionId = sessionStorage.getItem("darkfinmo.entity-core.execution-session.v1");
+    if (!sessionId) throw new Error("The browser execution session ID is missing from sessionStorage.");
+    if (task.executionSessionId !== sessionId) {
+      throw new Error("The waiting task is not owned by this browser execution session: "
+        + JSON.stringify({ taskSessionId: task.executionSessionId ?? null, pageSessionId: sessionId }));
+    }
     // Model a hard page interruption while the task is running. The same tab
     // session ID survives reload, so Entity Core must mark this run interrupted.
     task.status = "running";
@@ -179,10 +185,30 @@ try {
       traceId: task.traceId,
       conversationId: task.conversationId,
       evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
+      executionSessionId: sessionId,
     };
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
+  // The note is hidden at narrow mobile widths. Wait for the durable state
+  // transition itself, then assert the React recovery panel.
+  await page.waitForFunction(async (taskId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const state = await new Promise((resolve, reject) => {
+        const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      return state?.tasks?.some((item) => item.taskId === taskId && item.status === "interrupted") === true;
+    } finally {
+      db.close();
+    }
+  }, interrupted.taskId, { timeout: 15_000 });
   const recoveryPanel = page.locator('[aria-label="Interrupted task recovery"]');
   await recoveryPanel.waitFor({ state: "visible" });
   await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
