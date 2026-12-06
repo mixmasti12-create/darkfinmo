@@ -861,7 +861,7 @@ The isolated Function job built and published an artifact only; it did not deplo
 - **Merge commit:** `9d6091034ab49d4e66c64a5ccac39b7951630fb4`.
 - **Exact validated PR head:** `522ab24a219186aa9da571c710807f45ccc09ca3`.
 - Adds a metadata-only Entity Core execution-tool ledger at the real plan-bound capability executor boundary after Universal Agent Runtime authorization and immutable specialist binding. Each record carries task, trace, execution run, step, role, tool/capability/contract, permission-key snapshot, timestamps, terminal status, safe error code and SHA-256 hashes. Raw inputs, outputs and executor diagnostics are excluded.
-- Adds stable checkpoint IDs and binds Entity Core agent checkpoints to the exact execution run. If no checkpoint exists for the current execution run, the adapter can load the latest earlier checkpoint for task resumption; receipt projection includes only checkpoint references belonging to the exact run.
+- Adds stable checkpoint IDs and binds Entity Core agent checkpoints to the execution run. PR #230 hardens lookup: when a concrete executionRunId is supplied, only a checkpoint from that exact run is returned; an unknown, empty or whitespace-only ID returns null rather than falling back across runs. The legacy latest-checkpoint lookup remains available only when the run ID is omitted or null. Receipt projection includes only checkpoint references belonging to the exact run.
 - Adds a separate Risk Auditor source-provenance verification record for supported Data Scout public-research and finance-news collection steps. The source record identifies the reviewer, different worker, reviewed step, evidence references and hashes. It explicitly records `claimsIndependentlyVerified: false`; URL/timestamp/duplicate checks do not prove publisher claims.
 - Extends read-only Entity Core receipt projection to emit per-step receipts for correlated multi-agent runs. It includes matching tool, model, checkpoint, evidence and verification references. A completed step requires a terminal trusted-tool output hash; ambiguous or unsupported records are not synthesized. Legacy single-agent receipts remain supported when older runs lack step-level orchestration events.
 - Entity Core's local IndexedDB remains its source of truth; these changes do not create a shared mutable ledger or cross-device durability guarantee. They do not add permissions, providers, workers, schedulers or a deployment path.
@@ -898,6 +898,22 @@ The isolated Function job built and published an artifact only; it did not deplo
 - GitHub Actions full CI [47690218304](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218304) passed **1,343/1,343 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
 - Extended browser/auth [47690218379](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218379), Android Companion [47690218368](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47690218368), and CircleCI passed.
 - The post-merge isolated Agent OS Function bundle/standalone-entry test and artifact publication passed. The Function was packaged as an artifact only; it was not deployed or activated.
+
+#### Phase 3A.5 follow-up — strict Entity Core checkpoint run isolation [MERGED]
+
+- **Merged PR:** #230, [Isolate checkpoint lookup by execution run](https://github.com/mixmasti12-create/darkfinmo/pull/230).
+- **Merge commit:** `86ba8fd34aa0a0a7cdadfd71b7182f1faaa91c9f`.
+- **Exact validated PR head:** `a3ffeb4a8f02decee9745150b7c6b20c06b59589`.
+- Fixes a recovery-isolation flaw: an explicit executionRunId previously preferred a matching checkpoint but, when none existed, silently returned the latest checkpoint for the same agent/task/step from another run.
+- A non-null executionRunId is now a strict boundary. The lookup returns only the matching run's checkpoint; unknown, empty or whitespace-only run IDs return null. Legacy latest-checkpoint behavior is preserved only when callers omit the run ID or pass null.
+- Adds regression coverage for exact run matching, unknown-run rejection, empty/whitespace-only rejection and legacy compatibility.
+- The change is limited to the Entity Core checkpoint lookup and unit tests. No schema, permission, tool, provider, worker, scheduler or deployment behavior changed.
+
+**Exact PR-head validation [PASSED on `a3ffeb4a8f02decee9745150b7c6b20c06b59589`]:**
+- GitHub push [47691741651](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691741651) passed the full repository suite, build, API smoke and Playwright regression.
+- GitHub PR [47691759405](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691759405) passed on retry attempt 2: **1,344/1,344 tests**, TypeScript, production build, built-server/API smoke and full Playwright regression.
+- Extended browser/auth [47691759389](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47691759389) and CircleCI passed on the exact head.
+- The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed on the PR workflow. It did not deploy or activate a Function.
 
 #### Remaining Phase 3A acceptance
 
