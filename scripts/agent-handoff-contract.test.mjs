@@ -263,10 +263,10 @@ test("model invocation failure metadata requires a sanitized error code and pres
 test("model invocation enforces caller/provider reference boundaries and bounded usage", () => {
   assert.throws(() => createModelInvocationEnvelope(invocation({
     invocationRef: { runtime: "browser-agent-os", kind: "model-invocation", id: "inv_wrong_runtime" },
-  })), /must remain in the owning runtime's local identifier space/);
+  })), /must remain in its owning runtime's local identifier space/);
   assert.throws(() => createModelInvocationEnvelope(invocation({
     stepRef: { runtime: "node-agent-os", kind: "step", id: "step_wrong_runtime" },
-  })), /must remain in the owning runtime's local identifier space/);
+  })), /must remain in its owning runtime's local identifier space/);
   assert.throws(() => createModelInvocationEnvelope(invocation({
     usage: { promptTokens: -1 },
   })), /must be an integer/);
