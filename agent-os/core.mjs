@@ -179,7 +179,7 @@ export function createAgentOS(options = {}) {
     "risk-auditor": ["risk.artifact.verify"],
     "ux-intelligence": ["news.source.triage"]
   };
-  const insertBinding = db.prepare("INSERT INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=1,bound_by_agent_id='commander'");
+  const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
     for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
   }
