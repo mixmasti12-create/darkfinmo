@@ -765,3 +765,87 @@ test("commissioning report API is authenticated, redacted by the client and pers
   });
   assert.equal(oversized.status, 413);
 });
+
+
+test("read-only handoff API is authenticated and returns metadata without source payloads", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-handoffs-"));
+  const token = "test-handoff-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const fixedNow = new Date("2026-12-06T13:00:00.000Z");
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token,
+    now: () => fixedNow,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const denied = await fetch(base + "/handoffs");
+  assert.equal(denied.status, 401);
+
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const createdMission = await fetch(base + "/missions", {
+    method: "POST", headers,
+    body: JSON.stringify({ objective: "PRIVATE MISSION OBJECTIVE MUST NOT LEAK" }),
+  });
+  assert.equal(createdMission.status, 201);
+  const mission = await createdMission.json();
+
+  const createdTask = await fetch(base + "/missions/" + mission.missionId + "/tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "data-scout",
+      taskType: "finance_research",
+      objective: "PRIVATE TASK OBJECTIVE MUST NOT LEAK",
+      input: { symbol: "INFY", privateNote: "PRIVATE TASK INPUT MUST NOT LEAK" },
+    }),
+  });
+  assert.equal(createdTask.status, 201);
+
+  const createdEvidence = await fetch(base + "/evidence", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "data-scout",
+      domain: "monetary_policy",
+      claim: "PRIVATE EVIDENCE CLAIM MUST NOT LEAK",
+      sourceLocation: "https://www.rbi.org.in/example",
+      retrievedAtUtc: "2026-12-06T13:00:00.000Z",
+      ttlSeconds: 600,
+      content: "PRIVATE EVIDENCE BODY MUST NOT LEAK",
+    }),
+  });
+  assert.equal(createdEvidence.status, 201);
+
+  const response = await fetch(base + "/handoffs?limit=20", { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.schemaVersion, 1);
+  assert.equal(result.runtime, "node-agent-os");
+  assert.equal(result.readOnly, true);
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].assignedAgentIds[0], "data-scout");
+  assert.equal(result.tasks[0].status, "queued");
+  assert.equal(result.tasks[0].handoffState, "requested");
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].verificationState, "unverified");
+  assert.deepEqual(result.evidence[0].sourceRef, {
+    kind: "public_url", value: "https://www.rbi.org.in/example",
+  });
+  assert.equal(result.modelInvocations.length, 0);
+
+  const serialized = JSON.stringify(result);
+  for (const privateValue of [
+    "PRIVATE MISSION OBJECTIVE",
+    "PRIVATE TASK OBJECTIVE",
+    "PRIVATE TASK INPUT",
+    "PRIVATE EVIDENCE CLAIM",
+    "PRIVATE EVIDENCE BODY",
+  ]) {
+    assert.equal(serialized.includes(privateValue), false, privateValue + " must not be projected");
+  }
+
+  const post = await fetch(base + "/handoffs", {
+    method: "POST", headers, body: "{}",
+  });
+  assert.equal(post.status, 404, "handoff projections expose no write route");
+});
