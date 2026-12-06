@@ -433,12 +433,22 @@ export function createModelCentre(options = {}) {
       };
     });
   }
+  async function generate(input = {}) {
+    return generateWithPurpose(input, "agent_task");
+  }
+  async function generateLearningReview(input = {}) {
+    if (input.agentId !== undefined && input.agentId !== "evolution-agent") {
+      throw fail("permission_denied", "Learning-review inference is restricted to Evolution Agent.", 403);
+    }
+    return generateWithPurpose({ ...input, agentId: "evolution-agent" }, "learning.review");
+  }
   return {
     provider,
     origin,
     inspect,
     runBenchmark,
     generate,
+    generateLearningReview,
     listModels: () => core.listLocalModels(),
     listAssignments: () => core.listModelAssignments(),
     assignModel: input => core.assignModel(input),
