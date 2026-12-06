@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import {
+  planMissionWithCommander,
+  runBrowserAgentTask,
+} from "../src/browser-agent-os/execution-runtime.ts";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -203,4 +207,165 @@ test("all specialist ledger writes are atomically fenced by the exact active run
   assert.match(runtime, /runId,\s*idempotencyKey: task\.taskId \+ ":news:"/);
   assert.match(runtime, /runId,\s*operation: calculation\.operation/);
   assert.match(runtime, /executeLocalTool\(api, agentId, task, runId, activeContext\)/);
+});
+
+
+
+test("specialist model assignment is refreshed after local tool work and before browser inference", async () => {
+  const initialModel = "browser-model-a";
+  const replacementModel = "browser-model-b";
+  const assignmentReads = [];
+  const apiCalls = [];
+  let generateCalls = 0;
+  const task = {
+    taskId: "task-model-race",
+    missionId: "mission-model-race",
+    parentTaskId: null,
+    requestedByAgentId: "commander",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Review the supplied issuer disclosure.",
+    status: "running",
+    input: {
+      sources: [{
+        sourceName: "Issuer filing capture",
+        publicationDate: "2026-12-06",
+        eventDate: "2026-12-06",
+        claim: "The issuer published its quarterly filing.",
+        sourceLocation: "https://issuer.example/investors/filing",
+        retrievedAtUtc: "2026-12-07T00:00:00.000Z",
+        content: "User-supplied excerpt from the issuer's quarterly filing.",
+      }],
+    },
+  };
+  const context = {
+    agent: {
+      agentId: "data-scout",
+      displayName: "Data Scout",
+      status: "active",
+      permissions: ["tasks.execute", "tools.execute", "finance.research.readonly"],
+      operatingInstructions: "Preserve source provenance and identify missing facts.",
+    },
+    mission: {
+      missionId: task.missionId,
+      objective: "Review the supplied issuer disclosure.",
+      status: "running",
+      scope: "finance_only",
+      priority: 3,
+    },
+    task,
+    privateMemories: [],
+    evidence: [],
+    calculations: [],
+    priorArtifacts: [],
+    delegatedChildren: [],
+    inboxMessages: [],
+    allowedTools: [{
+      toolId: "public-web-search",
+      permission: "finance.research.readonly",
+      executable: true,
+      status: "enabled",
+    }],
+    modelAssignment: { agentId: "data-scout", modelName: initialModel },
+  };
+  const api = async (path, method = "GET", body) => {
+    apiCalls.push({ path, method, body });
+    if (path === "/models/assignments") {
+      const next = assignmentReads.length === 0 ? initialModel : replacementModel;
+      assignmentReads.push(next);
+      return { assignments: [{ agentId: "data-scout", modelName: next }] };
+    }
+    if (path === "/runtime/claim-next") {
+      return { status: "claimed", agentId: "data-scout", task, runId: "run-model-race", latestCheckpoint: null };
+    }
+    if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/runtime/evidence") {
+      return {
+        factId: "fact-model-race",
+        sourceName: body.sourceName,
+        publicationDate: body.publicationDate,
+        eventDate: body.eventDate,
+        claim: body.claim,
+        sourceLocation: body.sourceLocation,
+        retrievedAtUtc: body.retrievedAtUtc,
+        freshness: "fresh",
+        content: body.content,
+        verificationStatus: "unverified_search_lead",
+      };
+    }
+    if (path === "/runtime/invocations" || path === "/runtime/checkpoint" || path === "/runtime/fail") {
+      return { saved: true };
+    }
+    throw new Error("Unexpected Browser Agent OS API route: " + path);
+  };
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId: initialModel }),
+    generate: async () => {
+      generateCalls += 1;
+      return { content: JSON.stringify({
+        summary: "Reviewed the source capture.",
+        findings: [],
+        limitations: [],
+        openQuestions: [],
+        confidence: 0.5,
+        evidenceFactIds: ["fact-model-race"],
+        calculationIds: [],
+        requestReview: false,
+        reviewReason: "",
+        delegations: [],
+      }) };
+    },
+  };
+
+  const result = await runBrowserAgentTask(api, modelKernel, "data-scout", undefined, task.missionId);
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /model assignment changed before inference/);
+  assert.deepEqual(assignmentReads, [initialModel, replacementModel]);
+  assert.equal(apiCalls.filter((call) => call.path === "/runtime/evidence").length, 1,
+    "the permitted local source-capture tool should finish before the assignment recheck");
+  assert.equal(apiCalls.filter((call) => call.path === "/runtime/invocations").length, 1,
+    "the completed local tool invocation remains recorded");
+  assert.equal(apiCalls.filter((call) => call.path === "/runtime/checkpoint").length, 1);
+  assert.equal(apiCalls.filter((call) => call.path === "/runtime/model-invocations").length, 0);
+  assert.equal(apiCalls.filter((call) => call.path === "/runtime/fail").length, 1);
+  assert.equal(generateCalls, 0, "no inference may start using the stale assignment");
+});
+
+test("Commander refreshes its model assignment immediately before mission-planning inference", async () => {
+  const initialModel = "browser-model-a";
+  const assignmentReads = [];
+  let generateCalls = 0;
+  const apiCalls = [];
+  const api = async (path) => {
+    apiCalls.push(path);
+    if (path === "/models/assignments") {
+      const modelName = assignmentReads.length === 0 ? initialModel : "browser-model-b";
+      assignmentReads.push(modelName);
+      return { assignments: [{ agentId: "commander", modelName }] };
+    }
+    if (path === "/missions?limit=120") {
+      return { missions: [{
+        missionId: "mission-commander-race",
+        objective: "Prepare a bounded evidence review.",
+        tasks: [],
+      }] };
+    }
+    if (path === "/risk-vetoes?missionId=mission-commander-race") return { vetoes: [] };
+    throw new Error("Unexpected Commander API route: " + path);
+  };
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId: initialModel }),
+    generate: async () => {
+      generateCalls += 1;
+      return { content: JSON.stringify({ tasks: [] }) };
+    },
+  };
+
+  await assert.rejects(
+    () => planMissionWithCommander(api, modelKernel, "mission-commander-race"),
+    /assignment or loaded model changed before planning inference/,
+  );
+  assert.deepEqual(assignmentReads, [initialModel, "browser-model-b"]);
+  assert.equal(generateCalls, 0);
+  assert.equal(apiCalls.some((path) => path === "/runtime/model-invocations"), false);
 });
