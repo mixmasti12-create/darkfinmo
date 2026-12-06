@@ -67,6 +67,19 @@ test("Node task projection emits only stable metadata and a digest of the privat
   assert.equal(JSON.stringify(projected).includes("RAW TASK INPUT MUST NOT LEAK"), false);
   assert.equal(Object.hasOwn(projected, "input"), false);
   assert.equal(Object.hasOwn(projected, "objective"), false);
+
+  const unverifiedCompletion = projectNodeAgentOSTaskHandoff(task({
+    status: "completed", verificationStatus: "pending",
+  }));
+  assert.equal(unverifiedCompletion.handoffState, "review_requested");
+  const verifiedCompletion = projectNodeAgentOSTaskHandoff(task({
+    status: "completed", verificationStatus: "passed",
+  }));
+  assert.equal(verifiedCompletion.handoffState, "completed");
+  const rejectedCompletion = projectNodeAgentOSTaskHandoff(task({
+    status: "completed", verificationStatus: "failed",
+  }));
+  assert.equal(rejectedCompletion.handoffState, "blocked");
 });
 
 test("Node task projection preserves local parent lineage and maps lifecycle states", () => {
