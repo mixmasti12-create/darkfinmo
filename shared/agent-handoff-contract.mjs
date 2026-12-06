@@ -255,7 +255,7 @@ const TASK_KEYS = new Set([
   "payloadRef", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
   "inputContractId", "inputHash", "idempotencyHash", "status", "handoffState",
   "approvalGate", "approvalState", "executionPolicy", "version", "eventSequence",
-  "createdAt", "updatedAt", "expiresAt",
+  "createdAt", "updatedAt", "deadlineAt", "leaseExpiresAt", "expiresAt",
 ]);
 
 function normalizeTaskHandoff(input) {
@@ -287,8 +287,12 @@ function normalizeTaskHandoff(input) {
   }
   const createdAt = timestamp(row.createdAt, "createdAt");
   const updatedAt = timestamp(row.updatedAt, "updatedAt");
+  const deadlineAt = timestamp(row.deadlineAt, "deadlineAt", false, true);
+  const leaseExpiresAt = timestamp(row.leaseExpiresAt, "leaseExpiresAt", false, true);
   const expiresAt = timestamp(row.expiresAt, "expiresAt", false, true);
   sameOrLater(updatedAt, createdAt, "updatedAt");
+  sameOrLater(deadlineAt, createdAt, "deadlineAt");
+  sameOrLater(leaseExpiresAt, createdAt, "leaseExpiresAt");
   sameOrLater(expiresAt, createdAt, "expiresAt");
   const result = {
     schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
@@ -330,13 +334,15 @@ function normalizeTaskHandoff(input) {
   }
   if (row.version !== undefined) result.version = integer(row.version, "version", 1, Number.MAX_SAFE_INTEGER);
   if (row.eventSequence !== undefined) result.eventSequence = integer(row.eventSequence, "eventSequence", 0, Number.MAX_SAFE_INTEGER);
+  if (deadlineAt) result.deadlineAt = deadlineAt;
+  if (leaseExpiresAt) result.leaseExpiresAt = leaseExpiresAt;
   if (expiresAt) result.expiresAt = expiresAt;
   return Object.freeze(result);
 }
 
 const EVIDENCE_KEYS = new Set([
   "schemaVersion", "contractId", "kind", "sourceRuntime", "evidenceRef", "taskRef",
-  "missionRef", "sourceRef", "ownerAgentId", "domain", "publisher",
+  "missionRef", "artifactRef", "sourceRef", "ownerAgentId", "evidenceType", "domain", "publisher",
   "publishedAtUtc", "eventAtUtc", "retrievedAtUtc", "ttlSeconds", "expiresAtUtc",
   "contentHash", "freshness", "verificationState", "reviewerAgentId", "reviewRef", "vetoRef",
 ]);
@@ -387,6 +393,7 @@ function normalizeEvidenceHandoff(input) {
   if (verificationState !== "vetoed" && row.vetoRef !== undefined) {
     fail("vetoRef", "can be supplied only when verificationState is vetoed.");
   }
+  const artifactRef = optionalReference(row.artifactRef, "artifactRef", "artifact", sourceRuntime);
   const result = {
     schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
     contractId,
@@ -402,6 +409,8 @@ function normalizeEvidenceHandoff(input) {
   };
   if (row.taskRef !== undefined) result.taskRef = normalizeReference(row.taskRef, "taskRef", "task", sourceRuntime);
   if (row.missionRef !== undefined) result.missionRef = normalizeReference(row.missionRef, "missionRef", "mission", sourceRuntime);
+  if (artifactRef) result.artifactRef = artifactRef;
+  if (row.evidenceType !== undefined) result.evidenceType = text(row.evidenceType, "evidenceType", 100);
   if (row.domain !== undefined) result.domain = text(row.domain, "domain", 80);
   if (row.publisher !== undefined) result.publisher = text(row.publisher, "publisher", 180);
   if (publishedAtUtc) result.publishedAtUtc = publishedAtUtc;
@@ -421,7 +430,7 @@ function normalizeEvidenceHandoff(input) {
 const MODEL_KEYS = new Set([
   "schemaVersion", "contractId", "kind", "sourceRuntime", "providerRuntime",
   "invocationRef", "taskRef", "stepRef", "agentId", "providerId", "providerKind",
-  "modelId", "modelVersion", "executionLocation", "promptTemplateId", "promptHash",
+  "modelId", "providerVersion", "modelVersion", "executionLocation", "promptTemplateId", "promptHash",
   "inputContractId", "outputContractId", "status", "outputHash", "durationMs",
   "usage", "errorCode", "safetyDisposition", "recordedAt",
 ]);
@@ -486,9 +495,11 @@ function normalizeModelInvocation(input) {
   };
   if (taskRef) result.taskRef = taskRef;
   if (stepRef) result.stepRef = stepRef;
+  const providerVersion = optionalText(row.providerVersion, "providerVersion", 100);
   const modelVersion = optionalText(row.modelVersion, "modelVersion", 100);
   const promptTemplateId = optionalText(row.promptTemplateId, "promptTemplateId", 180);
   const outputContractId = optionalText(row.outputContractId, "outputContractId", 180);
+  if (providerVersion) result.providerVersion = providerVersion;
   if (modelVersion) result.modelVersion = modelVersion;
   if (promptTemplateId) result.promptTemplateId = promptTemplateId;
   if (promptHash) result.promptHash = promptHash;
