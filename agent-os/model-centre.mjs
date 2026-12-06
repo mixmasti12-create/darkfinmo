@@ -434,7 +434,7 @@ export function createModelCentre(options = {}) {
             sourceRuntime, sourceTaskId, sourceStepId, providerId, providerKind, executionLocation,
             promptTemplateId, promptHash, inputContractId, outputContractId,
             durationMs: performance.now() - startedAt, safetyDisposition, errorCode: "inference_failed",
-            usage: {}, error: String(error?.message ?? error).slice(0, 500),
+            usage: {},
           });
         } catch { /* logging failure must not hide the actual inference error */ }
         throw error;
