@@ -271,6 +271,9 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
+    if ((existing.status === "completed" || existing.status === "rejected") && status !== existing.status) {
+      throw new Error("A terminal coordination message cannot change status.");
+    }
     const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
     if (includesMissionRef) {
       if (status !== "completed"
