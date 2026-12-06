@@ -218,9 +218,10 @@ This aligns tool metadata and skill-to-tool references without merging the three
 - Aligns the Node `ux-intelligence` persisted label/role to canonical UX Intelligence without changing its stable identity, historical SQLite ownership, existing permissions or enabled tools. Legacy UX telemetry remains disabled. Node's capability remains news-source triage; dedicated UX review is runtime-specific.
 - Post-merge main validation passed: 1,326/1,326 tests, TypeScript/build/smoke, browser regression, Android Companion and CircleCI. The isolated Agent OS Function bundle was build-validated only and was not deployed.
 
-### Phase 3A.3 — Node Agent OS durable tool invocation ledger [IMPLEMENTED; PR #218 EXACT-HEAD VALIDATED; MERGE PENDING]
+### Phase 3A.3 — Node Agent OS durable tool invocation ledger [MERGED]
 
-**PR #218:** [Persist role-bound tool invocation receipts](https://github.com/mixmasti12-create/darkfinmo/pull/218)  
+**PR #218 [MERGED]:** [Persist role-bound tool invocation receipts](https://github.com/mixmasti12-create/darkfinmo/pull/218)  
+**Merge commit:** `f29a654534c3e73770d7ce5bbeb8811711dd1fff`  
 **Branch:** `feat/node-agent-os-tool-invocation-ledger`  
 **Exact validated PR head:** `3f01d99db4d5cff10ae5f5e1dff02133183bb318`
 
