@@ -1426,6 +1426,219 @@ function requireEntityAgentId(agentId: EntityCoreAgentId): EntityCoreAgentId {
   return agentId;
 }
 
+export const ENTITY_MAX_AGENT_WORKSPACES = 80;
+export const ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS = 12;
+export const ENTITY_AGENT_WORKSPACE_MAX_BYTES = 20_000;
+const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
+
+function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceArtifact {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Agent workspace artifact must be a structured object.");
+  }
+  const input = value as Record<string, unknown>;
+  const id = cleanText(input.id, 120);
+  const stepId = cleanText(input.stepId, 100);
+  const title = cleanText(input.title, 120);
+  const content = cleanText(input.content, 800);
+  if (!id || !stepId || !title || !content
+    || id.length > 120 || stepId.length > 100 || title.length > 120 || content.length > 800
+    || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
+    throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
+  }
+  const rawRefs = input.evidenceRefs === undefined ? [] : input.evidenceRefs;
+  if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
+    throw new Error("Agent workspace artifacts may reference no more than six evidence records.");
+  }
+  const evidenceRefs = [...new Set(rawRefs.map((item) => cleanText(item, 180)))];
+  if (evidenceRefs.some((item) => !item || item.length > 180 || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(item))) {
+    throw new Error("Agent workspace evidence reference is invalid or contains a sensitive value.");
+  }
+  const recordedAt = typeof input.recordedAt === "string" && Number.isFinite(Date.parse(input.recordedAt))
+    ? new Date(input.recordedAt).toISOString()
+    : new Date().toISOString();
+  return { id, stepId, title, content, evidenceRefs, recordedAt };
+}
+
+export function normalizeEntityAgentWorkspaces(value: unknown): EntityAgentWorkspace[] {
+  if (!Array.isArray(value)) return [];
+  const workspaces: EntityAgentWorkspace[] = [];
+  for (const raw of value) {
+    try {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const item = raw as Record<string, unknown>;
+      const agentId = requireEntityAgentId(item.agentId as EntityCoreAgentId);
+      const taskId = cleanText(item.taskId, 120);
+      const traceId = cleanText(item.traceId, 120);
+      const artifactsInput = Array.isArray(item.artifacts) ? item.artifacts : [];
+      if (!taskId || !traceId || taskId.length > 120 || traceId.length > 120
+        || artifactsInput.length > ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS) continue;
+      const artifacts = artifactsInput.map(normalizeAgentWorkspaceArtifact);
+      const updatedAt = typeof item.updatedAt === "string" && Number.isFinite(Date.parse(item.updatedAt))
+        ? new Date(item.updatedAt).toISOString()
+        : new Date().toISOString();
+      const workspace: EntityAgentWorkspace = { agentId, taskId, traceId, artifacts, updatedAt };
+      if (new TextEncoder().encode(JSON.stringify(workspace)).byteLength <= ENTITY_AGENT_WORKSPACE_MAX_BYTES) {
+        workspaces.push(workspace);
+      }
+    } catch {
+      // Ignore malformed legacy or partially written workspace records during hydration.
+    }
+  }
+  return workspaces.slice(-ENTITY_MAX_AGENT_WORKSPACES);
+}
+
+export function getEntityAgentWorkspace(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  taskId: string,
+  traceId?: string,
+): EntityAgentWorkspace | null {
+  const owner = requireEntityAgentId(agentId);
+  const task = cleanText(taskId, 120);
+  const workspace = (state.agentWorkspaces ?? []).find((item) => item.agentId === owner && item.taskId === task);
+  if (!workspace || (traceId !== undefined && workspace.traceId !== cleanText(traceId, 120))) return null;
+  return workspace;
+}
+
+export function recordEntityAgentWorkspaceArtifacts(
+  state: EntityState,
+  input: {
+    agentId: EntityCoreAgentId;
+    taskId: string;
+    traceId: string;
+    stepId: string;
+    entries: readonly EntityAgentWorkspaceArtifactDraft[];
+  },
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const agentId = requireEntityAgentId(input.agentId);
+  const taskId = cleanText(input.taskId, 120);
+  const traceId = cleanText(input.traceId, 120);
+  const stepId = cleanText(input.stepId, 100);
+  if (!taskId || !traceId || !stepId
+    || taskId.length > 120 || traceId.length > 120 || stepId.length > 100) {
+    throw new Error("Agent workspace requires valid task, trace and step identifiers.");
+  }
+  if (!Array.isArray(input.entries) || input.entries.length < 1 || input.entries.length > 4) {
+    throw new Error("An agent workspace write must contain one to four bounded artifacts.");
+  }
+  const recordedAt = now.toISOString();
+  const current = state.agentWorkspaces ?? [];
+  const prior = current.find((item) => item.agentId === agentId && item.taskId === taskId);
+  if (prior && prior.traceId !== traceId) {
+    throw new Error("Agent workspace task trace does not match the existing workspace.");
+  }
+  const artifacts = [...(prior?.artifacts ?? [])];
+  for (const draft of input.entries) {
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
+      throw new Error("Agent workspace artifact draft must be a structured object.");
+    }
+    const title = cleanText(draft.title, 120);
+    const content = cleanText(draft.content, 800);
+    const rawRefs = draft.evidenceRefs ?? [];
+    if (!title || title.length > 120 || !content || content.length > 800
+      || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
+      throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
+    }
+    if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
+      throw new Error("Agent workspace artifacts may reference no more than six evidence records.");
+    }
+    const evidenceRefs = [...new Set(rawRefs.map((item) => cleanText(item, 180)))];
+    if (evidenceRefs.some((item) => !item || item.length > 180 || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(item))) {
+      throw new Error("Agent workspace evidence reference is invalid or contains a sensitive value.");
+    }
+    const existingIndex = artifacts.findIndex((item) => item.stepId === stepId && item.title.toLowerCase() === title.toLowerCase());
+    const artifact: EntityAgentWorkspaceArtifact = {
+      id: existingIndex >= 0 ? artifacts[existingIndex].id : makeId("agent-workspace-artifact"),
+      stepId,
+      title,
+      content,
+      evidenceRefs,
+      recordedAt,
+    };
+    if (existingIndex >= 0) artifacts[existingIndex] = artifact;
+    else artifacts.push(artifact);
+  }
+  const workspace: EntityAgentWorkspace = {
+    agentId,
+    taskId,
+    traceId,
+    artifacts: artifacts.slice(-ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS),
+    updatedAt: recordedAt,
+  };
+  if (new TextEncoder().encode(JSON.stringify(workspace)).byteLength > ENTITY_AGENT_WORKSPACE_MAX_BYTES) {
+    throw new Error("Agent workspace exceeds the 20 KB task-local storage limit.");
+  }
+  return {
+    ...state,
+    agentWorkspaces: [
+      ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId)),
+      workspace,
+    ].slice(-ENTITY_MAX_AGENT_WORKSPACES),
+  };
+}
+
+
+export function appendEntityAgentMemories(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  drafts: readonly EntityAgentMemoryDraft[],
+  retrievedAt: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const owner = requireEntityAgentId(agentId);
+  if (!Array.isArray(drafts) || drafts.length > 6) {
+    throw new Error("An agent may append no more than six private memory records at once.");
+  }
+  const parsedTime = Date.parse(retrievedAt);
+  const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
+  const current = [...(state.agentMemories?.[owner] ?? [])];
+  for (const draft of drafts) {
+    const title = cleanText(draft.title, 120);
+    const content = cleanText(draft.content, 1_800);
+    const source = cleanText(draft.source ?? "agent-reflection", 120);
+    const evidenceRefs: string[] = Array.isArray(draft.evidenceRefs)
+      ? draft.evidenceRefs.length > 20
+        ? (() => { throw new Error("Private agent memory may reference no more than twenty evidence records."); })()
+        : [...new Set<string>((draft.evidenceRefs as string[]).map((item: string) => cleanText(item, 180)))]
+      : [];
+    const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
+    if (current.some((item) =>
+      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
+    )) continue;
+    current.push({
+      id: makeId("agent-memory"),
+      kind: "reflection",
+      title,
+      content,
+      source,
+      sourceUrl: null,
+      confidence: 0.4,
+      verification: "internal-reflection",
+      recordedAt,
+      evidenceRefs,
+    });
+  }
+  const agentMemories = {
+    ...(state.agentMemories ?? {}),
+    [owner]: current.slice(-ENTITY_MAX_AGENT_MEMORIES),
+  };
+  return { ...state, agentMemories };
+}
+
+export function retrieveEntityAgentMemories(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  query: string,
+  limit = 6,
+  now = new Date(),
+): EntityMemoryRetrievalResult[] {
+  const owner = requireEntityAgentId(agentId);
+  const privateRecords = state.agentMemories?.[owner] ?? [];
+  return retrieveEntityRelevantMemories({ ...state, memories: privateRecords }, query, limit, now);
+}
+
 function normalizeAgentCheckpointState(value: Record<string, unknown>): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Agent checkpoint state must be a structured object.");
