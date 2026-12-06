@@ -178,7 +178,7 @@ test("all specialist ledger writes are atomically fenced by the exact active run
   assert.match(helper, /run\.taskId !== taskId/);
   assert.match(helper, /run\.agentId !== agentId/);
   assert.match(helper, /run\.status !== "running"/);
-  assert.match(helper, /operation\(tx, task, run\)/);
+  assert.match(helper, /operation\(tx, task, run, fail\)/);
 
   const methods = [
     "saveCheckpoint", "recordToolInvocation", "recordEvidence", "recordCalculation",
