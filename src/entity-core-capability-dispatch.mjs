@@ -186,7 +186,7 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
       if (!registrationStatus) {
         throw new Error("Entity Core capability " + executor.capabilityId + " has an unsupported availability state.");
       }
-      const executableAgentIds = capability.status === "available" ? [executor.agentId] : [];
+      const executableAgentIds = ["available", "session-only"].includes(capability.status) ? [executor.agentId] : [];
       const approvalGate = capability.executionMode === "user-opt-in"
         ? "model-opt-in"
         : capability.executionMode === "handoff-only"
