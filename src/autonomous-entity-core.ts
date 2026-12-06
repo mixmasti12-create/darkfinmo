@@ -1659,6 +1659,7 @@ function requireEntityRunIdentity(
   taskIdInput: string,
   traceIdInput: string,
   executionRunIdInput: string,
+  allowedStatuses: readonly EntityTaskStatus[] = ["running"],
 ): { taskId: string; traceId: string; executionRunId: string } {
   requireEntityAgentId(agentId);
   const taskId = cleanText(taskIdInput, 120);
@@ -1669,7 +1670,8 @@ function requireEntityRunIdentity(
     throw new Error("Entity agent execution records require valid task, trace and run identifiers.");
   }
   const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
-  if (!task || task.traceId !== traceId || task.executionRunId !== executionRunId || task.status !== "running") {
+  if (!task || task.traceId !== traceId || task.executionRunId !== executionRunId
+    || !allowedStatuses.includes(task.status)) {
     throw new Error("Entity agent execution record does not match the active source task, trace and run.");
   }
   return { taskId, traceId, executionRunId };
@@ -1685,6 +1687,7 @@ export function recordEntityAgentCheckpoint(
   const agentId = requireEntityAgentId(input.agentId);
   const { taskId, traceId, executionRunId } = requireEntityRunIdentity(
     state, agentId, input.taskId, input.traceId, input.executionRunId,
+    input.phase === "started" ? ["running"] : ["running", "waiting-for-input"],
   );
   const stepId = cleanText(input.stepId, 100);
   if (!stepId || stepId.length > 100) throw new Error("Agent checkpoint step ID is invalid.");
@@ -1836,6 +1839,7 @@ export function finishEntityAgentToolInvocation(
   const agentId = requireEntityAgentId(input.agentId);
   const identity = requireEntityRunIdentity(
     state, agentId, input.taskId, input.traceId, input.executionRunId,
+    ["running", "waiting-for-input"],
   );
   const invocationId = cleanText(input.invocationId, 180);
   const current = state.agentToolInvocations ?? [];
