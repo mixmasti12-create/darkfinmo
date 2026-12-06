@@ -796,6 +796,8 @@ export class BrowserAgentOSCore {
               item.agentId === agentId &&
               item.taskType === taskType &&
               item.objective === objective &&
+              !["failed", "blocked", "cancelled"].includes(String(item.status)) &&
+              item.verificationStatus !== "failed" &&
               JSON.stringify(item.input ?? {}) === JSON.stringify(taskInput)
             );
             if (duplicate) {
@@ -933,8 +935,11 @@ export class BrowserAgentOSCore {
             item.objective === request.objective &&
             JSON.stringify(item.input ?? {}) === JSON.stringify(request.input);
           for (const request of requests) {
-            const duplicate = existingChildren.find((item) => sameRequest(item, request))
-              ?? planned.find((item) => item.task && sameRequest(item.task as Record<string, unknown>, request))?.task as Record<string, unknown> | undefined;
+            const duplicate = existingChildren.find((item) =>
+              sameRequest(item, request) &&
+              !["failed", "blocked", "cancelled"].includes(String(item.status)) &&
+              item.verificationStatus !== "failed"
+            ) ?? planned.find((item) => item.task && sameRequest(item.task as Record<string, unknown>, request))?.task as Record<string, unknown> | undefined;
             if (duplicate) {
               planned.push({ ...duplicate, reused: true });
               continue;
