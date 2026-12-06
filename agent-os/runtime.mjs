@@ -82,11 +82,11 @@ export function createAgentRuntime(options = {}) {
     }));
   }
 
-  function listToolContracts() {
-    const tools = core.listTools();
+  function listToolContracts(agentId) {
+    const tools = agentId ? core.listTools(agentId) : core.listTools();
     return createSharedAgentToolContractRegistry(tools.map(tool => {
       const executorAvailable = typeof executors.get(tool.toolId) === "function";
-      const ownerAgentIds = tool.agentIds.slice();
+      const ownerAgentIds = agentId ? [agentId] : tool.agentIds.slice();
       const executableAgentIds = executorAvailable && tool.enabled
         ? ownerAgentIds.filter(ownerAgentId =>
             core.listTools(ownerAgentId).some(boundTool =>
