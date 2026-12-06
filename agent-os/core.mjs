@@ -12,7 +12,7 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
   // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
   { agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
-  { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "memory.write"] },
+  { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "learning.model.invoke", "memory.write"] },
 ]);
 
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
@@ -130,6 +130,16 @@ export function createAgentOS(options = {}) {
     const permissions = [...new Set([...retained, ...newsProfile.permissions])];
     db.prepare("UPDATE agent_registry SET display_name=?,role=?,permissions_json=?,updated_at=? WHERE agent_id='ux-intelligence'")
       .run(newsProfile.displayName, newsProfile.role, JSON.stringify(permissions), now);
+  }
+  const evolutionPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='evolution-agent'").get();
+  if (evolutionPermissions) {
+    const current = json(evolutionPermissions.permissions_json) ?? [];
+    const required = ["learning.review", "learning.model.invoke", "memory.write"];
+    const permissions = [...new Set([...current.filter(permission => permission !== "tasks.execute"), ...required])];
+    if (permissions.length !== current.length || permissions.some(permission => !current.includes(permission))) {
+      db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id='evolution-agent'")
+        .run(JSON.stringify(permissions), now);
+    }
   }
   const commanderPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='commander'").get();
   if (commanderPermissions) {
@@ -291,7 +301,16 @@ export function createAgentOS(options = {}) {
   }
   function recordModelInvocation(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
-    hasPermission(agentId, "tasks.execute");
+    const purpose = input.purpose ?? "agent_task";
+    if (purpose === "learning.review") {
+      if (agentId !== "evolution-agent") throw fail("permission_denied", "Only Evolution Agent can record learning-review model invocations.", 403);
+      hasPermission(agentId, "learning.review");
+      hasPermission(agentId, "learning.model.invoke");
+    } else if (purpose === "agent_task") {
+      hasPermission(agentId, "tasks.execute");
+    } else {
+      throw fail("invalid_model_invocation_purpose", "Model invocation purpose must be agent_task or learning.review.");
+    }
     const modelName = clean(input.modelName, 160, "model_name");
     if (!db.prepare("SELECT 1 AS found FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName)) {
       throw fail("model_not_installed", "Inference records must refer to an installed local model.", 409);
