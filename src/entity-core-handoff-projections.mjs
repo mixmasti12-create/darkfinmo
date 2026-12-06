@@ -356,7 +356,8 @@ async function projectExecutionReceipt(task, taskTrace, invocationRows, memories
     ...sessionEvents.map((item) => item.stepId),
   ].filter((stepId) => typeof stepId === "string" && stepId.trim()))];
   const modelInvocationRefs = invocationRows
-    .filter((item) => item.taskId === taskId && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
+    .filter((item) => item.taskId === taskId && item.agentId === agentId
+      && Date.parse(item.recordedAt) >= Date.parse(startedAtUtc)
       && Date.parse(item.recordedAt) <= Date.parse(endedAtUtc))
     .map((item) => ({ runtime: "entity-core", kind: "model-invocation", id: requiredText(item.invocationId, "model invocation id", 180) }));
   const linkedMemoryIds = [...new Set((task.evidenceMemoryIds ?? []).filter((id) => typeof id === "string"))];
