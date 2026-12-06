@@ -205,6 +205,12 @@ test("evidence handoffs reject non-UTC dates, unreviewed verified claims and con
     sourceRef: { kind: "public_url", value: "http://example.com" },
   })), /must be an HTTPS source URL/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    sourceRef: { kind: "public_url", value: "https://user:pass@example.com/report" },
+  })), /embedded credentials/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
+    sourceRef: { kind: "public_url", value: "https://example.com/report?token=privatevalue123" },
+  })), /credential-bearing query parameters/);
+  assert.throws(() => createEvidenceHandoffEnvelope(evidence({
     sourceRef: { kind: "read_only_query_ref", value: "SELECT * FROM private_records" },
   })), /opaque local reference, not query text/);
   assert.throws(() => createEvidenceHandoffEnvelope(evidence({
