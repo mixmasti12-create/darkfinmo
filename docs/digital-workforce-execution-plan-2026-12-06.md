@@ -8,6 +8,51 @@ Evolve DarkFinMo into a governed AI-operated digital organization. The six speci
 
 The initial organization remains finance-focused: financial research, quantitative analysis, risk review, financial-news intelligence, product experience quality and organizational learning. Broader business workflows are added only when their data and action boundaries are explicitly designed and tested.
 
+## Central design principle: operational AI employees
+
+DarkFinMo's agents are a **Digital Workforce**, not a collection of conversational assistants. Each employee is a bounded operational role within a governed organization. The design target is employee-level operational capability—not a claim that an AI agent has human judgment, human accountability, or unrestricted human-equivalent competence. The human owner remains the final authority.
+
+An agent is not operational merely because it can describe a job, generate a plan or produce plausible prose. It is operational only when it can execute its assigned work through authorized capabilities, verify the outcome, preserve evidence and show what it accomplished.
+
+### Eight fundamental employee capabilities
+
+| Capability | Required operating behaviour |
+| --- | --- |
+| Intelligence | Understand objectives, research, reason over evidence and make bounded decisions within its role |
+| Memory | Maintain identity, role knowledge, task history and private learning records with explicit retention and access boundaries |
+| Execution | Invoke permitted tools, operate approved systems, handle errors and complete real workflow steps |
+| Communication | Report progress, blockers, decisions, evidence and results to the owner and relevant colleagues |
+| Ownership | Retain a named assignee for each task, track its outcome and escalate work it cannot complete safely |
+| Collaboration | Request and accept delegated work through typed handoffs, with clear inputs, dependencies and acceptance criteria |
+| Accountability | Preserve provenance, timestamps, tool calls, checkpoints, failures, review decisions and measurable results |
+| Improvement | Learn from evaluated outcomes and propose bounded changes subject to independent review and human approval |
+
+These capabilities are delivered through the shared Core and role-specific runtime, not simulated by personality prompts. Private memory remains private; collaboration uses explicit, bounded handoffs.
+
+### Operational employee acceptance standard
+
+A task counts as completed operational work only when its record demonstrates all of the following:
+
+1. **Assignment and authority:** a canonical task, accountable employee, objective, scope, deadline and permission/approval boundary exist.
+2. **Execution:** the employee used an available, authorized tool or deterministic capability; a plan or model response alone is not execution evidence.
+3. **Verification:** the result passed the relevant schema, provenance, calculation, test or independent-review checks. Risk Auditor may reject or veto unsupported work.
+4. **Deliverable:** a usable result is returned with its evidence, source dates, retrieval timestamps, limitations and unresolved questions.
+5. **Accountability:** the task history records the executor, tool/model versions, progress, checkpoints, retries, exceptions, reviewer decision and final disposition.
+6. **Outcome measurement:** the organization can measure task completion, first-pass verification, evidence completeness, tool reliability, recovery success, latency/resource use, rework and policy violations.
+
+If a required tool, source, model, permission or approval is unavailable, the employee must report a blocked or partial outcome. It must not claim success, fabricate evidence or silently substitute a less reliable capability.
+
+### Autonomy is earned by verified operating controls
+
+| Level | Operating scope | Required control maturity |
+| --- | --- | --- |
+| L1 — Assisted employee | Understands requests, researches, prepares plans and recommends next steps | User-directed; no unapproved external side effects |
+| L2 — Operational employee | Executes permitted tasks, verifies outcomes and maintains its workspace | Explicit task authorization, bounded tools, evidence, checkpoints, cancellation and audit history |
+| L3 — Autonomous department | Coordinates multiple employees and handles recurring, bounded workflows and routine exceptions | Opt-in scheduling, quotas, monitoring, retry limits, escalation, independent review and a tested stop control |
+| L4 — Governed organization | Coordinates departments against long-running objectives, allocates approved resources and proposes strategy/process improvements | Measured reliability, separation of duties, human approval gates, rollback, kill switch and periodic governance review |
+
+Progression is a release decision backed by measured acceptance criteria, not an agent-selected status. High-impact decisions, financial transactions, security or permission changes, external communications and production deployments remain approval-gated. Autonomous real-money trading is prohibited.
+
 ## Target organization
 
 - **Commander — organization manager:** receives objectives, decomposes work, assigns dependencies, coordinates handoffs and accepts verified outcomes. Commander retains mission and doctrine approval authority.
