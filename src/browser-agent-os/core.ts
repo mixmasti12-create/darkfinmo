@@ -1009,11 +1009,7 @@ export class BrowserAgentOSCore {
       parentRequest.onsuccess = () => { parent = parentRequest.result as Record<string, unknown> | undefined; ready(); };
       tasksRequest.onsuccess = () => { tasks = tasksRequest.result as Array<Record<string, unknown>>; ready(); };
       for (let index = 0; index < targetRequests.length; index += 1) {
-        targetRequests[index].onsuccess = () => {
-          const target = targetRequests[index].result as Record<string, unknown> | undefined;
-
-          ready();
-        };
+        targetRequests[index].onsuccess = () => { ready(); };
       }
       for (const request of [requesterRequest, missionRequest, parentRequest, tasksRequest, ...targetRequests]) {
         request.onerror = () => fail(request.error ?? new Error("Delegation batch validation read failed."));
