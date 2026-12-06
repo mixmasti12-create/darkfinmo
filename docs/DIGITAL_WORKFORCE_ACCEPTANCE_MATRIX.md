@@ -1,8 +1,8 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.3 Browser Agent OS execution receipt correlation merged (PR #246); target-side cross-runtime task dispatch and six-role cross-runtime operational acceptance remain in progress  
+**Status:** Phase 3A.10b.3 execution receipt correlation merged (PR #246); Phase 3A.10b.4 exact Entity Core origin lineage on target specialist tasks is in progress; target-side dispatch and six-role operational acceptance remain in progress  
 **Baseline main commit:** `f0e72529783f0b0294de3a8e802bc7a3b4250e0b`  
-**Runtime verification commit:** `951470b5c8590c952aff099f03937d28b0e57c34`  
+**Runtime verification commit:** `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -21,6 +21,49 @@ An agent is operational for a particular job only when the applicable runtime ca
 8. Cancellation, retries, stale-run fencing and restart/resume preserve the last verified state.
 
 A missing stage is a capability gap, not a successful simulation. Runtime-local records remain authoritative. The shared handoff envelopes and receipts carry bounded metadata and references; they do not create a common executor or merge private memory.
+
+## Permanent product principle — Governed Digital Workforce
+
+DarkFinMo remains finance-focused, but its product architecture is a **governed Digital Workforce**: a coordinated organization of AI employees that performs delegated work through real systems and produces verifiable deliverables. Entity Core is central command; Universal Agent Runtime coordinates execution; the six canonical identities and Model Centre remain foundational; the Business Capability Layer supplies permitted real-system adapters.
+
+An AI employee is not accepted as operational because it can converse, plan, or display a skill. For a specific job, it must have an authorised identity and task, revalidate permissions and model/tool bindings, execute a real permitted tool, persist source-owned evidence and checkpoints, verify the result independently where required, and present a deliverable with its execution history. Do not imply human-equivalent judgment, legal accountability, or unrestricted autonomy.
+
+### Eight employee capabilities
+
+| Capability | Acceptance evidence |
+|---|---|
+| Intelligence | Research, reasoning, calculations and decisions supported by bounded, attributable inputs |
+| Memory | Identity-scoped knowledge and history with private namespaces and retention controls |
+| Execution | A real permitted adapter runs and returns a persisted result, not merely a plan |
+| Communication | Source-correlated messages and task handoffs between employees and Entity Core |
+| Ownership | A stable assignee, named task owner, explicit objective, limits and review state |
+| Collaboration | Bounded delegation, parent/child lineage, task-scoped handoffs and return receipts |
+| Accountability | Evidence, timestamps, tool/model/run records, independent review, failure and recovery history |
+| Improvement | Evaluated lessons and approved doctrine changes with rollback and auditability |
+
+### Autonomy gates
+
+| Level | Operating definition | Acceptance status |
+|---|---|---|
+| L1 — Assisted employee | Works on an explicit request; researches, plans and recommends | Present in several workflows, with runtime-specific limits |
+| L2 — Operational employee | Executes permitted tools, verifies and records outcomes, checkpoints and resumes | Partially present; not all six roles pass complete cross-runtime acceptance |
+| L3 — Autonomous department | Coordinates multiple employees, monitors recurring work and handles routine exceptions within an approved envelope | Not released |
+| L4 — Governed AI organization | Coordinates departments and long-running objectives, allocates bounded resources and proposes strategy under human authority | Not released |
+
+High-impact financial actions, transactions, security/permission changes, external communications and production deployments require their applicable human approval gates. Autonomous real-money trading remains prohibited. A visible-page runtime or a generated CI artifact is not evidence of an always-on or physically deployed service.
+
+### Eight-phase development roadmap
+
+| Phase | Objective | Current assessment |
+|---|---|---|
+| 1 | Complete six-agent operating foundation and canonical task/recovery contracts | Active; identity, planning, task ledgers, locks, projections and bounded recovery exist; full acceptance remains open |
+| 2 | Independent tool execution for every role | Partial; real adapters and per-agent authorization exist, but capability coverage differs by runtime |
+| 3 | Persistent private memory and employee workspaces | Foundation exists in browser IndexedDB and Entity Core; cross-device/canonical durability remains open |
+| 4 | Department-level collaboration | Partial; mission routing, bounded delegation and receipt lineage are being connected |
+| 5 | Real-world business workflow integrations | Partial and finance-first; connector permissions and dedicated executors are not universal |
+| 6 | Monitoring and recurring tasks | Foreground/site-open monitoring exists; always-on paid workers and unattended recurring execution are not released |
+| 7 | Evaluated learning and bounded self-improvement | Governed review and doctrine candidates exist; no autonomous code, permission, model-weight or deployment changes |
+| 8 | Governed organizational management and release acceptance | Not reached; L3/L4, physical-device acceptance and full cross-runtime six-role evidence remain open |
 
 ## Role-by-role capability matrix
 
@@ -274,6 +317,18 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - Extended browser/auth [47694351975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47694351975) and CircleCI `ci/circleci: verify` passed on the merge commit.
 - The isolated Agent OS Function bundle/standalone-entry/artifact publication job passed. The Function was packaged and published as a build artifact only; no Neon Function, Render service, worker or scheduler was deployed or activated.
 
-**Latest main verification:** PR #246 exact-head GitHub CI [47713262255](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262255), browser smoke [47713262119](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262119), Android shell-security/debug APK [47713262117](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713262117), and CircleCI all passed. Post-merge checks on `f0e72529783f0b0294de3a8e802bc7a3b4250e0b` are tracked in the Phase 3A.10b.3 section above.
+## Phase 3A.10b.4 — exact Entity Core origin lineage on target specialist tasks [IN PROGRESS]
+
+**Active branch:** `feat/entity-core-target-task-origin-lineage`  
+**Base main:** `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`
+
+- The shared task-handoff contract now supports an optional, bounded `originRef` containing an Entity Core task reference and the opaque Coordination Bus message ID that authorised the linked finance mission.
+- Browser Agent OS copies that exact origin metadata onto Commander-queued specialist tasks and bounded delegated child tasks. It does not copy the source objective, private task payload, source evidence, memory, workspace, prompts or model responses.
+- The read-only Browser Agent OS handoff projection exposes only these identifiers. Entity Core receipt correlation credits a target task only when its origin points to the exact source task and accepted coordination message.
+- Legacy target tasks without this metadata are not falsely counted as correlated; coverage becomes partial. A mismatched origin fails closed.
+- **Boundary:** this is lineage and accountability plumbing, not dispatch or autonomy. The target Agent OS remains authoritative for its task, permission checks, model assignment, claim, run, checkpoint and verification. It does not start a worker or bypass manual approval.
+- Contract, target-projection, top-level/delegated-task and receipt-correlation regression coverage has been added. Exact-head CI is pending.
+
+**Latest main verification:** post-merge GitHub CI [47713597460](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713597460), extended browser/account-isolation [47713513806](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513806), Android debug APK [47713513761](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47713513761), and CircleCI passed on the post-merge main/documentation checkpoint `083cc97e77fd35ad59331b29f0f96fbb76d82c6a`.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or is shown in a UI. Acceptance requires evidence that it executed its permitted work, verified the result and produced a source-owned receipt.

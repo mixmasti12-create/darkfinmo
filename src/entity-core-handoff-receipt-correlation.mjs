@@ -125,6 +125,17 @@ export function correlateBrowserAgentMissionReceipts(input) {
       fail("target_task_not_in_mission", "A projected task does not belong to the linked Agent OS mission record.");
     }
     if (tasksById.has(targetTaskId)) fail("duplicate_projected_target_task", "The target projection contains a duplicate task reference.");
+    if (!row.originRef) {
+      // Older target tasks can remain visible as partial coverage, but are not
+      // credited to this Entity Core request without exact task-level provenance.
+      continue;
+    }
+    if (row.originRef.sourceTaskRef?.runtime !== "entity-core"
+      || row.originRef.sourceTaskRef?.kind !== "task"
+      || row.originRef.sourceTaskRef?.id !== sourceTaskId
+      || row.originRef.coordinationMessageId !== coordinationMessageId) {
+      fail("target_task_origin_mismatch", "The projected specialist task does not identify this exact Entity Core task and accepted coordination message.");
+    }
     const agentId = row.assignedAgentIds?.[0];
     if (row.assignedAgentIds?.length !== 1 || !EXECUTABLE_AGENT_IDS.has(agentId)) {
       fail("unsupported_target_agent", "A target task must identify exactly one executable finance specialist.");

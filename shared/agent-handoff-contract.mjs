@@ -278,12 +278,21 @@ function normalizeContractVersion(value) {
 
 const TASK_KEYS = new Set([
   "schemaVersion", "contractId", "kind", "sourceRuntime", "targetRuntime",
-  "taskRef", "missionRef", "parentTaskRef", "requestRef", "checkpointRef",
+  "taskRef", "missionRef", "parentTaskRef", "requestRef", "originRef", "checkpointRef",
   "payloadRef", "requesterKind", "requesterAgentId", "assignedAgentIds", "taskType", "capabilityId",
   "inputContractId", "inputHash", "idempotencyHash", "status", "handoffState",
   "approvalGate", "approvalState", "executionPolicy", "version", "eventSequence",
   "createdAt", "updatedAt", "deadlineAt", "leaseExpiresAt", "expiresAt",
 ]);
+
+function normalizeEntityCoreOriginRef(value) {
+  const row = object(value, "originRef", new Set(["sourceTaskRef", "coordinationMessageId"]));
+  const sourceTaskRef = normalizeReference(
+    row.sourceTaskRef, "originRef.sourceTaskRef", "task", "entity-core",
+  );
+  const coordinationMessageId = text(row.coordinationMessageId, "originRef.coordinationMessageId", 180);
+  return Object.freeze({ sourceTaskRef, coordinationMessageId });
+}
 
 function normalizeTaskHandoff(input) {
   const row = object(input, "taskHandoff", TASK_KEYS);
@@ -334,6 +343,7 @@ function normalizeTaskHandoff(input) {
   if (requesterKind === "user" && row.requesterAgentId !== undefined) {
     fail("requesterAgentId", "must be omitted when requesterKind is user.");
   }
+  const originRef = row.originRef === undefined ? undefined : normalizeEntityCoreOriginRef(row.originRef);
   const result = {
     schemaVersion: SHARED_HANDOFF_CONTRACT_SCHEMA_VERSION,
     contractId,
@@ -361,6 +371,7 @@ function normalizeTaskHandoff(input) {
     }
     result.requestRef = requestRef;
   }
+  if (originRef) result.originRef = originRef;
   if (row.checkpointRef !== undefined) result.checkpointRef = normalizeReference(row.checkpointRef, "checkpointRef", "checkpoint", sourceRuntime);
   if (row.payloadRef !== undefined) result.payloadRef = normalizeReference(row.payloadRef, "payloadRef", "payload", sourceRuntime);
   if (taskType) result.taskType = taskType;

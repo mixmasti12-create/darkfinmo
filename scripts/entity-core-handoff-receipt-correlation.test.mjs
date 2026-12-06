@@ -51,6 +51,10 @@ function taskHandoff(id, overrides = {}) {
     sourceRuntime: "browser-agent-os",
     taskRef: { runtime: "browser-agent-os", kind: "task", id },
     missionRef: { runtime: "browser-agent-os", kind: "mission", id: "browser-mission-01" },
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-01" },
+      coordinationMessageId: "coord-message-01",
+    },
     requesterAgentId: "commander",
     assignedAgentIds: ["data-scout"],
     taskType: "finance_research",
@@ -156,6 +160,47 @@ test("does not correlate a message, mission or target runtime with a different s
   assert.throws(() => correlate({
     message: message({ status: "read" }),
   }), /does not match the source task/);
+});
+
+test("target specialist tasks must point to the exact originating Entity Core task and accepted message", () => {
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      tasks: [taskHandoff("browser-task-01", {
+        originRef: {
+          sourceTaskRef: { runtime: "entity-core", kind: "task", id: "other-entity-task" },
+          coordinationMessageId: "coord-message-01",
+        },
+      })],
+    }),
+  }), /does not identify this exact Entity Core task/);
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      tasks: [taskHandoff("browser-task-01", {
+        originRef: {
+          sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-01" },
+          coordinationMessageId: "other-coordination-message",
+        },
+      })],
+    }),
+  }), /does not identify this exact Entity Core task/);
+  const partial = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01" },
+      { taskId: "browser-task-02" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", { originRef: undefined }),
+      ],
+      executionReceipts: [receipt("run-01", "browser-task-01")],
+    }),
+  });
+  assert.equal(partial.targetTaskCount, 2);
+  assert.equal(partial.correlatedTaskCount, 1);
+  assert.equal(partial.taskCoverage, "partial");
+  assert.equal(partial.receiptCoverage, "partial");
+  assert.equal(partial.receiptCount, 1);
 });
 
 test("rejects malformed or duplicate target tasks, receipts and wrong assigned-agent receipts", () => {

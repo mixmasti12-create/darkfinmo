@@ -908,3 +908,21 @@ test("specialist task authorization fails closed on missing role, tool and evide
   assert.match(core, /\["agents", "tasks", "runs", \.\.\.additionalStores\]/);
   assert.match(core, /assertAgentTaskAuthorization\(agent, agentId, String\(task\.taskType\)/);
 });
+
+
+test("Browser Agent OS carries exact Entity Core origin metadata into top-level and delegated specialist tasks", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const taskStart = core.indexOf("async enqueueTask(");
+  const taskEnd = core.indexOf("async enqueueDelegatedTasks(", taskStart);
+  const childStart = taskEnd;
+  const childEnd = core.indexOf("async sendMessage(", childStart);
+  assert.ok(taskStart >= 0 && taskEnd > taskStart && childEnd > childStart);
+  const enqueue = core.slice(taskStart, taskEnd);
+  const delegated = core.slice(childStart, childEnd);
+  assert.match(core, /function getEntityCoreMissionOrigin\(mission: Record<string, unknown>\)/);
+  assert.match(core, /An Entity Core-origin mission must retain both its exact source task and accepted coordination message IDs/);
+  assert.match(enqueue, /const entityCoreOrigin = getEntityCoreMissionOrigin\(mission\)/);
+  assert.match(delegated, /const entityCoreOrigin = getEntityCoreMissionOrigin\(mission\)/);
+  assert.match(enqueue, /\.\.\.entityCoreOrigin/);
+  assert.match(delegated, /\.\.\.entityCoreOrigin/);
+});
