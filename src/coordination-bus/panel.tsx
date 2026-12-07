@@ -405,6 +405,7 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                       {item.entityTaskRef ? "Entity task: " + item.entityTaskRef + " · " : ""}
                       {item.missionRef ? "Mission: " + item.missionRef + " · " : ""}
                       {item.expiresAtUtc ? "Approval deadline: " + readableDate(item.expiresAtUtc) + " · " : ""}
+                      {item.decisionRecordedAtUtc ? "Decision recorded: " + readableDate(item.decisionRecordedAtUtc) + " · " : ""}
                       {readableDate(item.createdAt)}
                     </small>
                     {system === "agent-os" && agentIdentity === "commander" && incoming
