@@ -69,7 +69,7 @@ type RuntimeContext = JsonObject & {
   delegatedChildren: JsonObject[];
   inboxMessages: JsonObject[];
   allowedTools: Array<JsonObject & { toolId: string; permission: string }>;
-  modelAssignment: JsonObject & { modelName: string };
+  modelAssignment: JsonObject & { agentId: RuntimeAgentId; modelName: string };
 };
 type MissionList = { missions: Array<JsonObject & { missionId: string; tasks: TaskRecord[] }> };
 
@@ -118,8 +118,11 @@ function getToolId(agentId: RuntimeAgentId, taskType: string): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
   return expectedToolForAgent(agentId, taskType);
 }
-function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelKernel): void {
-  const status = kernel.getStatus();
+function assertBrowserAgentModelRoute(
+  agentId: RuntimeAgentId,
+  assignment: { agentId: RuntimeAgentId; modelName: string | null } | null | undefined,
+  status: { loaded: boolean; modelId: string | null },
+): void {
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model in Model Centre before running an agent.");
   assertModelProviderRoute({
     sourceRuntime: "browser-agent-os",
@@ -129,12 +132,17 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
     cloudFallbackEnabled: false,
   });
   assertAgentModelAssignment({
-    agentId: context.agent.agentId,
-    assignment: context.modelAssignment,
+    agentId,
+    assignment,
     assignmentAvailable: status.loaded,
     availableModelNames: BROWSER_MODEL_IDS,
     activeModelName: status.modelId,
   });
+}
+
+function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelKernel): void {
+  const status = kernel.getStatus();
+  assertBrowserAgentModelRoute(context.agent.agentId, context.modelAssignment, status);
   const permissions = Array.isArray(context.agent.permissions) ? context.agent.permissions : [];
   if (!permissions.includes("tasks.execute") || !permissions.includes("tools.execute")) {
     throw new Error("The selected agent does not have the active task and tool execution permissions required for a manual run.");
@@ -862,7 +870,7 @@ export async function planMissionWithCommander(
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model before asking Commander to plan the mission.");
   const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
   const commanderAssignment = assignments.assignments.find((item) => item.agentId === "commander");
-  if (commanderAssignment?.modelName !== status.modelId) throw new Error("Assign the loaded shared browser model to Commander before planning.");
+  assertBrowserAgentModelRoute("commander", commanderAssignment, status);
   const missions = await api<MissionList>("/missions?limit=120");
   const mission = missions.missions.find((item) => item.missionId === missionId);
   if (!mission) throw new Error("Mission was not found.");
@@ -893,8 +901,12 @@ export async function planMissionWithCommander(
   const currentModelStatus = modelKernel.getStatus();
   const currentAssignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
   const currentCommanderAssignment = currentAssignments.assignments.find((item) => item.agentId === "commander");
-  if (!currentModelStatus.loaded || currentModelStatus.modelId !== status.modelId
-    || currentCommanderAssignment?.modelName !== currentModelStatus.modelId) {
+  if (!currentModelStatus.loaded || currentModelStatus.modelId !== status.modelId) {
+    throw new Error("Commander's model assignment or loaded model changed before planning inference; no model invocation was started.");
+  }
+  try {
+    assertBrowserAgentModelRoute("commander", currentCommanderAssignment, currentModelStatus);
+  } catch {
     throw new Error("Commander's model assignment or loaded model changed before planning inference; no model invocation was started.");
   }
   const planStartedAt = performance.now();
