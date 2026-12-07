@@ -197,11 +197,22 @@ export interface EntityCapabilityCheckpointSource {
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
 }
 
+export interface EntityCapabilityCheckpointDataScoutSynthesis {
+  status: "completed" | "not_available" | "failed" | "no_sources";
+  message: string;
+  summary?: string;
+  findings?: Array<{ claim: string; sourceRefs: string[] }>;
+  gaps?: string[];
+  reportText?: string;
+  modelId?: string | null;
+  modelInvocation?: { invocationId: string; outputHash: string };
+}
 export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
+  dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   audit?: {
@@ -1145,6 +1156,57 @@ function sanitizeCapabilityCheckpointOutput(
       .filter((item): item is string => typeof item === "string")
       .map((item) => cleanText(item, 140)))]
     : [];
+  const rawDataScout = value.dataScoutSynthesis && typeof value.dataScoutSynthesis === "object"
+    && !Array.isArray(value.dataScoutSynthesis) ? value.dataScoutSynthesis : null;
+  const validDataScoutStatus = rawDataScout
+    && ["completed", "not_available", "failed", "no_sources"].includes(rawDataScout.status);
+  const rawDataScoutInvocation = rawDataScout?.modelInvocation && typeof rawDataScout.modelInvocation === "object"
+    && !Array.isArray(rawDataScout.modelInvocation) ? rawDataScout.modelInvocation : null;
+  const dataScoutInvocation = rawDataScoutInvocation
+    && typeof rawDataScoutInvocation.invocationId === "string"
+    && rawDataScoutInvocation.invocationId.trim().length > 0
+    && rawDataScoutInvocation.invocationId.length <= 180
+    && typeof rawDataScoutInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawDataScoutInvocation.outputHash)
+    ? {
+        invocationId: rawDataScoutInvocation.invocationId.trim(),
+        outputHash: rawDataScoutInvocation.outputHash,
+      }
+    : null;
+  const dataScoutFindings = Array.isArray(rawDataScout?.findings)
+    ? rawDataScout.findings.slice(0, 5).flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)
+          || typeof item.claim !== "string" || !item.claim.trim() || item.claim.length > 360
+          || !Array.isArray(item.sourceRefs) || item.sourceRefs.length < 1 || item.sourceRefs.length > 3
+          || item.sourceRefs.some((ref) => typeof ref !== "string" || !/^S[1-6]$/.test(ref))) return [];
+        return [{ claim: cleanText(item.claim, 360), sourceRefs: [...new Set(item.sourceRefs as string[])] }];
+      })
+    : [];
+  const dataScoutGaps = Array.isArray(rawDataScout?.gaps)
+    ? rawDataScout.gaps.slice(0, 5).flatMap((item) =>
+        typeof item === "string" && item.trim() && item.length <= 220
+          ? [cleanText(item, 220)] : [])
+    : [];
+  const dataScoutSynthesis: EntityCapabilityCheckpointDataScoutSynthesis | null = rawDataScout
+    && validDataScoutStatus
+    && typeof rawDataScout.message === "string"
+    ? {
+        status: rawDataScout.status as EntityCapabilityCheckpointDataScoutSynthesis["status"],
+        message: cleanText(rawDataScout.message, 500),
+        ...(typeof rawDataScout.summary === "string" && rawDataScout.summary.trim()
+          ? { summary: cleanText(rawDataScout.summary, 900) } : {}),
+        ...(dataScoutFindings.length ? { findings: dataScoutFindings } : {}),
+        ...(dataScoutGaps.length ? { gaps: dataScoutGaps } : {}),
+        ...(typeof rawDataScout.reportText === "string" && rawDataScout.reportText.trim()
+          ? { reportText: cleanText(rawDataScout.reportText, 3_000) } : {}),
+        ...(typeof rawDataScout.modelId === "string" && rawDataScout.modelId.trim()
+          ? { modelId: cleanText(rawDataScout.modelId, 180) } : {}),
+        ...(dataScoutInvocation ? { modelInvocation: dataScoutInvocation } : {}),
+      }
+    : null;
+  if (dataScoutSynthesis?.status === "completed" && !dataScoutInvocation) {
+    throw new Error("Completed Data Scout model synthesis must retain its exact persisted invocation reference.");
+  }
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1172,6 +1234,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
+    ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(audit ? { audit } : {}),
   };
 }
