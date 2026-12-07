@@ -895,7 +895,6 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     providerId: status.providerId,
     sourceTaskId: task.taskId,
     sourceStepId: "device-task-report",
-    sourceExecutionRunId: task.executionRunId ?? undefined,
     promptTemplateId: "entity-core.device-task-report.v1",
     inputContractId: "entity-core.device-task-report.input.v1",
     outputContractId: "entity-core.device-task-report.output.v1",
@@ -4975,9 +4974,9 @@ export function EntityCoreChat() {
         models,
         benchmarksByModel: {
           [runtimeStatus.modelId]: readinessRows[0]?.status === "workflow_observed"
-            ? [readinessRows[0]] : [],
+            ? [{ ...readinessRows[0] }] : [],
         },
-        taskEvidenceRecords: taskEvidence.records,
+        taskEvidenceRecords: taskEvidence.records.map((record) => ({ ...record })),
         now: new Date(),
         maxEvidenceAgeDays: 30,
       });
@@ -5062,7 +5061,7 @@ export function EntityCoreChat() {
       const result = await runBrowserModelCommissioning(
         localCommissioningApi,
         kernel,
-        browserCapability,
+        { ...browserCapability },
       );
       setEntityModelCommissioningNotice(
         "Saved Entity Core-only " + result.status.replaceAll("_", " ")
