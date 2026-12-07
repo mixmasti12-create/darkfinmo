@@ -3985,8 +3985,30 @@ export function EntityCoreChat() {
               ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash }
               : null;
           };
-          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation);
-          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation);
+          const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
+            ? activeState.executionToolInvocations : [];
+          const findPersistedReceipt = (
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            toolId: string,
+          ): { invocationId: string; outputHash: string } | null => {
+            const record = [...persistedToolRows].reverse().find((item) =>
+              item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+              && item.status === "succeeded"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+            return record ? { invocationId: record.invocationId, outputHash: record.outputHash! } : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("synthesize-finance-report", "commander", "entity-core-finance-news-synthesis");
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit");
           const verification = (activeState.executionVerifications ?? []).find((item) =>
             item.taskId === activeTask.taskId
             && item.traceId === activeTask.traceId
@@ -4003,14 +4025,17 @@ export function EntityCoreChat() {
             && typeof item.reviewedToolOutputHash === "string"
             && typeof item.reviewerToolOutputHash === "string"
             && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
-            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash));
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length === 5
+            && item.reviewChecks.every((check) => check.status === "passed"));
           const verificationMatchesReceipts = verification
             && draftReceipt && riskReceipt
             && verification.reviewedToolInvocationId === draftReceipt.invocationId
             && verification.reviewedToolOutputHash === draftReceipt.outputHash
             && verification.reviewerToolInvocationId === riskReceipt.invocationId
             && verification.reviewerToolOutputHash === riskReceipt.outputHash;
-          if (riskOutput?.output?.commanderReportIntegrityStatus !== "passed" || !verificationMatchesReceipts) {
+          if (!verificationMatchesReceipts) {
             throw new Error("Commander publication requires a persisted passing Risk Auditor review bound to the exact draft and reviewer tool receipts.");
           }
           activeState = await persistSharedEntityState(transitionEntityTaskRecord(
