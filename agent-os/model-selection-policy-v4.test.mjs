@@ -276,6 +276,49 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
   }), /Provider kind is not supported/);
 });
 
+test("Browser Agent OS Evolution learning review is registered but still needs five exact verified task samples", () => {
+  const modelName = models[0].modelName;
+  const result = recommendTaskModelsV4({
+    agentId: "evolution-agent",
+    taskProfile: {
+      sourceRuntime: "browser-agent-os",
+      taskType: "learning_review",
+      complexity: "routine",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models: [models[0]],
+    benchmarksByModel: roleBenchmarks("browser-agent-os", "evolution-agent"),
+    taskEvidenceRecords: [],
+    now: NOW,
+  });
+
+  assert.equal(result.policyVersion, MODEL_SELECTION_POLICY_V4_VERSION);
+  assert.equal(result.status, "insufficient_task_samples");
+  assert.equal(result.taskProfileId, "agent-task:learning_review");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.candidates[0].distinctTaskCount, 0);
+  assert.equal(result.sampleRequirement.minimumDistinctTasks, MIN_ROUTINE_DISTINCT_TASKS);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferenceStarted, false);
+  assert.equal(result.cloudFallbackEnabled, false);
+});
+
+test("Evolution Agent remains ineligible for ordinary Entity Core task evidence recommendations", () => {
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "evolution-agent",
+    taskProfile: {
+      sourceRuntime: "entity-core",
+      capabilityId: "general.first-party-experience-review",
+      complexity: "routine",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models,
+    now: NOW,
+  }), /not executable for Entity Core task evidence/);
+});
+
 test("Model Selection v4 rejects incomplete inputs and does not change policy v3", async () => {
   assert.throws(() => recommendTaskModelsV4({ agentId: "data-scout", models }), /complete task profile/);
   assert.throws(() => recommendTaskModelsV4({
