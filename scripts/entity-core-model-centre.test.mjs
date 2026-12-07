@@ -838,5 +838,5 @@ test("Entity Core opens the conversation with a resumable interrupted task after
   assert.ok(directLoadIndex > selectRecoveryIndex, "the exact task conversation must be loaded from resumable task lineage");
   assert.ok(chat.includes("listEntityChatConversations().catch(() => initialRows)"), "conversation history must be refreshed after task recovery");
   assert.match(chat, /task\.status === "interrupted"/);
-  assert.ok(chat.includes("row.conversationId === task.conversationId"));
+  assert.ok(chat.includes("for (const task of resumableTasks)"));
 });
