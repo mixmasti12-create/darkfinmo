@@ -5943,7 +5943,7 @@ export function EntityCoreChat() {
             && item.reviewedAgentId === "commander"
             && item.reviewedStepId === "synthesize-selected-resource-report"
             && item.reviewerStepId === "audit-selected-resource-report"
-            && item.reviewScope === "commander-output-integrity"
+            && item.reviewScope === "connected-system-report-integrity"
             && item.verificationStatus === "passed"
             && typeof item.reviewedToolInvocationId === "string"
             && typeof item.reviewerToolInvocationId === "string"
