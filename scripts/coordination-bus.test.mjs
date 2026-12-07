@@ -215,8 +215,12 @@ test("The UI and worker share a separate persistent coordination database", asyn
   assert.match(core, /assertSameIdempotentMessage/);
   assert.match(core, /private async expireDueMessages/);
   assert.match(core, /expiresAtUtc/);
-  assert.match(core, /item.status === "expired"/);
+  assert.match(core, /raw.status !== "pending" && raw.status !== "read/);
   assert.match(core, /existing.status === "expired"/);
+  assert.match(core, /const request = store.getAll\(\)/);
+  assert.match(core, /const request = store.get\(messageId\)/);
+  assert.match(core, /An accepted handoff decision can only be completed with its linked mission/);
+  assert.match(core, /A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked/);
 
   assert.match(core, /A terminal coordination message cannot change status/);
   assert.match(core, /durability: "strict"/);
