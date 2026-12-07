@@ -351,6 +351,7 @@ test("latest terminal receipt wins when a target task has an earlier failed exec
   const earlierFailure = receipt("run-old", "browser-task-01", {
     outcome: "failed",
     verificationStatus: "not_recorded",
+    errorCode: "synthetic_failure",
     reviewerAgentId: null,
     verificationRef: null,
     verificationAtUtc: null,
