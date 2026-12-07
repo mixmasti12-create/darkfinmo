@@ -409,6 +409,34 @@ try {
       linkedMissionId: task.linkedMissionId ?? null,
     };
   });
+  // Create a newer empty chat after the interrupted task has been persisted. On reload,
+  // the task conversation is deliberately no longer the newest history row.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  const newerConversationId = await page.locator(".entity-chat").getAttribute("data-active-conversation-id");
+  assert.ok(newerConversationId && newerConversationId !== interruptedDocument.conversationId,
+    "A newer empty conversation must be active before reload.");
+  await page.waitForFunction(async ({ taskConversationId, newerConversationId }) => {
+    const opening = indexedDB.open("darkfinmo-conversations", 1);
+    const db = await new Promise((resolve, reject) => {
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const conversations = await new Promise((resolve, reject) => {
+      const request = db.transaction("conversations", "readonly").objectStore("conversations").getAll();
+      request.onsuccess = () => { resolve(request.result ?? []); db.close(); };
+      request.onerror = () => { reject(request.error); db.close(); };
+    });
+    const taskConversation = conversations.find((item) => item.conversationId === taskConversationId);
+    const newerConversation = conversations.find((item) => item.conversationId === newerConversationId);
+    const latest = [...conversations].sort((left, right) =>
+      String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? ""))
+    )[0];
+    return Boolean(taskConversation && newerConversation
+      && latest?.conversationId === newerConversationId
+      && Date.parse(newerConversation.updatedAt) >= Date.parse(taskConversation.updatedAt));
+  }, { taskConversationId: interruptedDocument.conversationId, newerConversationId }, { timeout: 30_000 });
+
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   // The chat shell and composer can render before the independent history
