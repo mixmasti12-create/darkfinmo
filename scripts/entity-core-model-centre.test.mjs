@@ -823,3 +823,20 @@ test("Entity Core exposes paired Agent OS recommendation wiring without merging 
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
 });
+
+test("Entity Core opens the conversation with a resumable interrupted task after startup recovery", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const readyIndex = chat.indexOf("const entityStateReady = new Promise<void>");
+  const signalIndex = chat.indexOf("markEntityStateReady();", readyIndex);
+  const awaitIndex = chat.indexOf("await entityStateReady;", readyIndex);
+  const selectRecoveryIndex = chat.indexOf("const resumableTasks =", awaitIndex);
+  const directLoadIndex = chat.indexOf("loadEntityChatConversation(task.conversationId!)", selectRecoveryIndex);
+  assert.ok(readyIndex >= 0, "startup must expose a task-recovery readiness barrier");
+  assert.ok(signalIndex > readyIndex, "the readiness barrier must resolve after task recovery and lock release");
+  assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
+  assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
+  assert.ok(directLoadIndex > selectRecoveryIndex, "the exact task conversation must be loaded from resumable task lineage");
+  assert.ok(chat.includes("listEntityChatConversations().catch(() => initialRows)"), "conversation history must be refreshed after task recovery");
+  assert.ok(chat.includes("if (recoveredState) applyEntityState(recoveredState)"), "React task state must be hydrated from the same recovered snapshot used for conversation selection");
+  assert.ok(chat.includes('task.status === "interrupted"'));
+});
