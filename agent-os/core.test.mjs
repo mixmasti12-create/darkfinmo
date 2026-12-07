@@ -153,6 +153,8 @@ test("UX Intelligence role migration preserves legacy SQLite identity, tasks, pr
   assert.ok(migrated.permissions.includes("evidence.create"));
   const agentTools = core.listTools().filter((tool) => tool.agentIds?.includes("ux-intelligence"));
   assert.ok(agentTools.some((tool) => tool.toolId === "news.source.triage" && tool.enabled === true));
+  assert.ok(agentTools.some((tool) => tool.toolId === "ux.observation.review" && tool.enabled === true));
+  assert.ok(migrated.permissions.includes("ux.observations.readonly"));
   assert.ok(agentTools.some((tool) => tool.toolId === "ux.telemetry.read" && tool.enabled === false));
   assert.ok(agentTools.some((tool) => tool.toolId === "ux.feedback.aggregate" && tool.enabled === false));
   assert.ok(!migrated.permissions.includes("telemetry.read"));
