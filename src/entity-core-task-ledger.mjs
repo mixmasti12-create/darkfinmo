@@ -382,7 +382,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || reviewedTool.agentId !== review.reviewedAgentId
             || reviewedTool.status !== "succeeded"
             || reviewedTool.accountId !== listed.accountId
-            || reviewedTool.outputHash !== review.reviewedOutputHash
+            || !review.reviewedToolOutputHash
+            || reviewedTool.outputHash !== review.reviewedToolOutputHash
             || typeof review.recordedAtUtc !== "string"
             || !Number.isFinite(Date.parse(review.recordedAtUtc))
             || Date.parse(review.recordedAtUtc) > nowTimestamp
