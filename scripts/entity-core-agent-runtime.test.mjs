@@ -1041,7 +1041,25 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
           taskDisposition: "completed",
           summary: "Quant Strategist returned instrument research and quantitative status.",
           evidenceRefs: [],
-          ...(includeQuantMaterial ? { quantitativeReviewMaterial: validQuantitativeReviewMaterial() } : {}),
+          ...(includeQuantMaterial ? {
+            quantitativeReviewMaterial: validQuantitativeReviewMaterial(),
+            quantitativeSynthesis: {
+              status: "completed",
+              message: "Bounded qualitative commentary was persisted.",
+              summary: "The supplied deterministic material records its own coverage state.",
+              summaryRefs: ["Q1"],
+              observations: [],
+              gaps: [],
+              modelInvocation: {
+                invocationId: "quant-model-invocation-01",
+                outputHash: "sha256:" + "a".repeat(64),
+              },
+            },
+            modelInvocation: {
+              invocationId: "quant-model-invocation-01",
+              outputHash: "sha256:" + "a".repeat(64),
+            },
+          } : {}),
         }),
         "entity-core-finance-news-risk-audit": async () => ({
           taskDisposition: "completed",
@@ -1112,6 +1130,8 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.equal(quantReview.reviewedAgentId, "quant-strategist");
   assert.equal(quantReview.reviewedStepId, "analyze-finance-instrument");
   assert.equal(quantReview.verificationStatus, "passed");
+  assert.equal(quantReview.reviewedInvocationId, "quant-model-invocation-01");
+  assert.equal(quantReview.reviewedModelOutputHash, "sha256:" + "a".repeat(64));
   assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "investment_plan_not_fabricated" && item.status === "passed"));
   assert.equal(quantReview.claimsIndependentlyVerified, false);
   const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-evidence");
