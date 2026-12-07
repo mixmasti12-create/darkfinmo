@@ -48,8 +48,6 @@ function validateManifest(manifest) {
       throw new TypeError("Local-document manifest entry is malformed.");
     }
     const fileName = requiredText(item.fileName, "Local file name", MAX_FILE_NAME);
-    if (names.has(fileName)) throw new TypeError("Local-document manifest file names must be unique.");
-    names.add(fileName);
     const kind = requiredText(item.kind, "Local file kind", 32);
     if (!ALLOWED_KINDS.has(kind)) throw new TypeError("Local-document manifest kind is unsupported.");
     if (!Number.isSafeInteger(item.fileSize) || item.fileSize < 1 || item.fileSize > 5 * 1024 * 1024) {
