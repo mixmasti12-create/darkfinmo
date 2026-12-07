@@ -1268,6 +1268,26 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   }), /ready mission closeout assessment must match every latest receipt/);
   assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
     ...completedProgress,
+    receiptSummary: {
+      ...verifiedSummary,
+      receipts: [{ ...verifiedSummary.receipts[0], resultHash: null }],
+    },
+  }), /ready mission closeout assessment must match every latest receipt/);
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
+    receiptSummary: {
+      ...verifiedSummary,
+      riskVetoes: [{
+        vetoId: "veto-forged-author",
+        taskId: null,
+        issuedByAgentId: "commander",
+        critical: true,
+        status: "open",
+      }],
+    },
+  }), /must be issued by the Risk Auditor/);
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
     receiptSummary: { ...verifiedSummary, closeoutAssessment: { ...closeoutAssessment, ready: false, outcome: "not_ready" } },
   }), /before complete Risk-verified closeout/);
   assert.throws(() => updateEntityTaskMissionProgress(withTerminalReceipt, created.task.taskId, "finance-mission-1", {
