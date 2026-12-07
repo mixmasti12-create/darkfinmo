@@ -141,7 +141,9 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   if (!SHA256.test(promptHash)) throw new Error("Model promptHash must be a SHA-256 digest.");
   const taskId = input.taskId == null ? null : text(input.taskId, "taskId", 240);
   const stepId = input.stepId == null ? null : text(input.stepId, "stepId", 240);
+  const executionRunId = input.executionRunId == null ? null : text(input.executionRunId, "executionRunId", 240);
   if (stepId && !taskId) throw new Error("Model step reference requires its source task reference.");
+  if (executionRunId && !taskId) throw new Error("Model execution-run reference requires its source task reference.");
   if (input.status !== "succeeded" && input.status !== "failed") throw new Error("Model invocation status is invalid.");
   const outputHash = input.outputHash == null ? null : text(input.outputHash, "outputHash", 80);
   if (outputHash && !SHA256.test(outputHash)) throw new Error("Model outputHash must be a SHA-256 digest.");
@@ -167,6 +169,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     executionLocation: "browser",
     ...(taskId ? { taskId } : {}),
     ...(stepId ? { stepId } : {}),
+    ...(executionRunId ? { executionRunId } : {}),
     promptTemplateId,
     promptHash,
     inputContractId,
