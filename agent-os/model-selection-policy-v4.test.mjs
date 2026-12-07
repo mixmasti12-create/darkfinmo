@@ -331,13 +331,16 @@ test("v4 requires provider identity in every complexity state and bounds model/e
 
 test("v4 refuses unscoped or foreign-runtime role-readiness benchmarks", () => {
   const samples = Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1));
+  const legacyUnscoped = readinessSuite("model-b");
+  delete legacyUnscoped.sourceRuntime;
+  delete legacyUnscoped.agentId;
   const result = recommendTaskModelsV4({
     agentId: "data-scout",
     taskProfile: routineProfile(),
     models: [models[0], models[1]],
     benchmarksByModel: {
       "model-a": [readinessSuite("model-a", "browser-agent-os", "data-scout")],
-      "model-b": [readinessSuite("model-b")],
+      "model-b": [legacyUnscoped],
     },
     taskEvidenceRecords: samples,
     now: NOW,
