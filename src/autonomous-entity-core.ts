@@ -380,6 +380,8 @@ export interface EntityCoreExecutionVerification {
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
+  reviewedInvocationId?: string;
+  reviewedModelOutputHash?: string;
   reviewChecks?: EntityCoreExecutionVerificationCheck[];
   /** Neither provenance nor structural integrity checks establish the truth of underlying publisher or market claims. */
   claimsIndependentlyVerified: false;
