@@ -121,18 +121,11 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
     const accountId = typeof userContext.entityCoreCanonicalAccountId === "string"
       ? userContext.entityCoreCanonicalAccountId : null;
     const queueVerification = async (verification) => {
-      const reviewedInvocation = await stateAdapters.toolInvocations.find({
-        taskId: input.task.taskId,
-        traceId: input.task.traceId,
-        executionRunId: input.task.executionRunId,
-        stepId: verification.reviewedStepId,
-        agentId: verification.reviewedAgentId,
-        accountId,
-        output: verification.reviewedOutput,
-      });
+      const receipt = verification.reviewedOutput?.entityCoreToolInvocation;
       pendingVerifications.push({
         ...verification,
-        reviewedToolInvocationId: reviewedInvocation?.invocationId ?? null,
+        reviewedToolInvocationId: typeof receipt?.invocationId === "string" ? receipt.invocationId : null,
+        reviewedToolOutputHash: typeof receipt?.outputHash === "string" ? receipt.outputHash : null,
         reviewerStepId: input.step.stepId,
         accountId,
       });
@@ -305,21 +298,34 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
       }
 
+      let finishedInvocation = null;
       if (invocation) {
-        await stateAdapters.toolInvocations.finish({
+        const savedState = await stateAdapters.toolInvocations.finish({
           invocationId: invocation.invocationId,
           status: "succeeded",
           output: finalOutput,
         });
         invocationFinished = true;
+        finishedInvocation = (savedState.executionToolInvocations ?? [])
+          .find((item) => item.invocationId === invocation.invocationId) ?? null;
+        if (!finishedInvocation || finishedInvocation.status !== "succeeded" || !finishedInvocation.outputHash) {
+          throw new Error("Entity Core could not confirm the completed tool invocation receipt.");
+        }
+        finalOutput = {
+          ...finalOutput,
+          entityCoreToolInvocation: {
+            invocationId: finishedInvocation.invocationId,
+            outputHash: finishedInvocation.outputHash,
+          },
+        };
       }
-      if (pendingVerifications.length && (!invocation || !invocationFinished)) {
+      if (pendingVerifications.length && (!invocation || !invocationFinished || !finishedInvocation)) {
         throw new Error("Risk verification cannot be persisted without the completed Risk Auditor tool invocation.");
       }
       for (const verification of pendingVerifications) {
         await stateAdapters.verifications.record({
           ...verification,
-          reviewerToolInvocationId: invocation.invocationId,
+          reviewerToolInvocationId: finishedInvocation.invocationId,
         });
       }
       return finalOutput;
