@@ -1,5 +1,5 @@
 import { getBrowserAgentOSClient } from "./client";
-import { runBrowserAgentTask, type RuntimeAgentId } from "./execution-runtime";
+import { runBrowserAgentTask, type RuntimeAgentId, type RuntimeModelKernel } from "./execution-runtime";
 import { runBrowserLearningReview } from "./learning-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "../browser-model-kernel-status";
 
@@ -72,6 +72,43 @@ type AgentOSApi = <T = unknown>(
   method?: "GET" | "POST",
   body?: unknown,
 ) => Promise<T>;
+
+type BrowserModelStatus = ReturnType<typeof getBrowserModelKernelStatus>;
+type BrowserModelStatusListener = Parameters<typeof subscribeBrowserModelKernelStatus>[0];
+
+interface BrowserAgentAutoRuntimeDependencies {
+  createApi(): AgentOSApi;
+  getModelStatus(): BrowserModelStatus;
+  subscribeModelStatus(listener: BrowserModelStatusListener): () => void;
+  getModelKernel(): Promise<RuntimeModelKernel>;
+  runAgentTask: typeof runBrowserAgentTask;
+  runLearningReview: typeof runBrowserLearningReview;
+}
+
+export interface BrowserAgentAutoRuntimeOptions {
+  /** Disable interval startup and the constructor's initial tick for deterministic acceptance tests. */
+  autoStart?: boolean;
+  /** Injectable boundaries; production startup uses the real browser clients and model kernel. */
+  dependencies?: Partial<BrowserAgentAutoRuntimeDependencies>;
+}
+
+function defaultDependencies(): BrowserAgentAutoRuntimeDependencies {
+  return {
+    createApi: () => {
+      const client = getBrowserAgentOSClient();
+      return <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown) =>
+        client.request<T>(path, method, isObject(body) ? body : {});
+    },
+    getModelStatus: getBrowserModelKernelStatus,
+    subscribeModelStatus: subscribeBrowserModelKernelStatus,
+    getModelKernel: async () => {
+      const { getBrowserModelKernel } = await import("../browser-model-kernel");
+      return getBrowserModelKernel();
+    },
+    runAgentTask: runBrowserAgentTask,
+    runLearningReview: runBrowserLearningReview,
+  };
+}
 
 const STORAGE_KEY = "darkfinmo.agent-os.auto-runtime.v1";
 const LOCK_NAME = "darkfinmo-agent-os-auto-runtime";
@@ -174,6 +211,7 @@ function publishStatus(status: BrowserAgentAutoStatus, listeners: Set<(value: Br
 }
 
 class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
+  private readonly dependencies: BrowserAgentAutoRuntimeDependencies;
   private enabled = readEnabled();
   private timer: number | null = null;
   private running = false;
@@ -193,17 +231,18 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     queuedResearchMissions: 0,
   };
 
-  constructor() {
+  constructor(options: BrowserAgentAutoRuntimeOptions = {}) {
+    this.dependencies = { ...defaultDependencies(), ...options.dependencies };
     if (typeof document !== "undefined") {
       document.addEventListener("darkfinmo:research-report-ready", this.onResearchReport as EventListener);
       document.addEventListener("visibilitychange", this.onVisibilityChange);
       window.addEventListener("online", this.onOnline);
       window.addEventListener("offline", this.onOffline);
     }
-    this.unsubscribeModel = subscribeBrowserModelKernelStatus((model) => {
+    this.unsubscribeModel = this.dependencies.subscribeModelStatus((model) => {
       if (model.loaded && this.enabled && !this.stopped) void this.tick();
     });
-    if (this.enabled) {
+    if (this.enabled && options.autoStart !== false) {
       this.timer = window.setInterval(() => { void this.tick(); }, TICK_INTERVAL_MS);
       void this.tick();
     }
@@ -291,9 +330,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   };
 
   private api(): AgentOSApi {
-    const client = getBrowserAgentOSClient();
-    return <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown) =>
-      client.request<T>(path, method, isObject(body) ? body : {});
+    return this.dependencies.createApi();
   }
 
   private async queueResearchReport(report: IntelligenceReport): Promise<void> {
@@ -448,9 +485,8 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     this.recentLearningAttempts.set(mission.missionId, now);
     this.setState("running", "Evolution Agent · reviewing completed finance mission " + mission.missionId + ".");
     try {
-      const { getBrowserModelKernel } = await import("../browser-model-kernel");
-      const kernel = getBrowserModelKernel();
-      const result = await runBrowserLearningReview(
+      const kernel = await this.dependencies.getModelKernel();
+      const result = await this.dependencies.runLearningReview(
         api,
         kernel,
         mission.missionId,
@@ -489,7 +525,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           this.setState("waiting_for_lock", "Another DarkFinMo tab currently owns the agent execution lease.");
           return;
         }
-        const modelStatus = getBrowserModelKernelStatus();
+        const modelStatus = this.dependencies.getModelStatus();
         if (!modelStatus.loaded || !modelStatus.modelId) {
           this.setState("waiting_for_model", "Automatic mode is ready. Load and assign a browser-local model in Model Centre to start queued agent work; no model is downloaded automatically.");
           return;
@@ -523,8 +559,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           return;
         }
 
-        const { getBrowserModelKernel } = await import("../browser-model-kernel");
-        const kernel = getBrowserModelKernel();
+        const kernel = await this.dependencies.getModelKernel();
         const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
         const selected = queued.find(({ task }) =>
           assignments.assignments.some((item) => item.agentId === task.agentId && item.modelName === modelStatus.modelId)
@@ -536,7 +571,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
 
         const agentId = selected.task.agentId as SpecialistId;
         this.setState("running", "Running one bounded task · " + agentId + " · one specialist per interval.");
-        const result = await runBrowserAgentTask(api, kernel, agentId, (stage) => {
+        const result = await this.dependencies.runAgentTask(api, kernel, agentId, (stage) => {
           this.status = { ...this.status, lastTickAt: new Date().toISOString() };
           this.setState("running", agentId + " · " + stage);
         }, selected.mission.missionId, undefined, {
@@ -578,11 +613,20 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
 
 let runtime: BrowserAgentAutoRuntimeController | null = null;
 
+export function createBrowserAgentAutoRuntime(
+  options: BrowserAgentAutoRuntimeOptions = {},
+): BrowserAgentAutoRuntimeController {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    throw new Error("Browser Agent OS automatic runtime requires a browser page.");
+  }
+  return new BrowserAgentAutoRuntime(options);
+}
+
 export function startBrowserAgentAutoRuntime(): BrowserAgentAutoRuntimeController {
   if (typeof window === "undefined" || typeof document === "undefined") {
     throw new Error("Browser Agent OS automatic runtime requires a browser page.");
   }
-  if (!runtime) runtime = new BrowserAgentAutoRuntime();
+  if (!runtime) runtime = createBrowserAgentAutoRuntime();
   return runtime;
 }
 
