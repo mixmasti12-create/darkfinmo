@@ -2,6 +2,18 @@
 Date: 7 December 2026
 Status: active implementation plan
 
+## Current implementation checkpoint — 7 December 2026
+
+**Latest main:** `b189d8b08a9b796b024e29eb077f1c962e673063` (PR #267 merged).
+
+PR #267 closes one bounded Entity Core → Commander → Browser Agent OS → Entity Core mission loop. Chromium exercised the production browser runtimes, IndexedDB stores, permission gates, registered tools, Browser Coordination Bus and Entity Core terminal-closeout code. Three specialist tasks (Data Scout, Quant Strategist and UX Intelligence) and three separate Risk Auditor reviews yielded six correlated terminal receipts; the final source-owned receipt persisted in Entity Core IndexedDB, remained immutable and survived reload.
+
+A Risk Auditor timestamp race was fixed at the source: its verification trace now shares the exact terminal timestamp already recorded on the reviewer task and run. Strict task/run identity and run-window validation remain intact.
+
+Exact validated PR head `893a0536609d0a1cdb9c91c14c0a178c81bb7a9f` passed full GitHub CI [47812895598](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47812895598), Chromium/browser smoke [47812903091](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47812903091) and CircleCI [workflow](https://app.circleci.com/workflow/6eb182ed-a9fc-4174-8149-0e9d754a49e4) before merge. This is bounded browser-runtime acceptance using a deterministic injected model and synthetic user-supplied source data; it is not evidence of live external research quality, factual market truth, physical Android acceptance, cross-device durability or always-on execution. It covers three specialist roles plus Risk Auditor, not all six identities doing every job across every runtime.
+
+The next implementation slice should unify task-aware Model Centre eligibility across runtimes without inventing cost metrics or silently changing assignments, then design opt-in durable recurring work and restart recovery that does not require a paid always-on worker. L3/L4 autonomy, production worker release, physical-device acceptance and all-role/all-runtime job coverage remain open.
+
 ## Product objective
 
 Evolve DarkFinMo into a governed AI-operated digital organization. The six specialist agents are operational employees, not chat personas. Each has a stable identity, objective, private memory, workspace, skills, tools, permission boundaries, execution records and recovery state. Shared organizational infrastructure coordinates work without collapsing the agents into one identity.
