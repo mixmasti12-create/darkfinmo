@@ -144,6 +144,7 @@ test("correlates exact accepted Entity Core task, Coordination Bus message, Brow
   assert.equal(result.sourceTaskId, "entity-task-01");
   assert.equal(result.coordinationMessageId, "coord-message-01");
   assert.equal(result.missionId, "browser-mission-01");
+  assert.deepEqual(result.targetTaskIds, ["browser-task-01"]);
   assert.equal(result.targetTaskCount, 1);
   assert.equal(result.correlatedTaskCount, 1);
   assert.equal(result.taskCoverage, "complete");
