@@ -100,12 +100,34 @@ export function correlateBrowserAgentMissionReceipts(input) {
   }
 
   const missionTaskIds = new Set();
+  const missionTasksById = new Map();
   for (const row of mission.tasks) {
     if (!isPlainObject(row)) fail("invalid_target_mission", "The target mission contains a malformed task record.");
     const id = requiredText(row.taskId, "Target mission task ID");
     if (missionTaskIds.has(id)) fail("duplicate_target_task", "The target mission contains duplicate task IDs.");
     missionTaskIds.add(id);
+    missionTasksById.set(id, row);
   }
+
+  if (!Array.isArray(projection.riskVetoes)) {
+    fail("missing_risk_veto_projection", "A bounded Risk Auditor veto projection is required before source closeout.");
+  }
+  const riskVetoes = projection.riskVetoes.map((row) => {
+    if (!isPlainObject(row)) fail("invalid_risk_veto_projection", "A projected Risk Auditor veto record is malformed.");
+    const status = requiredText(row.status, "Risk veto status", 40);
+    if (!["open", "resolved", "closed", "dismissed"].includes(status)) {
+      fail("invalid_risk_veto_projection", "A projected Risk Auditor veto has an unsupported status.");
+    }
+    if (typeof row.critical !== "boolean") fail("invalid_risk_veto_projection", "A projected Risk Auditor veto must identify whether it is critical.");
+    return Object.freeze({
+      vetoId: requiredText(row.vetoId, "Risk veto ID"),
+      taskId: requiredText(row.taskId, "Risk veto task ID"),
+      critical: row.critical,
+      status,
+    });
+  });
+  const riskVetoProjectionPartial = summaryOmitted(projection.summary, "riskVetoes")
+    || (Array.isArray(projection.skipped?.riskVetoes) && projection.skipped.riskVetoes.length > 0);
 
   const tasksById = new Map();
   for (const row of projection.tasks) {
@@ -140,7 +162,21 @@ export function correlateBrowserAgentMissionReceipts(input) {
     if (row.assignedAgentIds?.length !== 1 || !EXECUTABLE_AGENT_IDS.has(agentId)) {
       fail("unsupported_target_agent", "A target task must identify exactly one executable finance specialist.");
     }
-    tasksById.set(targetTaskId, { agentId, status: row.status });
+    const missionTask = missionTasksById.get(targetTaskId);
+    if (missionTask.agentId && missionTask.agentId !== agentId) {
+      fail("target_task_agent_mismatch", "The mission task owner does not match its read-only target task projection.");
+    }
+    if (missionTask.taskType && missionTask.taskType !== row.taskType) {
+      fail("target_task_type_mismatch", "The mission task type does not match its read-only target task projection.");
+    }
+    if (missionTask.status && missionTask.status !== row.status) {
+      fail("target_task_status_mismatch", "The mission task status does not match its read-only target task projection.");
+    }
+    tasksById.set(targetTaskId, {
+      agentId,
+      taskType: row.taskType,
+      status: row.status,
+    });
   }
 
   const receipts = [];
@@ -180,6 +216,17 @@ export function correlateBrowserAgentMissionReceipts(input) {
     const resultArtifactId = row.resultRef?.kind === "artifact"
       && row.resultRef.runtime === TARGET_RUNTIME
       ? requiredText(row.resultRef.id, "Result artifact ID") : null;
+    const reviewerAgentId = row.reviewerAgentId === undefined ? null
+      : requiredText(row.reviewerAgentId, "Receipt reviewer agent ID", 80);
+    const verificationRefId = row.verificationRef === undefined ? null
+      : (row.verificationRef?.runtime === TARGET_RUNTIME
+        && row.verificationRef?.kind === "verification"
+        ? requiredText(row.verificationRef.id, "Receipt verification ID") : null);
+    const verificationAtUtc = row.verificationAtUtc === undefined ? null
+      : validTimestamp(row.verificationAtUtc, "Receipt verification timestamp");
+    if (row.verificationRef !== undefined && !verificationRefId) {
+      fail("invalid_target_receipt", "The execution receipt verification reference must remain in the target runtime.");
+    }
     receipts.push(Object.freeze({
       targetTaskId,
       receiptId,
@@ -187,6 +234,9 @@ export function correlateBrowserAgentMissionReceipts(input) {
       agentId: row.agentId,
       outcome: row.outcome,
       verificationStatus: row.verificationStatus,
+      reviewerAgentId,
+      verificationRefId,
+      verificationAtUtc,
       endedAtUtc: validTimestamp(row.endedAtUtc, "Receipt end timestamp"),
       recordedAtUtc: validTimestamp(row.recordedAtUtc, "Receipt record timestamp"),
       resultHash,
@@ -201,7 +251,62 @@ export function correlateBrowserAgentMissionReceipts(input) {
   const receiptProjectionPartial = summaryOmitted(projection.summary, "executionReceipts")
     || (Array.isArray(projection.skipped?.executionReceipts) && projection.skipped.executionReceipts.length > 0);
   const taskCoverage = !taskProjectionPartial && tasksById.size === missionTaskIds.size ? "complete" : "partial";
-  const receiptCoverage = taskCoverage === "partial" || receiptProjectionPartial ? "partial" : "complete";
+
+  const latestReceiptByTask = new Map();
+  for (const row of receipts) latestReceiptByTask.set(row.targetTaskId, row);
+  const everyTaskHasReceipt = tasksById.size === missionTaskIds.size
+    && [...tasksById.keys()].every((taskId) => latestReceiptByTask.has(taskId));
+  const receiptCoverage = taskCoverage === "complete" && !receiptProjectionPartial && everyTaskHasReceipt
+    ? "complete" : "partial";
+  const latestReceipts = [...latestReceiptByTask.values()];
+  const specialistTasks = [...tasksById.entries()].filter(([, task]) => task.agentId !== "risk-auditor");
+  const riskReviewTasks = [...tasksById.entries()].filter(([, task]) => task.agentId === "risk-auditor");
+  const completedTargetTaskCount = [...tasksById.values()].filter((task) => task.status === "completed").length;
+  const verifiedSpecialistTaskCount = specialistTasks.filter(([taskId]) => {
+    const receipt = latestReceiptByTask.get(taskId);
+    return Boolean(receipt && receipt.outcome === "completed"
+      && receipt.verificationStatus === "passed"
+      && receipt.reviewerAgentId === "risk-auditor"
+      && receipt.verificationRefId);
+  }).length;
+  const completedRiskReviewTaskCount = riskReviewTasks.filter(([taskId, task]) => {
+    const receipt = latestReceiptByTask.get(taskId);
+    return task.taskType === "risk_review" && task.status === "completed"
+      && receipt?.outcome === "completed";
+  }).length;
+  const openCriticalVetoCount = riskVetoes.filter((item) => item.critical && item.status === "open").length;
+  const closeoutReasons = [];
+  if (taskCoverage !== "complete") closeoutReasons.push("target_task_coverage_incomplete");
+  if (receiptCoverage !== "complete") closeoutReasons.push("terminal_execution_receipt_coverage_incomplete");
+  if (riskVetoProjectionPartial) closeoutReasons.push("risk_veto_projection_incomplete");
+  if ([...tasksById.values()].some((task) => task.status !== "completed")) {
+    closeoutReasons.push("target_tasks_not_all_completed");
+  }
+  if (latestReceipts.some((receipt) => receipt.outcome !== "completed")) {
+    closeoutReasons.push("one_or_more_target_tasks_did_not_complete");
+  }
+  if (specialistTasks.length === 0) closeoutReasons.push("no_specialist_tasks_to_verify");
+  if (verifiedSpecialistTaskCount !== specialistTasks.length) {
+    closeoutReasons.push("independent_risk_auditor_verification_incomplete");
+  }
+  if (riskReviewTasks.length > 0 && completedRiskReviewTaskCount !== riskReviewTasks.length) {
+    closeoutReasons.push("risk_review_tasks_not_all_completed");
+  }
+  if (openCriticalVetoCount > 0) closeoutReasons.push("critical_risk_veto_open");
+  const closeoutAssessment = Object.freeze({
+    ready: closeoutReasons.length === 0,
+    outcome: closeoutReasons.length === 0 ? "completed" : "not_ready",
+    reasons: Object.freeze([...new Set(closeoutReasons)]),
+    targetTaskCount: missionTaskIds.size,
+    correlatedTaskCount: tasksById.size,
+    completedTargetTaskCount,
+    specialistTaskCount: specialistTasks.length,
+    verifiedSpecialistTaskCount,
+    riskReviewTaskCount: riskReviewTasks.length,
+    completedRiskReviewTaskCount,
+    terminalReceiptCount: receipts.length,
+    openCriticalVetoCount,
+  });
 
   return Object.freeze({
     version: 1,
@@ -214,6 +319,8 @@ export function correlateBrowserAgentMissionReceipts(input) {
     receiptCoverage,
     receiptCount: receipts.length,
     receipts: Object.freeze(receipts),
+    riskVetoes: Object.freeze(riskVetoes),
+    closeoutAssessment,
     projectedAt,
   });
 }
