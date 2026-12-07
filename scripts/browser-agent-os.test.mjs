@@ -801,6 +801,19 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
   assert.match(claim, /latestCheckpoint/);
 });
 
+test("automatic claim selection filters by task ID inside the same IndexedDB transaction", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const claimStart = core.indexOf("async claimNextTask(");
+  const claimEnd = core.indexOf("\\n  async getTaskContext", claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = core.slice(claimStart, claimEnd);
+  assert.match(claim, /taskIdInput\\?: string \\| null/);
+  assert.match(claim, /item\\.agentId === agentId[\\s\\S]*?item\\.missionId === missionId[\\s\\S]*?item\\.taskId === taskId/);
+  assert.match(claim, /selected task is no longer queued for this agent and mission/);
+  const route = core.slice(core.indexOf('route === "\\/runtime/claim-next"'));
+  assert.match(route, /body\\.taskId/);
+});
+
 test("cross-runtime handoff checkpoints persist one immutable terminal decision per source message", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const panel = await read("src/coordination-bus/panel.tsx");
