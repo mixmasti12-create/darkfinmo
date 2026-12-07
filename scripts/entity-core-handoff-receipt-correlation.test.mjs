@@ -149,6 +149,7 @@ test("correlates exact accepted Entity Core task, Coordination Bus message, Brow
   assert.equal(result.taskCoverage, "complete");
   assert.equal(result.receiptCoverage, "complete");
   assert.equal(result.receiptCount, 1);
+  assert.equal(result.riskVetoCoverage, "complete");
   assert.deepEqual(result.receipts, [{
     targetTaskId: "browser-task-01",
     receiptId: "receipt_run-01",
@@ -392,6 +393,7 @@ test("an open critical Risk Auditor veto or incomplete veto projection blocks cl
   const truncated = correlate({
     handoffProjection: projection({ riskVetoOmitted: 1 }),
   });
+  assert.equal(truncated.riskVetoCoverage, "partial");
   assert.equal(truncated.closeoutAssessment.ready, false);
   assert.ok(truncated.closeoutAssessment.reasons.includes("risk_veto_projection_incomplete"));
 });
