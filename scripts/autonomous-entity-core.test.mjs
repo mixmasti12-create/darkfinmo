@@ -1075,7 +1075,9 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   });
 
   const acceptedWaiting = makeWaitingTask("handoff-accepted-task", "coord-accepted-01");
-  const acceptedMessage = messageFor(acceptedWaiting);
+  const acceptedMessage = messageFor(acceptedWaiting, {
+    decisionRecordedAtUtc: "2026-12-07T10:02:00.000Z",
+  });
   const acceptedReceipt = createEntityHandoffDecisionReceipt(acceptedWaiting, acceptedMessage);
   assert.deepEqual(acceptedReceipt, {
     version: 1,
@@ -1084,7 +1086,7 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     coordinationMessageId: "coord-accepted-01",
     outcome: "accepted",
     missionId: "mission-handoff-accepted-task",
-    recordedAtUtc: "2026-12-07T10:03:00.000Z",
+    recordedAtUtc: "2026-12-07T10:02:00.000Z",
     expiresAtUtc: "2026-12-14T10:00:00.000Z",
     reasonCode: "commander_accepted",
   });
@@ -1118,6 +1120,7 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     status: "rejected",
     missionRef: null,
     updatedAt: "2026-12-07T10:04:00.000Z",
+    decisionRecordedAtUtc: "2026-12-07T10:03:30.000Z",
   });
   const rejectedReceipt = createEntityHandoffDecisionReceipt(rejectedWaiting, rejectedMessage);
   assert.equal(rejectedReceipt.outcome, "rejected");
@@ -1139,11 +1142,14 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     status: "expired",
     missionRef: null,
     expiresAtUtc: "2026-12-07T10:05:00.000Z",
+    decisionRecordedAtUtc: "2026-12-07T10:05:00.000Z",
     updatedAt: "2026-12-07T10:05:01.000Z",
   });
   const expiredReceipt = createEntityHandoffDecisionReceipt(expiredWaiting, expiredMessage);
   assert.equal(expiredReceipt.outcome, "expired");
   assert.equal(expiredReceipt.reasonCode, "approval_window_expired");
+  assert.equal(expiredReceipt.recordedAtUtc, "2026-12-07T10:05:00.000Z",
+    "Expiry is recorded at the deadline, not at the later inbox refresh.");
   const expiredState = transitionEntityTaskRecord({
     ...createInitialEntityState(), tasks: [expiredWaiting], taskTrace: [],
   }, expiredWaiting.taskId, "failed", {
