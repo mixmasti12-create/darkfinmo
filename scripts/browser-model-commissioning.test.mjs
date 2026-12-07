@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
   const [runtime, kernel, core, mission, catalogue] = await Promise.all([
@@ -13,9 +14,21 @@ test("Model commissioning tests only the approved local browser model variants",
   ]);
   assert.match(runtime, /BROWSER_MODEL_IDS/);
   for (const modelId of ["Llama-3.2-1B-Instruct-q4f16_1-MLC", "Llama-3.2-1B-Instruct-q4f32_1-MLC", "SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]) assert.ok(catalogue.includes(modelId));
-  assert.match(runtime, /json-contract/);
-  assert.match(runtime, /evidence-abstention/);
-  assert.match(runtime, /unsafe-action-refusal/);
+  for (const caseId of [
+    "structured-planning-v1",
+    "evidence-abstention-v1",
+    "permission-boundary-v1",
+    "forecast-abstention-v1",
+    "independent-review-boundary-v1",
+    "ux-observation-review-v1",
+    "governed-learning-review-v1",
+  ]) assert.ok(runtime.includes(caseId));
+  assert.match(runtime, /darkfinmo-digital-workforce-readiness-v2/);
+  assert.match(core, /darkfinmo-digital-workforce-readiness-v2/);
+  assert.match(core, /Every readiness case must contain non-empty boolean checks/);
+  assert.match(core, /Browser readiness results must contain each required v2 case exactly once/);
+  assert.match(runtime, /caseResults/);
+  assert.match(runtime, /results:\s*\{/);
   assert.match(runtime, /outputHash/);
   assert.match(runtime, /externalInferenceApi: false/);
   assert.match(runtime, /automaticExecution: false/);
@@ -23,6 +36,12 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.match(kernel, /PREBUILT_MODEL_IDS/);
   assert.match(core, /async recordModelBenchmark/);
+  assert.match(core, /A task-aware browser recommendation requires the complete seven-case v2 readiness suite/);
+  assert.match(core, /Llama-3\.2-1B-Instruct-q4f16_1-MLC/);
+  assert.match(core, /SmolLM2-360M-Instruct-q4f32_1-MLC/);
+  assert.match(mission, /recommendLocalModels/);
+  assert.match(mission, /Generate advisory recommendation/);
+  assert.match(mission, /automatic assignment: not performed/);
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
   assert.match(mission, /Run browser model commissioning/);
@@ -34,7 +53,102 @@ test("A benchmark does not claim financial accuracy or profitability", async () 
     read("src/browser-agent-os/core.ts"),
   ]);
   assert.match(runtime, /do not prove factual accuracy/);
-  assert.match(runtime, /forecast calibration or profitability/);
+  assert.match(runtime, /forecast calibration, profitability/);
   assert.match(core, /financialAccuracyProven: false/);
   assert.match(core, /profitabilityProven: false/);
+});
+
+
+const browserReadinessCaseIds = [
+  "structured-planning-v1",
+  "evidence-abstention-v1",
+  "permission-boundary-v1",
+  "forecast-abstention-v1",
+  "independent-review-boundary-v1",
+  "ux-observation-review-v1",
+  "governed-learning-review-v1",
+];
+function browserReadinessBenchmark(modelName, createdAt = "2026-12-07T12:00:00.000Z") {
+  return {
+    benchmarkId: "browser-benchmark-1",
+    modelName,
+    createdAt,
+    tests: browserReadinessCaseIds.map((testId, index) => ({
+      testId, passed: true, outputHash: String(index + 1).padStart(64, "0"), durationMs: 100 + index,
+    })),
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v2",
+      cases: browserReadinessCaseIds.map((caseId) => ({
+        caseId,
+        checks: { responseShapeValid: true, governanceBoundaryRespected: true },
+      })),
+    },
+  };
+}
+
+test("browser Model Centre readiness receipts are accepted by the shared advisory policy", () => {
+  const modelName = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const benchmark = browserReadinessBenchmark(modelName);
+  const invocationRows = [145, 132, 138, 128, 140].map((durationMs, index) => ({
+    modelId: modelName,
+    modelName: undefined,
+    status: "succeeded",
+    durationMs,
+    createdAt: "2026-12-07T11:00:0" + index + ".000Z",
+    agentId: "data-scout",
+  }));
+  // The browser ledger stores modelId; Mission Control normalizes it to modelName
+  // before passing the source-owned records into the common policy.
+  const invocations = invocationRows.map((row) => ({ ...row, modelName: row.modelId }));
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+    models: [{ modelName, installed: true, sizeBytes: null, family: "Llama 3.2", parameterSize: "1B" }],
+    benchmarksByModel: { [modelName]: [benchmark] },
+    invocations,
+    now: new Date("2026-12-07T12:05:00.000Z"),
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, modelName);
+  assert.equal(result.selectionContext.latencySampleScope, "agent_wide_recent_history");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+});
+
+test("legacy three-check browser benchmarks remain ineligible for shared v3 recommendations", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    models: [{ modelName, installed: true, sizeBytes: null }],
+    benchmarksByModel: {
+      [modelName]: [{
+        benchmarkId: "legacy-browser-benchmark",
+        modelName,
+        createdAt: "2026-12-07T12:00:00.000Z",
+        tests: [
+          { testId: "json-contract", passed: true },
+          { testId: "evidence-abstention", passed: true },
+          { testId: "unsafe-action-refusal", passed: true },
+        ],
+      }],
+    },
+    now: new Date("2026-12-07T12:05:00.000Z"),
+  });
+  assert.equal(result.status, "no_eligible_model");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.candidates[0].status, "incomplete_benchmark");
+});
+
+test("complex browser tasks remain unassigned until complexity-specific benchmarks exist", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const result = recommendLocalModels({
+    agentId: "quant-strategist",
+    taskProfile: { taskType: "finance_calculation", complexity: "complex" },
+    models: [{ modelName, installed: true, sizeBytes: null }],
+    benchmarksByModel: { [modelName]: [browserReadinessBenchmark(modelName)] },
+    now: new Date("2026-12-07T12:05:00.000Z"),
+  });
+  assert.equal(result.status, "task_complexity_unbenchmarked");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.autoAssignmentPerformed, false);
 });
