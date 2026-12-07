@@ -167,3 +167,17 @@ test("equal-quality models are ranked by measured local benchmark latency, not m
   assert.equal(result.candidates.find((item) => item.modelName === "model-a").benchmarkDurationMs, 900);
   assert.equal(result.candidates.find((item) => item.modelName === "model-b").benchmarkDurationMs, 500);
 });
+
+
+test("unknown and prototype-related agent IDs cannot resolve inherited workload profiles", () => {
+  for (const agentId of ["constructor", "__proto__", "toString"]) {
+    const result = recommendLocalModels({
+      agentId,
+      models: baseModels,
+      benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+      now,
+    });
+    assert.equal(result.status, "unsupported_workload");
+    assert.equal(result.recommendation, null);
+  }
+});
