@@ -6,7 +6,7 @@ import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from '../sr
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
+  createEntityHandoffDecisionReceipt, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
   recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
@@ -1041,6 +1041,153 @@ test("accepted Finance handoffs become linked delegated tasks without claiming s
   assert.equal(task.completedAt, null);
   assert.deepEqual(delegated.taskTrace.map((event) => event.status), ["created", "running", "waiting-for-approval", "delegated"]);
   assert.throws(() => transitionEntityTaskRecord(delegated, created.task.taskId, "created"), /Invalid Entity Core task transition/);
+});
+
+test("source-owned handoff decision receipts correlate accepted, rejected and expired Commander outcomes", () => {
+  const makeWaitingTask = (taskId, messageId) => {
+    const created = createEntityTaskRecord(createInitialEntityState(), {
+      taskId,
+      traceId: taskId + "-trace",
+      query: "Summarize the latest RBI policy-rate announcement",
+      domain: "finance-news",
+      capabilityId: "finance-news.commander-handoff",
+    }, new Date("2026-12-07T10:00:00.000Z"));
+    const running = transitionEntityTaskRecord(created.state, taskId, "running");
+    return transitionEntityTaskRecord(running, taskId, "waiting-for-approval", {
+      coordinationMessageId: messageId,
+      summary: "Waiting for Commander approval.",
+    }, new Date("2026-12-07T10:01:00.000Z")).tasks[0];
+  };
+  const messageFor = (task, overrides = {}) => ({
+    messageId: task.coordinationMessageId,
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "agent-os",
+    recipientId: "commander",
+    messageType: "handoff",
+    entityTaskRef: task.taskId,
+    status: "completed",
+    missionRef: "mission-" + task.taskId,
+    createdAt: "2026-12-07T10:01:00.000Z",
+    updatedAt: "2026-12-07T10:03:00.000Z",
+    expiresAtUtc: "2026-12-14T10:00:00.000Z",
+    ...overrides,
+  });
+
+  const acceptedWaiting = makeWaitingTask("handoff-accepted-task", "coord-accepted-01");
+  const acceptedMessage = messageFor(acceptedWaiting);
+  const acceptedReceipt = createEntityHandoffDecisionReceipt(acceptedWaiting, acceptedMessage);
+  assert.deepEqual(acceptedReceipt, {
+    version: 1,
+    receiptId: "handoff-decision:coord-accepted-01",
+    sourceTaskId: acceptedWaiting.taskId,
+    coordinationMessageId: "coord-accepted-01",
+    outcome: "accepted",
+    missionId: "mission-handoff-accepted-task",
+    recordedAtUtc: "2026-12-07T10:03:00.000Z",
+    expiresAtUtc: "2026-12-14T10:00:00.000Z",
+    reasonCode: "commander_accepted",
+  });
+  let acceptedState = {
+    ...createInitialEntityState(),
+    tasks: [acceptedWaiting],
+    taskTrace: [],
+  };
+  acceptedState = transitionEntityTaskRecord(acceptedState, acceptedWaiting.taskId, "delegated", {
+    coordinationMessageId: acceptedMessage.messageId,
+    handoffDecisionReceipt: acceptedReceipt,
+    linkedMissionId: acceptedReceipt.missionId,
+    summary: "Commander accepted and created the mission; specialist work has not started.",
+  }, new Date(acceptedReceipt.recordedAtUtc));
+  const acceptedTask = acceptedState.tasks[0];
+  assert.equal(acceptedTask.status, "delegated");
+  assert.equal(acceptedTask.completedAt, null);
+  assert.equal(acceptedTask.linkedMissionId, acceptedReceipt.missionId);
+  assert.equal(acceptedTask.handoffDecisionReceipt.receiptId, acceptedReceipt.receiptId);
+  assert.equal(acceptedState.taskTrace.at(-1).eventType, "handoff_decision");
+  assert.equal(acceptedState.taskTrace.at(-1).eventId, acceptedReceipt.receiptId);
+  const replayedAcceptance = transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
+    coordinationMessageId: acceptedMessage.messageId,
+    handoffDecisionReceipt: acceptedReceipt,
+    linkedMissionId: acceptedReceipt.missionId,
+  }, new Date(acceptedReceipt.recordedAtUtc));
+  assert.equal(replayedAcceptance, acceptedState, "Replaying the same decision must be idempotent.");
+
+  const rejectedWaiting = makeWaitingTask("handoff-rejected-task", "coord-rejected-01");
+  const rejectedMessage = messageFor(rejectedWaiting, {
+    status: "rejected",
+    missionRef: null,
+    updatedAt: "2026-12-07T10:04:00.000Z",
+  });
+  const rejectedReceipt = createEntityHandoffDecisionReceipt(rejectedWaiting, rejectedMessage);
+  assert.equal(rejectedReceipt.outcome, "rejected");
+  assert.equal(rejectedReceipt.reasonCode, "commander_rejected");
+  const rejectedState = transitionEntityTaskRecord({
+    ...createInitialEntityState(), tasks: [rejectedWaiting], taskTrace: [],
+  }, rejectedWaiting.taskId, "failed", {
+    coordinationMessageId: rejectedMessage.messageId,
+    handoffDecisionReceipt: rejectedReceipt,
+    linkedMissionId: null,
+    summary: "Commander declined the handoff.",
+  }, new Date(rejectedReceipt.recordedAtUtc));
+  assert.equal(rejectedState.tasks[0].handoffDecisionReceipt.outcome, "rejected");
+  assert.equal(rejectedState.tasks[0].linkedMissionId, null);
+  assert.equal(rejectedState.taskTrace.at(-1).eventType, "handoff_decision");
+
+  const expiredWaiting = makeWaitingTask("handoff-expired-task", "coord-expired-01");
+  const expiredMessage = messageFor(expiredWaiting, {
+    status: "expired",
+    missionRef: null,
+    expiresAtUtc: "2026-12-07T10:05:00.000Z",
+    updatedAt: "2026-12-07T10:05:01.000Z",
+  });
+  const expiredReceipt = createEntityHandoffDecisionReceipt(expiredWaiting, expiredMessage);
+  assert.equal(expiredReceipt.outcome, "expired");
+  assert.equal(expiredReceipt.reasonCode, "approval_window_expired");
+  const expiredState = transitionEntityTaskRecord({
+    ...createInitialEntityState(), tasks: [expiredWaiting], taskTrace: [],
+  }, expiredWaiting.taskId, "failed", {
+    coordinationMessageId: expiredMessage.messageId,
+    handoffDecisionReceipt: expiredReceipt,
+    linkedMissionId: null,
+    summary: "The Commander approval window expired.",
+  }, new Date(expiredReceipt.recordedAtUtc));
+  assert.equal(expiredState.tasks[0].handoffDecisionReceipt.outcome, "expired");
+  assert.equal(expiredState.tasks[0].handoffDecisionReceipt.missionId, null);
+
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, entityTaskRef: "another-source-task",
+  }), null);
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, recipientId: "data-scout",
+  }), null);
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, messageId: "another-message",
+  }), null);
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, status: "expired", updatedAt: "2026-12-07T10:02:59.000Z",
+  }), null, "Expiry before its recorded timestamp is required.");
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, status: "completed", expiresAtUtc: "2026-12-07T10:02:00.000Z",
+    updatedAt: "2026-12-07T10:03:00.000Z",
+  }), null, "A completed handoff after its deadline is not an accepted receipt.");
+  assert.equal(createEntityHandoffDecisionReceipt(acceptedWaiting, {
+    ...acceptedMessage, status: "rejected", expiresAtUtc: "2026-12-07T10:02:00.000Z",
+    updatedAt: "2026-12-07T10:03:00.000Z",
+  }), null, "A late rejection must be classified as expiry by the Coordination Bus.");
+  assert.equal(createEntityHandoffDecisionReceipt({ ...acceptedWaiting, status: "delegated" }, acceptedMessage), null);
+  assert.throws(() => transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
+    coordinationMessageId: acceptedMessage.messageId,
+    handoffDecisionReceipt: rejectedReceipt,
+    linkedMissionId: acceptedReceipt.missionId,
+  }), /immutable|correlation/);
+  assert.throws(() => transitionEntityTaskRecord({
+    ...createInitialEntityState(), tasks: [acceptedWaiting], taskTrace: [],
+  }, acceptedWaiting.taskId, "delegated", {
+    coordinationMessageId: acceptedMessage.messageId,
+    handoffDecisionReceipt: acceptedReceipt,
+    linkedMissionId: "a-different-mission",
+  }), /mission|correlation/i);
 });
 
 test("Entity Core task ledger accepts connector and local activity capability identities", () => {
