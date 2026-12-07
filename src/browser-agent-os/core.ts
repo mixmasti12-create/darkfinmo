@@ -2534,7 +2534,13 @@ export class BrowserAgentOSCore {
     };
     reviewerUpdatedTask.output = reviewerOutput;
     reviewerUpdatedTask.outputHash = reviewerOutputHash;
-    const verifyTrace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks });
+    // Bind the terminal event to the same timestamp as the reviewer task and run.
+    // Receipt projection uses a strict run window, so a second clock read here
+    // could otherwise place the proof just after the run's recorded completion.
+    const verifyTrace = {
+      ...makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks }),
+      createdAt: timestamp,
+    };
     const invocationArgs = { targetTaskId };
     const invocationOutput = { verificationId: verification.verificationId, passed, critical, checks, vetoId: veto?.vetoId ?? null };
     const invocation = {
