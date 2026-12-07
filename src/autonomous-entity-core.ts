@@ -1401,7 +1401,7 @@ export function updateEntityTaskMissionProgress(
           throw new Error("Mission target task IDs must exactly match the declared mission task count.");
         }
         targetTaskIds = candidate.targetTaskIds.map((value) => cleanText(value, 180));
-        targetTaskIdSet = new Set(targetTaskTaskIds);
+        targetTaskIdSet = new Set(targetTaskIds);
         if (targetTaskIdSet.size !== targetTaskIds.length || targetTaskIds.some((id) => !id)) {
           throw new Error("Mission target task IDs cannot be empty or repeated.");
         }
