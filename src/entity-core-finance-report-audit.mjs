@@ -1,5 +1,3 @@
-const SHA256 = /^sha256:[a-f0-9]{64}$/;
-
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -61,6 +59,5 @@ export function verifyEntityCoreFinanceReport(input = {}) {
     summary: verificationStatus === "passed"
       ? "Commander report integrity passed: the report matches a deterministic rebuild from accepted task evidence and preserves its source and trading limitations. Underlying market and publisher claims remain unverified."
       : "Commander report integrity failed: the draft, accepted evidence references, source links, or required limitations did not match the deterministic task evidence.",
-    reportDigestPresent: typeof report?.reportDigest === "string" && SHA256.test(report.reportDigest),
   });
 }
