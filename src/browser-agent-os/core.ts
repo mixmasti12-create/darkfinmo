@@ -2165,11 +2165,14 @@ export class BrowserAgentOSCore {
           const run = {
             runId, taskId: next.taskId, missionId: next.missionId, agentId,
             status: "running", startedAt: now, finishedAt: null,
-            attempt: updatedTask.attempts, leaseUntil, summary: "User-triggered agent run started.",
+            attempt: updatedTask.attempts, leaseUntil,
+            summary: autoDispatchOnly ? "Owner-opted-in automatic browser task run started." : "User-triggered agent run started.",
           };
           taskStore.put(updatedTask);
           runStore.add(run);
-          traceStore.add(makeTrace("task_claimed", "Agent claimed one finance-only task after an explicit user action.", agentId, String(next.missionId), { taskId: next.taskId, runId, attempt: updatedTask.attempts, leaseUntil }));
+          traceStore.add(makeTrace("task_claimed", autoDispatchOnly
+            ? "Agent claimed the exact owner-opted-in automatic finance task in the visible-page runtime."
+            : "Agent claimed one finance-only task after an explicit user action.", agentId, String(next.missionId), { taskId: next.taskId, runId, attempt: updatedTask.attempts, leaseUntil }));
           const latestCheckpoint = checkpoints
             .filter((item) => item.taskId === next.taskId && item.agentId === agentId)
             .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] ?? null;
