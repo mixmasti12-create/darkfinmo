@@ -120,7 +120,7 @@ export interface EntityLinkedMissionCloseoutAssessment {
 export interface EntityLinkedMissionRiskVeto {
   vetoId: string;
   taskId: string | null;
-  issuedByAgentId: string;
+  issuedByAgentId: "risk-auditor";
   critical: boolean;
   status: "open" | "resolved" | "closed" | "dismissed";
 }
@@ -1508,10 +1508,14 @@ export function updateEntityTaskMissionProgress(
             || typeof row.critical !== "boolean") {
             throw new Error("Mission Risk Auditor veto status and critical flag are required.");
           }
+          const issuedByAgentId = cleanText(row.issuedByAgentId, 80);
+          if (issuedByAgentId !== "risk-auditor") {
+            throw new Error("Mission veto must be issued by the Risk Auditor.");
+          }
           riskVetoes.push({
             vetoId,
             taskId: row.taskId === null || row.taskId === undefined ? null : cleanText(row.taskId, 180),
-            issuedByAgentId: cleanText(row.issuedByAgentId, 80),
+            issuedByAgentId,
             critical: row.critical,
             status,
           });
@@ -1555,6 +1559,7 @@ export function updateEntityTaskMissionProgress(
           && receipt.verificationStatus === "passed"
           && receipt.reviewerAgentId === "risk-auditor"
           && Boolean(receipt.verificationRefId)
+          && Boolean(receipt.verificationAtUtc)
         ).length;
         const actualRiskReviewTaskCount = latestReceipts.filter((receipt) =>
           receipt.agentId === "risk-auditor" && receipt.taskType === "risk_review"
@@ -1579,7 +1584,9 @@ export function updateEntityTaskMissionProgress(
           || closeoutAssessment.riskReviewTaskCount !== actualRiskReviewTaskCount
           || closeoutAssessment.completedRiskReviewTaskCount !== actualCompletedRiskReviewTaskCount
           || actualVerifiedSpecialistTaskCount !== actualSpecialistTaskCount
-          || latestReceipts.some((receipt) => receipt.outcome !== "completed")
+          || latestReceipts.some((receipt) => receipt.outcome !== "completed"
+            || !/^sha256:[a-f0-9]{64}$/i.test(receipt.resultHash ?? ""))
+          || riskVetoes.some((veto) => veto.issuedByAgentId !== "risk-auditor")
           || criticalVetoCount !== 0
           || candidate.riskVetoCoverage !== "complete"
           || candidate.riskVetoes === undefined
