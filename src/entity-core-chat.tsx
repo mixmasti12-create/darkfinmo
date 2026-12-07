@@ -457,6 +457,36 @@ function safePublicUrl(value: unknown): string | null {
     return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
   } catch { return null; }
 }
+
+function normalizeFinanceNewsSources(sources: EntityChatSource[]): {
+  acceptedSources: EntityChatSource[];
+  rejectedReasons: string[];
+  reviewedSourceCount: number;
+} {
+  const seenUrls = new Set<string>();
+  const acceptedSources: EntityChatSource[] = [];
+  const rejectedReasons: string[] = [];
+  const reviewedSourceCount = Math.min(sources.length, MAX_RESEARCH_SOURCES);
+  for (const source of sources.slice(0, MAX_RESEARCH_SOURCES)) {
+    const normalizedUrl = safePublicUrl(source.url);
+    if (!normalizedUrl) {
+      rejectedReasons.push("non-HTTPS or malformed source URL");
+      continue;
+    }
+    if (!Number.isFinite(Date.parse(source.retrievedAt))) {
+      rejectedReasons.push("missing or invalid retrieval timestamp");
+      continue;
+    }
+    const canonicalUrl = new URL(normalizedUrl).href;
+    if (seenUrls.has(canonicalUrl)) {
+      rejectedReasons.push("duplicate source URL");
+      continue;
+    }
+    seenUrls.add(canonicalUrl);
+    acceptedSources.push({ ...source, url: canonicalUrl });
+  }
+  return { acceptedSources, rejectedReasons, reviewedSourceCount };
+}
 function titleFromQuery(query: string): string {
   const cleaned = query.replace(/\s+/g, " ").trim();
   return cleaned.length > 54 ? cleaned.slice(0, 51) + "…" : cleaned || "New chat";
@@ -2884,6 +2914,8 @@ export function EntityCoreChat() {
           const publicSearch = getSavedCheckpoint("public-search");
           const macroData = getSavedCheckpoint("macro-data");
           const instrumentResearch = getSavedCheckpoint("instrument-research");
+          const savedReview = getSavedCheckpoint("risk-review");
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
           const publicSources = Array.isArray(publicSearch?.output?.sources)
             ? publicSearch.output.sources as EntityChatSource[] : [];
           const macroSources = Array.isArray(macroData?.output?.sources)
@@ -2900,8 +2932,19 @@ export function EntityCoreChat() {
             macroData?.output?.analysis,
             publicSearch?.output?.analysis,
           ].find((item): item is string => typeof item === "string" && Boolean(item.trim())) ?? null;
+          let restoredSources = [...instrumentSources, ...macroSources, ...publicSources].slice(0, MAX_RESEARCH_SOURCES);
+          const sourceRiskCompleted = Boolean(sourceRiskOutput)
+            || (savedReview?.status === "completed" && savedEvidence?.status === "completed");
+          if (sourceRiskCompleted) {
+            const normalized = normalizeFinanceNewsSources(restoredSources);
+            restoredSources = normalized.acceptedSources;
+            const rejectedCount = normalized.reviewedSourceCount - normalized.acceptedSources.length;
+            if (rejectedCount > 0) {
+              warnings.push("Risk Auditor excluded " + rejectedCount + " source lead(s) with invalid provenance metadata.");
+            }
+          }
           financeResearchResult = {
-            sources: [...instrumentSources, ...macroSources, ...publicSources].slice(0, MAX_RESEARCH_SOURCES),
+            sources: restoredSources,
             warning: warnings.join(" ") || null,
             analysis: savedAnalysis,
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
@@ -3686,29 +3729,8 @@ export function EntityCoreChat() {
             throw new Error("Risk Auditor received no completed Finance & News evidence collection.");
           }
 
-          const seenUrls = new Set<string>();
-          const acceptedSources: EntityChatSource[] = [];
-          const rejectedReasons: string[] = [];
-          for (const source of financeResearchResult.sources.slice(0, MAX_RESEARCH_SOURCES)) {
-            const normalizedUrl = safePublicUrl(source.url);
-            if (!normalizedUrl) {
-              rejectedReasons.push("non-HTTPS or malformed source URL");
-              continue;
-            }
-            if (!Number.isFinite(Date.parse(source.retrievedAt))) {
-              rejectedReasons.push("missing or invalid retrieval timestamp");
-              continue;
-            }
-            const canonicalUrl = new URL(normalizedUrl).href;
-            if (seenUrls.has(canonicalUrl)) {
-              rejectedReasons.push("duplicate source URL");
-              continue;
-            }
-            seenUrls.add(canonicalUrl);
-            acceptedSources.push({ ...source, url: canonicalUrl });
-          }
-
-          const reviewedSourceCount = Math.min(financeResearchResult.sources.length, MAX_RESEARCH_SOURCES);
+          const { acceptedSources, rejectedReasons, reviewedSourceCount } =
+            normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
           const auditSummary = [
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
