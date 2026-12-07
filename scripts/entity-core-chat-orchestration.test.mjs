@@ -685,7 +685,7 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(panel, /Resume accepted mission setup/);
   assert.match(panel, /const rejectFinanceHandoff = useCallback/);
   assert.match(panel, /Reject handoff/);
-  assert.match(panel, /Only the addressed Commander may update this message/);
+  assert.match(panel, /onClick=\{\(\) => void rejectFinanceHandoff\(item\)\}/);
   assert.match(panel, /status: "accepted"/);
 
   assert.match(bus, /private async expireDueMessages/);
