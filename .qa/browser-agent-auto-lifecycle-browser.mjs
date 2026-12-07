@@ -409,9 +409,11 @@ try {
     if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
     const client = new bundle.BrowserAgentOSClient();
     const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    if (!missionBefore || missionBefore.tasks.length !== 2
-      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1) {
-      throw new Error("The first specialist's task and remaining queued task did not persist across reload.");
+    if (!missionBefore || missionBefore.tasks.length !== 3
+      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1
+      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 2) {
+      throw new Error("The first specialist's completed task and both queued research/failure tasks did not persist across reload: "
+        + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
       .filter((task) => ["data-scout", "ux-intelligence"].includes(task.agentId))
