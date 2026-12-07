@@ -337,7 +337,7 @@ test("Entity Core mission intake is idempotent per coordination message", async 
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
-  assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
+  assert.match(core, /unique: \(name === "missions" \|\| name === "dispatchCheckpoints"\)\s*&& indexName === "sourceCoordinationMessageId"/);
   assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
   assert.match(core, /concurrent Commander acceptance can win the unique source-message index/);
   assert.match(core, /sourceEntityTaskId, sourceCoordinationMessageId/);
