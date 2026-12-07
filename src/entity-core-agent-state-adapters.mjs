@@ -372,6 +372,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             || reviewerInvocation.stepId !== reviewerStepId
             || reviewerInvocation.agentId !== "risk-auditor"
             || reviewerInvocation.status !== "succeeded"
+            || (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed")
             || !/^sha256:[a-f0-9]{64}$/.test(reviewerInvocation.outputHash ?? "")
             || !accountMatches(reviewerInvocation)) {
             throw new Error("Risk verification must reference the exact successful, account-bound Risk Auditor tool invocation.");
@@ -389,6 +390,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               || reviewedToolInvocation.stepId !== reviewedStepId
               || reviewedToolInvocation.agentId !== reviewedAgentId
               || reviewedToolInvocation.status !== "succeeded"
+              || (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed")
               || !reviewedToolOutputHash
               || reviewedToolInvocation.outputHash !== reviewedToolOutputHash
               || !/^sha256:[a-f0-9]{64}$/.test(reviewedToolInvocation.outputHash ?? "")
