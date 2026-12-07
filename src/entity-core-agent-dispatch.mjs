@@ -323,8 +323,17 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         throw new Error("Risk verification cannot be persisted without the completed Risk Auditor tool invocation.");
       }
       for (const verification of pendingVerifications) {
+        const finalizedVerification = finalOutput?.taskDisposition === "completed"
+          || verification.verificationStatus !== "passed"
+          ? verification
+          : {
+              ...verification,
+              verificationStatus: "failed",
+              reviewSummary: (typeof verification.reviewSummary === "string" ? verification.reviewSummary + " " : "")
+                + "Risk Auditor's final tool disposition was not completed; this review is retained as failed and is not eligible for a passing evidence cohort.",
+            };
         await stateAdapters.verifications.record({
-          ...verification,
+          ...finalizedVerification,
           reviewerToolInvocationId: finishedInvocation.invocationId,
         });
       }
