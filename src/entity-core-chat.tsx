@@ -5063,9 +5063,64 @@ export function EntityCoreChat() {
         }
       };
 
-      const executePublicResearchSynthesisCapability = async () => {
+      const restorePublicResearchExecutionState = (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        if (taskCapability !== "general.public-web-research") return;
+        const dataScoutOutput = priorOutputs.find((item) =>
+          item.stepId === "collect-public-evidence" && item.agentId === "data-scout");
+        const sourceRiskOutput = priorOutputs.find((item) =>
+          item.stepId === "audit-public-evidence" && item.agentId === "risk-auditor");
+        if (!publicResearchResult) {
+          const savedSearch = getSavedCheckpoint("public-search");
+          const rawSources = Array.isArray(savedSearch?.output?.sources)
+            ? savedSearch.output.sources as EntityChatSource[] : [];
+          const normalized = normalizeFinanceNewsSources(rawSources);
+          publicResearchResult = {
+            sources: normalized.acceptedSources,
+            warning: [
+              typeof savedSearch?.output?.warning === "string" ? savedSearch.output.warning : "",
+              normalized.rejectedReasons.length
+                ? "Risk Auditor excluded " + normalized.rejectedReasons.length + " source lead(s) with invalid provenance metadata."
+                : "",
+            ].filter(Boolean).join(" ") || null,
+            analysis: typeof savedSearch?.output?.analysis === "string" ? savedSearch.output.analysis : null,
+            ...(dataScoutOutput?.output?.dataScoutSynthesis
+              ? { dataScoutSynthesis: dataScoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
+              : {}),
+          };
+        }
+        if (!researchAuditResult) {
+          const savedReview = getSavedCheckpoint("risk-review");
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const savedAudit = (savedReview?.output?.audit ?? savedEvidence?.output?.audit) as Record<string, unknown> | undefined;
+          const evidenceMemoryIds = Array.isArray(savedEvidence?.evidenceMemoryIds)
+            ? savedEvidence.evidenceMemoryIds.filter((item): item is string => typeof item === "string")
+            : Array.isArray(sourceRiskOutput?.output?.evidenceRefs)
+              ? sourceRiskOutput.output.evidenceRefs.filter((item): item is string => typeof item === "string")
+              : Array.isArray(sourceRiskOutput?.output?.evidenceMemoryIds)
+                ? sourceRiskOutput.output.evidenceMemoryIds.filter((item): item is string => typeof item === "string")
+                : [];
+          if (sourceRiskOutput || (savedReview?.status === "completed" && savedEvidence?.status === "completed")) {
+            researchAuditResult = {
+              summary: typeof sourceRiskOutput?.output?.summary === "string"
+                ? sourceRiskOutput.output.summary
+                : "Risk Auditor resumed its persisted public-research provenance review.",
+              reviewedSourceCount: Number.isSafeInteger(savedAudit?.reviewedSourceCount) ? Number(savedAudit?.reviewedSourceCount) : publicResearchResult.sources.length,
+              acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : publicResearchResult.sources.length,
+              rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
+              evidenceMemoryIds,
+            };
+          }
+        }
+      };
+
+      const executePublicResearchSynthesisCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
         beginCapabilityExecution();
         try {
+          restorePublicResearchExecutionState(priorOutputs);
           if (taskCapability !== "general.public-web-research" || !publicResearchResult || !researchAuditResult) {
             throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
           }
@@ -5083,6 +5138,7 @@ export function EntityCoreChat() {
       ) => {
         beginCapabilityExecution();
         try {
+          restorePublicResearchExecutionState(priorOutputs);
           if (taskCapability !== "general.public-web-research" || !publicResearchResult || !researchAuditResult) {
             throw new Error("Risk Auditor received no completed public-research evidence ledger or source review.");
           }
@@ -5116,6 +5172,7 @@ export function EntityCoreChat() {
       ) => {
         beginCapabilityExecution();
         try {
+          restorePublicResearchExecutionState(priorOutputs);
           if (taskCapability !== "general.public-web-research" || !publicResearchResult || !researchAuditResult) {
             throw new Error("Commander cannot publish because the public-research evidence ledger or source review is missing.");
           }
@@ -5344,7 +5401,7 @@ export function EntityCoreChat() {
             },
             "entity-core-public-research-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
-              return executePublicResearchSynthesisCapability();
+              return executePublicResearchSynthesisCapability(input.priorOutputs);
             },
             "entity-core-public-research-commander-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
