@@ -17,6 +17,24 @@ import {
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
+test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and remains advisory", async () => {
+  const [core, mission] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.ok(core.includes('import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs"'));
+  assert.ok(core.includes('sourceRuntime: "browser-agent-os"'));
+  assert.ok(core.includes("listTaskModelEvidenceCohort({"));
+  assert.ok(core.includes("taskEvidenceRecords: Array.isArray(evidenceHistory.records)"));
+  assert.ok(core.includes('route === "/models/recommend/v4"'));
+  assert.ok(core.includes("requestedByAgentId"));
+  assert.ok(mission.includes('"/models/recommend/v4"'));
+  assert.ok(mission.includes("Policy v4"));
+  assert.ok(mission.includes("at least five distinct settled tasks"));
+  assert.ok(!mission.includes("recommendLocalModels"));
+  assert.ok(!mission.includes("models/invocations?agentId="));
+});
+
 test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
   const [home, chat, store, documents, css] = await Promise.all([
     read("src/entity-core-home.tsx"),

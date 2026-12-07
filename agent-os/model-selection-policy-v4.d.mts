@@ -30,6 +30,7 @@ export interface ModelSelectionTaskEvidenceRecommendationV4 {
     medianLatencyMs: number; distinctTaskCount: number; reason: string;
   };
   candidates: ModelSelectionTaskEvidenceCandidateV4[];
+  reason?: string;
   autoAssignmentPerformed: false;
   inferenceStarted: false;
   cloudFallbackEnabled: false;

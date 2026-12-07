@@ -39,7 +39,9 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(core, /A task-aware browser recommendation requires the complete seven-case v2 readiness suite/);
   assert.match(core, /Llama-3\.2-1B-Instruct-q4f16_1-MLC/);
   assert.match(core, /SmolLM2-360M-Instruct-q4f32_1-MLC/);
-  assert.match(mission, /recommendLocalModels/);
+  assert.match(mission, /\/models\/recommend\/v4/);
+  assert.match(mission, /Policy v4/);
+  assert.doesNotMatch(mission, /recommendLocalModels/);
   assert.match(mission, /Generate advisory recommendation/);
   assert.match(mission, /automatic assignment: not performed/);
   assert.match(core, /async recordCommissioningReport/);
