@@ -68,7 +68,7 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
-export type EntityTaskTraceEventType = "task_created" | "status_changed" | "handoff_decision" | "brief_saved" | "mission_progress" | "execution_event";
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "handoff_decision" | "handoff_mission_linked" | "brief_saved" | "mission_progress" | "execution_event";
 export interface EntityTaskTraceEvent {
   eventId: string;
   taskId: string;
@@ -197,6 +197,7 @@ export interface EntityTaskRecord {
   modelBrief?: EntityTaskBrief | null;
   coordinationMessageId?: string | null;
   handoffDecisionReceipt?: EntityHandoffDecisionReceipt | null;
+  handoffMissionLinkReceipt?: EntityHandoffMissionLinkReceipt | null;
   linkedMissionId?: string | null;
   linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
@@ -240,6 +241,16 @@ export interface EntityHandoffDecisionReceipt {
   recordedAtUtc: string;
   expiresAtUtc: string | null;
   reasonCode: "commander_accepted" | "commander_rejected" | "approval_window_expired";
+}
+
+/** Separate immutable proof that the accepted decision was linked to one target mission. */
+export interface EntityHandoffMissionLinkReceipt {
+  version: 1;
+  receiptId: string;
+  sourceTaskId: string;
+  coordinationMessageId: string;
+  missionId: string;
+  linkedAtUtc: string;
 }
 
 /**
@@ -303,6 +314,49 @@ export function createEntityHandoffDecisionReceipt(
     recordedAtUtc,
     expiresAtUtc,
     reasonCode,
+  });
+}
+
+/**
+ * Create a distinct immutable receipt for the later mission link. The decision
+ * receipt remains unchanged, so a restart between approval and mission creation
+ * can persist/recover the two steps independently.
+ */
+export function createEntityHandoffMissionLinkReceipt(
+  task: EntityTaskRecord,
+  message: Record<string, unknown>,
+  decisionReceipt: EntityHandoffDecisionReceipt | null = task.handoffDecisionReceipt ?? null,
+): EntityHandoffMissionLinkReceipt | null {
+  if (!task || task.status !== "waiting-for-approval"
+    || task.domain !== "finance-news"
+    || task.capabilityId !== "finance-news.commander-handoff"
+    || !decisionReceipt || decisionReceipt.outcome !== "accepted"
+    || decisionReceipt.sourceTaskId !== task.taskId
+    || decisionReceipt.coordinationMessageId !== task.coordinationMessageId
+    || decisionReceipt.missionId !== null) return null;
+  const messageId = typeof message.messageId === "string" ? message.messageId.trim() : "";
+  const sourceTaskId = typeof message.entityTaskRef === "string" ? message.entityTaskRef.trim() : "";
+  const missionId = typeof message.missionRef === "string" ? message.missionRef.trim() : "";
+  const linkedAt = typeof message.updatedAt === "string" ? Date.parse(message.updatedAt) : Number.NaN;
+  const decisionAt = typeof message.decisionRecordedAtUtc === "string"
+    ? Date.parse(message.decisionRecordedAtUtc) : Number.NaN;
+  if (message.status !== "completed"
+    || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
+    || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+    || message.messageType !== "handoff"
+    || !messageId || messageId !== task.coordinationMessageId
+    || sourceTaskId !== task.taskId
+    || !missionId || missionId.length > 120
+    || !Number.isFinite(linkedAt) || !Number.isFinite(decisionAt)
+    || decisionAt !== Date.parse(decisionReceipt.recordedAtUtc)
+    || linkedAt < decisionAt) return null;
+  return Object.freeze({
+    version: 1,
+    receiptId: "handoff-mission-link:" + cleanText(messageId, 180),
+    sourceTaskId: task.taskId,
+    coordinationMessageId: messageId,
+    missionId: cleanText(missionId, 120),
+    linkedAtUtc: new Date(linkedAt).toISOString(),
   });
 }
 
@@ -978,7 +1032,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; handoffDecisionReceipt?: EntityHandoffDecisionReceipt | null; linkedMissionId?: string | null; executionRunId?: string | null } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; handoffDecisionReceipt?: EntityHandoffDecisionReceipt | null; handoffMissionLinkReceipt?: EntityHandoffMissionLinkReceipt | null; linkedMissionId?: string | null; executionRunId?: string | null } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -986,6 +1040,10 @@ export function transitionEntityTaskRecord(
   const index = tasks.findIndex((task) => task.taskId === taskId);
   if (index < 0) throw new Error("Entity Core task was not found.");
   const current = tasks[index];
+  if (current.handoffMissionLinkReceipt && updates.handoffMissionLinkReceipt !== undefined
+    && JSON.stringify(current.handoffMissionLinkReceipt) !== JSON.stringify(updates.handoffMissionLinkReceipt)) {
+    throw new Error("A recorded Entity Core handoff mission-link receipt is immutable.");
+  }
   if (current.handoffDecisionReceipt && updates.handoffDecisionReceipt !== undefined) {
     if (JSON.stringify(current.handoffDecisionReceipt) !== JSON.stringify(updates.handoffDecisionReceipt)) {
       throw new Error("A recorded Entity Core handoff decision receipt is immutable.");
@@ -1020,6 +1078,9 @@ export function transitionEntityTaskRecord(
   const handoffDecisionReceipt = updates.handoffDecisionReceipt === undefined
     ? current.handoffDecisionReceipt ?? null
     : updates.handoffDecisionReceipt;
+  const handoffMissionLinkReceipt = updates.handoffMissionLinkReceipt === undefined
+    ? current.handoffMissionLinkReceipt ?? null
+    : updates.handoffMissionLinkReceipt;
   if (handoffDecisionReceipt) {
     const expectedReceiptId = "handoff-decision:" + cleanText(handoffDecisionReceipt.coordinationMessageId, 180);
     if (handoffDecisionReceipt.version !== 1
@@ -1043,6 +1104,25 @@ export function transitionEntityTaskRecord(
       throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
     }
   }
+  if (handoffMissionLinkReceipt) {
+    const expectedLinkReceiptId = "handoff-mission-link:" + cleanText(handoffMissionLinkReceipt.coordinationMessageId, 180);
+    if (handoffMissionLinkReceipt.version !== 1
+      || handoffMissionLinkReceipt.receiptId !== expectedLinkReceiptId
+      || handoffMissionLinkReceipt.sourceTaskId !== current.taskId
+      || handoffMissionLinkReceipt.coordinationMessageId !== (updates.coordinationMessageId ?? current.coordinationMessageId)
+      || !handoffMissionLinkReceipt.missionId
+      || handoffMissionLinkReceipt.missionId !== (updates.linkedMissionId ?? current.linkedMissionId)
+      || !Number.isFinite(Date.parse(handoffMissionLinkReceipt.linkedAtUtc))
+      || !handoffDecisionReceipt
+      || handoffDecisionReceipt.outcome !== "accepted"
+      || handoffDecisionReceipt.coordinationMessageId !== handoffMissionLinkReceipt.coordinationMessageId
+      || nextStatus !== "delegated") {
+      throw new Error("Entity Core handoff mission-link receipt failed source decision and mission correlation.");
+    }
+  }
+  if (handoffDecisionReceipt?.outcome === "accepted" && nextStatus === "delegated" && !handoffMissionLinkReceipt) {
+    throw new Error("An accepted Entity Core handoff requires a separately correlated mission-link receipt.");
+  }
   tasks[index] = {
     ...current,
     executionRunId,
@@ -1056,6 +1136,7 @@ export function transitionEntityTaskRecord(
       ? current.linkedMissionId
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     ...(handoffDecisionReceipt ? { handoffDecisionReceipt } : {}),
+    ...(handoffMissionLinkReceipt ? { handoffMissionLinkReceipt } : {}),
     updatedAt: timestamp,
     completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
   };
@@ -1082,6 +1163,17 @@ export function transitionEntityTaskRecord(
       status: nextStatus,
       occurredAt: handoffDecisionReceipt.recordedAtUtc,
       summary: "Commander handoff decision recorded as " + handoffDecisionReceipt.outcome + ".",
+      evidenceMemoryIds: [...evidenceMemoryIds],
+    }] : []),
+    ...(handoffMissionLinkReceipt && !current.handoffMissionLinkReceipt ? [{
+      eventId: handoffMissionLinkReceipt.receiptId,
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "handoff_mission_linked" as const,
+      fromStatus: current.status,
+      status: nextStatus,
+      occurredAt: handoffMissionLinkReceipt.linkedAtUtc,
+      summary: "Accepted Finance & News handoff was linked to mission " + handoffMissionLinkReceipt.missionId + ".",
       evidenceMemoryIds: [...evidenceMemoryIds],
     }] : []),
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
