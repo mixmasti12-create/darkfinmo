@@ -133,3 +133,10 @@ test("cohort builder rejects malformed, unsettled and profile-inconsistent proje
   assert.equal(createModelEvidenceCohortKey({ ...valid, taskProfileId: "agent-task:unregistered_task" }), null);
   assert.equal(createModelEvidenceCohortKey({ ...valid, invocationId: "" }), null);
 });
+
+
+test("preserves terminal task outcome separately from model invocation outcome", () => {
+  assert.equal(project({ task: { status: "failed" } }).taskStatus, "failed");
+  assert.equal(project({ task: { status: "expired" } }).taskStatus, "expired");
+  assert.equal(createModelEvidenceCohortKey({ ...project(), taskStatus: "running" }), null);
+});

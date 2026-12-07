@@ -23,7 +23,7 @@ const PROVIDERS = new Set([
   "local_ollama", "local_llama_cpp", "browser_webllm",
   "local_agent_os", "browser-local", "local-companion", "other_local",
 ]);
-const TERMINAL_TASKS = new Set(["completed", "failed", "cancelled"]);
+const TERMINAL_TASKS = new Set(["completed", "failed", "cancelled", "expired"]);
 const SETTLED_INVOCATIONS = new Set(["succeeded", "failed"]);
 const DAY_MS = 86_400_000;
 
@@ -88,7 +88,8 @@ export function createModelEvidenceProjection(input = {}) {
     for (const value of task.assignedAgentIds) if (typeof value === "string") owners.push(value);
   }
   if (!owners.includes(agentId)) throw new TypeError("Invocation agent does not own or hold an assignment for the authoritative task.");
-  if (!TERMINAL_TASKS.has(text(task.status, "Task status", 40))) {
+  const taskStatus = text(task.status, "Task status", 40);
+  if (!TERMINAL_TASKS.has(taskStatus)) {
     throw new TypeError("Model evidence requires a terminal task status.");
   }
 
@@ -126,6 +127,7 @@ export function createModelEvidenceProjection(input = {}) {
     ...(sourceRunId ? { sourceRunId } : {}),
     ...(sourceStepId ? { sourceStepId } : {}),
     taskProfileId: taskProfile(sourceRuntime, task, agentId),
+    taskStatus,
     complexity: normalizeModelTaskComplexity(task.complexity),
     status,
     durationMs: invocation.durationMs,
@@ -138,6 +140,7 @@ export function createModelEvidenceCohortKey(value) {
   const row = record(value);
   if (!row || row.contractVersion !== 1 || !RUNTIMES.has(row.sourceRuntime)
     || !AGENTS.has(row.agentId) || !COMPLEXITIES.has(row.complexity)
+    || !TERMINAL_TASKS.has(row.taskStatus)
     || !SETTLED_INVOCATIONS.has(row.status)
     || typeof row.durationMs !== "number" || !Number.isFinite(row.durationMs) || row.durationMs < 0
     || typeof row.invocationId !== "string" || !row.invocationId.trim()
@@ -185,7 +188,7 @@ export function groupModelEvidenceByCohort(values, options = {}) {
     if (!key || typeof row.invocationId !== "string" || !row.invocationId.trim()) continue;
     const identity = row.sourceRuntime + "\u0000" + row.invocationId;
     const signature = JSON.stringify([
-      key, row.sourceTaskId, row.status, row.durationMs, row.recordedAt,
+      key, row.sourceTaskId, row.taskStatus, row.status, row.durationMs, row.recordedAt,
       row.sourceRunId ?? null, row.sourceStepId ?? null, row.artifactIdentity ?? null,
     ]);
     const prior = identities.get(identity);

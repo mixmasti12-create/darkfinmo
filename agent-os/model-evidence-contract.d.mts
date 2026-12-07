@@ -47,6 +47,7 @@ export type ModelEvidenceProjection = Readonly<{
   sourceRunId?: string;
   sourceStepId?: string;
   taskProfileId: string;
+  taskStatus: "completed" | "failed" | "cancelled" | "expired";
   complexity: ModelEvidenceComplexity;
   status: "succeeded" | "failed";
   durationMs: number;
