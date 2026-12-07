@@ -103,8 +103,8 @@ export function assertAgentModelAssignment(input = {}) {
     : null;
   if (!assignment || typeof assignment.modelName !== "string" || !assignment.modelName.trim()) {
     throw new ModelRoutingError(
-      "model_assignment_required",
-      "The agent has no model assigned in Model Centre.",
+      "model_unavailable",
+      "No installed local model is assigned to this agent. Inspect the local runtime and assign an installed model in Model Centre.",
     );
   }
   if (assignment.agentId !== agentId) {
