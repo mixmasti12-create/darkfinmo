@@ -403,6 +403,11 @@ function capabilityOutput(outcome) {
     && ["completed", "not_available", "failed", "no_sources"].includes(rawDataScoutSynthesis.status)
     && typeof rawDataScoutSynthesis.message === "string"
     && rawDataScoutSynthesis.message.trim().length <= 500) {
+    const summarySourceRefs = Array.isArray(rawDataScoutSynthesis.summarySourceRefs)
+      && rawDataScoutSynthesis.summarySourceRefs.length >= 1
+      && rawDataScoutSynthesis.summarySourceRefs.length <= 3
+      && rawDataScoutSynthesis.summarySourceRefs.every((ref) => typeof ref === "string" && /^S[1-6]$/.test(ref))
+      ? [...new Set(rawDataScoutSynthesis.summarySourceRefs)] : [];
     const findings = Array.isArray(rawDataScoutSynthesis.findings)
       ? rawDataScoutSynthesis.findings.slice(0, 5).flatMap((item) => {
           if (!item || typeof item !== "object" || Array.isArray(item)
@@ -432,12 +437,13 @@ function capabilityOutput(outcome) {
           outputHash: rawDataScoutSynthesis.modelInvocation.outputHash,
         }
       : null;
-    if (rawDataScoutSynthesis.status !== "completed" || synthesisInvocation) {
+    if (rawDataScoutSynthesis.status !== "completed" || (synthesisInvocation && summarySourceRefs.length)) {
       dataScoutSynthesis = {
         status: rawDataScoutSynthesis.status,
         message: rawDataScoutSynthesis.message.trim(),
         ...(typeof rawDataScoutSynthesis.summary === "string" && rawDataScoutSynthesis.summary.trim().length <= 900
           ? { summary: rawDataScoutSynthesis.summary.trim() } : {}),
+        ...(summarySourceRefs.length ? { summarySourceRefs } : {}),
         ...(findings.length ? { findings } : {}),
         ...(gaps.length ? { gaps } : {}),
         ...(typeof rawDataScoutSynthesis.reportText === "string" && rawDataScoutSynthesis.reportText.length <= 3_000
