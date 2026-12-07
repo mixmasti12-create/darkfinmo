@@ -61,6 +61,19 @@ export function normalizeMessageDraft(input) {
   }
   const missionRef = text(input.missionRef, "Mission reference", 120, false) || null;
   const entityTaskRef = text(input.entityTaskRef, "Entity task reference", 120, false) || null;
+  const expiresAtInput = text(input.expiresAtUtc, "Handoff expiry timestamp", 80, false);
+  let expiresAtUtc = null;
+  if (expiresAtInput) {
+    if (sender.system !== "entity-core" || recipient.system !== "agent-os"
+      || recipient.id !== "commander" || messageType !== "handoff") {
+      throw new Error("Only an Entity Core to Commander handoff can have an approval expiry.");
+    }
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(expiresAtInput)
+      || !Number.isFinite(Date.parse(expiresAtInput))) {
+      throw new Error("Handoff expiry must be a timezone-qualified ISO 8601 timestamp.");
+    }
+    expiresAtUtc = new Date(expiresAtInput).toISOString();
+  }
   const suppliedIdempotencyKey = text(input.idempotencyKey, "Idempotency key", 180, false);
   const idempotencyKey = suppliedIdempotencyKey || (
     sender.system === "entity-core"
@@ -87,6 +100,7 @@ export function normalizeMessageDraft(input) {
     body,
     missionRef,
     entityTaskRef,
+    ...(expiresAtUtc ? { expiresAtUtc } : {}),
     ...(idempotencyKey ? { idempotencyKey } : {}),
   };
 }
