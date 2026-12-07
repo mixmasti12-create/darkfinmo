@@ -45,6 +45,7 @@ export interface CorrelatedBrowserMissionReceiptSummary {
   readonly sourceTaskId: string;
   readonly coordinationMessageId: string;
   readonly missionId: string;
+  readonly targetTaskIds: readonly string[];
   readonly targetTaskCount: number;
   readonly correlatedTaskCount: number;
   readonly taskCoverage: "complete" | "partial";
