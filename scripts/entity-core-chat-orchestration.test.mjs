@@ -656,7 +656,11 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(sync, /message\.recipientId !== "commander"/);
   assert.match(sync, /message\.messageType !== "handoff"/);
   assert.match(sync, /createEntityHandoffDecisionReceipt\(task, message\)/);
-  assert.match(sync, /createEntityHandoffMissionLinkReceipt\(task, message, decisionReceipt\)/);
+  assert.match(sync, /createEntityHandoffMissionLinkReceipt\(task, message, targetMission, decisionReceipt\)/);
+  assert.match(sync, /targetMission\.scope === "finance_only"/);
+  assert.match(sync, /targetMission\.sourceEntityTaskId === task\.taskId/);
+  assert.match(sync, /targetMission\.sourceCoordinationMessageId === message\.messageId/);
+  assert.match(sync, /Keep the source task accepted-but-unlinked until its exact target mission can be verified/);
   assert.match(sync, /handoffMissionLinkReceipt: missionLinkReceipt/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted"/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted" && message\.status === "accepted"/);
