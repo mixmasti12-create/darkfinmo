@@ -1744,6 +1744,155 @@ export class BrowserAgentOSCore {
       cohortStatus: !terminalTask ? "awaiting_terminal_task" : complexity === "unclassified" ? "unclassified" : eligibleRecordCount > 0 ? "available" : "insufficient_recent_evidence",
     };
   }
+  async listTaskModelEvidenceCohort(input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
+    const [requester, allTasks, allRuns, allInvocations] = await Promise.all([
+      this.getOne<Record<string, unknown>>("agents", requestedByAgentId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("invocations"),
+    ]);
+    const reviewerPermissions = Array.isArray(requester?.permissions) ? requester.permissions as string[] : [];
+    const reviewerAllowed = requestedByAgentId === "commander"
+      ? reviewerPermissions.includes("tasks.review")
+      : requestedByAgentId === "risk-auditor" && reviewerPermissions.includes("audit.verify");
+    if (!requester || requester.status === "paused" || !reviewerAllowed) {
+      throw new Error("Task-evidence history requires an active Commander or Risk Auditor reviewer.");
+    }
+
+    const agentId = normalizeAgentId(input.agentId, "agentId");
+    const allowedTypes: Record<string, string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "ux_audit"],
+    };
+    const taskType = cleanText(input.taskType, "taskType", 60);
+    if (!allowedTypes[agentId]?.includes(taskType)) {
+      throw new Error("Task type is not registered for the selected Browser Agent OS role.");
+    }
+    const complexity = input.complexity ?? "unclassified";
+    if (!["routine", "standard", "complex", "unclassified"].includes(String(complexity))) {
+      throw new Error("Task complexity must be routine, standard, complex or unclassified.");
+    }
+    const providerId = cleanText(input.providerId ?? "browser-webgpu", "providerId", 100);
+    const providerKind = input.providerKind ?? "browser_webllm";
+    if (providerId !== "browser-webgpu" || providerKind !== "browser_webllm") {
+      throw new Error("Browser Agent OS evidence supports only the registered browser WebLLM provider.");
+    }
+    const maxAgeDays = input.maxAgeDays ?? 30;
+    if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 30) {
+      throw new Error("Browser evidence freshness must be an integer from 1 to 30 days.");
+    }
+    const taskLimit = input.taskLimit ?? 50;
+    if (!Number.isInteger(taskLimit) || taskLimit < 1 || taskLimit > 50) {
+      throw new Error("Browser evidence history is limited to 1 through 50 terminal tasks.");
+    }
+    const nowValue = input.now;
+    const nowTimestamp = nowValue instanceof Date || typeof nowValue === "string" || typeof nowValue === "number"
+      ? new Date(nowValue).getTime() : Date.now();
+    if (!Number.isFinite(nowTimestamp)) throw new Error("Browser evidence reference time must be valid.");
+    const now = new Date(nowTimestamp).toISOString();
+    const cutoff = new Date(nowTimestamp - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
+    const terminalStatuses = new Set(["completed", "failed", "blocked", "cancelled", "expired"]);
+    const terminalTasks = allTasks.filter((task) => {
+      if (task.agentId !== agentId || task.taskType !== taskType
+        || (task.complexity ?? "unclassified") !== complexity
+        || !terminalStatuses.has(String(task.status))) return false;
+      if (task.status === "completed" && task.verificationStatus !== "passed") return false;
+      const finishedAt = typeof task.completedAt === "string" ? task.completedAt : task.updatedAt;
+      return typeof finishedAt === "string" && finishedAt >= cutoff && finishedAt <= now;
+    }).sort((left, right) => {
+      const leftAt = String(left.completedAt ?? left.updatedAt);
+      const rightAt = String(right.completedAt ?? right.updatedAt);
+      return rightAt.localeCompare(leftAt) || String(left.taskId).localeCompare(String(right.taskId));
+    }).slice(0, taskLimit);
+
+    const runsById = new Map(allRuns.map((run) => [String(run.runId), run]));
+    const records: Array<Record<string, unknown>> = [];
+    let rejectedInvocationCount = 0;
+    let tasksWithoutModelInvocationCount = 0;
+    for (const task of terminalTasks) {
+      const taskInvocations = allInvocations.filter((invocation) => {
+        if (invocation.taskId !== task.taskId || invocation.missionId !== task.missionId
+          || invocation.agentId !== agentId || invocation.providerId !== providerId
+          || invocation.providerKind !== providerKind) return false;
+        const sourceRun = runsById.get(String(invocation.taskRunId ?? ""));
+        return Boolean(sourceRun
+          && sourceRun.taskId === task.taskId
+          && sourceRun.missionId === task.missionId
+          && sourceRun.agentId === agentId
+          && sourceRun.status !== "running");
+      }).sort((left, right) =>
+        String(right.createdAt).localeCompare(String(left.createdAt))
+        || String(left.runId).localeCompare(String(right.runId))
+      ).slice(0, 10);
+
+      if (!taskInvocations.length) tasksWithoutModelInvocationCount += 1;
+      for (const invocation of taskInvocations) {
+        const sourceRunId = String(invocation.taskRunId);
+        try {
+          records.push(createModelEvidenceProjection({
+            sourceRuntime: "browser-agent-os",
+            task: {
+              taskId: String(task.taskId),
+              agentId,
+              taskType,
+              status: String(task.status),
+              complexity: task.complexity,
+            },
+            invocation: {
+              invocationId: cleanText(invocation.runId, "invocationId", 240),
+              sourceRuntime: "browser-agent-os",
+              sourceTaskId: String(task.taskId),
+              sourceRunId,
+              ...(typeof invocation.stepId === "string" ? { sourceStepId: invocation.stepId } : {}),
+              agentId,
+              providerId,
+              providerKind,
+              modelId: cleanText(invocation.modelId, "modelId", 180),
+              status: cleanText(invocation.status, "invocation status", 40),
+              durationMs: typeof invocation.durationMs === "number" ? invocation.durationMs : Number.NaN,
+              recordedAt: typeof invocation.createdAt === "string" ? invocation.createdAt : "",
+            },
+          }));
+        } catch {
+          rejectedInvocationCount += 1;
+        }
+      }
+    }
+
+    const cohorts = groupModelEvidenceByCohort(records, { now, maxAgeDays });
+    const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
+    const distinctTaskCount = new Set(cohorts.flatMap((cohort) =>
+      cohort.records.map((record) => record.sourceTaskId),
+    )).size;
+    return {
+      sourceRuntime: "browser-agent-os",
+      agentId,
+      taskType,
+      taskProfileId: "agent-task:" + taskType,
+      complexity,
+      providerId,
+      providerKind,
+      evidenceWindowDays: maxAgeDays,
+      terminalTaskCount: terminalTasks.length,
+      tasksWithoutModelInvocationCount,
+      recordCount: records.length,
+      eligibleRecordCount,
+      distinctTaskCount,
+      rejectedInvocationCount,
+      records,
+      cohorts,
+      historyLimit: {
+        maxTerminalTasks: taskLimit,
+        maxInvocationsPerTask: 10,
+        maxTotalInvocations: taskLimit * 10,
+      },
+      verificationBoundary: "completed_tasks_require_risk_auditor_pass",
+    };
+  }
+
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
@@ -3569,7 +3718,22 @@ export class BrowserAgentOSCore {
       taskId: url.searchParams.get("taskId"),
       agentId: url.searchParams.get("agentId"),
       limit: limit(100),
-    }) };    if (method === "GET" && route === "/models/task-evidence") {
+    }) };
+    if (method === "GET" && route === "/models/task-evidence-history") {
+      const agentId = url.searchParams.get("agentId");
+      const taskType = url.searchParams.get("taskType");
+      if (!agentId || !taskType) throw new Error("agentId and taskType are required for Browser Agent OS task-evidence history.");
+      return this.listTaskModelEvidenceCohort({
+        agentId,
+        taskType,
+        complexity: url.searchParams.get("complexity") ?? "unclassified",
+        providerId: url.searchParams.get("providerId") ?? "browser-webgpu",
+        providerKind: url.searchParams.get("providerKind") ?? "browser_webllm",
+        maxAgeDays: url.searchParams.has("maxAgeDays") ? Number(url.searchParams.get("maxAgeDays")) : undefined,
+        taskLimit: url.searchParams.has("taskLimit") ? Number(url.searchParams.get("taskLimit")) : undefined,
+        requestedByAgentId: url.searchParams.get("requestedByAgentId") ?? "commander",
+      });
+    }    if (method === "GET" && route === "/models/task-evidence") {
       const taskId = url.searchParams.get("taskId");
       if (!taskId) throw new Error("taskId is required to inspect task-scoped model evidence.");
       return this.listTaskModelEvidence({ taskId, requestedByAgentId: url.searchParams.get("requestedByAgentId") ?? "commander", limit: limit(100), maxAgeDays: url.searchParams.has("maxAgeDays") ? Number(url.searchParams.get("maxAgeDays")) : undefined });
