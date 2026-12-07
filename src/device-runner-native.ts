@@ -103,7 +103,8 @@ async function sendNativeRequest(
       finish(() => reject(new Error("The Android companion did not respond.")));
     }, type === "runner.complete" || type === "runner.fail" ? 30_000
       : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
-        : 8_000);
+        : type === "local-agent.request" && payload.path === "/models/recommend" ? 20_000
+          : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -230,7 +231,7 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
 }
 
 export async function requestNativeLocalAgentOS(
-  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign",
+  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign" | "/models/recommend",
   method: "GET" | "POST" = "GET",
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {

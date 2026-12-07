@@ -121,6 +121,12 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /\/models\/status/);
   assert.match(activity, /\/models\/inspect/);
   assert.match(activity, /\/models\/chat/);
+  assert.match(activity, /"\/models\/recommend"\.equals\(path\) && "POST"\.equals\(method\)/);
+  assert.match(activity, /validateLocalAgentModelRecommendationBody/);
+  assert.match(nativeApi, /"\/models\/recommend"/);
+  assert.match(chat, /"\/models\/recommend"/);
+  assert.match(modelCentre, /api\("\/models\/recommend", "POST"/);
+  assert.match(modelCentreTests, /paired local Agent OS v3 recommendations/);
   assert.match(activity, /setInstanceFollowRedirects\(false\)/);
   assert.match(activity, /Authorization", "Bearer " \+ bearerToken/);
   assert.match(activity, /LOCAL_AGENT_RESPONSE_LIMIT = 65_536/);

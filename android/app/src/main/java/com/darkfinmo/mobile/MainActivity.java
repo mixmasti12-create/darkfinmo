@@ -397,14 +397,16 @@ public final class MainActivity extends Activity {
                 && !("/models/assignments".equals(path) && "GET".equals(method))
                 && !("/models/chat".equals(path) && "POST".equals(method))
                 && !("/models/inspect".equals(path) && "POST".equals(method))
-                && !("/models/assign".equals(path) && "POST".equals(method))) {
+                && !("/models/assign".equals(path) && "POST".equals(method))
+                && !("/models/recommend".equals(path) && "POST".equals(method))) {
             replyProxy.postMessage(errorResponse(requestId, "The local Agent OS route is not allowlisted."));
             return;
         }
-        if ("/models/chat".equals(path) || "/models/assign".equals(path)) {
+        if ("/models/chat".equals(path) || "/models/assign".equals(path) || "/models/recommend".equals(path)) {
             try {
                 if ("/models/chat".equals(path)) validateLocalAgentChatBody(body);
-                else validateLocalAgentModelAssignmentBody(body);
+                else if ("/models/assign".equals(path)) validateLocalAgentModelAssignmentBody(body);
+                else validateLocalAgentModelRecommendationBody(body);
             } catch (Exception error) {
                 replyProxy.postMessage(errorResponse(requestId, "The local model request is invalid or exceeds its limits."));
                 return;
@@ -487,6 +489,57 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static void validateLocalAgentModelRecommendationBody(JSONObject body) throws JSONException {
+        if (body == null || body.length() != 3
+                || !body.has("requestedByAgentId") || !body.has("agentId") || !body.has("taskProfile")) {
+            throw new IllegalArgumentException("Model recommendation accepts only requester, agentId and taskProfile.");
+        }
+        if (!"commander".equals(body.optString("requestedByAgentId", ""))) {
+            throw new IllegalArgumentException("Only Commander may request a local model recommendation.");
+        }
+        String agentId = body.optString("agentId", "");
+        if (!("commander".equals(agentId) || "data-scout".equals(agentId)
+                || "quant-strategist".equals(agentId) || "risk-auditor".equals(agentId)
+                || "ux-intelligence".equals(agentId) || "evolution-agent".equals(agentId))) {
+            throw new IllegalArgumentException("The requested local Agent OS identity is not canonical.");
+        }
+        JSONObject taskProfile = body.optJSONObject("taskProfile");
+        if (taskProfile == null || taskProfile.length() < 2 || taskProfile.length() > 4) {
+            throw new IllegalArgumentException("A bounded task profile is required.");
+        }
+        for (String key : taskProfile.keySet()) {
+            if (!("taskType".equals(key) || "complexity".equals(key)
+                    || "maxMedianLatencyMs".equals(key) || "maxModelStorageBytes".equals(key))) {
+                throw new IllegalArgumentException("The task profile contains an unsupported field.");
+            }
+        }
+        String taskType = taskProfile.optString("taskType", "");
+        String complexity = taskProfile.optString("complexity", "");
+        if (!taskType.matches("^[a-z][a-z0-9_]{1,79}$")
+                || !("routine".equals(complexity) || "standard".equals(complexity) || "complex".equals(complexity))) {
+            throw new IllegalArgumentException("The task type or complexity is invalid.");
+        }
+        if (taskProfile.has("maxMedianLatencyMs")) {
+            Object raw = taskProfile.opt("maxMedianLatencyMs");
+            if (!(raw instanceof Number)) throw new IllegalArgumentException("Latency budget must be numeric.");
+            double value = ((Number) raw).doubleValue();
+            if (!Double.isFinite(value) || value != Math.rint(value) || value < 1 || value > 120_000) {
+                throw new IllegalArgumentException("Latency budget is outside the allowed range.");
+            }
+        }
+        if (taskProfile.has("maxModelStorageBytes")) {
+            Object raw = taskProfile.opt("maxModelStorageBytes");
+            if (!(raw instanceof Number)) throw new IllegalArgumentException("Storage budget must be numeric.");
+            double value = ((Number) raw).doubleValue();
+            if (!Double.isFinite(value) || value != Math.rint(value) || value < 0 || value > 100_000_000_000d) {
+                throw new IllegalArgumentException("Storage budget is outside the allowed range.");
+            }
+        }
+        if (body.toString().getBytes(StandardCharsets.UTF_8).length > 8_192) {
+            throw new IllegalArgumentException("The model recommendation request exceeds its size limit.");
+        }
+    }
+
     private static void validateLocalAgentModelAssignmentBody(JSONObject body) throws JSONException {
         if (body == null || body.length() != 2
                 || !body.has("agentId") || !body.has("modelName")) {
@@ -518,7 +571,8 @@ public final class MainActivity extends Activity {
                 && !("/models/assignments".equals(path) && "GET".equals(method))
                 && !("/models/chat".equals(path) && "POST".equals(method))
                 && !("/models/inspect".equals(path) && "POST".equals(method))
-                && !("/models/assign".equals(path) && "POST".equals(method))) {
+                && !("/models/assign".equals(path) && "POST".equals(method))
+                && !("/models/recommend".equals(path) && "POST".equals(method))) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
@@ -526,7 +580,8 @@ public final class MainActivity extends Activity {
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(3_000);
-            connection.setReadTimeout("/models/chat".equals(path) ? 120_000 : 8_000);
+            connection.setReadTimeout("/models/chat".equals(path) ? 120_000
+                    : "/models/recommend".equals(path) ? 20_000 : 8_000);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
             connection.setRequestProperty("Accept", "application/json");
