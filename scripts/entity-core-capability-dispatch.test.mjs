@@ -62,6 +62,9 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const risk = byExecutor.get("entity-core-finance-news-risk-audit");
   assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(risk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  const uxRisk = byExecutor.get("entity-core-ux-review-risk-audit");
+  assert.deepEqual(uxRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(uxRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
   assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
@@ -120,6 +123,12 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-local-document-context", "data-scout", "entity-core-local-documents", []],
         ["synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis", ["collect-local-document-context"]],
       ]);
+    } else if (capabilityId === "general.first-party-experience-review") {
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["review-first-party-experience", "ux-intelligence", "entity-core-ux-review", []],
+        ["audit-first-party-experience", "risk-auditor", "entity-core-ux-review-risk-audit", ["review-first-party-experience"]],
+      ]);
+      assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
     } else if (capabilityId === "finance-news.direct-research") {
       assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
         ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
@@ -228,6 +237,7 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
+  assert.equal(typeof registry["entity-core-ux-review-risk-audit"], "function");
   const output = await registry["entity-core-public-research"](
     invocation("general.public-web-research", "entity-core-public-research"),
   );
