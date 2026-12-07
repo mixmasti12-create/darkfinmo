@@ -812,7 +812,7 @@ test("cross-runtime handoff checkpoints persist one immutable terminal decision 
   assert.match(chromiumAcceptance, /allTasksRetainAcceptedSourceLineage/);
   assert.match(chromiumAcceptance, /acceptedSourceLineageOnAllSixTasks/);
   assert.match(chromiumAcceptance, /fabricatedSourceReceiptRejected/);
-  assert.match(chromiumAcceptance, /source-owned dispatch receipt was not persisted/);
+  assert.match(chromiumAcceptance, /The source Coordination Bus did not persist the/);
   assert.equal((chromiumAcceptance.match(/await page\.reload\(/g) ?? []).length, 2,
     "The real two-ledger browser test must restart both runtimes before source receipt and target checkpoint recovery.");
 });
