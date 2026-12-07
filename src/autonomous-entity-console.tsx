@@ -255,7 +255,7 @@ export function AutonomousEntityConsole() {
     if (sourceTask.status === "waiting-for-approval") {
       current = transitionEntityTaskRecord(current, sourceTask.taskId, "delegated", {
         summary: "Commander accepted the exact Finance & News handoff. Specialist execution is reconciled separately.",
-        coordinationMessageId: reconciliation.sourceTask.coordinationMessageId,
+        coordinationMessageId: reconciliation.receiptSummary.coordinationMessageId,
         linkedMissionId: reconciliation.missionId,
       });
     } else if (sourceTask.status !== "delegated"
