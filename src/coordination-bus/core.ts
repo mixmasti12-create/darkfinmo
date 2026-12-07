@@ -316,6 +316,9 @@ export class BrowserCoordinationBusCore {
       && existing.messageType === "handoff"
       && typeof existing.entityTaskRef === "string" && Boolean(existing.entityTaskRef.trim());
     const terminalStatuses = new Set(["completed", "rejected", "expired"]);
+    if (status === "expired" && !isDispatchHandoff) {
+      throw new Error("Only an Entity Core-to-Commander finance handoff can receive a dispatch expiry outcome.");
+    }
     if (terminalStatuses.has(existing.status) && status !== existing.status) {
       throw new Error("A terminal coordination message cannot change status.");
     }
