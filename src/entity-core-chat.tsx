@@ -5088,7 +5088,7 @@ export function EntityCoreChat() {
           </div>
         </header>
 
-        {[BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID].includes(activeModelCentreStatus?.providerId ?? "") && (
+        {(activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID || activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID) && (
           <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">
             <div className="entity-model-recommendation-head">
               <div>
@@ -5146,7 +5146,7 @@ export function EntityCoreChat() {
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
               <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
-                ? "Reads the paired local Agent OS's own SQLite model, benchmark and invocation records."
+                ? "Reads the paired local Agent OS's own model inventory, benchmark and invocation records."
                 : "Reads shared browser-local readiness receipts and Entity Core's separate IndexedDB invocation ledger."}</span>
             </div>
             {entityModelRecommendationError && <p className="entity-model-recommendation-error">{entityModelRecommendationError}</p>}
