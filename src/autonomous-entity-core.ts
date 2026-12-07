@@ -1700,6 +1700,7 @@ export function updateEntityTaskMissionProgress(
           || target.agentId !== sourceReceipt.agentId || target.taskType !== sourceReceipt.taskType
           || target.outcome !== "completed"
           || target.verificationStatus !== sourceReceipt.verificationStatus
+          || target.verificationAtUtc !== sourceReceipt.verificationAtUtc
           || target.resultHash !== sourceReceipt.resultHash
           || target.resultArtifactId !== sourceReceipt.resultArtifactId
           || (sourceReceipt.agentId !== "risk-auditor"
