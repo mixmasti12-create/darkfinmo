@@ -1461,6 +1461,8 @@ test("Commander Finance & News report is published only after a persisted exact 
               { checkId: "commander_report_present", status: "passed" },
               { checkId: "report_matches_deterministic_rebuild", status: reviewPass ? "passed" : "failed" },
               { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
+              { checkId: "accepted_source_urls_present", status: "passed" },
+              { checkId: "limitations_and_no_trade_boundary_preserved", status: "passed" },
             ],
           },
         }),
