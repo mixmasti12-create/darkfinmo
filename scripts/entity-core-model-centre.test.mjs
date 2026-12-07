@@ -832,7 +832,10 @@ test("Entity Core opens the conversation with a resumable interrupted task after
   const selectRecoveryIndex = chat.indexOf("const resumableTasks =", awaitIndex);
   const directLoadIndex = chat.indexOf("loadEntityChatConversation(task.conversationId!)", selectRecoveryIndex);
   assert.ok(readyIndex >= 0, "startup must expose a task-recovery readiness barrier");
-  assert.ok(signalIndex > readyIndex, "the readiness barrier must resolve after task recovery and lock release");
+  const recoveredSnapshotIndex = chat.indexOf("applyEntityState(recovered);", readyIndex);
+  const handoffSyncIndex = chat.indexOf("await synchronizeAcceptedFinanceHandoffs(recovered)", readyIndex);
+  assert.ok(signalIndex > recoveredSnapshotIndex, "the readiness barrier must resolve after the durable local recovery snapshot is applied");
+  assert.ok(signalIndex < handoffSyncIndex, "conversation hydration must not wait for optional cross-runtime handoff reconciliation");
   assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
   assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
   assert.ok(directLoadIndex > selectRecoveryIndex, "the exact task conversation must be loaded from resumable task lineage");
