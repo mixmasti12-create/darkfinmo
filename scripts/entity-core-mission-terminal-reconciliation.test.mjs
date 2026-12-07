@@ -230,7 +230,34 @@ test("partial target receipt coverage persists a not-ready assessment without is
   assert.match(result.latestSummary, /not ready/i);
 });
 
-test("mission-unscoped Risk veto records conservatively block closeout", async () => {
+test("mission-wide Risk vetoes are scoped by their exact target mission", async () => {
+  const foreignVeto = await reconcileEntityCoreMissionTerminalReceipt(input({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-other-mission", missionRef: { runtime: "browser-agent-os", kind: "mission", id: "browser-mission-other" },
+        taskId: null, issuedByAgentId: "risk-auditor", critical: true, status: "open",
+      }],
+    }),
+  }));
+  assert.equal(foreignVeto.receiptSummary.riskVetoCoverage, "complete");
+  assert.equal(foreignVeto.receiptSummary.riskVetoes.length, 0);
+  assert.equal(foreignVeto.receiptSummary.closeoutAssessment.ready, true);
+  assert.ok(foreignVeto.terminalReceipt);
+
+  const currentVeto = await reconcileEntityCoreMissionTerminalReceipt(input({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-current-mission", missionRef: { runtime: "browser-agent-os", kind: "mission", id: "browser-mission-01" },
+        taskId: null, issuedByAgentId: "risk-auditor", critical: true, status: "open",
+      }],
+    }),
+  }));
+  assert.equal(currentVeto.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(currentVeto.receiptSummary.closeoutAssessment.reasons.includes("critical_risk_veto_open"));
+  assert.equal(currentVeto.terminalReceipt, null);
+});
+
+test("a legacy mission-wide Risk veto with no mission reference remains incomplete", async () => {
   const result = await reconcileEntityCoreMissionTerminalReceipt(input({
     handoffProjection: projection({
       riskVetoes: [{
@@ -242,6 +269,22 @@ test("mission-unscoped Risk veto records conservatively block closeout", async (
   assert.equal(result.receiptSummary.riskVetoCoverage, "partial");
   assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
   assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("risk_veto_projection_incomplete"));
+  assert.equal(result.terminalReceipt, null);
+});
+
+test("a skipped execution receipt with an opaque run reference conservatively blocks terminal closeout", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(input({
+    handoffProjection: projection({
+      skipped: {
+        tasks: [],
+        executionReceipts: [{ sourceRef: "run-unknown-mission", reasonCode: "invalid_receipt" }],
+        riskVetoes: [],
+      },
+    }),
+  }));
+  assert.equal(result.receiptSummary.receiptCoverage, "partial");
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("terminal_execution_receipt_coverage_incomplete"));
   assert.equal(result.terminalReceipt, null);
 });
 
