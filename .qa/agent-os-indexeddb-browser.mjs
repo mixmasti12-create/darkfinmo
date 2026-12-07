@@ -1444,7 +1444,7 @@ try {
   assert.equal(recoveryResult.repeatedCheckpointId, reloadResult.crossRuntimeFixture.checkpointId);
   assert.equal(recoveryResult.repeatedReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
   assert.deepEqual(pageErrors, [], "Real cross-runtime dispatch recovery must not produce browser errors.");
-  console.log("PASS: real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
+  console.log("PASS: exact auto-dispatch claims ignored a higher-priority manual task, rejected missing task identity and preserved the manual queue; real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
   console.log(JSON.stringify({ firstPass, reload: reloadResult, crossRuntimeRecovery: recoveryResult }));
 } finally {
   await context.close();
