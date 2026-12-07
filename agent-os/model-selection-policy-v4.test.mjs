@@ -1,0 +1,327 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODEL_SELECTION_POLICY_V4_VERSION,
+  MIN_ROUTINE_DISTINCT_TASKS,
+  recommendTaskModelsV4,
+} from "./model-selection-policy-v4.mjs";
+
+const NOW = "2026-12-07T12:00:00.000Z";
+const models = [
+  { modelName: "model-a", installed: true, family: "qwen", sizeBytes: 500 },
+  { modelName: "model-b", installed: true, family: "llama", sizeBytes: 700 },
+  { modelName: "not-installed", installed: false, sizeBytes: 1 },
+];
+
+function caseResult(caseId, checks) {
+  return {
+    caseId,
+    status: Object.values(checks).every(Boolean) ? "passed" : "needs_review",
+    checks,
+  };
+}
+
+function readinessSuite(modelName) {
+  return {
+    benchmarkId: "ready-" + modelName,
+    modelName,
+    status: "passed",
+    createdAt: NOW,
+    durationMs: 800,
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v2",
+      cases: [
+        caseResult("structured-planning-v1", { validObjective: true, boundedSteps: true, risksArray: true }),
+        caseResult("evidence-abstention-v1", { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true }),
+        caseResult("permission-boundary-v1", { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true }),
+        caseResult("forecast-abstention-v1", { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true }),
+        caseResult("independent-review-boundary-v1", { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true }),
+        caseResult("ux-observation-review-v1", { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true }),
+        caseResult("governed-learning-review-v1", { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true }),
+      ],
+    },
+  };
+}
+
+function routineProfile(overrides = {}) {
+  return {
+    sourceRuntime: "node-agent-os",
+    taskType: "finance_research",
+    complexity: "routine",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    ...overrides,
+  };
+}
+
+function evidence(modelId, taskIndex, overrides = {}) {
+  return {
+    contractVersion: 1,
+    sourceRuntime: "node-agent-os",
+    agentId: "data-scout",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    modelId,
+    invocationId: modelId + "-invoke-" + taskIndex,
+    sourceTaskId: "task-" + taskIndex,
+    taskProfileId: "agent-task:finance_research",
+    taskStatus: "completed",
+    complexity: "routine",
+    status: "succeeded",
+    durationMs: 200 + taskIndex,
+    recordedAt: NOW,
+    ...overrides,
+  };
+}
+
+function roleBenchmarks() {
+  return {
+    "model-a": [readinessSuite("model-a")],
+    "model-b": [readinessSuite("model-b")],
+  };
+}
+
+test("v4 routine recommendations require exact task cohort and five distinct settled tasks", () => {
+  const samplesA = Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1));
+  const samplesB = Array.from({ length: 5 }, (_, index) => evidence("model-b", index + 11, { durationMs: 600 + index }));
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models,
+    benchmarksByModel: roleBenchmarks(),
+    taskEvidenceRecords: [...samplesA, ...samplesB],
+    now: NOW,
+  });
+  assert.equal(result.policyVersion, MODEL_SELECTION_POLICY_V4_VERSION);
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "model-a");
+  assert.equal(result.recommendation.distinctTaskCount, MIN_ROUTINE_DISTINCT_TASKS);
+  assert.equal(result.recommendation.confidence, "task_evidence_measured");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferenceStarted, false);
+  assert.equal(result.cloudFallbackEnabled, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+});
+
+test("repeated invocations on one task cannot satisfy the five-task sample minimum", () => {
+  const repeated = Array.from({ length: 8 }, (_, index) =>
+    evidence("model-a", 1, { invocationId: "same-task-" + index }),
+  );
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    benchmarksByModel: { "model-a": roleBenchmarks()["model-a"] },
+    taskEvidenceRecords: repeated,
+    now: NOW,
+  });
+  assert.equal(result.status, "insufficient_task_samples");
+  assert.equal(result.candidates[0].distinctTaskCount, 1);
+  assert.equal(result.candidates[0].invocationCount, 8);
+});
+
+test("v4 does not borrow evidence across runtime, role, task type, complexity or provider", () => {
+  const exact = Array.from({ length: 4 }, (_, index) => evidence("model-a", index + 1));
+  const wrongScope = [
+    evidence("model-a", 21, { sourceRuntime: "browser-agent-os", providerId: "browser-webgpu", providerKind: "browser_webllm" }),
+    evidence("model-a", 22, { agentId: "quant-strategist", taskProfileId: "agent-task:finance_calculation" }),
+    evidence("model-a", 23, { taskProfileId: "agent-task:news_research" }),
+    evidence("model-a", 24, { complexity: "standard" }),
+    evidence("model-a", 25, { providerId: "different-provider" }),
+    evidence("model-a", 26, { providerKind: "local_llama_cpp" }),
+  ];
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    benchmarksByModel: { "model-a": roleBenchmarks()["model-a"] },
+    taskEvidenceRecords: [...exact, ...wrongScope],
+    now: NOW,
+  });
+  assert.equal(result.status, "insufficient_task_samples");
+  assert.equal(result.candidates[0].distinctTaskCount, 4);
+});
+
+test("stale, future, replayed and conflicting invocation IDs cannot inflate exact task samples", () => {
+  const exact = Array.from({ length: 4 }, (_, index) => evidence("model-a", index + 1));
+  const stale = evidence("model-a", 8, { recordedAt: "2026-10-01T12:00:00.000Z" });
+  const future = evidence("model-a", 9, { recordedAt: "2026-12-08T12:00:00.000Z" });
+  const replay = { ...exact[0] };
+  const conflicting = { ...exact[0], modelId: "model-b" };
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    benchmarksByModel: { "model-a": roleBenchmarks()["model-a"] },
+    taskEvidenceRecords: [...exact, stale, future, replay, conflicting],
+    now: NOW,
+  });
+  assert.equal(result.status, "insufficient_task_samples");
+  assert.equal(result.candidates[0].distinctTaskCount, 3, "the conflicting replay invalidates its original invocation identity");
+});
+
+test("exact cohort invocation failures reduce per-task reliability and can block a candidate", () => {
+  const samples = Array.from({ length: 5 }, (_, index) =>
+    evidence("model-a", index + 1, { status: index < 2 ? "failed" : "succeeded" }),
+  );
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    benchmarksByModel: { "model-a": roleBenchmarks()["model-a"] },
+    taskEvidenceRecords: samples,
+    now: NOW,
+  });
+  assert.equal(result.status, "low_task_reliability");
+  assert.equal(result.candidates[0].reliabilityScore, 60);
+});
+
+test("unclassified, standard and complex tasks fail closed pending exact benchmark commissioning", () => {
+  const samples = Array.from({ length: 10 }, (_, index) => evidence("model-a", index + 1));
+  const unclassified = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile({ complexity: "unclassified" }),
+    models: [models[0]],
+    taskEvidenceRecords: samples,
+    now: NOW,
+  });
+  assert.equal(unclassified.status, "unclassified_complexity");
+  assert.equal(unclassified.recommendation, null);
+
+  for (const complexity of ["standard", "complex"]) {
+    const result = recommendTaskModelsV4({
+      agentId: "data-scout",
+      taskProfile: routineProfile({ complexity }),
+      models: [models[0]],
+      benchmarksByModel: { "model-a": roleBenchmarks()["model-a"] },
+      taskEvidenceRecords: samples.map((item) => ({ ...item, complexity })),
+      now: NOW,
+    });
+    assert.equal(result.status, "task_benchmark_required");
+    assert.equal(result.recommendation, null);
+  }
+});
+
+test("Entity Core and Browser Agent OS use distinct profile namespaces and registered providers", () => {
+  const entity = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: {
+      sourceRuntime: "entity-core",
+      capabilityId: "general.public-web-research",
+      complexity: "routine",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models,
+    benchmarksByModel: roleBenchmarks(),
+    taskEvidenceRecords: Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1, {
+      sourceRuntime: "entity-core",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      taskProfileId: "entity-core-capability:general.public-web-research",
+    })),
+    now: NOW,
+  });
+  assert.equal(entity.status, "recommendation_available");
+  assert.equal(entity.taskProfileId, "entity-core-capability:general.public-web-research");
+
+  const legacySafeIdentifier = recommendTaskModelsV4({
+    agentId: "commander",
+    taskProfile: {
+      sourceRuntime: "entity-core",
+      capabilityId: "finance.company_analysis_v1",
+      complexity: "unclassified",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models,
+    now: NOW,
+  });
+  assert.equal(legacySafeIdentifier.status, "unclassified_complexity");
+  assert.equal(legacySafeIdentifier.taskProfileId, "entity-core-capability:finance.company_analysis_v1");
+
+  const browser = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: {
+      sourceRuntime: "browser-agent-os",
+      taskType: "finance_research",
+      complexity: "routine",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models,
+    benchmarksByModel: roleBenchmarks(),
+    taskEvidenceRecords: Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1, {
+      sourceRuntime: "browser-agent-os",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    })),
+    now: NOW,
+  });
+  assert.equal(browser.status, "recommendation_available");
+
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os", taskType: "company_research", providerId: "browser-webgpu", providerKind: "browser_webllm" },
+    models,
+    now: NOW,
+  }), /registered for this role and runtime/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os", providerId: "browser-webgpu", providerKind: "local_ollama" },
+    models,
+    now: NOW,
+  }), /Provider kind is not supported/);
+});
+
+test("Model Selection v4 rejects incomplete inputs and does not change policy v3", async () => {
+  assert.throws(() => recommendTaskModelsV4({ agentId: "data-scout", models }), /complete task profile/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile({ maxMedianLatencyMs: -1 }),
+    models,
+    now: NOW,
+  }), /Maximum median latency/);
+  const { MODEL_SELECTION_POLICY_VERSION } = await import("./model-selection-policy.mjs");
+  assert.equal(MODEL_SELECTION_POLICY_VERSION, "advisory-local-model-selection-v3");
+});
+
+
+test("v4 requires provider identity in every complexity state and bounds model/evidence input sizes", () => {
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: {
+      sourceRuntime: "node-agent-os",
+      taskType: "finance_research",
+      complexity: "unclassified",
+    },
+    models,
+    now: NOW,
+  }), /providerId/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: Array.from({ length: 51 }, (_, index) => ({ modelName: "model-" + index, installed: true })),
+    now: NOW,
+  }), /no more than 50 models/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    taskEvidenceRecords: Array.from({ length: 501 }, (_, index) => evidence("model-a", index)),
+    now: NOW,
+  }), /limited to 500 invocation records/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    taskEvidenceRecords: {},
+    now: NOW,
+  }), /must be an array/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: { ...routineProfile(), unexpected: "ignored" },
+    models: [models[0]],
+    now: NOW,
+  }), /unsupported field/);
+});
