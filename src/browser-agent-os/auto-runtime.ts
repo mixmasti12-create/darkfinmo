@@ -320,6 +320,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     try {
       const api = this.api();
       const mission = await api<{ missionId: string }>("/missions", "POST", {
+        objective: "Research public finance sources for: " + query,
+        priority: 4,
+        scope: "finance_only",
+      });
       // Start the cooldown only after mission creation succeeds. Failed creation requests remain retryable.
       this.recentQueries.set(key, Date.now());
       const officialLeads = leads.filter((item) => item.sourceCategory === "official");
