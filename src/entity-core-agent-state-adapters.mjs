@@ -11,6 +11,13 @@ import {
 const MAX_EXECUTION_TOOL_INVOCATIONS = 1_000;
 const MAX_EXECUTION_VERIFICATIONS = 500;
 const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "evidence_references_match_accepted_ledger",
+  "accepted_source_urls_present",
+  "limitations_and_no_trade_boundary_preserved",
+]);
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -322,8 +329,13 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "experience-report-integrity" && !reviewChecks.length) {
           throw new Error("Experience-report-integrity verification requires deterministic review checks.");
         }
-        if (reviewScope === "commander-output-integrity" && !reviewChecks.length) {
-          throw new Error("Commander-output-integrity verification requires deterministic review checks.");
+        if (reviewScope === "commander-output-integrity") {
+          const commanderCheckIds = reviewChecks.map((item) => item.checkId);
+          if (commanderCheckIds.length !== COMMANDER_REPORT_REVIEW_CHECK_IDS.size
+            || new Set(commanderCheckIds).size !== COMMANDER_REPORT_REVIEW_CHECK_IDS.size
+            || commanderCheckIds.some((checkId) => !COMMANDER_REPORT_REVIEW_CHECK_IDS.has(checkId))) {
+            throw new Error("Commander-output-integrity verification requires the complete unique deterministic report-check suite.");
+          }
         }
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
