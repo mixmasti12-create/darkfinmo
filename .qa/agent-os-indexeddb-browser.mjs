@@ -325,11 +325,52 @@ try {
       },
     };
 
+    const executionSourceTaskId = "entity-task-specialist-execution-fixture";
+    const executionSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Run the approved finance research and verification workflow",
+      body: "This synthetic owner-approved task must remain finance-only and return verified specialist deliverables to Entity Core.",
+      entityTaskRef: executionSourceTaskId,
+    });
     const mission = await api("/missions", "POST", {
-      objective: "Synthetic browser-local acceptance: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
+      objective: "Synthetic owner-approved finance workflow: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
       scope: "finance_only",
       priority: 3,
+      sourceEntityTaskId: executionSourceTaskId,
+      sourceCoordinationMessageId: executionSourceMessage.messageId,
     });
+    const executionSourceDecision = await coordination.updateMessageStatus({
+      messageId: executionSourceMessage.messageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: mission.missionId,
+    });
+    const executionSourceReceipt = executionSourceDecision.dispatchReceipt;
+    if (!executionSourceReceipt || executionSourceReceipt.outcome !== "accepted"
+      || executionSourceReceipt.targetMissionRef?.id !== mission.missionId) {
+      throw new Error("The main specialist execution mission requires its source-owned accepted handoff receipt.");
+    }
+    const executionTargetCheckpoint = await api("/dispatch-checkpoints/reconcile", "POST", {
+      sourceEntityTaskId: executionSourceTaskId,
+      sourceCoordinationMessageId: executionSourceMessage.messageId,
+      receiptId: executionSourceReceipt.receiptId,
+      outcome: executionSourceReceipt.outcome,
+      targetMissionId: mission.missionId,
+    });
+    if (executionTargetCheckpoint.outcome !== "accepted"
+      || executionTargetCheckpoint.sourceReceiptId !== executionSourceReceipt.receiptId) {
+      throw new Error("The main specialist execution mission requires a reconciled target dispatch checkpoint.");
+    }
+    const readExecutionHandoff = async (messageId) => {
+      if (messageId !== executionSourceMessage.messageId) return null;
+      return (await coordination.listMessages("entity-core", 200))
+        .find((item) => item.messageId === messageId) ?? null;
+    };
     const tasks = {};
     const taskSpecs = [
       {
@@ -448,7 +489,7 @@ try {
     const runs = [];
     for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
       const result = await runtime.runBrowserAgentTask(
-        api, modelKernel, agentId, undefined, mission.missionId,
+        api, modelKernel, agentId, undefined, mission.missionId, readExecutionHandoff,
       );
       if (result.status !== "completed") throw new Error(agentId + " did not complete: " + (result.error ?? result.status));
       runs.push(result);
@@ -456,7 +497,7 @@ try {
 
     for (const targetAgentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
       const result = await runtime.runBrowserAgentTask(
-        api, modelKernel, "risk-auditor", undefined, mission.missionId,
+        api, modelKernel, "risk-auditor", undefined, mission.missionId, readExecutionHandoff,
       );
       if (result.status !== "completed" || result.verification?.passed !== true) {
         throw new Error("Risk Auditor failed its " + targetAgentId + " review: " + (result.error ?? JSON.stringify(result.verification ?? result)));
@@ -497,6 +538,10 @@ try {
     const targetTaskIds = [tasks["data-scout"].taskId, tasks["quant-strategist"].taskId, tasks["ux-intelligence"].taskId];
     const allTaskRunLinksMatch = missionRuns.every((item) =>
       item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId) && item.status === "completed"
+    );
+    const allTasksRetainAcceptedSourceLineage = missionTasks.length === 6 && missionTasks.every((item) =>
+      item.sourceEntityTaskId === executionSourceTaskId
+      && item.sourceCoordinationMessageId === executionSourceMessage.messageId
     );
     const allToolRunLinksMatch = missionTools.every((item) => {
       const run = runByTask.get(item.taskId);
@@ -560,6 +605,9 @@ try {
     if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
       throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
     }
+    if (!allTasksRetainAcceptedSourceLineage) {
+      throw new Error("One or more specialist or Risk Auditor tasks lost the accepted Entity Core source task/message lineage.");
+    }
     if (!privateMemoryOwnershipValid) {
       throw new Error("Private memory was missing, crossed agent boundaries or linked to the wrong task.");
     }
@@ -579,6 +627,13 @@ try {
       missionId: mission.missionId,
       modelId,
       taskIds: expectedTaskIds,
+      specialistExecutionHandoff: {
+        sourceEntityTaskId: executionSourceTaskId,
+        sourceCoordinationMessageId: executionSourceMessage.messageId,
+        sourceReceiptId: executionSourceReceipt.receiptId,
+        targetMissionId: mission.missionId,
+        targetCheckpointId: executionTargetCheckpoint.checkpointId,
+      },
       dispatchCheckpointFixtures: {
         accepted: {
           sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
@@ -639,6 +694,9 @@ try {
         independentReviewers: allVerificationsAreIndependent,
         privateMemoryOwnership: privateMemoryOwnershipValid,
         modelAssignments: persistedAssignmentsValid,
+        acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
+        sourceReceiptAndTargetCheckpoint: executionSourceReceipt.receiptId === executionTargetCheckpoint.sourceReceiptId
+          && executionTargetCheckpoint.targetMissionId === mission.missionId,
       },
       resultStatuses: runs.map((item) => [item.agentId,item.status]),
       apiRequests: apiCalls.length,
