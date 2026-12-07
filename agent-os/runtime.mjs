@@ -226,10 +226,24 @@ export function createAgentRuntime(options = {}) {
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "Paused agents cannot run tasks.", 409);
     const mission = core.getMission(task.missionId);
-    const tools = core.listTools(agentId).filter(item =>
+    const registeredTools = core.listTools(agentId).filter(item =>
       item.enabled && typeof executors.get(item.toolId) === "function");
-    const toolContracts = listToolContracts().filter(contract => contract.executableAgentIds.includes(agentId));
+    // UX Intelligence has two distinct job families. Present only the matching
+    // specialist adapter so the model context stays task-scoped and bounded.
+    const uxTaskToolFamilies = {
+      news_research: new Set(["news.source.triage", "agent.task.request", "agent.task.children.inspect"]),
+      ux_audit: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
+      ux_observation_review: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
+    };
+    const uxAllowedTools = agentId === "ux-intelligence"
+      ? uxTaskToolFamilies[task.taskType] ?? new Set(["agent.task.request", "agent.task.children.inspect"])
+      : null;
+    const tools = uxAllowedTools
+      ? registeredTools.filter(item => uxAllowedTools.has(item.toolId))
+      : registeredTools;
     const enabledToolIds = new Set(tools.map(tool => tool.toolId));
+    const toolContracts = listToolContracts().filter(contract =>
+      contract.executableAgentIds.includes(agentId) && enabledToolIds.has(contract.toolId));
     const skills = availableSkills(agentId)
       .filter(skill => skill.toolIds.every(toolId => enabledToolIds.has(toolId)))
       .map(skill => ({
