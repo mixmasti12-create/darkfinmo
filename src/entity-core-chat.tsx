@@ -83,7 +83,6 @@ import {
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
-import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -2818,7 +2817,9 @@ export function EntityCoreChat() {
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
       } | null = null;
-      let uxReviewResult: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null = null;
+      const uxReviewResultRef: {
+        current: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null;
+      } = { current: null };
       let uxRiskAuditCompleted = false;
       let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
       let connectorReadResult: EntityConnectorReadResult | null = null;
@@ -3311,7 +3312,7 @@ export function EntityCoreChat() {
           }
           try {
             const review = reviewFirstPartyExperience(observation);
-            uxReviewResult = { observation, review };
+            uxReviewResultRef.current = { observation, review };
             await recordCapabilityProgress(
               "ux-review",
               "ux-intelligence",
@@ -4943,11 +4944,12 @@ export function EntityCoreChat() {
                 : currentTask;
             }
             if (taskCapability === "general.first-party-experience-review") {
-              if (input.step.executorId === "entity-core-ux-review" && uxReviewResult) {
+              const completedUxReview = uxReviewResultRef.current;
+              if (input.step.executorId === "entity-core-ux-review" && completedUxReview) {
                 return {
                   status: "completed",
                   summary: "UX Intelligence indexed six supplied experience dimensions.",
-                  experienceReviewMaterial: uxReviewResult.review,
+                  experienceReviewMaterial: completedUxReview.review,
                   evidenceRefs: [],
                 };
               }
@@ -5145,10 +5147,11 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
+      const uxReviewForDispatch = uxReviewResultRef.current;
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
         userInitiated: true,
-        ...(taskCapability === "general.first-party-experience-review" && uxReviewResult
-          ? { entityCoreUxObservation: uxReviewResult.observation }
+        ...(taskCapability === "general.first-party-experience-review" && uxReviewForDispatch
+          ? { entityCoreUxObservation: uxReviewForDispatch.observation }
           : {}),
       });
       await flushOrchestrationEvents();
@@ -5156,12 +5159,13 @@ export function EntityCoreChat() {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
       }
       if (taskCapability === "general.first-party-experience-review") {
+        const completedUxReview = uxReviewResultRef.current;
         const verification = (taskState?.executionVerifications ?? []).find((item) =>
           item.taskId === trackedTask!.taskId
           && item.executionRunId === trackedTask!.executionRunId
           && item.reviewedStepId === "review-first-party-experience"
           && item.reviewScope === "experience-report-integrity");
-        if (!uxReviewResult || dispatchResult.status !== "completed" || !verification
+        if (!completedUxReview || dispatchResult.status !== "completed" || !verification
           || verification.verificationStatus !== "passed") {
           throw new Error("Entity Core cannot complete the UX review without a persisted passing Risk Auditor verification.");
         }
@@ -5173,7 +5177,7 @@ export function EntityCoreChat() {
           { summary: "UX Intelligence report passed independent Risk Auditor report-integrity verification." },
         ));
         taskState = activeState;
-        const review = uxReviewResult.review;
+        const review = completedUxReview.review;
         const reviewLines = review.dimensions.map((dimension) =>
           "- " + dimension.label + ": " + dimension.coverage
             + (dimension.evidenceQuote ? " — “" + dimension.evidenceQuote + "”" : ""),
