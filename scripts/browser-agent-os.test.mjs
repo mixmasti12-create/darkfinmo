@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort } from "../agent-os/model-evidence-contract.mjs";
 import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-authorization.mjs";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
@@ -972,4 +973,49 @@ test("Browser Agent OS carries exact Entity Core origin metadata into top-level 
   assert.match(delegated, /const entityCoreOrigin = getEntityCoreMissionOrigin\(mission\)/);
   assert.match(enqueue, /\.\.\.entityCoreOrigin/);
   assert.match(delegated, /\.\.\.entityCoreOrigin/);
+});
+
+
+test("Browser Agent OS builds task-scoped model evidence only from its own terminal task, run and invocation records", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  for (const required of [
+    "async listTaskModelEvidence(input: Record<string, unknown> = {})",
+    "this.getOne<Record<string, unknown>>(\"tasks\", taskId)",
+    "this.getOne<Record<string, unknown>>(\"agents\", requestedByAgentId)",
+    "this.listModelInvocations({ taskId",
+    "this.getAll<Record<string, unknown>>(\"runs\")",
+    "sourceRun.taskId === taskId",
+    "sourceRun.agentId === invocation.agentId",
+    "sourceRun.missionId === task.missionId",
+    "sourceRuntime: \"browser-agent-os\"",
+    "route === \"/models/task-evidence\"",
+    "includes(\"tasks.review\")",
+    "complexity: request.complexity",
+    "complexity,",
+  ]) assert.ok(core.includes(required), "Missing Browser Agent OS evidence boundary: " + required);
+
+  const projection = createModelEvidenceProjection({
+    sourceRuntime: "browser-agent-os",
+    task: { taskId: "browser-task-1", agentId: "data-scout", taskType: "finance_research", status: "completed", complexity: "standard", objective: "private objective" },
+    invocation: {
+      invocationId: "browser-inference-1", sourceRuntime: "browser-agent-os", sourceTaskId: "browser-task-1",
+      sourceRunId: "browser-run-1", agentId: "data-scout", providerId: "browser-webgpu",
+      providerKind: "browser_webllm", modelId: "qwen2.5-0.5b", status: "succeeded",
+      durationMs: 200, recordedAt: "2026-12-07T12:00:00.000Z",
+    },
+  });
+  const cohorts = groupModelEvidenceByCohort([projection], { now: "2026-12-07T13:00:00.000Z" });
+  assert.equal(projection.sourceRuntime, "browser-agent-os");
+  assert.equal(projection.taskProfileId, "agent-task:finance_research");
+  assert.equal(cohorts.length, 1);
+  assert.equal(cohorts[0].records.length, 1);
+  assert.equal(JSON.stringify(projection).includes("private objective"), false);
+});
+
+test("Browser Agent OS task complexity remains explicitly unclassified unless declared", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.ok(core.includes("const rawComplexity = input.complexity"));
+  assert.ok(core.includes("Task complexity must be routine, standard, complex or unclassified."));
+  assert.ok(core.includes("Delegated task complexity must be routine, standard, complex or unclassified."));
+  assert.ok(core.includes("normalizeModelTaskComplexity(task.complexity)"));
 });
