@@ -30,7 +30,7 @@ test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and 
   assert.ok(core.includes("requestedByAgentId"));
   assert.ok(mission.includes('"/models/recommend/v4"'));
   assert.ok(mission.includes("Policy v4"));
-  assert.ok(mission.includes("minimum five distinct settled tasks"));
+  assert.ok(mission.includes("at least five distinct settled tasks"));
   assert.ok(!mission.includes("recommendLocalModels"));
   assert.ok(!mission.includes("models/invocations?agentId="));
 });
