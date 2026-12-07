@@ -612,7 +612,7 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 
 The next gate is to widen operational acceptance with evidence, not to increase autonomy:
 
-1. Add task/run/step/invocation-bound independent Risk Auditor review for eligible Commander and additional business-capability deliverables, including rejection of wrong task/run/step/invocation/output hash, stale records, foreign-account records and failed reviews.
+1. Add explicit post-synthesis Risk Auditor steps for Commander outputs in public research, Finance & News and local-document analysis, and invocation-bound review for eligible Data Scout GitHub, Render and connected-app read-only deliverables. Existing public/finance graphs review specialist evidence before Commander synthesis; they do not yet independently review the final Commander report. Local-document and connector paths currently have no Risk step. Validate exact task/trace/run/step/tool receipt/output digest/account/reviewer lineage and keep claim truth outside this integrity boundary.
 2. Establish at least five distinct, recent, real settled Data Scout tasks in the exact account/runtime/role/capability/complexity/provider/model cohort before allowing a routine Model Centre v4 recommendation. Synthetic acceptance fixtures must remain ineligible.
 3. Apply exact invocation attribution and independent review to Quant Strategist and other eligible roles through their actual execution handlers.
 4. Complete all-six-role acceptance across Node Agent OS, Browser Agent OS and Entity Core with permitted tools, source-owned receipts and explicit failure/recovery paths.
