@@ -13,6 +13,7 @@ const NODE_TASK_TYPES = Object.freeze({
   "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
 });
 const BROWSER_TASK_TYPES = Object.freeze({
+  "evolution-agent": ["learning_review"],
   "data-scout": ["finance_research"],
   "quant-strategist": ["finance_calculation"],
   "risk-auditor": ["risk_review"],
