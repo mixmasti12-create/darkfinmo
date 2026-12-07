@@ -253,7 +253,7 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
   }), /registered for this role and runtime/);
   assert.throws(() => recommendTaskModelsV4({
     agentId: "data-scout",
-    taskProfile: { ...routineProfile(), providerKind: "local_ollama" },
+    taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os", providerId: "browser-webgpu", providerKind: "local_ollama" },
     models,
     now: NOW,
   }), /provider kind is not supported/);
