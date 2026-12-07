@@ -41,6 +41,8 @@ test("the shared routing policy rejects implicit, hosted, mismatched and unknown
   assert.throws(() => assertModelProviderRoute({ ...valid, providerKind: "remote_openai" }), { code: "model_route_not_permitted" });
   assert.throws(() => assertModelProviderRoute({ ...valid, executionLocation: "remote-cloud" }), { code: "model_route_not_permitted" });
   assert.throws(() => assertModelProviderRoute({ ...valid, sourceRuntime: "unregistered-runtime" }), { code: "unsupported_model_runtime" });
+  assert.throws(() => assertModelProviderRoute({ ...valid, sourceRuntime: "constructor" }), { code: "unsupported_model_runtime" });
+  assert.throws(() => assertModelProviderRoute({ ...valid, sourceRuntime: "__proto__" }), { code: "unsupported_model_runtime" });
 });
 
 test("Node Agent OS accepts only the assigned model present in the installed local inventory", () => {
