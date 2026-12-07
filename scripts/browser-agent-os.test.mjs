@@ -1018,3 +1018,52 @@ test("Browser Agent OS task complexity remains explicitly unclassified unless de
   assert.ok(core.includes("Delegated task complexity must be routine, standard, complex or unclassified."));
   assert.ok(core.includes("normalizeModelTaskComplexity(task.complexity)"));
 });
+
+
+test("Browser Agent OS cohort history uses verified terminal tasks and exact local model runs", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  for (const expected of [
+    "async listTaskModelEvidenceCohort(input: Record<string, unknown> = {})",
+    'this.getAll<Record<string, unknown>>("tasks")',
+    'this.getAll<Record<string, unknown>>("runs")',
+    'this.getAll<Record<string, unknown>>("invocations")',
+    'task.verificationStatus !== "passed"',
+    'invocation.taskRunId',
+    'sourceRun.taskId === task.taskId',
+    'sourceRun.agentId === agentId',
+    'sourceRuntime: "browser-agent-os"',
+    'maxInvocationsPerTask: 10',
+    'maxTotalInvocations: taskLimit * 10',
+    'completed_tasks_require_risk_auditor_pass',
+    'route === "/models/task-evidence-history"',
+  ]) assert.ok(core.includes(expected), "Missing Browser Agent OS history requirement: " + expected);
+
+  const task = {
+    taskId: "browser-history-task-1",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "passed",
+    complexity: "routine",
+  };
+  const projection = createModelEvidenceProjection({
+    sourceRuntime: "browser-agent-os",
+    task,
+    invocation: {
+      invocationId: "browser-history-invocation-1",
+      sourceRuntime: "browser-agent-os",
+      sourceTaskId: task.taskId,
+      sourceRunId: "browser-history-run-1",
+      agentId: "data-scout",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      modelId: "qwen2.5-0.5b",
+      status: "succeeded",
+      durationMs: 220,
+      recordedAt: "2026-12-07T12:00:00.000Z",
+    },
+  });
+  const cohorts = groupModelEvidenceByCohort([projection], { now: "2026-12-07T13:00:00.000Z" });
+  assert.equal(cohorts.length, 1);
+  assert.equal(cohorts[0].records[0].sourceTaskId, task.taskId);
+});
