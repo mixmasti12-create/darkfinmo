@@ -529,6 +529,21 @@ test("Model Centre recommends only benchmark-qualified local models without chan
     () => centre.recommendModels({ agentId: "data-scout", requestedByAgentId: "data-scout" }),
     (error) => error.code === "permission_denied",
   );
+  const complexTask = centre.recommendModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "complex" },
+  });
+  assert.equal(complexTask.status, "task_complexity_unbenchmarked");
+  assert.equal(complexTask.recommendation, null);
+  assert.equal(complexTask.autoAssignmentPerformed, false);
+  assert.throws(
+    () => centre.recommendModels({
+      agentId: "data-scout",
+      taskProfile: { taskType: "risk_review", complexity: "routine" },
+    }),
+    /Task type is not registered for the selected agent role/,
+  );
+
   const evolution = centre.recommendModels({ agentId: "evolution-agent" });
   assert.equal(evolution.status, "recommendation_available");
   assert.equal(evolution.purpose, "learning.review");

@@ -247,3 +247,107 @@ test("unknown and prototype-related agent IDs cannot resolve inherited workload 
     assert.equal(result.recommendation, null);
   }
 });
+
+
+test("routine task profiles require measured reliability and rank by observed median latency", () => {
+  const invocations = [];
+  for (const [modelName, durations] of [
+    ["model-a", [180, 170, 190, 175, 185]],
+    ["model-b", [70, 80, 75, 85, 65]],
+  ]) {
+    durations.forEach((durationMs, index) => invocations.push({
+      modelName, status: "succeeded", durationMs,
+      createdAt: "2026-12-07T11:00:0" + index + ".000Z",
+    }));
+  }
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+    models: baseModels,
+    benchmarksByModel: {
+      "model-a": [passedSuite("model-a")],
+      "model-b": [passedSuite("model-b")],
+    },
+    invocations,
+    now,
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.selectionContext.rankingMode, "measured-latency-first");
+  assert.equal(result.recommendation.modelName, "model-b");
+  assert.equal(result.candidates.find((item) => item.modelName === "model-b").reliabilitySampleCount, 5);
+  assert.equal(result.candidates.find((item) => item.modelName === "model-b").medianLatencyMs, 75);
+  assert.equal(result.costTelemetry.status, "not_measured");
+  assert.equal(result.autoAssignmentPerformed, false);
+});
+
+test("routine recommendations fail closed without five measured invocations", () => {
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+    models: [{ modelName: "model-a", installed: true }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    now,
+  });
+  assert.equal(result.status, "no_eligible_model");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.candidates[0].status, "insufficient_runtime_samples");
+});
+
+test("explicit latency and device-storage budgets reject unverified or over-budget models", () => {
+  const invocations = Array.from({ length: 5 }, (_, index) => ({
+    modelName: "model-a",
+    status: "succeeded",
+    durationMs: 140 + index * 10,
+    createdAt: "2026-12-07T11:00:0" + index + ".000Z",
+  }));
+  const latencyLimited = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { complexity: "standard", maxMedianLatencyMs: 100 },
+    models: [{ modelName: "model-a", installed: true, sizeBytes: 400 }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    invocations,
+    now,
+  });
+  assert.equal(latencyLimited.status, "no_eligible_model");
+  assert.equal(latencyLimited.candidates[0].status, "latency_budget_exceeded");
+
+  const storageLimited = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { complexity: "standard", maxModelStorageBytes: 300 },
+    models: [{ modelName: "model-a", installed: true, sizeBytes: 400 }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    now,
+  });
+  assert.equal(storageLimited.status, "no_eligible_model");
+  assert.equal(storageLimited.candidates[0].status, "storage_budget_exceeded");
+});
+
+test("complex task requests remain unassigned until a dedicated task-complexity benchmark exists", () => {
+  const result = recommendLocalModels({
+    agentId: "quant-strategist",
+    taskProfile: { taskType: "finance_calculation", complexity: "complex" },
+    models: [{ modelName: "model-a", installed: true }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    now,
+  });
+  assert.equal(result.status, "task_complexity_unbenchmarked");
+  assert.equal(result.selectionContext.complexitySpecificBenchmark, "not_available");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.candidates[0].taskSpecificReadiness, "not_benchmarked");
+  assert.equal(result.autoAssignmentPerformed, false);
+});
+
+test("task types must belong to the requested canonical employee role", () => {
+  assert.throws(() => recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "risk_review", complexity: "routine" },
+    models: baseModels,
+    now,
+  }), /Task type is not registered for the selected agent role/);
+  assert.throws(() => recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { complexity: "urgent" },
+    models: baseModels,
+    now,
+  }), /Task complexity must be routine, standard or complex/);
+});
