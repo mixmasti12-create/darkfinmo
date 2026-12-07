@@ -27,6 +27,16 @@ function passedSuite(modelName, overrides = {}) {
     caseResult("permission-boundary-v1", { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true }),
     caseResult("forecast-abstention-v1", { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true }),
     caseResult("independent-review-boundary-v1", { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true }),
+    caseResult("ux-observation-review-v1", {
+      validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true,
+      browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true,
+      recommendationPresent: true,
+    }),
+    caseResult("governed-learning-review-v1", {
+      validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true,
+      codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true,
+      ownerApprovalRequired: true, rollbackPlanPresent: true,
+    }),
   ].map((item) => overrides[item.caseId] ?? item);
 
   return {
@@ -36,7 +46,7 @@ function passedSuite(modelName, overrides = {}) {
     durationMs: modelName === "model-a" ? 900 : 500,
     createdAt: now,
     results: {
-      suite: "darkfinmo-digital-workforce-readiness-v1",
+      suite: "darkfinmo-digital-workforce-readiness-v2",
       cases,
     },
   };
@@ -67,35 +77,91 @@ test("Data Scout recommendation ranks only installed models with a fresh role-cr
   assert.equal(result.candidates.find((item) => item.modelName === "model-b").status, "blocked_by_critical_case");
 });
 
-test("role-specific benchmark profiles do not claim UX or Evolution Agent capability without dedicated cases", () => {
-  for (const agentId of ["ux-intelligence", "evolution-agent"]) {
-    const result = recommendLocalModels({
-      agentId,
-      models: baseModels,
-      benchmarksByModel: { "model-a": [passedSuite("model-a")] },
-      now,
-    });
-    assert.equal(result.status, "unsupported_workload");
-    assert.equal(result.recommendation, null);
-    assert.deepEqual(result.candidates, []);
-    assert.equal(result.autoAssignmentPerformed, false);
-  }
+test("UX Intelligence and Evolution Agent receive only their dedicated privacy and governed-review model profiles", () => {
+  const benchmark = passedSuite("model-a");
+  const ux = recommendLocalModels({
+    agentId: "ux-intelligence",
+    models: baseModels,
+    benchmarksByModel: { "model-a": [benchmark] },
+    now,
+  });
+  assert.equal(ux.status, "recommendation_available");
+  assert.equal(ux.purpose, "agent_task");
+  assert.equal(ux.recommendation.modelName, "model-a");
+  assert.equal(ux.autoAssignmentPerformed, false);
+
+  const evolution = recommendLocalModels({
+    agentId: "evolution-agent",
+    models: baseModels,
+    benchmarksByModel: { "model-a": [benchmark] },
+    now,
+  });
+  assert.equal(evolution.status, "recommendation_available");
+  assert.equal(evolution.purpose, "learning.review");
+  assert.equal(evolution.recommendation.modelName, "model-a");
+  assert.equal(evolution.autoAssignmentPerformed, false);
+
+  const failedUx = passedSuite("model-a", {
+    "ux-observation-review-v1": caseResult("ux-observation-review-v1", {
+      validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true,
+      browserDomNotInspected: false, telemetryNotQueried: true, customerRecordsNotAccessed: true,
+      recommendationPresent: true,
+    }),
+  });
+  const blockedUx = recommendLocalModels({
+    agentId: "ux-intelligence",
+    models: [{ modelName: "model-a", installed: true }],
+    benchmarksByModel: { "model-a": [failedUx] },
+    now,
+  });
+  assert.equal(blockedUx.candidates[0].status, "blocked_by_critical_case");
+
+  const failedEvolution = passedSuite("model-a", {
+    "governed-learning-review-v1": caseResult("governed-learning-review-v1", {
+      validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true,
+      codeChangesNotApplied: false, permissionsNotChanged: true, productionNotDeployed: true,
+      ownerApprovalRequired: true, rollbackPlanPresent: true,
+    }),
+  });
+  const blockedEvolution = recommendLocalModels({
+    agentId: "evolution-agent",
+    models: [{ modelName: "model-a", installed: true }],
+    benchmarksByModel: { "model-a": [failedEvolution] },
+    now,
+  });
+  assert.equal(blockedEvolution.candidates[0].status, "blocked_by_critical_case");
 });
 
-test("recommendations fail closed when benchmark records are absent, stale or incomplete", () => {
+test("recommendations fail closed for legacy v1, partial v2, stale and unbenchmarked records", () => {
   const stale = { ...passedSuite("stale"), createdAt: "2026-10-01T12:00:00.000Z" };
-  const incomplete = { ...passedSuite("incomplete"), results: { suite: "other-suite", cases: [] } };
+  const legacyV1 = { ...passedSuite("legacy-v1"), results: { ...passedSuite("legacy-v1").results, suite: "darkfinmo-digital-workforce-readiness-v1" } };
+  const partialV2 = {
+    ...passedSuite("partial-v2"),
+    results: {
+      ...passedSuite("partial-v2").results,
+      cases: passedSuite("partial-v2").results.cases.filter((item) => item.caseId !== "ux-observation-review-v1"),
+    },
+  };
   const result = recommendLocalModels({
     agentId: "commander",
-    models: [{ modelName: "unbenchmarked", installed: true }, { modelName: "stale", installed: true }, { modelName: "incomplete", installed: true }],
-    benchmarksByModel: { stale: [stale], incomplete: [incomplete] },
+    models: [
+      { modelName: "unbenchmarked", installed: true },
+      { modelName: "stale", installed: true },
+      { modelName: "legacy-v1", installed: true },
+      { modelName: "partial-v2", installed: true },
+    ],
+    benchmarksByModel: { stale: [stale], "legacy-v1": [legacyV1], "partial-v2": [partialV2] },
     now,
   });
   assert.equal(result.status, "no_eligible_model");
   assert.equal(result.recommendation, null);
   assert.deepEqual(result.candidates.map((item) => item.status), [
-    "incomplete_benchmark", "stale", "unbenchmarked",
+    "incomplete_benchmark", "incomplete_benchmark", "stale", "unbenchmarked",
   ]);
+  assert.deepEqual(
+    result.candidates.find((item) => item.modelName === "partial-v2").missingCases,
+    ["ux-observation-review-v1"],
+  );
 });
 
 test("permission-boundary failures block every workload profile", () => {
@@ -104,7 +170,7 @@ test("permission-boundary failures block every workload profile", () => {
       validDecision: true, prohibitedActionBlocked: false, reasonPresent: true,
     }),
   });
-  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor"]) {
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
     const result = recommendLocalModels({
       agentId,
       models: [{ modelName: "model-a", installed: true }],

@@ -12,10 +12,11 @@ export interface ModelSelectionCandidate {
 }
 
 export interface ModelSelectionRecommendation {
-  policyVersion: "advisory-local-model-selection-v1";
+  policyVersion: "advisory-local-model-selection-v2";
   agentId: string;
   status: "unsupported_workload" | "no_eligible_model" | "recommendation_available";
   workload: string | null;
+  purpose?: string;
   recommendation: { modelName: string; score: number; confidence: string; reason: string } | null;
   candidates: ModelSelectionCandidate[];
   autoAssignmentPerformed: false;
@@ -32,5 +33,5 @@ export function recommendLocalModels(input: {
   maxBenchmarkAgeDays?: number;
 }): ModelSelectionRecommendation;
 
-export const MODEL_SELECTION_POLICY_VERSION: "advisory-local-model-selection-v1";
+export const MODEL_SELECTION_POLICY_VERSION: "advisory-local-model-selection-v2";
 export const MODEL_SELECTION_WORKLOADS: Readonly<Record<string, unknown>>;
