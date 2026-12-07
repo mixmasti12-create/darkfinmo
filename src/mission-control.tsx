@@ -10,6 +10,8 @@ import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { recommendLocalModels, type ModelSelectionRecommendation, type ModelSelectionTaskProfile } from "../agent-os/model-selection-policy.mjs";
+import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
+import { recommendBrowserAgentOSModelsV4 } from "./browser-agent-os/model-selection-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
@@ -426,6 +428,9 @@ export function MissionControl() {
   const [modelRecommendationBusy, setModelRecommendationBusy] = useState(false);
   const [modelRecommendationResult, setModelRecommendationResult] = useState<ModelSelectionRecommendation | null>(null);
   const [modelRecommendationError, setModelRecommendationError] = useState("");
+  const [modelRecommendationV4Busy, setModelRecommendationV4Busy] = useState(false);
+  const [modelRecommendationV4Result, setModelRecommendationV4Result] = useState<(ModelSelectionTaskEvidenceRecommendationV4 & { taskEvidenceSummary?: JsonObject }) | null>(null);
+  const [modelRecommendationV4Error, setModelRecommendationV4Error] = useState("");
   const [agentSpeakingArtifactId, setAgentSpeakingArtifactId] = useState<string | null>(null);
   const [agentSpeechNotice, setAgentSpeechNotice] = useState("");
   const agentSpeechGenerationRef = useRef(0);
@@ -518,6 +523,93 @@ export function MissionControl() {
     modelRecommendationMaxLatency,
     modelRecommendationMaxStorage,
     modelRecommendationTaskType,
+  ]);
+
+  const calculateBrowserTaskEvidenceRecommendationV4 = useCallback(async () => {
+    if (modelRecommendationV4Busy) return;
+    setModelRecommendationV4Busy(true);
+    setModelRecommendationV4Error("");
+    setModelRecommendationV4Result(null);
+    try {
+      const agentId = modelRecommendationAgentId;
+      const complexity = modelRecommendationComplexity;
+      const maxMedianLatencyMs = modelRecommendationMaxLatency.trim()
+        ? Number(modelRecommendationMaxLatency) : undefined;
+      if (maxMedianLatencyMs !== undefined && !Number.isInteger(maxMedianLatencyMs)) {
+        throw new Error("Maximum median latency must be a whole number of milliseconds.");
+      }
+      const taskProfile = {
+        taskType: modelRecommendationTaskType,
+        complexity,
+        ...(maxMedianLatencyMs === undefined ? {} : { maxMedianLatencyMs }),
+      };
+      if (complexity !== "routine") {
+        const blocked = recommendBrowserAgentOSModelsV4({
+          agentId,
+          taskProfile,
+          models: [],
+          benchmarksByModel: {},
+          taskEvidenceRecords: [],
+          now: new Date(),
+        });
+        setModelRecommendationV4Result(blocked);
+        return;
+      }
+
+      const query = new URLSearchParams({
+        agentId,
+        taskType: modelRecommendationTaskType,
+        complexity,
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+        maxAgeDays: "30",
+        taskLimit: "50",
+        requestedByAgentId: "commander",
+      });
+      const [modelResponse, benchmarkResponse, evidenceHistory] = await Promise.all([
+        api<{ models: LocalModel[] }>("/models"),
+        api<{ benchmarks: JsonObject[] }>("/models/benchmarks?limit=30"),
+        api<JsonObject>("/models/task-evidence-history?" + query.toString()),
+      ]);
+      const installedModels = asArray<LocalModel>(modelResponse.models)
+        .filter((item) => item.installed === true);
+      const benchmarkHistory = asArray<JsonObject>(benchmarkResponse.benchmarks);
+      const taskEvidenceRecords = asArray<JsonObject>(evidenceHistory.records);
+      const result = recommendBrowserAgentOSModelsV4({
+        agentId,
+        taskProfile,
+        models: installedModels.map((item) => ({ ...item })),
+        benchmarksByModel: Object.fromEntries(installedModels.map((model) => [
+          model.modelName,
+          benchmarkHistory.filter((record) => record.modelName === model.modelName),
+        ])),
+        taskEvidenceRecords,
+        taskEvidenceSummary: {
+          terminalTaskCount: evidenceHistory.terminalTaskCount,
+          distinctTaskCount: evidenceHistory.distinctTaskCount,
+          recordCount: evidenceHistory.recordCount,
+          eligibleRecordCount: evidenceHistory.eligibleRecordCount,
+          rejectedInvocationCount: evidenceHistory.rejectedInvocationCount,
+          tasksWithoutModelInvocationCount: evidenceHistory.tasksWithoutModelInvocationCount,
+          verificationBoundary: evidenceHistory.verificationBoundary,
+        },
+        now: new Date(),
+        maxEvidenceAgeDays: 30,
+      });
+      setModelRecommendationV4Result(result);
+      setNotice("Browser Agent OS v4 evaluated only its own verified task and benchmark history. No model assignment, load or inference was performed.");
+    } catch (caught) {
+      setModelRecommendationV4Error(errorMessage(caught));
+    } finally {
+      setModelRecommendationV4Busy(false);
+    }
+  }, [
+    api,
+    modelRecommendationAgentId,
+    modelRecommendationTaskType,
+    modelRecommendationComplexity,
+    modelRecommendationMaxLatency,
+    modelRecommendationV4Busy,
   ]);
 
   const stopAgentSpeech = useCallback(() => {
@@ -1734,6 +1826,42 @@ export function MissionControl() {
                       ))}</div>
                     )}
                     <p className="tiny muted">Cost telemetry: not measured · latency history: agent-wide, not task-specific · automatic assignment: not performed · cloud fallback: disabled.</p>
+                  </div>
+                )}
+                <div className="mc-divider" />
+                <div className="cardhead">
+                  <div><h3>Task-evidence model recommendation · v4</h3><p className="tiny muted">Uses Browser Agent OS verified terminal tasks and this runtime's own WebGPU invocation and readiness history. Requires five distinct routine task samples; standard and complex profiles need dedicated benchmark receipts.</p></div>
+                  <span className="mc-pill is-neutral">Policy v4</span>
+                </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={modelRecommendationV4Busy} onClick={() => void calculateBrowserTaskEvidenceRecommendationV4()}>
+                    {modelRecommendationV4Busy ? "Evaluating task evidence…" : "Generate task-evidence recommendation"}
+                  </button>
+                  <span className="tiny muted">Browser Agent OS IndexedDB only · no automatic assignment or inference</span>
+                </div>
+                {modelRecommendationV4Error && <p className="mc-error">{modelRecommendationV4Error}</p>}
+                {modelRecommendationV4Result && (
+                  <div className="mc-model-test-result" aria-live="polite">
+                    <p><strong>{modelRecommendationV4Result.status.replaceAll("_", " ")}</strong></p>
+                    {modelRecommendationV4Result.recommendation
+                      ? <p>Recommended local model: <strong>{modelRecommendationV4Result.recommendation.modelName}</strong> · {modelRecommendationV4Result.recommendation.distinctTaskCount} distinct tasks · {modelRecommendationV4Result.recommendation.medianLatencyMs} ms median latency</p>
+                      : <p>{modelRecommendationV4Result.reason ?? "No model is eligible from current Browser Agent OS task evidence."}</p>}
+                    {modelRecommendationV4Result.recommendation && <p className="tiny muted">{modelRecommendationV4Result.recommendation.reason}</p>}
+                    {modelRecommendationV4Result.candidates.length > 0 && (
+                      <div className="mc-model-list">{modelRecommendationV4Result.candidates.map((candidate) => (
+                        <div className="mc-model-row" key={candidate.modelName}>
+                          <div><strong>{candidate.modelName}</strong><small>{candidate.status.replaceAll("_", " ")} · {candidate.reason}</small></div>
+                          <span>{candidate.distinctTaskCount} tasks · {candidate.invocationCount} invocations</span>
+                          <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"}</small>
+                        </div>
+                      ))}</div>
+                    )}
+                    {modelRecommendationV4Result.taskEvidenceSummary && (
+                      <p className="tiny muted">
+                        Verified terminal tasks: {String(modelRecommendationV4Result.taskEvidenceSummary.terminalTaskCount ?? 0)} · eligible invocations: {String(modelRecommendationV4Result.taskEvidenceSummary.eligibleRecordCount ?? 0)} · rejected invocations: {String(modelRecommendationV4Result.taskEvidenceSummary.rejectedInvocationCount ?? 0)}
+                      </p>
+                    )}
+                    <p className="tiny muted">Cost telemetry: not measured · automatic assignment: not performed · inference started: no · provider fallback: disabled.</p>
                   </div>
                 )}
               </section>
