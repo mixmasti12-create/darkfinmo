@@ -544,7 +544,7 @@ export function createModelCentre(options = {}) {
     const runtimeStatus = core.getModelCentreStatus();
     if (runtimeStatus.connected !== true) {
       return {
-        policyVersion: "advisory-local-model-selection-v1",
+        policyVersion: "advisory-local-model-selection-v3",
         agentId,
         status: "runtime_not_connected",
         workload: null,
@@ -554,7 +554,7 @@ export function createModelCentre(options = {}) {
         autoAssignmentPerformed: false,
         costTelemetry: {
           status: "not_measured",
-          note: "No validated monetary cost metric is available for on-device inference.",
+          note: "No validated monetary inference-cost metric is available for on-device execution.",
         },
       };
     }
