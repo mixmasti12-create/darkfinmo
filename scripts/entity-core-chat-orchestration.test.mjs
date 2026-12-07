@@ -82,8 +82,8 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
   assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
   assert.match(chat, /const executePublicResearchCommanderRiskAuditCapability = async/);
-  assert.match(chat, /const restorePublicResearchExecutionState = \\(\\s*priorOutputs:/);
-  assert.match(chat, /restorePublicResearchExecutionState\\(priorOutputs\\)/);
+  assert.match(chat, /const restorePublicResearchExecutionState = async/);
+  assert.match(chat, /restorePublicResearchExecutionState\(priorOutputs\)/);
   assert.match(chat, /const executePublicResearchPublishCapability = async/);
   assert.match(chat, /publicResearchCommanderDraft = \{/);
   assert.match(chat, /It remains unpublished until Risk Auditor verifies/);
