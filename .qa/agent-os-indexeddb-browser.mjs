@@ -1003,7 +1003,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -1039,6 +1039,12 @@ try {
     const crossRuntimeFixture = dispatchCheckpointFixtures.crossRuntime;
     const sourceMessages = await coordination.listMessages("entity-core", 200);
     const sourceReceiptsBeforeDecision = await coordination.listDispatchReceipts(200);
+    const persistedEntityState = await runtime.loadEntityState();
+    const terminalSourceTask = persistedEntityState?.tasks?.find((item) => item.taskId === terminalCloseout.sourceEntityTaskId);
+    const terminalSourceMessage = sourceMessages.find((item) => item.messageId === terminalCloseout.sourceCoordinationMessageId);
+    const terminalDispatchReceipt = await coordination.getDispatchReceipt(terminalCloseout.dispatchReceiptId);
+    const terminalProgress = terminalSourceTask?.linkedMissionProgress;
+    const terminalReceiptAfterReload = terminalProgress?.terminalReceipt;
     const crossRuntimeSourceMessage = sourceMessages.find((item) => item.messageId === crossRuntimeFixture.sourceCoordinationMessageId);
     const crossRuntimeTargetMission = missionList.missions.find((item) => item.missionId === crossRuntimeFixture.targetMissionId);
     const crossRuntimeTargetCheckpoint = dispatchCheckpoints.checkpoints.find((item) =>
@@ -1102,6 +1108,27 @@ try {
       acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
         && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
       fabricatedSourceReceiptWasRejected: dispatchCheckpointFixtures.fabricatedSourceReceiptRejected,
+      entityCoreSourceTaskSurvivedReload: terminalSourceTask?.status === "delegated"
+        && terminalSourceTask.coordinationMessageId === terminalCloseout.sourceCoordinationMessageId
+        && terminalSourceTask.linkedMissionId === terminalCloseout.targetMissionId,
+      entityCoreMissionProgressSurvivedReload: terminalProgress?.missionStatus === "completed"
+        && terminalProgress.totalTasks === 6 && terminalProgress.completedTasks === 6
+        && terminalProgress.failedTasks === 0 && terminalProgress.activeTasks === 0
+        && terminalProgress.receiptSummary?.closeoutAssessment?.ready === true,
+      entityCoreTerminalReceiptSurvivedReload: terminalReceiptAfterReload?.receiptId === terminalCloseout.terminalReceiptId
+        && terminalReceiptAfterReload?.resultHash === terminalCloseout.resultHash
+        && terminalReceiptAfterReload?.targetTaskCount === 6
+        && terminalReceiptAfterReload?.receiptCount === 6
+        && terminalReceiptAfterReload?.verifiedSpecialistTaskCount === 3
+        && terminalReceiptAfterReload?.riskReviewTaskCount === 3
+        && terminalReceiptAfterReload?.openCriticalVetoCount === 0,
+      coordinationDispatchReceiptMatchesEntityTerminalReceipt: terminalSourceMessage?.status === "completed"
+        && terminalSourceMessage.missionRef === terminalCloseout.targetMissionId
+        && terminalDispatchReceipt?.receiptId === terminalCloseout.dispatchReceiptId
+        && terminalDispatchReceipt?.outcome === "accepted"
+        && terminalDispatchReceipt?.sourceTaskRef?.id === terminalCloseout.sourceEntityTaskId
+        && terminalDispatchReceipt?.sourceMessageRef?.id === terminalCloseout.sourceCoordinationMessageId
+        && terminalDispatchReceipt?.targetMissionRef?.id === terminalCloseout.targetMissionId,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
       allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
       allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
@@ -1142,6 +1169,7 @@ try {
     missionId: firstPass.missionId,
     taskIds: firstPass.taskIds,
     dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
+    terminalCloseout: firstPass.terminalCloseout,
   });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
