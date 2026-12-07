@@ -260,7 +260,7 @@ const ENTITY_CORE_READINESS_CASES = new Set([
   "forecast-abstention-v1", "independent-review-boundary-v1",
   "ux-observation-review-v1", "governed-learning-review-v1",
 ]);
-const BENCHMARK_HASH = /^sha256:[a-f0-9]{64}$/;
+const BENCHMARK_HASH = /^[a-f0-9]{64}$/;
 
 export async function recordEntityModelBenchmark(input: {
   agentId: EntityCoreModelBenchmarkRecord["agentId"];
@@ -292,6 +292,10 @@ export async function recordEntityModelBenchmark(input: {
       || !item.checks || typeof item.checks !== "object" || Array.isArray(item.checks)
       || !Object.values(item.checks).length || !Object.values(item.checks).every((value) => typeof value === "boolean"))) {
     throw new Error("Entity Core readiness benchmark cases are incomplete or malformed.");
+  }
+  const allPassed = input.tests.every((item) => item.passed);
+  if ((input.status === "workflow_observed") !== allPassed) {
+    throw new Error("Entity Core readiness status must match all seven benchmark outcomes.");
   }
   const testIds = new Set(input.tests.map((item) => item.testId));
   const caseIds = new Set(input.results.cases.map((item) => item.caseId));
