@@ -1110,14 +1110,21 @@ export function EntityCoreChat() {
   ), [active]);
   const activeTaskTrace = useMemo(() => {
     const events = entityTaskTrace.filter((event) => activeTaskIds.has(event.taskId));
-    const recent = events.slice(-16);
-    const planned = events.find((event) =>
-      (event.orchestrationEventType ?? event.eventType) === "task_planned");
-    // Keep the original plan visible even when additional capability checkpoints
-    // push it outside the recent-event window. The visible trace remains bounded.
-    return planned && !recent.some((event) => event.eventId === planned.eventId)
-      ? [planned, ...recent.slice(-15)]
-      : recent;
+    const recent = events.slice(-13);
+    const recentIds = new Set(recent.map((event) => event.eventId));
+    const lifecycleIds = new Set(["task_planned", "task_started", "step_started"]);
+    const pinnedIds = new Set(events
+      .filter((event) => lifecycleIds.has(event.orchestrationEventType ?? event.eventType))
+      .reduce((first, event) => {
+        const type = event.orchestrationEventType ?? event.eventType;
+        if (!first.has(type)) first.set(type, event.eventId);
+        return first;
+      }, new Map<string, string>())
+      .values());
+    // Preserve the first plan, task start and executor start even when extra
+    // capability checkpoints push lifecycle events out of the recent window.
+    // The visible trace remains bounded at sixteen events.
+    return events.filter((event) => pinnedIds.has(event.eventId) || recentIds.has(event.eventId));
   }, [activeTaskIds, entityTaskTrace]);
   const activeInterruptedTasks = useMemo(() => entityTasks
     .filter((task) => task.status === "interrupted"
