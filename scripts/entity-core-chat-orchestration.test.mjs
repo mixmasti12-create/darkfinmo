@@ -32,22 +32,31 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
-test("local documents execute Data Scout intake then dependency-gated Commander synthesis", async () => {
+test("local documents execute Data Scout intake, Commander draft, Risk review and gated publication", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(dispatch, /stepId: "collect-local-document-context"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
   assert.match(dispatch, /stepId: "synthesize-local-document-analysis"[\s\S]*?agentId: "commander"[\s\S]*?executorId: "entity-core-local-documents-synthesis"[\s\S]*?dependsOn: \["collect-local-document-context"\]/);
+  assert.match(dispatch, /stepId: "audit-local-document-analysis"[\s\S]*?agentId: "risk-auditor"[\s\S]*?dependsOn: \["synthesize-local-document-analysis"\]/);
+  assert.match(dispatch, /stepId: "publish-local-document-analysis"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-local-document-analysis"\]/);
   assert.match(chat, /const executeLocalDocumentCapability = async/);
   assert.match(chat, /const executeLocalDocumentSynthesisCapability = async/);
+  assert.match(chat, /const restoreLocalDocumentExecutionState = async/);
+  assert.match(chat, /const executeLocalDocumentCommanderRiskAuditCapability = async/);
+  assert.match(chat, /const executeLocalDocumentPublishCapability = async/);
+  assert.ok(chat.includes("createEntityCoreLocalDocumentManifest(usableFiles)"));
+  assert.ok(chat.includes("Commander publication requires a persisted passing Risk Auditor verification"));
+  assert.ok(chat.includes('"entity-core-local-documents-commander-risk-audit": (input) =>'));
+  assert.ok(chat.includes('"entity-core-local-documents-publish": (input) =>'));
   assert.match(chat, /"entity-core-local-documents": \(input\) =>/);
   assert.match(chat, /"entity-core-local-documents-synthesis": \(input\) =>/);
   assert.match(chat, /taskCapability === "general\.local-document-analysis" && !localDocumentResult/);
   assert.match(chat, /const usableFiles = attachmentsForPrompt\.filter\(\(file\) => file\.chunks\.length > 0\)/);
   assert.match(chat, /const prompt = attachmentPrompt\(usableFiles\)/);
-  assert.match(chat, /localDocumentResult = \{\s*prompt,\s*summary,\s*fileNames:/);
-  assert.match(chat, /"local-document-analysis",\s*"data-scout",\s*activeCapabilityExecutorId,[\s\S]*?"completed",[\s\S]*?\{ analysis: summary \}/);
+  assert.ok(chat.includes("localDocumentResult = {") && chat.includes("fileNames: usableFiles.map((file) => file.fileName),") && chat.includes("manifest,"));
+  assert.ok(chat.includes("{ analysis: summary, fileManifest: manifest }"));
   assert.match(chat, /readOutcome: \(input\) =>[\s\S]*?input\.step\.executorId === "entity-core-local-documents"/);
   assert.match(chat, /return localDocumentResult[\s\S]*?status: "completed"/);
   const localHandlerStart = chat.indexOf("const executeLocalDocumentCapability = async");
