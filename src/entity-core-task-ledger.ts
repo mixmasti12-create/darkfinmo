@@ -8,12 +8,14 @@ import type {
   EntityCoreTaskLedgerLinked,
   EntityCoreTaskLedgerRecorded,
   EntityCoreTaskLedgerUnavailable,
+  EntityCoreTaskModelEvidence,
   EntityCoreTaskExecutionClaimed,
   EntityCoreTaskExecutionClaimDenied,
   EntityCoreTaskExecutionLeaseRenewed,
   EntityCoreTaskExecutionLeaseReleased,
 } from "./entity-core-task-ledger.mjs";
 import { authConfigured, neonClient } from "./auth-client";
+import { listEntityModelInvocations } from "./autonomous-entity-store";
 
 type LedgerResult<T> = T | EntityCoreTaskLedgerUnavailable;
 
@@ -21,7 +23,10 @@ let adapter: ReturnType<typeof createEntityCoreTaskLedgerAdapter> | null = null;
 
 function getAdapter() {
   if (!authConfigured || !neonClient) return null;
-  adapter ??= createEntityCoreTaskLedgerAdapter({ client: neonClient });
+  adapter ??= createEntityCoreTaskLedgerAdapter({
+    client: neonClient,
+    listModelInvocations: ({ taskId, limit }) => listEntityModelInvocations({ taskId, limit }),
+  });
   return adapter;
 }
 
@@ -31,6 +36,14 @@ export async function createCanonicalEntityCoreTask(
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
   return current.createTask(input);
+}
+
+export async function listCanonicalEntityCoreTaskModelEvidence(
+  input: { taskId: string; requestedByAgentId?: "commander" | "risk-auditor"; limit?: number; maxAgeDays?: number },
+): Promise<EntityCoreTaskModelEvidence | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.listTaskModelEvidence(input);
 }
 
 export async function recordCanonicalEntityCoreTaskEvent(
