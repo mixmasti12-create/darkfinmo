@@ -42,6 +42,7 @@ test("canonical adapter creates one account-bound task using the authenticated R
   assert.equal(calls.length, 1);
   assert.equal(calls[0].name, "create_entity_core_task");
   assert.equal(calls[0].args.p_idempotency_key, uuid(1));
+  assert.equal(calls[0].args.p_complexity, "unclassified");
   assert.deepEqual(calls[0].args.p_assigned_agent_ids, ["commander", "data-scout", "risk-auditor"]);
   assert.equal("p_user_id" in calls[0].args, false);
   assert.equal("ignoredAdminField" in calls[0].args, false);
@@ -302,4 +303,200 @@ test("event and checkpoint writes refuse to call the server without a current cl
     agentId: "data-scout", stepId: "fetch", phase: "progress", progress: 5,
   }), /claimGeneration must be a positive integer/);
   assert.equal(calls, 0);
+});
+
+
+test("Entity Core model evidence joins the owner-scoped canonical task to matching local browser invocations", async () => {
+  const localInvocations = [
+    {
+      invocationId: "entity-infer-valid",
+      agentId: "data-scout",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      modelId: "qwen2.5-0.5b",
+      executionLocation: "browser",
+      taskId: "task_client_123",
+      stepId: "collect-evidence",
+      promptTemplateId: "entity-core.research.v1",
+      promptHash: "sha256:" + "a".repeat(64),
+      inputContractId: "entity-core.research.input.v1",
+      status: "succeeded",
+      outputHash: "sha256:" + "b".repeat(64),
+      durationMs: 340,
+      usage: { promptTokens: 240, generatedTokens: 80 },
+      safetyDisposition: "permitted",
+      recordedAt: "2026-12-07T12:00:00.000Z",
+    },
+    {
+      invocationId: "entity-infer-other-task",
+      agentId: "data-scout",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      modelId: "qwen2.5-0.5b",
+      executionLocation: "browser",
+      taskId: "another-client-task",
+      stepId: "collect-evidence",
+      promptTemplateId: "entity-core.research.v1",
+      promptHash: "sha256:" + "c".repeat(64),
+      inputContractId: "entity-core.research.input.v1",
+      status: "succeeded",
+      outputHash: "sha256:" + "d".repeat(64),
+      durationMs: 340,
+      usage: {},
+      safetyDisposition: "permitted",
+      recordedAt: "2026-12-07T12:00:00.000Z",
+    },
+  ];
+  const invocationReads = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    listModelInvocations: async ({ taskId: requestedTaskId, limit }) => {
+      invocationReads.push({ taskId: requestedTaskId, limit });
+      return localInvocations.filter((item) => item.taskId === requestedTaskId);
+    },
+    rpc: async (name, args) => {
+      assert.equal(name, "get_entity_core_task");
+      assert.deepEqual(args, { p_task_id: taskId });
+      return { data: [{
+        task_id: taskId,
+        client_task_id: "task_client_123",
+        trace_id: "trace_client_123",
+        conversation_id: "conversation_123",
+        source_surface: "entity_core_web",
+        capability_id: "general.public-web-research",
+        objective: "Private task objective must not appear in model evidence.",
+        complexity: "standard",
+        status: "completed",
+        version: 4,
+        event_sequence: 8,
+        execution_policy: "foreground_user_initiated",
+        assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+        summary: "Completed.",
+        created_at: "2026-12-07T11:00:00.000Z",
+        updated_at: "2026-12-07T12:00:00.000Z",
+      }] };
+    },
+  });
+
+  const result = await adapter.listTaskModelEvidence({
+    taskId,
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(result.status, "evidence");
+  assert.equal(result.sourceRuntime, "entity-core");
+  assert.equal(result.taskId, taskId);
+  assert.equal(result.clientTaskId, "task_client_123");
+  assert.equal(result.capabilityId, "general.public-web-research");
+  assert.equal(result.taskStatus, "completed");
+  assert.equal(result.complexity, "standard");
+  assert.equal(result.recordCount, 1);
+  assert.equal(result.eligibleRecordCount, 1);
+  assert.equal(result.rejectedInvocationCount, 0);
+  assert.equal(result.cohortStatus, "available");
+  assert.equal(result.cohorts.length, 1);
+  assert.equal(result.records[0].sourceTaskId, taskId);
+  assert.equal(result.records[0].taskProfileId, "entity-core-capability:general.public-web-research");
+  assert.equal(result.records[0].sourceStepId, "collect-evidence");
+  assert.deepEqual(invocationReads.map((item) => item.taskId), [taskId, "task_client_123"]);
+  assert.equal(invocationReads.every((item) => item.limit === 100), true);
+  assert.equal(JSON.stringify(result).includes("Private task objective"), false);
+});
+
+test("Entity Core model evidence stays pending until canonical task closeout and keeps legacy complexity unclassified", async () => {
+  let task = {
+    task_id: taskId,
+    client_task_id: "task_client_123",
+    trace_id: "trace_client_123",
+    source_surface: "entity_core_web",
+    capability_id: "general.public-web-research",
+    objective: "A task.",
+    complexity: "standard",
+    status: "running",
+    version: 1,
+    event_sequence: 2,
+    execution_policy: "foreground_user_initiated",
+    assigned_agent_ids: ["commander"],
+    summary: null,
+    created_at: "2026-12-07T11:00:00.000Z",
+    updated_at: "2026-12-07T11:00:00.000Z",
+  };
+  const invocation = {
+    invocationId: "entity-infer-pending",
+    agentId: "commander",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "qwen2.5-0.5b",
+    executionLocation: "browser",
+    taskId: "task_client_123",
+    stepId: "chat-response",
+    promptTemplateId: "entity-core.chat-response.v1",
+    promptHash: "sha256:" + "e".repeat(64),
+    inputContractId: "entity-core.chat-response.input.v1",
+    status: "succeeded",
+    outputHash: "sha256:" + "f".repeat(64),
+    durationMs: 50,
+    usage: {},
+    safetyDisposition: "permitted",
+    recordedAt: "2026-12-07T12:00:00.000Z",
+  };
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    listModelInvocations: async () => [invocation],
+    rpc: async () => ({ data: [task] }),
+  });
+
+  const running = await adapter.listTaskModelEvidence({
+    taskId,
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(running.cohortStatus, "awaiting_terminal_task");
+  assert.equal(running.recordCount, 0);
+  assert.equal(running.rejectedInvocationCount, 1);
+
+  task = { ...task, status: "completed" };
+  delete task.complexity;
+  const legacy = await adapter.listTaskModelEvidence({
+    taskId,
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(legacy.complexity, "unclassified");
+  assert.equal(legacy.cohortStatus, "unclassified");
+  assert.equal(legacy.recordCount, 1);
+  assert.equal(legacy.cohorts.length, 0);
+});
+
+test("Entity Core task evidence is restricted to reviewer identities and fails closed on account switching", async () => {
+  let sessionCall = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(++sessionCall <= 2 ? userId : otherUserId),
+    listModelInvocations: async () => [],
+    rpc: async () => ({ data: [{
+      task_id: taskId,
+      client_task_id: "task_client_123",
+      trace_id: "trace_client_123",
+      source_surface: "entity_core_web",
+      capability_id: "general.public-web-research",
+      objective: "A task.",
+      complexity: "standard",
+      status: "completed",
+      version: 1,
+      event_sequence: 2,
+      execution_policy: "foreground_user_initiated",
+      assigned_agent_ids: ["commander", "risk-auditor"],
+      summary: null,
+      created_at: "2026-12-07T11:00:00.000Z",
+      updated_at: "2026-12-07T12:00:00.000Z",
+    }] }),
+  });
+
+  await assert.rejects(
+    adapter.listTaskModelEvidence({ taskId, requestedByAgentId: "data-scout" }),
+    /Commander or Risk Auditor/,
+  );
+
+  sessionCall = 0;
+  await assert.rejects(
+    adapter.listTaskModelEvidence({ taskId }),
+    /account changed while reading/,
+  );
 });

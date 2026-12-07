@@ -1656,6 +1656,7 @@ export function EntityCoreChat() {
             objective: task.query,
             idempotencyKey: task.canonicalCreateIdempotencyKey,
             executionPolicy: "foreground_user_initiated",
+            complexity: task.complexity ?? "unclassified",
             assignedAgentIds,
             plan: (plan ?? null) as unknown as Record<string, unknown> | null,
           });
@@ -2510,6 +2511,7 @@ export function EntityCoreChat() {
               objective: created.task.query,
               idempotencyKey: ledgerIdempotencyKey,
               executionPolicy: "foreground_user_initiated",
+              complexity: created.task.complexity ?? "unclassified",
               assignedAgentIds: universalTask.selectedAgentIds,
               plan: coordinatedPlan as unknown as Record<string, unknown>,
             });

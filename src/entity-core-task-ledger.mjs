@@ -4,6 +4,7 @@ import {
   normalizeEntityCoreTaskEvent,
   normalizeEntityCoreTaskCheckpoint,
 } from "./entity-core-task-contract.mjs";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../agent-os/model-evidence-contract.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -39,6 +40,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   const getSession = options.getSession ?? (() => client?.auth?.getSession?.());
   const rpc = options.rpc ?? ((name, args) => client?.rpc?.(name, args));
   const makeId = options.makeId ?? (() => globalThis.crypto?.randomUUID?.());
+  const listModelInvocations = typeof options.listModelInvocations === "function"
+    ? options.listModelInvocations : async () => [];
 
   if (typeof getSession !== "function" || typeof rpc !== "function" || typeof makeId !== "function") {
     throw new Error("The canonical task ledger adapter requires session, RPC and UUID providers.");
@@ -91,6 +94,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       p_plan_json: draft.plan,
       p_idempotency_key: draft.idempotencyKey,
       p_execution_policy: draft.executionPolicy,
+      p_complexity: draft.complexity,
     }, expectedAccountId);
     if (response.status !== "ok") return response;
 
@@ -112,6 +116,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       version: value.version,
       eventSequence: value.eventSequence,
       executionPolicy: draft.executionPolicy,
+      complexity: value.complexity ?? draft.complexity,
+      assignedAgentIds: draft.assignedAgentIds,
       summary: null,
       createdAt: value.createdAt,
       updatedAt: value.createdAt,
@@ -121,6 +127,131 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       task,
       duplicate: value.duplicate === true,
       accountId: response.accountId,
+    });
+  }
+
+  async function getTask(taskIdInput) {
+    if (typeof taskIdInput !== "string" || !UUID.test(taskIdInput)) {
+      throw new TypeError("taskId must be a UUID.");
+    }
+    const response = await invoke("get_entity_core_task", { p_task_id: taskIdInput });
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "task");
+    if ((value.taskId ?? value.task_id) !== taskIdInput) {
+      throw new Error("The canonical task ledger returned a mismatched task identity.");
+    }
+    return Object.freeze({
+      status: "listed",
+      task: normalizeEntityCoreTaskRecord(value),
+      accountId: response.accountId,
+    });
+  }
+
+  async function listTaskModelEvidence(input = {}) {
+    const taskId = input?.taskId;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const requestedByAgentId = input.requestedByAgentId ?? "commander";
+    if (!["commander", "risk-auditor"].includes(requestedByAgentId)) {
+      throw new TypeError("Task evidence may only be reviewed from the Commander or Risk Auditor role.");
+    }
+
+    const taskResult = await getTask(taskId);
+    if (taskResult.status !== "listed") return taskResult;
+    const task = taskResult.task;
+    const taskIds = [...new Set([task.taskId, task.clientTaskId])];
+    const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(200, input.limit)) : 100;
+    const invocationRows = [];
+    for (const linkedTaskId of taskIds) {
+      const rows = await listModelInvocations({ taskId: linkedTaskId, limit });
+      if (Array.isArray(rows)) invocationRows.push(...rows);
+    }
+
+    // The canonical task RPC is account-scoped, but browser inference history is
+    // a separate local store. Re-check the authenticated owner after that read.
+    const currentAccount = await authenticatedAccount();
+    if (!currentAccount || currentAccount !== taskResult.accountId) {
+      throw new Error("The active account changed while reading Entity Core task evidence.");
+    }
+
+    const terminalTask = ["completed", "failed", "cancelled", "expired"].includes(task.status);
+    const allowedAgents = new Set(task.assignedAgentIds ?? []);
+    const seenInvocationIds = new Set();
+    const records = [];
+    let rejectedInvocationCount = 0;
+
+    for (const invocation of invocationRows) {
+      const invocationId = typeof invocation?.invocationId === "string" ? invocation.invocationId : "";
+      if (!invocationId || seenInvocationIds.has(invocationId)) continue;
+      seenInvocationIds.add(invocationId);
+
+      const linkedToTask = invocation.taskId === task.taskId || invocation.taskId === task.clientTaskId;
+      if (!terminalTask || !linkedToTask || !allowedAgents.has(invocation.agentId)) {
+        rejectedInvocationCount += 1;
+        continue;
+      }
+
+      try {
+        records.push(createModelEvidenceProjection({
+          sourceRuntime: "entity-core",
+          task: {
+            taskId: task.taskId,
+            capabilityId: task.capabilityId,
+            assignedAgentIds: [...allowedAgents],
+            status: task.status,
+            complexity: task.complexity,
+          },
+          invocation: {
+            invocationId,
+            sourceRuntime: "entity-core",
+            sourceTaskId: task.taskId,
+            ...(typeof invocation.stepId === "string" ? { sourceStepId: invocation.stepId } : {}),
+            agentId: invocation.agentId,
+            providerId: invocation.providerId,
+            providerKind: invocation.providerKind,
+            modelId: invocation.modelId,
+            status: invocation.status,
+            durationMs: invocation.durationMs,
+            recordedAt: invocation.recordedAt,
+          },
+        }));
+      } catch {
+        rejectedInvocationCount += 1;
+      }
+    }
+
+    const now = input.now instanceof Date || typeof input.now === "string" || typeof input.now === "number"
+      ? input.now : new Date();
+    const maxAgeDays = input.maxAgeDays === undefined ? undefined : Number(input.maxAgeDays);
+    const cohorts = groupModelEvidenceByCohort(records, {
+      now,
+      ...(maxAgeDays === undefined ? {} : { maxAgeDays }),
+    });
+    const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
+    const complexity = normalizeModelTaskComplexity(task.complexity);
+
+    return Object.freeze({
+      status: "evidence",
+      sourceRuntime: "entity-core",
+      requestedByAgentId,
+      taskId: task.taskId,
+      clientTaskId: task.clientTaskId,
+      agentIds: [...allowedAgents],
+      capabilityId: task.capabilityId,
+      taskStatus: task.status,
+      complexity,
+      recordCount: records.length,
+      eligibleRecordCount,
+      rejectedInvocationCount,
+      records,
+      cohorts,
+      cohortStatus: !terminalTask
+        ? "awaiting_terminal_task"
+        : complexity === "unclassified"
+          ? "unclassified"
+          : eligibleRecordCount > 0
+            ? "available"
+            : "insufficient_recent_evidence",
+      accountId: taskResult.accountId,
     });
   }
 
@@ -360,7 +491,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   }
 
   return Object.freeze({
-    createTask, listTasks, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
+    createTask, getTask, listTasks, listTaskModelEvidence, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
     claimExecution, renewExecutionClaim, releaseExecutionClaim,
   });
 }

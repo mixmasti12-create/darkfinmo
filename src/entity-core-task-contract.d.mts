@@ -14,6 +14,7 @@ export interface EntityCoreTaskDraftInput {
   sourceSurface: "entity_core_web" | "agent_os_cloud" | "android_device" | "local_agent_os";
   capabilityId: string;
   objective: string;
+  complexity?: "routine" | "standard" | "complex" | "unclassified";
   idempotencyKey: string;
   executionPolicy?: "foreground_user_initiated" | "manual_only";
   assignedAgentIds: readonly string[];
@@ -61,6 +62,8 @@ export interface EntityCoreTaskRecord {
   version: number;
   eventSequence: number;
   executionPolicy: string;
+  complexity: "routine" | "standard" | "complex" | "unclassified";
+  assignedAgentIds: readonly string[];
   summary: string | null;
   createdAt: string;
   updatedAt: string;

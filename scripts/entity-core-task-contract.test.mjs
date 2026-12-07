@@ -181,3 +181,37 @@ test("task payloads enforce byte and nesting limits", () => {
     occurredAt: "2026-12-05T00:00:00.000Z",
   }), /byte limit/);
 });
+
+
+test("Entity Core complexity is explicit, validated and backward-safe", () => {
+  assert.equal(normalizeEntityCoreTaskDraft(draft({ complexity: "complex" })).complexity, "complex");
+  assert.equal(normalizeEntityCoreTaskDraft(draft()).complexity, "unclassified");
+  for (const invalid of ["critical", "medium", 2]) {
+    assert.throws(() => normalizeEntityCoreTaskDraft(draft({ complexity: invalid })), /complexity/);
+  }
+  const row = normalizeEntityCoreTaskRecord({
+    task_id: uuid(41), client_task_id: "task_client_41", trace_id: "trace_41",
+    source_surface: "entity_core_web", capability_id: "general.public-web-research",
+    objective: "Research public sources.", status: "completed", version: 2,
+    event_sequence: 3, execution_policy: "foreground_user_initiated",
+    created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T11:00:00.000Z",
+  });
+  assert.equal(row.complexity, "unclassified");
+  assert.deepEqual(row.assignedAgentIds, []);
+  assert.deepEqual(normalizeEntityCoreTaskRecord({
+    task_id: uuid(42), client_task_id: "task_client_42", trace_id: "trace_42",
+    source_surface: "entity_core_web", capability_id: "general.public-web-research",
+    objective: "Research public sources.", status: "completed", version: 2,
+    event_sequence: 3, execution_policy: "foreground_user_initiated",
+    complexity: "standard", assigned_agent_ids: ["commander", "risk-auditor"],
+    created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T11:00:00.000Z",
+  }).assignedAgentIds, ["commander", "risk-auditor"]);
+  assert.throws(() => normalizeEntityCoreTaskRecord({
+    task_id: uuid(43), client_task_id: "task_client_43", trace_id: "trace_43",
+    source_surface: "entity_core_web", capability_id: "general.public-web-research",
+    objective: "Research public sources.", status: "completed", version: 2,
+    event_sequence: 3, execution_policy: "foreground_user_initiated",
+    complexity: "critical",
+    created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T11:00:00.000Z",
+  }), /complexity/);
+});

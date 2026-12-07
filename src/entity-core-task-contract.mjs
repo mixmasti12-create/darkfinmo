@@ -29,6 +29,7 @@ export const ENTITY_CORE_TASK_MAX_CHECKPOINT_BYTES = 8_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SURFACES = new Set(ENTITY_CORE_TASK_SURFACES);
 const AGENTS = new Set(ENTITY_CORE_AGENT_IDS);
+const COMPLEXITIES = new Set(["routine", "standard", "complex", "unclassified"]);
 const STATUSES = new Set(ENTITY_CORE_TASK_STATUS);
 const EVENTS = new Set(ENTITY_CORE_TASK_EVENT_TYPES);
 const SENSITIVE_CREDENTIAL_VALUE = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|(?:[A-Za-z0-9_-]{10,}\.){2}[A-Za-z0-9_-]{10,})/i;
@@ -125,6 +126,8 @@ export function normalizeEntityCoreTaskDraft(input) {
   const capabilityId = cleanText(input.capabilityId, "capabilityId", 120);
   if (!/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/.test(capabilityId)) fail("capabilityId", "is not a valid capability identifier.");
   const objective = cleanText(input.objective, "objective", 500);
+  const complexity = input.complexity ?? "unclassified";
+  if (typeof complexity !== "string" || !COMPLEXITIES.has(complexity)) fail("complexity", "must be routine, standard, complex or unclassified.");
   if (SENSITIVE_CREDENTIAL_VALUE.test(objective)) fail("objective", "contains a credential-like value.");
   if (/(^|[^a-z0-9_])(shell|terminal|run\s+(a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(ment)?|deploy\s+to\s+production|live[\s_-]+trad(?:e|ing)|paper[\s_-]+trad(?:e|ing)|place\s+(a\s+)?(live\s+)?(buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
     fail("objective", "requests a prohibited operation or execution boundary.");
@@ -154,6 +157,7 @@ export function normalizeEntityCoreTaskDraft(input) {
     sourceSurface,
     capabilityId,
     objective,
+    complexity,
     idempotencyKey,
     executionPolicy,
     assignedAgentIds,
@@ -177,6 +181,16 @@ export function normalizeEntityCoreTaskRecord(input) {
   if (!["foreground_user_initiated", "manual_only", "background_authorized"].includes(executionPolicy)) {
     fail("executionPolicy", "is not a registered execution policy.");
   }
+  const complexity = get("complexity", "complexity") ?? "unclassified";
+  if (typeof complexity !== "string" || !COMPLEXITIES.has(complexity)) {
+    fail("complexity", "is not a registered complexity.");
+  }
+  const rawAssignedAgentIds = get("assignedAgentIds", "assigned_agent_ids");
+  const assignedAgentIds = rawAssignedAgentIds === undefined || rawAssignedAgentIds === null ? [] : rawAssignedAgentIds;
+  if (!Array.isArray(assignedAgentIds) || assignedAgentIds.length > 6
+    || assignedAgentIds.some((agentId) => typeof agentId !== "string" || !AGENTS.has(agentId))) {
+    fail("assignedAgentIds", "must contain only registered agent identities.");
+  }
   return Object.freeze({
     taskId,
     clientTaskId: cleanText(get("clientTaskId", "client_task_id"), "clientTaskId", 120),
@@ -189,6 +203,8 @@ export function normalizeEntityCoreTaskRecord(input) {
     version,
     eventSequence,
     executionPolicy,
+    complexity,
+    assignedAgentIds: Object.freeze([...assignedAgentIds]),
     summary: cleanSafeSummary(input.summary),
     createdAt: cleanText(get("createdAt", "created_at"), "createdAt", 40),
     updatedAt: cleanText(get("updatedAt", "updated_at"), "updatedAt", 40),

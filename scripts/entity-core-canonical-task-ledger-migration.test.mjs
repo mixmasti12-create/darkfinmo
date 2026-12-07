@@ -6,6 +6,10 @@ const migration = await readFile(
   new URL("../db/migrations/0017_entity_core_canonical_task_ledger.sql", import.meta.url),
   "utf8",
 );
+const evidenceMigration = await readFile(
+  new URL("../db/migrations/0023_entity_core_task_model_evidence.sql", import.meta.url),
+  "utf8",
+);
 
 test("canonical ledger creates one owner-bound task parent, sequenced events and checkpoints", () => {
   for (const part of [
@@ -217,4 +221,27 @@ test("new migration adds a task ledger but does not activate a worker, scheduler
   assert.doesNotMatch(migration, /GRANT EXECUTE ON FUNCTION public\.(?:claim|lease)_entity_core_task/i);
   assert.match(migration, /-- Existing browser, Agent OS and Android execution records remain intact/);
   assert.match(migration, /COMMIT;/);
+});
+
+
+test("Entity Core model evidence migration adds explicit complexity without guessing historical tasks", () => {
+  assert.match(evidenceMigration, /ADD COLUMN IF NOT EXISTS complexity text NOT NULL DEFAULT 'unclassified'/);
+  assert.match(evidenceMigration, /CHECK \(complexity IN \('routine','standard','complex','unclassified'\)\)/);
+  assert.match(evidenceMigration, /p_complexity text DEFAULT 'unclassified'/);
+  assert.match(evidenceMigration, /v_task\.complexity <> p_complexity/);
+  assert.match(evidenceMigration, /t\.objective,t\.complexity,t\.status/);
+  assert.match(evidenceMigration, /'complexity', v_task\.complexity/);
+});
+
+test("Entity Core task evidence read RPC is account-scoped and does not grant direct table access", () => {
+  const start = evidenceMigration.indexOf("CREATE OR REPLACE FUNCTION public.get_entity_core_task");
+  const end = evidenceMigration.indexOf("$function$;", start) + "$function$;".length;
+  const body = evidenceMigration.slice(start, end);
+  assert.match(body, /SECURITY DEFINER/);
+  assert.match(body, /public\.current_user_id\(\)/);
+  assert.match(body, /WHERE t\.task_id = p_task_id AND t\.user_id = v_user_id/);
+  assert.match(evidenceMigration, /REVOKE ALL ON FUNCTION public\.get_entity_core_task\(uuid\)[\s\S]*?FROM PUBLIC, anonymous/);
+  assert.match(evidenceMigration, /GRANT EXECUTE ON FUNCTION public\.get_entity_core_task\(uuid\)[\s\S]*?TO authenticated/);
+  assert.doesNotMatch(evidenceMigration, /GRANT INSERT|GRANT UPDATE|CREATE POLICY/);
+  assert.match(evidenceMigration, /DROP FUNCTION public\.create_entity_core_task\(text,text,text,text,text,text,jsonb,jsonb,uuid,text\)/);
 });

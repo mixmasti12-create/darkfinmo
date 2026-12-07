@@ -37,6 +37,29 @@ export interface EntityCoreTaskLedgerUnavailable {
   readonly status: "unavailable";
   readonly reason: "signed_out" | "migration_not_installed";
 }
+export interface EntityCoreTaskLedgerTaskFetched {
+  readonly status: "listed";
+  readonly task: import("./entity-core-task-contract.mjs").EntityCoreTaskRecord;
+  readonly accountId: string;
+}
+export interface EntityCoreTaskModelEvidence {
+  readonly status: "evidence";
+  readonly sourceRuntime: "entity-core";
+  readonly requestedByAgentId: "commander" | "risk-auditor";
+  readonly taskId: string;
+  readonly clientTaskId: string;
+  readonly agentIds: readonly string[];
+  readonly capabilityId: string;
+  readonly taskStatus: string;
+  readonly complexity: "routine" | "standard" | "complex" | "unclassified";
+  readonly recordCount: number;
+  readonly eligibleRecordCount: number;
+  readonly rejectedInvocationCount: number;
+  readonly records: readonly Record<string, unknown>[];
+  readonly cohorts: readonly { cohortKey: string; records: readonly Record<string, unknown>[] }[];
+  readonly cohortStatus: "awaiting_terminal_task" | "unclassified" | "available" | "insufficient_recent_evidence";
+  readonly accountId: string;
+}
 export interface EntityCoreTaskLedgerListed {
   readonly status: "listed";
   readonly tasks?: import("./entity-core-task-contract.mjs").EntityCoreTaskRecord[];
@@ -73,9 +96,12 @@ export function createEntityCoreTaskLedgerAdapter(options?: {
   getSession?: () => PromiseLike<unknown>;
   rpc?: (name: string, args: Record<string, unknown>) => PromiseLike<unknown>;
   makeId?: () => string | undefined;
+  listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]>;
 }): {
   createTask(input: EntityCoreTaskDraftInput): Promise<EntityCoreTaskLedgerLinked | EntityCoreTaskLedgerUnavailable>;
+  getTask(taskId: string): Promise<EntityCoreTaskLedgerTaskFetched | EntityCoreTaskLedgerUnavailable>;
   listTasks(limit?: number, cursor?: { createdAt: string; taskId: string } | null): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
+  listTaskModelEvidence(input: { taskId: string; requestedByAgentId?: "commander" | "risk-auditor"; limit?: number; maxAgeDays?: number; now?: string | number | Date }): Promise<EntityCoreTaskModelEvidence | EntityCoreTaskLedgerUnavailable>;
   listEvents(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   listCheckpoints(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   recordEvent(input: Record<string, unknown> & { claimantId: string; claimGeneration: number }): Promise<EntityCoreTaskLedgerRecorded | EntityCoreTaskLedgerUnavailable>;
