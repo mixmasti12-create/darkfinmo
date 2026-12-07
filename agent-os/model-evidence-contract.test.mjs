@@ -130,6 +130,6 @@ test("cohort builder rejects malformed, unsettled and profile-inconsistent proje
   assert.equal(createModelEvidenceCohortKey({ ...valid, durationMs: -1 }), null);
   assert.equal(createModelEvidenceCohortKey({ ...valid, providerKind: "unknown" }), null);
   assert.equal(createModelEvidenceCohortKey({ ...valid, recordedAt: "not-a-date" }), null);
-  assert.equal(createModelEvidenceCohortKey({ ...valid, taskProfileId: "agent-task:company_research" }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, taskProfileId: "agent-task:unregistered_task" }), null);
   assert.equal(createModelEvidenceCohortKey({ ...valid, invocationId: "" }), null);
 });
