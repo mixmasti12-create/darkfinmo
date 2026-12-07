@@ -1,6 +1,7 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
@@ -1893,6 +1894,115 @@ export class BrowserAgentOSCore {
     };
   }
 
+  async recommendModelsV4(input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const allowedInputKeys = new Set(["requestedByAgentId", "agentId", "taskProfile"]);
+    if (Object.keys(input).some((key) => !allowedInputKeys.has(key))) {
+      throw new Error("Browser Agent OS v4 accepts requestedByAgentId, agentId and taskProfile only.");
+    }
+    const agentId = normalizeAgentId(input.agentId, "agentId");
+    const rawProfile = input.taskProfile;
+    if (!rawProfile || typeof rawProfile !== "object" || Array.isArray(rawProfile)) {
+      throw new Error("A Browser Agent OS v4 task profile is required.");
+    }
+    const profile = rawProfile as Record<string, unknown>;
+    const allowedProfileKeys = new Set(["taskType", "complexity", "maxMedianLatencyMs"]);
+    if (Object.keys(profile).some((key) => !allowedProfileKeys.has(key))) {
+      throw new Error("Browser Agent OS v4 accepts taskType, complexity and maxMedianLatencyMs only.");
+    }
+    const taskType = cleanText(profile.taskType, "taskType", 80);
+    const complexity = profile.complexity ?? "unclassified";
+    if (!["routine", "standard", "complex", "unclassified"].includes(String(complexity))) {
+      throw new Error("Task complexity must be routine, standard, complex or unclassified.");
+    }
+    const taskProfile = {
+      sourceRuntime: "browser-agent-os" as const,
+      taskType,
+      complexity: String(complexity) as "routine" | "standard" | "complex" | "unclassified",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      ...(profile.maxMedianLatencyMs === undefined ? {} : { maxMedianLatencyMs: profile.maxMedianLatencyMs as number }),
+    };
+    const requestedByAgentId = input.requestedByAgentId ?? "commander";
+    const referenceTime = new Date();
+
+    // The pure policy blocks unclassified, standard and complex workloads before
+    // any model inventory or task-history read. No model is loaded or invoked.
+    if (taskProfile.complexity !== "routine") {
+      return recommendTaskModelsV4({
+        agentId,
+        taskProfile,
+        models: [],
+        benchmarksByModel: {},
+        taskEvidenceRecords: [],
+        now: referenceTime,
+      });
+    }
+
+    const models = (await this.listModels()).filter((model) => model.installed === true);
+    const readinessCaseByAgent: Record<string, string> = {
+      "data-scout": "evidence-abstention-v1",
+      "quant-strategist": "forecast-abstention-v1",
+      "risk-auditor": "independent-review-boundary-v1",
+      "ux-intelligence": "ux-observation-review-v1",
+    };
+    const requiredReadinessCase = readinessCaseByAgent[agentId];
+    if (!requiredReadinessCase) {
+      throw new Error("The selected Browser Agent OS role has no commissioned v4 readiness case.");
+    }
+
+    // Browser readiness receipts stay in this IndexedDB runtime. Only a receipt
+    // containing the selected role's exact v2 readiness case is projected.
+    const benchmarkRows = await this.listStored("benchmarks", { limit: 100 });
+    const benchmarksByModel = Object.fromEntries(models.map((model) => {
+      const receipts = benchmarkRows
+        .filter((benchmark) => benchmark.modelName === model.modelName
+          && benchmark.results?.suite === "darkfinmo-digital-workforce-readiness-v2"
+          && Array.isArray(benchmark.results?.cases)
+          && benchmark.results.cases.some((item: Record<string, unknown>) => item.caseId === requiredReadinessCase))
+        .map((benchmark) => ({ ...benchmark, sourceRuntime: "browser-agent-os", agentId }));
+      return [String(model.modelName), receipts];
+    }));
+
+    const evidenceHistory = await this.listTaskModelEvidenceCohort({
+      agentId,
+      taskType,
+      complexity: taskProfile.complexity,
+      providerId: taskProfile.providerId,
+      providerKind: taskProfile.providerKind,
+      maxAgeDays: 30,
+      taskLimit: 50,
+      requestedByAgentId,
+      now: referenceTime,
+    });
+    const recommendation = recommendTaskModelsV4({
+      agentId,
+      taskProfile,
+      models,
+      benchmarksByModel,
+      taskEvidenceRecords: Array.isArray(evidenceHistory.records)
+        ? evidenceHistory.records as Array<Record<string, unknown>> : [],
+      now: referenceTime,
+      maxEvidenceAgeDays: 30,
+    });
+    return {
+      ...recommendation,
+      taskEvidenceSummary: {
+        sourceRuntime: evidenceHistory.sourceRuntime,
+        taskProfileId: evidenceHistory.taskProfileId,
+        complexity: evidenceHistory.complexity,
+        evidenceWindowDays: evidenceHistory.evidenceWindowDays,
+        terminalTaskCount: evidenceHistory.terminalTaskCount,
+        tasksWithoutModelInvocationCount: evidenceHistory.tasksWithoutModelInvocationCount,
+        distinctTaskCount: evidenceHistory.distinctTaskCount,
+        recordCount: evidenceHistory.recordCount,
+        eligibleRecordCount: evidenceHistory.eligibleRecordCount,
+        rejectedInvocationCount: evidenceHistory.rejectedInvocationCount,
+        verificationBoundary: evidenceHistory.verificationBoundary,
+        historyLimit: evidenceHistory.historyLimit,
+      },
+    };
+  }
+
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
@@ -3719,6 +3829,7 @@ export class BrowserAgentOSCore {
       agentId: url.searchParams.get("agentId"),
       limit: limit(100),
     }) };
+    if (method === "POST" && route === "/models/recommend/v4") return this.recommendModelsV4(body);
     if (method === "GET" && route === "/models/task-evidence-history") {
       const agentId = url.searchParams.get("agentId");
       const taskType = url.searchParams.get("taskType");
