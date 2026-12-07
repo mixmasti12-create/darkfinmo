@@ -219,7 +219,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const reviewedAgentId = requiredText(input.reviewedAgentId, "Reviewed agent ID", 80);
         const reviewedStepId = requiredText(input.reviewedStepId, "Reviewed step ID", 120);
         const reviewScope = input.reviewScope ?? "source-provenance";
-        if (!["source-provenance", "quantitative-output-integrity"].includes(reviewScope)) {
+        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
@@ -233,6 +233,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         if (reviewScope === "quantitative-output-integrity" && reviewedAgentId !== "quant-strategist") {
           throw new Error("Entity Core quantitative-output-integrity records require a Quant Strategist output.");
+        }
+        if (reviewScope === "experience-report-integrity" && reviewedAgentId !== "ux-intelligence") {
+          throw new Error("Entity Core experience-report-integrity records require a UX Intelligence output.");
         }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
@@ -275,6 +278,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "quantitative-output-integrity" && !reviewChecks.length) {
           throw new Error("Quantitative-output-integrity verification requires deterministic review checks.");
         }
+        if (reviewScope === "experience-report-integrity" && !reviewChecks.length) {
+          throw new Error("Experience-report-integrity verification requires deterministic review checks.");
+        }
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
         }
@@ -289,6 +295,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             ? input.reviewedOutput?.quantitativeSynthesis ?? null : null,
           dataScoutSynthesis: reviewScope === "source-provenance"
             ? input.reviewedOutput?.dataScoutSynthesis ?? null : null,
+          experienceReviewMaterial: reviewScope === "experience-report-integrity"
+            ? input.reviewedOutput?.experienceReviewMaterial ?? null : null,
           modelInvocation: reviewedModelInvocation,
         }), "reviewed output");
         const reviewOutputHash = await sha256(stableJson({
