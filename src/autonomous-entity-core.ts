@@ -261,7 +261,10 @@ export function createEntityHandoffDecisionReceipt(
     || message.messageType !== "handoff") return null;
   const updatedAt = typeof message.updatedAt === "string" ? Date.parse(message.updatedAt) : Number.NaN;
   if (!Number.isFinite(updatedAt)) return null;
-  const recordedAtUtc = new Date(updatedAt).toISOString();
+  const decisionTimestamp = typeof message.decisionRecordedAtUtc === "string"
+    ? Date.parse(message.decisionRecordedAtUtc) : updatedAt;
+  if (!Number.isFinite(decisionTimestamp) || decisionTimestamp > updatedAt) return null;
+  const recordedAtUtc = new Date(decisionTimestamp).toISOString();
   const expiryValue = typeof message.expiresAtUtc === "string" ? message.expiresAtUtc : null;
   const expiryTime = expiryValue ? Date.parse(expiryValue) : Number.NaN;
   const expiresAtUtc = Number.isFinite(expiryTime) ? new Date(expiryTime).toISOString() : null;
@@ -270,16 +273,16 @@ export function createEntityHandoffDecisionReceipt(
   let reasonCode: EntityHandoffDecisionReceipt["reasonCode"];
   if (message.status === "completed") {
     const reference = typeof message.missionRef === "string" ? message.missionRef.trim() : "";
-    if (!reference || (expiresAtUtc && Date.parse(expiresAtUtc) <= updatedAt)) return null;
+    if (!reference || (expiresAtUtc && Date.parse(expiresAtUtc) <= decisionTimestamp)) return null;
     outcome = "accepted";
     missionId = cleanText(reference, 120);
     reasonCode = "commander_accepted";
   } else if (message.status === "rejected") {
-    if (expiresAtUtc && Date.parse(expiresAtUtc) <= updatedAt) return null;
+    if (expiresAtUtc && Date.parse(expiresAtUtc) <= decisionTimestamp) return null;
     outcome = "rejected";
     reasonCode = "commander_rejected";
   } else if (message.status === "expired") {
-    if (!expiresAtUtc || Date.parse(expiresAtUtc) > updatedAt) return null;
+    if (!expiresAtUtc || Date.parse(expiresAtUtc) > decisionTimestamp) return null;
     outcome = "expired";
     reasonCode = "approval_window_expired";
   } else {
