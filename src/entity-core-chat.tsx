@@ -418,7 +418,7 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
-  dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis | null;
+  dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
 };
 
 type BrowserSpeechAlternative = { transcript: string };
@@ -2859,7 +2859,7 @@ export function EntityCoreChat() {
           await recordCapabilityProgress(
             "data-scout-synthesis",
             "data-scout",
-            input.step.executorId,
+            activeCapabilityExecutorId,
             result.message,
             [],
             stageStatus,
@@ -3334,7 +3334,7 @@ export function EntityCoreChat() {
             warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
             analysis: instrument.analysis ?? financeResearchResult.analysis,
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
-            dataScoutSynthesis: financeResearchResult.dataScoutSynthesis ?? null,
+            dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
           financeQuantCompleted = true;
           taskState = activeState;
