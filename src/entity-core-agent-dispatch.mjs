@@ -544,7 +544,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId: "commander",
           reviewedStepId: "synthesize-selected-resource-report",
-          reviewScope: "commander-output-integrity",
+          reviewScope: "connected-system-report-integrity",
           reviewedOutput: reviewedCommander?.output ?? {
             summary: "Commander did not return a selected-resource report.",
             evidenceRefs: [],
