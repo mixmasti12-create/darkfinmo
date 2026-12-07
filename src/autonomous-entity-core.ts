@@ -134,6 +134,7 @@ export interface EntityLinkedMissionTargetExecutionReceiptRef {
   verificationStatus: EntityLinkedMissionExecutionReceipt["verificationStatus"];
   reviewerAgentId: "risk-auditor" | null;
   verificationRef: { runtime: "browser-agent-os"; kind: "verification"; id: string } | null;
+  verificationAtUtc: string | null;
   resultHash: string | null;
   resultArtifactId: string | null;
 }
