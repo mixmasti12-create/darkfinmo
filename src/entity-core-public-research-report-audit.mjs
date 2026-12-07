@@ -46,7 +46,7 @@ export function buildEntityCorePublicResearchReport(input = {}) {
     "URL: " + source.url,
     source.publishedAt ? "Published: " + source.publishedAt : "Publication date: unavailable",
     "Retrieved: " + source.retrievedAt,
-  ].join("\\n"));
+  ].join("\n"));
   const reportText = [
     "Public research report",
     "",
@@ -62,7 +62,7 @@ export function buildEntityCorePublicResearchReport(input = {}) {
     "Evidence boundary",
     "Risk Auditor checked report reconstruction, evidence linkage and accepted source metadata only.",
     "Publisher, issuer and underlying factual claims have not been independently verified.",
-  ].join("\\n");
+  ].join("\n");
   return { reportText, draftAnswer, evidenceRefs, acceptedSourceUrls: sources.map((source) => source.url) };
 }
 

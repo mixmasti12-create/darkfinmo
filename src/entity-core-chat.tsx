@@ -5121,6 +5121,21 @@ export function EntityCoreChat() {
             }
           }
         }
+        if (!publicResearchCommanderReviewResult && publicResearchSynthesisResult
+          && publicResearchResult && researchAuditResult) {
+          const priorReview = priorOutputs.find((item) =>
+            item.stepId === "audit-public-report" && item.agentId === "risk-auditor");
+          if (priorReview?.output?.taskDisposition === "completed") {
+            publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
+              commanderReport: priorOutputs.find((item) =>
+                item.stepId === "synthesize-public-evidence" && item.agentId === "commander")?.output?.commanderReport
+                  ?? publicResearchSynthesisResult.commanderReport,
+              draftAnswer: publicResearchSynthesisResult.draftAnswer,
+              acceptedSources: publicResearchResult.sources,
+              expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
+            });
+          }
+        }
       };
 
       const executePublicResearchSynthesisCapability = async (input: UniversalEntityExecutorInput) => {
