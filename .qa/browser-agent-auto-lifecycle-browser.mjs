@@ -22,7 +22,7 @@ async function buildBrowserBundle(input, name) {
       target: "es2022",
       rollupOptions: {
         input: resolve(process.cwd(), input),
-        output: { format: "iife", name },
+        output: { format: "iife", name, inlineDynamicImports: true },
       },
     },
   });
