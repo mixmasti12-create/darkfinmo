@@ -542,9 +542,14 @@ export async function runBrowserAgentTask(
   onStage: ((stage: string) => void) | undefined,
   missionId: string,
   handoffMessageReader?: BrowserAgentHandoffMessageReader,
+  selectedTaskId?: string,
 ): Promise<AgentExecutionResult> {
   if (agentId === "commander") {
     return { status: "blocked", agentId, error: "Commander coordinates mission planning and review; specialist tasks are run individually." };
+  }
+  const requestedTaskId = typeof selectedTaskId === "string" ? selectedTaskId.trim() : "";
+  if (selectedTaskId !== undefined && (!requestedTaskId || requestedTaskId.length > 120)) {
+    return { status: "blocked", agentId, error: "The selected task ID is invalid; refresh the dispatch candidate before running it." };
   }
   const modelState = modelKernel.getStatus();
   if (!modelState.loaded || !modelState.modelId) {
@@ -598,12 +603,15 @@ export async function runBrowserAgentTask(
 
   try {
     onStage?.("Claiming one queued task");
-    claim = await api<RunClaim>("/runtime/claim-next", "POST", { agentId, missionId: missionId ?? null });
+    claim = await api<RunClaim>("/runtime/claim-next", "POST", { agentId, missionId: missionId ?? null, taskId: requestedTaskId || null });
     if (claim.status === "idle" || claim.status === "busy") {
       return { status: claim.status, agentId, taskId: claim.taskId, error: claim.reason };
     }
     if (claim.status !== "claimed" || !claim.task || !claim.runId) {
       return { status: "failed", agentId, error: "The browser task ledger did not return a valid task claim." };
+    }
+    if (requestedTaskId && claim.task.taskId !== requestedTaskId) {
+      throw new Error("The claimed task does not match the exact task selected for automatic dispatch; execution stopped before context or tool access.");
     }
 
     const task = claim.task;
