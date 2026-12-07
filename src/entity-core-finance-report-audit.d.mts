@@ -11,7 +11,7 @@ export interface EntityCoreFinanceReportReviewResult {
 
 export function verifyEntityCoreFinanceReport(input?: {
   commanderReport?: { reportText?: unknown; evidenceRefs?: unknown } | null;
-  expectedReportText?: string;
+  expectedReportText: string;
   expectedEvidenceRefs?: string[];
   acceptedSourceUrls?: string[];
 }): EntityCoreFinanceReportReviewResult;
