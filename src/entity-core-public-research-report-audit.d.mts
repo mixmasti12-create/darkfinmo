@@ -30,7 +30,7 @@ export declare function buildEntityCorePublicResearchReportText(
 ): string;
 
 export declare function verifyEntityCorePublicResearchReport(input?: {
-  commanderReport?: PublicResearchCommanderReport | null;
+  commanderReport?: unknown;
   expectedEvidenceRefs?: readonly string[];
   acceptedSources?: readonly PublicResearchSource[];
   acceptedSourceUrls?: readonly string[];
