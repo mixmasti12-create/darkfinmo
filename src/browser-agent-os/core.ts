@@ -1615,7 +1615,7 @@ export class BrowserAgentOSCore {
           const sameContent = existing.missionId === missionId
             && existing.taskId === taskId
             && existing.taskRunId === taskRunId
-            && existing.stepId === stepId
+            && (existing.stepId ?? null) === stepId
             && existing.agentId === agentId
             && existing.providerId === providerId
             && existing.modelId === modelId
