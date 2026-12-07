@@ -86,6 +86,12 @@ import {
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import {
+  buildEntityCoreLocalDocumentReportText,
+  createEntityCoreLocalDocumentManifest,
+  verifyEntityCoreLocalDocumentReport,
+} from "./entity-core-local-document-report-audit.mjs";
+import type { EntityCoreLocalDocumentManifestEntry } from "./entity-core-local-document-report-audit.mjs";
+import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "./entity-core-public-research-report-audit.mjs";
@@ -2879,7 +2885,21 @@ export function EntityCoreChat() {
         current: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null;
       } = { current: null };
       let uxRiskAuditCompleted = false;
-      let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
+      let localDocumentResult: {
+        prompt: string;
+        summary: string;
+        fileNames: string[];
+        manifest: readonly EntityCoreLocalDocumentManifestEntry[];
+      } | null = null;
+      let localDocumentCommanderDraft: {
+        reportText: string;
+        draftAnswer: string;
+        needs: string[];
+        manifest: readonly EntityCoreLocalDocumentManifestEntry[];
+        modelId: string | null;
+      } | null = null;
+      let localDocumentCommanderReviewResult: ReturnType<typeof verifyEntityCoreLocalDocumentReport> | null = null;
+      let localDocumentCommanderPublished = false;
       let connectorReadResult: EntityConnectorReadResult | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
@@ -4674,15 +4694,24 @@ export function EntityCoreChat() {
         sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
         sourceStepId: taskCapability === "general.public-web-research"
           ? "synthesize-public-evidence"
-          : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+          : taskCapability === "general.local-document-analysis"
+            ? "synthesize-local-document-analysis"
+            : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        promptTemplateId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
+        inputContractId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.input.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
+        outputContractId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.output.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
         sourceExecutionRunId: activeTask.executionRunId ?? undefined,
-        promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
-        inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
-        outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
       }, (partial) => {
-        // Public-research synthesis is withheld from the conversation until the
+        // Public-research and local-document drafts are withheld until the
         // dependent Risk Auditor report-integrity step has passed.
-        if (taskCapability !== "general.public-web-research") setStreamingText(partial);
+        if (taskCapability !== "general.public-web-research"
+          && taskCapability !== "general.local-document-analysis") setStreamingText(partial);
       });
       const reply = parseModelReply(generated.content);
       setStreamingText("");
@@ -4704,6 +4733,28 @@ export function EntityCoreChat() {
           activeCapabilityExecutorId,
           "Commander prepared the public-research draft. It remains unpublished until Risk Auditor verifies its report envelope, source links and evidence references.",
           researchEvidence.memoryIds,
+          "completed",
+        );
+        return;
+      }
+      if (taskCapability === "general.local-document-analysis") {
+        if (!localDocumentResult) {
+          throw new Error("Commander cannot draft a local-document report without the exact Data Scout intake manifest.");
+        }
+        const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
+        localDocumentCommanderDraft = {
+          reportText,
+          draftAnswer: reply.answer,
+          needs: [...reply.needs, ...(reply.followUpQuestion ? [reply.followUpQuestion] : [])],
+          manifest: [...localDocumentResult.manifest],
+          modelId: typeof generated.modelId === "string" ? generated.modelId : null,
+        };
+        await recordCapabilityProgress(
+          "commander-report-draft",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared a browser-local document draft. It remains unpublished until Risk Auditor verifies the exact Data Scout file manifest, extracted-text digests and privacy limitations.",
+          [],
           "completed",
         );
         return;
