@@ -79,7 +79,7 @@ export interface EntityCoreTaskModelEvidenceCohort {
   readonly verificationRejectedCount: number;
   readonly records: readonly Record<string, unknown>[];
   readonly cohorts: readonly { cohortKey: string; records: readonly Record<string, unknown>[] }[];
-  readonly verificationBoundary: "same-run exact-step Risk Auditor review required";
+  readonly verificationBoundary: "same-run Risk Auditor review required";
   readonly evidenceWindowDays: number;
 }
 export interface EntityCoreTaskLedgerListed {
