@@ -201,6 +201,7 @@ export interface EntityCapabilityCheckpointDataScoutSynthesis {
   status: "completed" | "not_available" | "failed" | "no_sources";
   message: string;
   summary?: string;
+  summarySourceRefs?: string[];
   findings?: Array<{ claim: string; sourceRefs: string[] }>;
   gaps?: string[];
   reportText?: string;
@@ -1173,6 +1174,10 @@ function sanitizeCapabilityCheckpointOutput(
         outputHash: rawDataScoutInvocation.outputHash,
       }
     : null;
+  const dataScoutSummarySourceRefs = Array.isArray(rawDataScout?.summarySourceRefs)
+    && rawDataScout.summarySourceRefs.length >= 1 && rawDataScout.summarySourceRefs.length <= 3
+    && rawDataScout.summarySourceRefs.every((ref) => typeof ref === "string" && /^S[1-6]$/.test(ref))
+    ? [...new Set(rawDataScout.summarySourceRefs as string[])] : [];
   const dataScoutFindings = Array.isArray(rawDataScout?.findings)
     ? rawDataScout.findings.slice(0, 5).flatMap((item) => {
         if (!item || typeof item !== "object" || Array.isArray(item)
@@ -1195,6 +1200,7 @@ function sanitizeCapabilityCheckpointOutput(
         message: cleanText(rawDataScout.message, 500),
         ...(typeof rawDataScout.summary === "string" && rawDataScout.summary.trim()
           ? { summary: cleanText(rawDataScout.summary, 900) } : {}),
+        ...(dataScoutSummarySourceRefs.length ? { summarySourceRefs: dataScoutSummarySourceRefs } : {}),
         ...(dataScoutFindings.length ? { findings: dataScoutFindings } : {}),
         ...(dataScoutGaps.length ? { gaps: dataScoutGaps } : {}),
         ...(typeof rawDataScout.reportText === "string" && rawDataScout.reportText.trim()
@@ -1204,8 +1210,9 @@ function sanitizeCapabilityCheckpointOutput(
         ...(dataScoutInvocation ? { modelInvocation: dataScoutInvocation } : {}),
       }
     : null;
-  if (dataScoutSynthesis?.status === "completed" && !dataScoutInvocation) {
-    throw new Error("Completed Data Scout model synthesis must retain its exact persisted invocation reference.");
+  if (dataScoutSynthesis?.status === "completed"
+    && (!dataScoutInvocation || !dataScoutSummarySourceRefs.length)) {
+    throw new Error("Completed Data Scout model synthesis must retain its exact invocation and cited summary references.");
   }
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
