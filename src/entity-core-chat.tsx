@@ -666,6 +666,11 @@ function buildFinanceResearchAnswer(
       ? "Instrument and quantitative status\n" + research.analysis
       : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
   ];
+  if (research.dataScoutSynthesis?.status === "completed" && research.dataScoutSynthesis.reportText) {
+    sections.push("", "Data Scout local-model synthesis", research.dataScoutSynthesis.reportText);
+  } else if (research.dataScoutSynthesis?.status === "not_available") {
+    sections.push("", "Data Scout model synthesis", research.dataScoutSynthesis.message);
+  }
   if (research.sources.length) {
     sections.push("", "Public source leads (not yet independently verified)");
     for (const [index, source] of research.sources.slice(0, MAX_RESEARCH_SOURCES).entries()) {
@@ -3131,7 +3136,7 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
-      const executeFinanceNewsDataScoutCapability = async () => {
+      const executeFinanceNewsDataScoutCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
           if (taskCapability !== "finance-news.direct-research" || domain !== "finance-news" || connectorIntent) {
@@ -3250,6 +3255,8 @@ export function EntityCoreChat() {
             }
           }
 
+          const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
+          research = { ...research, dataScoutSynthesis };
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -3326,6 +3333,7 @@ export function EntityCoreChat() {
             warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
             analysis: instrument.analysis ?? financeResearchResult.analysis,
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            dataScoutSynthesis: financeResearchResult.dataScoutSynthesis ?? null,
           };
           financeQuantCompleted = true;
           taskState = activeState;
@@ -3890,6 +3898,9 @@ export function EntityCoreChat() {
             "User request:\n" + userText,
             memoryContext,
             research.sources.length ? "Retrieved technical source leads (unverified):\n" + researchPrompt(research.sources) : "",
+            research.dataScoutSynthesis?.status === "completed" && research.dataScoutSynthesis.reportText
+              ? "Data Scout's local-model source-linked synthesis (still unverified; each S-reference is a lead, not independent proof):\n" + research.dataScoutSynthesis.reportText
+              : "",
             research.warning ? "Research warning: " + research.warning : "",
           ].filter(Boolean).join("\n\n");
           const history = working.messages.slice(-10).map((message) => ({
@@ -4336,7 +4347,7 @@ export function EntityCoreChat() {
         }
       };
 
-      const executePublicResearchCapability = async () => {
+      const executePublicResearchCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
           if (domain === "finance-news" || connectorIntent || !shouldResearch || isInstrumentResearchQuery(userText)) {
@@ -4396,7 +4407,11 @@ export function EntityCoreChat() {
               );
             }
           }
-          publicResearchResult = research;
+          const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
+          publicResearchResult = {
+            ...research,
+            dataScoutSynthesis,
+          };
           // Collection is a distinct graph step; the dependent Risk Auditor
           // performs provenance checks before Commander receives the evidence.
           taskState = activeState;
@@ -4626,7 +4641,7 @@ export function EntityCoreChat() {
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
             "entity-core-public-research": (input) => {
               setActiveCapabilityIdentity(input);
-              return executePublicResearchCapability();
+              return executePublicResearchCapability(input);
             },
             "entity-core-public-research-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
@@ -4638,7 +4653,7 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsDataScoutCapability();
+              return executeFinanceNewsDataScoutCapability(input);
             },
             "entity-core-finance-news-quant": (input) => {
               setActiveCapabilityIdentity(input);
@@ -4669,6 +4684,13 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: "Data Scout collected " + publicResearchResult.sources.length
                       + " public source lead(s)" + (publicResearchResult.warning ? " with a provider warning." : "."),
+                    ...(publicResearchResult.dataScoutSynthesis
+                      ? {
+                          dataScoutSynthesis: publicResearchResult.dataScoutSynthesis,
+                          ...(publicResearchResult.dataScoutSynthesis.modelInvocation
+                            ? { modelInvocation: publicResearchResult.dataScoutSynthesis.modelInvocation } : {}),
+                        }
+                      : {}),
                   }
                 : currentTask;
             }
@@ -4697,6 +4719,13 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: "Data Scout collected " + financeResearchResult.sources.length
                     + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
+                  ...(financeResearchResult.dataScoutSynthesis
+                    ? {
+                        dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
+                        ...(financeResearchResult.dataScoutSynthesis.modelInvocation
+                          ? { modelInvocation: financeResearchResult.dataScoutSynthesis.modelInvocation } : {}),
+                      }
+                    : {}),
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-quant" && financeQuantCompleted && financeResearchResult) {
