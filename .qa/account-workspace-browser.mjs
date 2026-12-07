@@ -574,6 +574,17 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
     return {
       taskId: task.taskId,
       traceId: task.traceId,
+      executionRunId: task.executionRunId ?? null,
+      verificationRecords: (state?.executionVerifications ?? [])
+        .filter((item) => item.taskId === task.taskId)
+        .map((item) => ({
+          executionRunId: item.executionRunId,
+          reviewedStepId: item.reviewedStepId,
+          reviewScope: item.reviewScope,
+          verificationStatus: item.verificationStatus,
+          reviewSummary: item.reviewSummary,
+          reviewChecks: item.reviewChecks ?? [],
+        })),
       conversationId: task.conversationId,
       matchingTaskCount: conversationTasks.length,
       capabilityId: task.capabilityId,
