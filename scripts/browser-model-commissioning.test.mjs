@@ -154,3 +154,19 @@ test("complex browser tasks remain unassigned until complexity-specific benchmar
   assert.equal(result.recommendation, null);
   assert.equal(result.autoAssignmentPerformed, false);
 });
+
+test("Evolution Agent receives only an advisory recommendation for governed learning review", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const result = recommendLocalModels({
+    agentId: "evolution-agent",
+    taskProfile: { taskType: "learning_review", complexity: "standard" },
+    models: [{ modelName, installed: true, sizeBytes: null }],
+    benchmarksByModel: { [modelName]: [browserReadinessBenchmark(modelName)] },
+    now: new Date("2026-12-07T12:05:00.000Z"),
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.workload, "Governed learning review");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.recommendation.modelName, modelName);
+});
+

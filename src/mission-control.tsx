@@ -18,7 +18,7 @@ import "./mission-control.css";
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 type TaskAgentId = Exclude<AgentId, "evolution-agent">;
-type ModelRecommendationAgentId = Exclude<TaskAgentId, "commander">;
+type ModelRecommendationAgentId = Exclude<AgentId, "commander">;
 const MODEL_RECOMMENDATION_TASKS: Record<ModelRecommendationAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   "data-scout": [{ value: "finance_research", label: "Financial research" }],
   "quant-strategist": [{ value: "finance_calculation", label: "Financial calculation" }],
@@ -27,6 +27,7 @@ const MODEL_RECOMMENDATION_TASKS: Record<ModelRecommendationAgentId, ReadonlyArr
     { value: "news_research", label: "News research" },
     { value: "ux_audit", label: "UX audit" },
   ],
+  "evolution-agent": [{ value: "learning_review", label: "Governed learning review" }],
 };
 type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
