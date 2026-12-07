@@ -1472,6 +1472,18 @@ export function updateEntityTaskMissionProgress(
           resultHash, resultArtifactId,
         };
       });
+      const latestReceiptByTask = new Map<string, EntityLinkedMissionExecutionReceipt>();
+      for (const receipt of receipts) {
+        const prior = latestReceiptByTask.get(receipt.targetTaskId);
+        if (!prior || Date.parse(receipt.recordedAtUtc) > Date.parse(prior.recordedAtUtc)
+          || (receipt.recordedAtUtc === prior.recordedAtUtc && receipt.receiptId.localeCompare(prior.receiptId) > 0)) {
+          latestReceiptByTask.set(receipt.targetTaskId, receipt);
+        }
+      }
+      const latestReceipts = [...latestReceiptByTask.values()];
+      if (candidate.receiptCoverage === "complete" && latestReceipts.length !== targetTaskCount) {
+        throw new Error("Complete execution receipt coverage must include at least one receipt for every target task.");
+      }
       const riskVetoes: EntityLinkedMissionRiskVeto[] = [];
       if (candidate.riskVetoes !== undefined) {
         if (!Array.isArray(candidate.riskVetoes) || candidate.riskVetoes.length > 500) {
@@ -1531,6 +1543,24 @@ export function updateEntityTaskMissionProgress(
           terminalReceiptCount: assessmentCount(assessment.terminalReceiptCount, "Terminal execution receipt count"),
           openCriticalVetoCount: assessmentCount(assessment.openCriticalVetoCount, "Open critical veto count"),
         };
+        const actualSpecialistTaskCount = latestReceipts.filter((receipt) => receipt.agentId !== "risk-auditor").length;
+        const actualVerifiedSpecialistTaskCount = latestReceipts.filter((receipt) =>
+          receipt.agentId !== "risk-auditor"
+          && receipt.outcome === "completed"
+          && receipt.verificationStatus === "passed"
+          && receipt.reviewerAgentId === "risk-auditor"
+          && Boolean(receipt.verificationRefId)
+        ).length;
+        const actualRiskReviewTaskCount = latestReceipts.filter((receipt) =>
+          receipt.agentId === "risk-auditor" && receipt.taskType === "risk_review"
+        ).length;
+        const actualCompletedRiskReviewTaskCount = latestReceipts.filter((receipt) =>
+          receipt.agentId === "risk-auditor" && receipt.taskType === "risk_review" && receipt.outcome === "completed"
+        ).length;
+        const unsupportedRiskAuditorTask = latestReceipts.some((receipt) =>
+          receipt.agentId === "risk-auditor" && receipt.taskType !== "risk_review"
+        );
+        const criticalVetoCount = riskVetoes.filter((veto) => veto.critical && veto.status === "open").length;
         if (closeoutAssessment.ready && (
           closeoutAssessment.outcome !== "completed"
           || closeoutAssessment.targetTaskCount !== targetTaskCount
@@ -1539,13 +1569,22 @@ export function updateEntityTaskMissionProgress(
           || closeoutAssessment.terminalReceiptCount !== targetTaskCount
           || closeoutAssessment.openCriticalVetoCount !== 0
           || closeoutAssessment.reasons.length !== 0
-          || closeoutAssessment.verifiedSpecialistTaskCount !== closeoutAssessment.specialistTaskCount
+          || closeoutAssessment.specialistTaskCount !== actualSpecialistTaskCount
+          || closeoutAssessment.verifiedSpecialistTaskCount !== actualVerifiedSpecialistTaskCount
+          || closeoutAssessment.riskReviewTaskCount !== actualRiskReviewTaskCount
+          || closeoutAssessment.completedRiskReviewTaskCount !== actualCompletedRiskReviewTaskCount
+          || actualVerifiedSpecialistTaskCount !== actualSpecialistTaskCount
+          || latestReceipts.some((receipt) => receipt.outcome !== "completed")
+          || criticalVetoCount !== 0
+          || candidate.riskVetoes === undefined
+          || totalTasks !== targetTaskCount || completedTasks !== targetTaskCount
+          || failedTasks !== 0 || activeTasks !== 0
+          || unsupportedRiskAuditorTask
           || targetTaskCount === 0
           || candidate.taskCoverage !== "complete"
           || candidate.receiptCoverage !== "complete"
-          || riskVetoes.some((veto) => veto.critical && veto.status === "open")
         )) {
-          throw new Error("A ready mission closeout assessment must account for every completed task, verified specialist and closed critical veto.");
+          throw new Error("A ready mission closeout assessment must match every latest receipt, completed target task, independent Risk Auditor review and closed critical veto.");
         }
       }
       const projectedAt = cleanText(candidate.projectedAt, 80);
