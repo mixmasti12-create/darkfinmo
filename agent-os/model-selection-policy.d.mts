@@ -25,6 +25,7 @@ export interface ModelSelectionRecommendation {
     maxModelStorageBytes: number | null;
     complexitySpecificBenchmark: "not_available" | "not_required";
     costMetric: "not_measured";
+    latencySampleScope: "agent_wide_recent_history";
   };
   reason?: string;
   recommendation: { modelName: string; score: number; confidence: string; reason: string } | null;
