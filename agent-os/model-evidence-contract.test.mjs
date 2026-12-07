@@ -122,3 +122,14 @@ test("Browser Agent OS validates its narrower executable task namespace", () => 
   });
   assert.equal(browserUx.taskProfileId, "agent-task:ux_audit");
 });
+
+
+test("cohort builder rejects malformed, unsettled and profile-inconsistent projections", () => {
+  const valid = project();
+  assert.equal(createModelEvidenceCohortKey({ ...valid, status: "running" }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, durationMs: -1 }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, providerKind: "unknown" }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, recordedAt: "not-a-date" }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, taskProfileId: "agent-task:company_research" }), null);
+  assert.equal(createModelEvidenceCohortKey({ ...valid, invocationId: "" }), null);
+});

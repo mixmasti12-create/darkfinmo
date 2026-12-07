@@ -137,9 +137,28 @@ export function createModelEvidenceProjection(input = {}) {
 export function createModelEvidenceCohortKey(value) {
   const row = record(value);
   if (!row || row.contractVersion !== 1 || !RUNTIMES.has(row.sourceRuntime)
-    || !AGENTS.has(row.agentId) || !COMPLEXITIES.has(row.complexity)) return null;
+    || !AGENTS.has(row.agentId) || !COMPLEXITIES.has(row.complexity)
+    || !SETTLED_INVOCATIONS.has(row.status)
+    || typeof row.durationMs !== "number" || !Number.isFinite(row.durationMs) || row.durationMs < 0
+    || typeof row.invocationId !== "string" || !row.invocationId.trim()
+    || typeof row.recordedAt !== "string" || !Number.isFinite(Date.parse(row.recordedAt))
+    || !PROVIDERS.has(row.providerKind)) return null;
   if ([row.providerId, row.modelId, row.sourceTaskId, row.taskProfileId]
     .some((item) => typeof item !== "string" || !item.trim())) return null;
+  if (!/^[a-z][a-z0-9.-]*[a-z0-9]$/i.test(row.providerId)) return null;
+
+  if (row.sourceRuntime === "entity-core") {
+    const capabilityId = row.taskProfileId.startsWith("entity-core-capability:")
+      ? row.taskProfileId.slice("entity-core-capability:".length) : "";
+    if (!/^[a-z0-9][a-z0-9._:-]*$/i.test(capabilityId)) return null;
+  } else {
+    const taskType = row.taskProfileId.startsWith("agent-task:")
+      ? row.taskProfileId.slice("agent-task:".length) : "";
+    const allowedTypes = row.sourceRuntime === "browser-agent-os"
+      ? BROWSER_TASK_TYPES[row.agentId] : TASK_TYPES[row.agentId];
+    if (!allowedTypes?.includes(taskType)) return null;
+  }
+
   return JSON.stringify([
     row.sourceRuntime, row.agentId, row.taskProfileId,
     row.complexity, row.providerId, row.modelId,
