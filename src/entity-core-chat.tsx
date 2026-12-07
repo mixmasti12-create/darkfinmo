@@ -5013,6 +5013,7 @@ export function EntityCoreChat() {
             [],
             "completed",
             {
+              sources: acceptedSources,
               audit: {
                 reviewedSourceCount,
                 acceptedSourceCount: acceptedSources.length,
