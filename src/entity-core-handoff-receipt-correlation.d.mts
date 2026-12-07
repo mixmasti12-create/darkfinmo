@@ -19,7 +19,7 @@ export interface CorrelatedBrowserMissionReceipt {
 
 export interface CorrelatedBrowserMissionRiskVeto {
   readonly vetoId: string;
-  readonly taskId: string;
+  readonly taskId: string | null;
   readonly issuedByAgentId: string;
   readonly critical: boolean;
   readonly status: "open" | "resolved" | "closed" | "dismissed";
