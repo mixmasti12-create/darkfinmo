@@ -514,6 +514,14 @@ test("mission-wide Risk veto projection retains its exact mission reference", as
     critical: true,
     status: "open",
     createdAt,
+  }, {
+    vetoId: "veto-mission-wide-02",
+    missionRef: { runtime: "browser-agent-os", kind: "mission", id: "mis_browser_private_002" },
+    taskId: null,
+    issuedByAgentId: "risk-auditor",
+    critical: false,
+    status: "closed",
+    createdAt,
   }]);
 });
 
