@@ -487,7 +487,6 @@ test("an executable Risk Auditor task that is not a risk_review blocks terminal 
         receipt("run-specialist", "browser-task-01"),
         receipt("run-risk-misc", "browser-task-02", {
           agentId: "risk-auditor",
-          taskType: "general_review",
           verificationStatus: "not_recorded",
           reviewerAgentId: null,
           verificationRef: null,
