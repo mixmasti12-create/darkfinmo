@@ -298,6 +298,61 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
       }
 
+      const commanderReportExpected = binding.executorId === "entity-core-finance-news-commander-risk-audit"
+        && bindings.has("synthesize-finance-report");
+      if (agentId === "risk-auditor" && commanderReportExpected) {
+        const reviewedCommander = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-finance-report"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
+          ? output.commanderReportReview.checks : [];
+        const reviewChecks = [
+          ...rawChecks,
+          ...(!reviewedCommander ? [{ checkId: "commander_step_output_present", status: "failed" }] : []),
+        ];
+        const checksPassed = reviewChecks.length > 0
+          && reviewChecks.every((item) => item && item.status === "passed");
+        const commanderVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedCommander?.output?.commanderReport)
+          && checksPassed;
+        const reviewSummary = commanderVerified
+          ? (typeof output.summary === "string" ? output.summary : "Risk Auditor verified the Commander report.")
+          : "Commander-output integrity review failed: the report, accepted-evidence references, deterministic rebuild or required limitations did not pass.";
+        const evidenceRefs = Array.isArray(reviewedCommander?.output?.evidenceRefs)
+          ? reviewedCommander.output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "commander",
+          reviewedStepId: "synthesize-finance-report",
+          reviewScope: "commander-output-integrity",
+          reviewedOutput: reviewedCommander?.output ?? {
+            summary: "Commander did not return a Finance & News report.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs,
+          verificationStatus: commanderVerified ? "passed" : "failed",
+        });
+        finalOutput = commanderVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Underlying market and publisher claims remain unverified.",
+              commanderReportIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked publication because the Commander Finance & News report failed deterministic integrity verification.",
+              error: reviewSummary,
+              commanderReportIntegrityStatus: "failed",
+            };
+      }
+
       let finishedInvocation = null;
       if (invocation) {
         const savedState = await stateAdapters.toolInvocations.finish({
