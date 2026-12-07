@@ -1518,7 +1518,7 @@ export function updateEntityTaskMissionProgress(
           || Array.isArray(candidate.closeoutAssessment)) {
           throw new Error("Mission closeout assessment must be a structured metadata record.");
         }
-        const assessment = candidate.closeoutAssessment as Record<string, unknown>;
+        const assessment = candidate.closeoutAssessment as unknown as Record<string, unknown>;
         const assessmentCount = (value: unknown, field: string) => {
           const parsed = receiptCountValue(value as number, field, 1_000);
           return parsed;
@@ -1617,7 +1617,7 @@ export function updateEntityTaskMissionProgress(
       if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
         throw new Error("Entity Core terminal mission receipt must be structured metadata.");
       }
-      const row = candidate as Record<string, unknown>;
+      const row = candidate as unknown as Record<string, unknown>;
       const receiptId = cleanText(row.receiptId, 180);
       const resultHash = cleanText(row.resultHash, 80);
       const recordedAtUtc = cleanText(row.recordedAtUtc, 80);
