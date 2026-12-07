@@ -58,12 +58,35 @@ function normalizeProfile(input) {
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
     throw new TypeError("A complete task profile is required for Model Selection v4.");
   }
+  const allowedKeys = new Set(["sourceRuntime", "taskType", "capabilityId", "complexity", "providerId", "providerKind", "maxMedianLatencyMs"]);
+  if (Object.keys(profile).some((key) => !allowedKeys.has(key))) throw new TypeError("Task profile contains an unsupported field.");
   const sourceRuntime = safeText(profile.sourceRuntime, "sourceRuntime", 40);
   if (!RUNTIMES.has(sourceRuntime)) throw new TypeError("Task source runtime is not registered.");
   const agentId = safeText(input.agentId, "agentId", 80);
   const complexity = profile.complexity ?? "unclassified";
   if (typeof complexity !== "string" || !COMPLEXITIES.has(complexity)) {
     throw new TypeError("Task complexity is not registered.");
+  }
+  const providerId = safeText(profile.providerId, "providerId", 100);
+  const providerKind = safeText(profile.providerKind, "providerKind", 40);
+  if (!PROVIDER_KINDS[sourceRuntime].has(providerKind)) {
+    throw new TypeError("Provider kind is not supported by the selected source runtime.");
+  }
+  if (sourceRuntime === "node-agent-os" && !providerId.startsWith("node-agent-os.")) {
+    throw new TypeError("Node Agent OS task evidence must use a Node-owned local provider ID.");
+  }
+  if ((sourceRuntime === "browser-agent-os" || sourceRuntime === "entity-core")
+    && providerKind === "browser_webllm" && providerId !== "browser-webgpu") {
+    throw new TypeError("Browser WebLLM evidence must use the browser-webgpu provider ID.");
+  }
+  if (sourceRuntime === "entity-core" && providerKind === "local_agent_os"
+    && providerId !== "local-agent-os-companion") {
+    throw new TypeError("Paired Entity Core evidence must use the registered local companion provider ID.");
+  }
+  const maxMedianLatencyMs = profile.maxMedianLatencyMs ?? null;
+  if (maxMedianLatencyMs !== null
+    && (!Number.isInteger(maxMedianLatencyMs) || maxMedianLatencyMs < 1 || maxMedianLatencyMs > 120_000)) {
+    throw new TypeError("Maximum median latency must be an integer from 1 to 120000 milliseconds.");
   }
   if (sourceRuntime === "entity-core") {
     if (profile.taskType !== undefined && profile.taskType !== null) {
@@ -83,6 +106,9 @@ function normalizeProfile(input) {
       taskType: null,
       capabilityId,
       complexity,
+      providerId,
+      providerKind,
+      maxMedianLatencyMs,
     };
   }
 
@@ -101,6 +127,9 @@ function normalizeProfile(input) {
     taskType,
     capabilityId: null,
     complexity,
+    providerId,
+    providerKind,
+    maxMedianLatencyMs,
   };
 }
 
@@ -146,6 +175,8 @@ function resultEnvelope(agentId, taskProfile, nowIso) {
     sourceRuntime: taskProfile.sourceRuntime,
     taskProfileId: taskProfile.taskProfileId,
     complexity: taskProfile.complexity,
+    providerId: taskProfile.providerId,
+    providerKind: taskProfile.providerKind,
     evaluatedAt: nowIso,
     autoAssignmentPerformed: false,
     inferenceStarted: false,
@@ -202,33 +233,12 @@ export function recommendTaskModelsV4(input = {}) {
     };
   }
 
-  const providerId = safeText(input.taskProfile.providerId, "providerId", 100);
-  const providerKind = safeText(input.taskProfile.providerKind, "providerKind", 40);
-  if (!PROVIDER_KINDS[profile.sourceRuntime].has(providerKind)) {
-    throw new TypeError("Provider kind is not supported by the selected source runtime.");
-  }
-  if (profile.sourceRuntime === "node-agent-os" && !providerId.startsWith("node-agent-os.")) {
-    throw new TypeError("Node Agent OS task evidence must use a Node-owned local provider ID.");
-  }
-  if ((profile.sourceRuntime === "browser-agent-os" || profile.sourceRuntime === "entity-core")
-    && providerKind === "browser_webllm" && providerId !== "browser-webgpu") {
-    throw new TypeError("Browser WebLLM evidence must use the browser-webgpu provider ID.");
-  }
-  if (profile.sourceRuntime === "entity-core" && providerKind === "local_agent_os"
-    && providerId !== "local-agent-os-companion") {
-    throw new TypeError("Paired Entity Core evidence must use the registered local companion provider ID.");
-  }
-
   const maxAgeDays = input.maxEvidenceAgeDays ?? MAX_TASK_EVIDENCE_AGE_DAYS;
   if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > MAX_TASK_EVIDENCE_AGE_DAYS) {
     throw new TypeError("Task evidence freshness must be an integer from 1 to 30 days.");
   }
-  const maxMedianLatencyMs = input.taskProfile.maxMedianLatencyMs ?? null;
-  if (maxMedianLatencyMs !== null
-    && (!Number.isInteger(maxMedianLatencyMs) || maxMedianLatencyMs < 1 || maxMedianLatencyMs > 120_000)) {
-    throw new TypeError("Maximum median latency must be an integer from 1 to 120000 milliseconds.");
-  }
   if (!Array.isArray(input.models)) throw new TypeError("Installed local model inventory is required.");
+  if (input.models.length > 50) throw new TypeError("Installed local model inventory must contain no more than 50 models.");
   const models = input.models
     .filter((item) => item && item.installed === true && typeof item.modelName === "string" && item.modelName.trim())
     .sort((left, right) => left.modelName.localeCompare(right.modelName));
@@ -245,8 +255,15 @@ export function recommendTaskModelsV4(input = {}) {
     maxBenchmarkAgeDays: maxAgeDays,
   });
   const readinessByModel = new Map((roleReadiness.candidates ?? []).map((candidate) => [candidate.modelName, candidate]));
+  if (input.taskEvidenceRecords !== undefined && !Array.isArray(input.taskEvidenceRecords)) {
+    throw new TypeError("Task evidence records must be an array.");
+  }
+  const taskEvidenceRecords = input.taskEvidenceRecords ?? [];
+  if (taskEvidenceRecords.length > 500) {
+    throw new TypeError("Task evidence is limited to 500 invocation records per recommendation.");
+  }
   const grouped = groupModelEvidenceByCohort(
-    Array.isArray(input.taskEvidenceRecords) ? input.taskEvidenceRecords : [],
+    taskEvidenceRecords,
     { now: new Date(nowTimestamp), maxAgeDays },
   );
 

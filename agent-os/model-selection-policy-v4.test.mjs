@@ -270,3 +270,43 @@ test("Model Selection v4 rejects incomplete inputs and does not change policy v3
   const { MODEL_SELECTION_POLICY_VERSION } = await import("./model-selection-policy.mjs");
   assert.equal(MODEL_SELECTION_POLICY_VERSION, "advisory-local-model-selection-v3");
 });
+
+
+test("v4 requires provider identity in every complexity state and bounds model/evidence input sizes", () => {
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: {
+      sourceRuntime: "node-agent-os",
+      taskType: "finance_research",
+      complexity: "unclassified",
+    },
+    models,
+    now: NOW,
+  }), /providerId/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: Array.from({ length: 51 }, (_, index) => ({ modelName: "model-" + index, installed: true })),
+    now: NOW,
+  }), /no more than 50 models/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    taskEvidenceRecords: Array.from({ length: 501 }, (_, index) => evidence("model-a", index)),
+    now: NOW,
+  }), /limited to 500 invocation records/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0]],
+    taskEvidenceRecords: {},
+    now: NOW,
+  }), /must be an array/);
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: { ...routineProfile(), unexpected: "ignored" },
+    models: [models[0]],
+    now: NOW,
+  }), /unsupported field/);
+});
