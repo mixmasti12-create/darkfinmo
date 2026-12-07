@@ -216,11 +216,11 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step }) {
             : modelCentre.getStatus(),
         }
       : {}),
-    generate: (messages, inputOptions = {}) =>
+    generate: async (messages, inputOptions = {}) =>
       modelCentre.generate(messages, bindInvocationOptions(inputOptions)),
     ...(typeof modelCentre.generateStreaming === "function"
       ? {
-          generateStreaming: (messages, inputOptions = {}, onPartialText) =>
+          generateStreaming: async (messages, inputOptions = {}, onPartialText) =>
             modelCentre.generateStreaming(messages, bindInvocationOptions(inputOptions), onPartialText),
         }
       : {}),
