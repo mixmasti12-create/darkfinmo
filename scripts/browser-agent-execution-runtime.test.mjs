@@ -80,16 +80,19 @@ test("Specialist execution is one-task-per-click; no background worker is starte
 });
 
 
-test("Agent task claims are scoped to the selected mission", async () => {
+test("automatic specialist claims are scoped to the exact selected task and mission", async () => {
   const [runtime, core, mission] = await Promise.all([
     read("src/browser-agent-os/execution-runtime.ts"),
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
   ]);
-  assert.match(runtime, /missionId: missionId \?\? null/);
-  assert.match(core, /claimNextTask\(agentIdInput: string, missionIdInput\?: string \| null\)/);
-  assert.match(core, /item\.missionId === missionId/);
-  assert.match(mission, /task\.missionId === selectedMissionId/);
+  assert.match(runtime, /selectedTaskId\\?: string/);
+  assert.match(runtime, /taskId: requestedTaskId \\|\\| null/);
+  assert.match(core, /claimNextTask\\(agentIdInput: string, missionIdInput\\?: string \\| null, taskIdInput\\?: string \\| null\\)/);
+  assert.match(core, /item\\.missionId === missionId/);
+  assert.match(core, /item\\.taskId === taskId/);
+  assert.match(core, /selected task is no longer queued for this agent and mission/);
+  assert.match(mission, /task\\.missionId === selectedMissionId/);
   assert.match(mission, /value="ux_audit">UX review/);
   assert.match(mission, /value="news_research">News research/);
   assert.match(mission, /uxObservations/);
@@ -570,6 +573,75 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
   }
 });
 
+test("automatic dispatch refuses a claim response for a different task ID before context or model execution", async () => {
+  const missionId = "mission-exact-auto-claim";
+  const selectedTaskId = "task-selected-for-auto-run";
+  const returnedTaskId = "task-that-was-not-selected";
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const calls = [];
+  const failed = [];
+  let contextReads = 0;
+  let generateCalls = 0;
+  const returnedTask = {
+    taskId: returnedTaskId,
+    missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "running",
+    input: { sources: [] },
+  };
+  const api = async (path, method = "GET", body) => {
+    calls.push({ path, method, body });
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: modelId }] };
+    }
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId, scope: "finance_only", intakeSource: "commander-created",
+        tasks: [{
+          taskId: selectedTaskId, missionId, agentId: "data-scout",
+          taskType: "finance_research", objective: "Review a bounded source capture.",
+          status: "queued", input: { sources: [] },
+        }],
+      }] };
+    }
+    if (path === "/runtime/claim-next") {
+      assert.equal(body.agentId, "data-scout");
+      assert.equal(body.missionId, missionId);
+      assert.equal(body.taskId, selectedTaskId);
+      return { status: "claimed", agentId: "data-scout", task: returnedTask, runId: "run-unexpected-task" };
+    }
+    if (path.startsWith("/runtime/context?")) {
+      contextReads += 1;
+      throw new Error("Context must not be loaded for a different task claim.");
+    }
+    if (path === "/runtime/fail" && method === "POST") {
+      failed.push({ ...body });
+      return { saved: true };
+    }
+    throw new Error("Unexpected API route: " + path);
+  };
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => {
+      generateCalls += 1;
+      return { content: "{}" };
+    },
+  };
+
+  const result = await runBrowserAgentTask(
+    api, modelKernel, "data-scout", undefined, missionId, undefined, selectedTaskId,
+  );
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /does not match the exact task selected for automatic dispatch/);
+  assert.equal(contextReads, 0);
+  assert.equal(generateCalls, 0);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].taskId, returnedTaskId,
+    "The unexpected already-claimed task must be closed out as failed rather than left running.");
+  assert.equal(calls.filter((item) => item.path === "/runtime/claim-next").length, 1);
+});
+
 test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
   const missionId = "mission-browser-acceptance";
   const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
@@ -681,6 +753,8 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
 
     if (path === "/runtime/claim-next") {
       activeAgentId = body.agentId;
+      assert.equal(body.taskId, tasks[activeAgentId].taskId,
+        "Every selected specialist must claim the exact task selected by the dispatcher.");
       activeTask = tasks[activeAgentId];
       if (!activeTask) throw new Error("Acceptance harness has no task for " + activeAgentId + ".");
       return {
@@ -922,7 +996,7 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
 
   const runs = [];
   for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
-    const result = await runBrowserAgentTask(api, modelKernel, agentId, undefined, missionId);
+    const result = await runBrowserAgentTask(api, modelKernel, agentId, undefined, missionId, undefined, tasks[agentId].taskId);
     runs.push(result);
     assert.equal(result.status, "completed", agentId + " must finish its supported task path: " + (result.error ?? ""));
     assert.equal(result.agentId, agentId);
