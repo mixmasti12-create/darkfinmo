@@ -72,6 +72,8 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(dispatch, /stepId: "collect-public-evidence"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
   assert.match(dispatch, /stepId: "audit-public-evidence"[\s\S]*?agentId: "risk-auditor"[\s\S]*?dependsOn: \["collect-public-evidence"\]/);
   assert.match(dispatch, /stepId: "synthesize-public-evidence"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-public-evidence"\]/);
+  assert.match(dispatch, /stepId: "audit-public-research-report"[\s\S]*?agentId: "risk-auditor"[\s\S]*?dependsOn: \["synthesize-public-evidence"\]/);
+  assert.match(dispatch, /stepId: "publish-public-research-report"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-public-research-report"\]/);
 
   assert.match(chat, /const executePublicResearchCapability = async/);
   assert.match(chat, /"entity-core-public-research": \(input\) =>/);
@@ -79,6 +81,15 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
   assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
   assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
+  assert.match(chat, /const executePublicResearchCommanderRiskAuditCapability = async/);
+  assert.ok(chat.includes("const restorePublicResearchExecutionState = ("));
+  assert.ok(chat.includes("restorePublicResearchExecutionState(priorOutputs)"));
+  assert.match(chat, /const executePublicResearchPublishCapability = async/);
+  assert.match(chat, /publicResearchCommanderDraft = \{/);
+  assert.match(chat, /It remains unpublished until Risk Auditor verifies/);
+  assert.match(chat, /Commander publication requires a persisted passing Risk Auditor review/);
+  assert.match(chat, /entity-core-public-research-commander-risk-audit/);
+  assert.match(chat, /entity-core-public-research-publish/);
   assert.match(chat, /const dataScoutSynthesis = await runDataScoutModelSynthesis\(input, userText, research\.sources\)/);
   assert.match(chat, /publicResearchResult = \{[\s\S]*?dataScoutSynthesis,[\s\S]*?\};/);
   assert.match(chat, /return executePublicResearchCapability\(input\);/);

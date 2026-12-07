@@ -1,0 +1,80 @@
+/**
+ * Deterministic structure and provenance checks for general public-research
+ * reports. These checks bind the Commander draft to the accepted evidence
+ * ledger and source links; they do not establish the truth of publisher claims.
+ */
+export const PUBLIC_RESEARCH_REPORT_LIMITATIONS =
+  "Evidence boundary: Risk Auditor checks source metadata and report integrity only. Source claims remain unverified; missing facts are not inferred.";
+const MAX_REPORT_CHARS = 10_000;
+const MAX_SOURCES = 8;
+function cleanText(value, field, max = 1200) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new TypeError(field + " must contain 1 to " + max + " characters.");
+  }
+  return value.trim();
+}
+function sameStrings(left, right) {
+  return Array.isArray(left) && Array.isArray(right)
+    && left.length === right.length && left.every((value, index) => value === right[index]);
+}
+function normalizedHttpsUrl(value) {
+  try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; }
+  catch { return null; }
+}
+/** Attach accepted source links, timestamps and an explicit evidence boundary. */
+export function buildEntityCorePublicResearchReportText(answer, sources = []) {
+  const draftAnswer = cleanText(answer, "Commander draft answer", 7000);
+  if (!Array.isArray(sources) || sources.length > MAX_SOURCES) {
+    throw new RangeError("Public research reports support at most " + MAX_SOURCES + " accepted source records.");
+  }
+  const sourceLines = sources.map((source, index) => {
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      throw new TypeError("Accepted public research source record is malformed.");
+    }
+    const url = normalizedHttpsUrl(source.url);
+    if (!url) throw new TypeError("Accepted public research source must use HTTPS.");
+    const title = cleanText(source.title, "Source title", 220);
+    const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
+      ? source.publishedAt.trim().slice(0, 80) : "not reported";
+    const retrievedAt = cleanText(source.retrievedAt, "Source retrieval timestamp", 80);
+    if (!Number.isFinite(Date.parse(retrievedAt))) throw new TypeError("Source retrieval timestamp must be a valid date.");
+    return ["[" + (index + 1) + "] " + title, "URL: " + url,
+      "Published: " + publishedAt, "Retrieved: " + retrievedAt].join("\n");
+  });
+  const sourceSection = sourceLines.length
+    ? "Accepted source links (metadata reviewed; claims unverified):\n" + sourceLines.join("\n\n")
+    : "Source status: No usable public source records passed the available metadata checks.";
+  const report = [draftAnswer, sourceSection, PUBLIC_RESEARCH_REPORT_LIMITATIONS].join("\n\n");
+  if (report.length > MAX_REPORT_CHARS) throw new RangeError("Public research report exceeds the persisted report size limit.");
+  return report;
+}
+/** Rebuild the report envelope and compare exact evidence refs and accepted URLs. */
+export function verifyEntityCorePublicResearchReport(input = {}) {
+  const report = input.commanderReport && typeof input.commanderReport === "object"
+    && !Array.isArray(input.commanderReport) ? input.commanderReport : null;
+  const draftAnswer = typeof report?.draftAnswer === "string" ? report.draftAnswer : "";
+  let expectedReportText = "";
+  try { expectedReportText = buildEntityCorePublicResearchReportText(draftAnswer, input.acceptedSources ?? []); }
+  catch { expectedReportText = ""; }
+  const reportText = typeof report?.reportText === "string" ? report.reportText : "";
+  const expectedRefs = Array.isArray(input.expectedEvidenceRefs) ? input.expectedEvidenceRefs : [];
+  const reportRefs = Array.isArray(report?.evidenceRefs) ? report.evidenceRefs : [];
+  const acceptedSourceUrls = Array.isArray(input.acceptedSourceUrls)
+    ? input.acceptedSourceUrls.filter((url) => typeof url === "string" && normalizedHttpsUrl(url) === url)
+    : [];
+  const checks = [
+    { checkId: "commander_report_present", status: reportText.length > 0 && reportText.length <= MAX_REPORT_CHARS && draftAnswer.trim().length > 0 ? "passed" : "failed" },
+    { checkId: "report_matches_deterministic_rebuild", status: expectedReportText.length > 0 && reportText === expectedReportText ? "passed" : "failed" },
+    { checkId: "evidence_references_match_accepted_ledger", status: sameStrings(reportRefs, expectedRefs) ? "passed" : "failed" },
+    { checkId: "accepted_source_urls_present", status: acceptedSourceUrls.every((url) => reportText.includes(url)) ? "passed" : "failed" },
+    { checkId: "limitations_and_uncertainty_preserved", status: reportText.includes(PUBLIC_RESEARCH_REPORT_LIMITATIONS) ? "passed" : "failed" },
+  ];
+  const verificationStatus = checks.every((item) => item.status === "passed") ? "passed" : "failed";
+  return Object.freeze({
+    verificationStatus,
+    checks: Object.freeze(checks.map((item) => Object.freeze(item))),
+    summary: verificationStatus === "passed"
+      ? "Public-research Commander report integrity passed: the report was rebuilt from its exact draft, accepted source links and evidence ledger. Underlying source claims remain unverified."
+      : "Public-research Commander report integrity failed: the draft, evidence references, accepted source links or evidence-boundary statement did not match.",
+  });
+}
