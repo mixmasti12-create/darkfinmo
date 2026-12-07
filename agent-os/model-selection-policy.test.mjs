@@ -33,6 +33,7 @@ function passedSuite(modelName, overrides = {}) {
     benchmarkId: "bench-" + modelName,
     modelName,
     status: "passed",
+    durationMs: modelName === "model-a" ? 900 : 500,
     createdAt: now,
     results: {
       suite: "darkfinmo-digital-workforce-readiness-v1",
@@ -147,4 +148,22 @@ test("advisory model recommendations do not mutate assignments or invent cost me
   assert.equal(result.costTelemetry.status, "not_measured");
   assert.equal(result.candidates[0].storageSizeBytes, 400);
   assert.equal(result.recommendation.modelName, "model-a");
+});
+
+
+test("equal-quality models are ranked by measured local benchmark latency, not model size", () => {
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    models: baseModels,
+    benchmarksByModel: {
+      "model-a": [passedSuite("model-a")],
+      "model-b": [passedSuite("model-b")],
+    },
+    now,
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "model-b",
+    "The measured faster model should rank first even though its storage footprint is larger.");
+  assert.equal(result.candidates.find((item) => item.modelName === "model-a").benchmarkDurationMs, 900);
+  assert.equal(result.candidates.find((item) => item.modelName === "model-b").benchmarkDurationMs, 500);
 });
