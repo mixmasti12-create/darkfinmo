@@ -1108,9 +1108,17 @@ export function EntityCoreChat() {
   const activeTaskIds = useMemo(() => new Set(
     (active?.messages ?? []).map((message) => message.taskId).filter((value): value is string => typeof value === "string"),
   ), [active]);
-  const activeTaskTrace = useMemo(() => entityTaskTrace
-    .filter((event) => activeTaskIds.has(event.taskId))
-    .slice(-16), [activeTaskIds, entityTaskTrace]);
+  const activeTaskTrace = useMemo(() => {
+    const events = entityTaskTrace.filter((event) => activeTaskIds.has(event.taskId));
+    const recent = events.slice(-16);
+    const planned = events.find((event) =>
+      (event.orchestrationEventType ?? event.eventType) === "task_planned");
+    // Keep the original plan visible even when additional capability checkpoints
+    // push it outside the recent-event window. The visible trace remains bounded.
+    return planned && !recent.some((event) => event.eventId === planned.eventId)
+      ? [planned, ...recent.slice(-15)]
+      : recent;
+  }, [activeTaskIds, entityTaskTrace]);
   const activeInterruptedTasks = useMemo(() => entityTasks
     .filter((task) => task.status === "interrupted"
       && task.conversationId === active?.conversationId
