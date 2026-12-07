@@ -162,13 +162,13 @@ export function createAgentOS(options = {}) {
   }
   db.exec("CREATE INDEX IF NOT EXISTS model_inference_source_task_idx ON model_inference_runs(source_runtime, source_task_id, created_at)");
   db.exec("CREATE INDEX IF NOT EXISTS model_inference_task_profile_idx ON model_inference_runs(source_runtime, purpose, source_task_id, agent_id, provider_id, provider_kind, created_at)");
-  db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_model_evidence_idx ON agent_tasks(agent_id, task_type, complexity, status, completed_at, updated_at)");
 
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(column => column.name));
   if (!taskColumns.has("parent_task_id")) {
     db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
   }
   if (!taskColumns.has("complexity")) db.exec("ALTER TABLE agent_tasks ADD COLUMN complexity TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_model_evidence_idx ON agent_tasks(agent_id, task_type, complexity, status, completed_at, updated_at)");
   db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_parent_idx ON agent_tasks(parent_task_id)");
 
   const now = iso(options.now ? options.now() : new Date(), "now");
@@ -582,7 +582,7 @@ export function createAgentOS(options = {}) {
       throw fail("invalid_task_complexity", "Task complexity must be routine, standard, complex or unclassified.");
     }
     const providerId = clean(input.providerId ?? "node-agent-os.local-model-centre", 100, "provider_id");
-    if (!/^node-agent-os\\.[a-z0-9.-]+$/i.test(providerId)) {
+    if (!providerId.startsWith("node-agent-os.")) {
       throw fail("invalid_provider_id", "Node Agent OS evidence must use a registered Node-owned provider ID.");
     }
     const providerKind = input.providerKind ?? "local_ollama";
