@@ -647,11 +647,17 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
 
   const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
-    if (!runtime) throw new Error("The runtime bundle did not reload.");
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("One or both production runtime bundles did not reload.");
+    }
     const client = new runtime.BrowserAgentOSClient();
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
     const request = (path) => client.request(path);
     const [
       missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
@@ -676,6 +682,40 @@ try {
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
     const checkpointsForMission = checkpoints.checkpoints.filter((item) => taskIds.includes(item.taskId));
+    const crossRuntimeFixture = dispatchCheckpointFixtures.crossRuntime;
+    const sourceMessages = await coordination.listMessages("entity-core", 200);
+    const sourceReceiptsBeforeDecision = await coordination.listDispatchReceipts(200);
+    const crossRuntimeSourceMessage = sourceMessages.find((item) => item.messageId === crossRuntimeFixture.sourceCoordinationMessageId);
+    const crossRuntimeTargetMission = missionList.missions.find((item) => item.missionId === crossRuntimeFixture.targetMissionId);
+    const crossRuntimeTargetCheckpoint = dispatchCheckpoints.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === crossRuntimeFixture.sourceCoordinationMessageId
+    );
+    if (!crossRuntimeSourceMessage || crossRuntimeSourceMessage.entityTaskRef !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeSourceMessage.status !== "pending" || sourceReceiptsBeforeDecision.some((item) =>
+        item.sourceMessageId === crossRuntimeFixture.sourceCoordinationMessageId
+      )
+      || !crossRuntimeTargetMission
+      || crossRuntimeTargetMission.sourceEntityTaskId !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeTargetMission.sourceCoordinationMessageId !== crossRuntimeFixture.sourceCoordinationMessageId
+      || !crossRuntimeTargetCheckpoint
+      || crossRuntimeTargetCheckpoint.checkpointId !== crossRuntimeFixture.checkpointId
+      || crossRuntimeTargetCheckpoint.outcome !== "awaiting_source_receipt") {
+      throw new Error("After reload, the source message, target mission and awaiting-receipt checkpoint must retain exact cross-runtime lineage.");
+    }
+    const sourceDecision = await coordination.updateMessageStatus({
+      messageId: crossRuntimeFixture.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: crossRuntimeFixture.targetMissionId,
+    });
+    const crossRuntimeReceipt = sourceDecision.dispatchReceipt;
+    if (!crossRuntimeReceipt || crossRuntimeReceipt.outcome !== "accepted"
+      || crossRuntimeReceipt.sourceTaskRef?.id !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeReceipt.sourceMessageRef?.id !== crossRuntimeFixture.sourceCoordinationMessageId
+      || crossRuntimeReceipt.targetMissionRef?.id !== crossRuntimeFixture.targetMissionId) {
+      throw new Error("The source ledger failed to commit the accepted dispatch receipt with exact source and target references.");
+    }
     const toolsForMission = toolInvocations.invocations.filter((item) => taskIds.includes(item.taskId));
     const runsForMission = runList.runs.filter((item) => taskIds.includes(item.taskId));
     const persistedDispatchCheckpoints = dispatchCheckpoints.checkpoints.filter((item) =>
@@ -698,6 +738,13 @@ try {
       expiredDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.checkpointId
         === dispatchCheckpointFixtures.expired.checkpointId
         && checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.outcome === "expired",
+      crossRuntimeSourceTargetLineageSurvivedFirstReload: crossRuntimeSourceMessage.entityTaskRef === crossRuntimeFixture.sourceEntityTaskId
+        && crossRuntimeTargetMission.missionId === crossRuntimeFixture.targetMissionId
+        && crossRuntimeTargetCheckpoint.checkpointId === crossRuntimeFixture.checkpointId
+        && crossRuntimeTargetCheckpoint.stage === "target_mission_committed",
+      crossRuntimeSourceReceiptCommittedWhileTargetCheckpointStillAwaited: crossRuntimeReceipt.receiptId
+        === "dispatch_receipt_" + crossRuntimeFixture.sourceCoordinationMessageId
+        && crossRuntimeTargetCheckpoint.outcome === "awaiting_source_receipt",
       acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
         && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
@@ -730,7 +777,12 @@ try {
       )),
     };
     await client.dispose();
-    return { assertions, taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]) };
+    return {
+      assertions,
+      crossRuntimeReceipt,
+      crossRuntimeFixture,
+      taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]),
+    };
   }, {
     missionId: firstPass.missionId,
     taskIds: firstPass.taskIds,
