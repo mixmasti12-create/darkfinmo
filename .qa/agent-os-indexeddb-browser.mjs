@@ -792,9 +792,111 @@ try {
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
     assert.equal(passed, true, "IndexedDB reload persistence: " + name);
   }
-  assert.deepEqual(pageErrors, [], "Real Browser Agent OS Worker/IndexedDB acceptance must not produce page errors.");
-  console.log("PASS: real Chromium Worker + BrowserAgentOSCore IndexedDB persisted six finance tasks, six model/tool/checkpoint runs, three separate Risk Auditor verifications and accepted/rejected/expired dispatch checkpoints across page reload. Model generation used a deterministic test stub; no WebLLM weights or remote APIs were invoked.");
-  console.log(JSON.stringify({ firstPass, reload: reloadResult }));
+
+  // Simulate a second interruption: the source-owned receipt committed, but
+  // the target-owned checkpoint has not yet been reconciled. Reload both runtimes
+  // and recover only from the durable source receipt.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
+  const recoveryResult = await page.evaluate(async ({ fixture, receipt }) => {
+    const runtime = window.__darkfinmoAcceptanceRuntime;
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("Both production runtimes must reload before dispatch recovery.");
+    }
+    const client = new runtime.BrowserAgentOSClient();
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
+    const [messagesBefore, receiptsBefore, checkpointsBefore, missionsBefore] = await Promise.all([
+      coordination.listMessages("entity-core", 200),
+      coordination.listDispatchReceipts(200),
+      client.request("/dispatch-checkpoints?limit=100"),
+      client.request("/missions?limit=200"),
+    ]);
+    const sourceMessageBefore = messagesBefore.find((item) => item.messageId === fixture.sourceCoordinationMessageId);
+    const sourceReceiptsBefore = receiptsBefore.filter((item) => item.sourceMessageId === fixture.sourceCoordinationMessageId);
+    const targetCheckpointBefore = checkpointsBefore.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const targetMissionsBefore = missionsBefore.missions.filter((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    if (!sourceMessageBefore || sourceMessageBefore.status !== "completed"
+      || sourceMessageBefore.missionRef !== fixture.targetMissionId
+      || sourceReceiptsBefore.length !== 1 || sourceReceiptsBefore[0].receiptId !== receipt.receiptId
+      || !targetCheckpointBefore || targetCheckpointBefore.outcome !== "awaiting_source_receipt"
+      || targetCheckpointBefore.sourceReceiptId !== null
+      || targetCheckpointBefore.targetMissionId !== fixture.targetMissionId
+      || targetMissionsBefore.length !== 1 || targetMissionsBefore[0].missionId !== fixture.targetMissionId) {
+      throw new Error("The second restart did not expose the committed source receipt and still-pending target mirror.");
+    }
+
+    const reconciliationInput = {
+      sourceEntityTaskId: fixture.sourceEntityTaskId,
+      sourceCoordinationMessageId: fixture.sourceCoordinationMessageId,
+      receiptId: receipt.receiptId,
+      outcome: receipt.outcome,
+      targetMissionId: receipt.targetMissionRef?.id ?? null,
+    };
+    const recoveredCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", reconciliationInput);
+    const repeatedRecovery = await client.request("/dispatch-checkpoints/reconcile", "POST", reconciliationInput);
+    const repeatedSourceDecision = await coordination.updateMessageStatus({
+      messageId: fixture.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: fixture.targetMissionId,
+    });
+    const [messagesAfter, receiptsAfter, checkpointsAfter, missionsAfter] = await Promise.all([
+      coordination.listMessages("entity-core", 200),
+      coordination.listDispatchReceipts(200),
+      client.request("/dispatch-checkpoints?limit=100"),
+      client.request("/missions?limit=200"),
+    ]);
+    const sourceMessageAfter = messagesAfter.find((item) => item.messageId === fixture.sourceCoordinationMessageId);
+    const sourceReceiptsAfter = receiptsAfter.filter((item) => item.sourceMessageId === fixture.sourceCoordinationMessageId);
+    const targetCheckpointAfter = checkpointsAfter.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const targetMissionsAfter = missionsAfter.missions.filter((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const result = {
+      sourceStatus: sourceMessageAfter?.status,
+      sourceMissionRef: sourceMessageAfter?.missionRef,
+      sourceReceiptCount: sourceReceiptsAfter.length,
+      sourceReceiptId: sourceReceiptsAfter[0]?.receiptId,
+      targetMissionCount: targetMissionsAfter.length,
+      targetMissionId: targetMissionsAfter[0]?.missionId,
+      checkpointId: targetCheckpointAfter?.checkpointId,
+      checkpointOutcome: targetCheckpointAfter?.outcome,
+      checkpointStage: targetCheckpointAfter?.stage,
+      checkpointReceiptId: targetCheckpointAfter?.sourceReceiptId,
+      checkpointHistory: targetCheckpointAfter?.history?.map((item) => item.stage),
+      repeatedCheckpointId: repeatedRecovery.checkpointId,
+      repeatedReceiptId: repeatedSourceDecision.dispatchReceipt?.receiptId,
+    };
+    await client.dispose();
+    return result;
+  }, { fixture: reloadResult.crossRuntimeFixture, receipt: reloadResult.crossRuntimeReceipt });
+
+  assert.equal(recoveryResult.sourceStatus, "completed");
+  assert.equal(recoveryResult.sourceMissionRef, reloadResult.crossRuntimeFixture.targetMissionId);
+  assert.equal(recoveryResult.sourceReceiptCount, 1);
+  assert.equal(recoveryResult.sourceReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.equal(recoveryResult.targetMissionCount, 1, "Recovery must not duplicate the target mission.");
+  assert.equal(recoveryResult.targetMissionId, reloadResult.crossRuntimeFixture.targetMissionId);
+  assert.equal(recoveryResult.checkpointId, reloadResult.crossRuntimeFixture.checkpointId);
+  assert.equal(recoveryResult.checkpointOutcome, "accepted");
+  assert.equal(recoveryResult.checkpointStage, "source_outcome_confirmed");
+  assert.equal(recoveryResult.checkpointReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.deepEqual(recoveryResult.checkpointHistory, ["target_mission_committed", "source_outcome_confirmed"]);
+  assert.equal(recoveryResult.repeatedCheckpointId, reloadResult.crossRuntimeFixture.checkpointId);
+  assert.equal(recoveryResult.repeatedReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.deepEqual(pageErrors, [], "Real cross-runtime dispatch recovery must not produce browser errors.");
+  console.log("PASS: real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
+  console.log(JSON.stringify({ firstPass, reload: reloadResult, crossRuntimeRecovery: recoveryResult }));
 } finally {
   await context.close();
   await browser.close();
