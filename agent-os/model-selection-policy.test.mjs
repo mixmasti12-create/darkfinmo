@@ -83,8 +83,8 @@ test("role-specific benchmark profiles do not claim UX or Evolution Agent capabi
 });
 
 test("recommendations fail closed when benchmark records are absent, stale or incomplete", () => {
-  const stale = { ...passedSuite("model-b"), createdAt: "2026-10-01T12:00:00.000Z" };
-  const incomplete = { ...passedSuite("model-c"), results: { suite: "other-suite", cases: [] } };
+  const stale = { ...passedSuite("stale"), createdAt: "2026-10-01T12:00:00.000Z" };
+  const incomplete = { ...passedSuite("incomplete"), results: { suite: "other-suite", cases: [] } };
   const result = recommendLocalModels({
     agentId: "commander",
     models: [{ modelName: "unbenchmarked", installed: true }, { modelName: "stale", installed: true }, { modelName: "incomplete", installed: true }],
@@ -94,7 +94,7 @@ test("recommendations fail closed when benchmark records are absent, stale or in
   assert.equal(result.status, "no_eligible_model");
   assert.equal(result.recommendation, null);
   assert.deepEqual(result.candidates.map((item) => item.status), [
-    "incomplete_benchmark", "unbenchmarked", "stale",
+    "incomplete_benchmark", "stale", "unbenchmarked",
   ]);
 });
 
