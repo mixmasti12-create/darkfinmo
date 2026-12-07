@@ -4853,6 +4853,15 @@ export function EntityCoreChat() {
                     {receipt.resultArtifactId ? " · artifact " + receipt.resultArtifactId : ""}
                   </small>
                 ))}
+                {task.linkedMissionProgress?.terminalReceipt ? (
+                  <small className="entity-chat-receipt-summary">
+                    Entity Core terminal receipt: {task.linkedMissionProgress.terminalReceipt.receiptId}
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.targetTaskCount} target receipts
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.verifiedSpecialistTaskCount} specialist deliverables Risk-verified
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.openCriticalVetoCount} open critical vetoes
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.resultHash}
+                  </small>
+                ) : null}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
                     type="button"
