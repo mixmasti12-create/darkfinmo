@@ -405,6 +405,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, MAX_MODEL_INVOCATIONS);
     const executionReceiptLimit = boundedLimit(input.executionReceiptLimit, 200, MAX_MODEL_INVOCATIONS);
+    const riskVetoLimit = executionReceiptLimit * 2;
 
     const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows] = await Promise.all([
       core.listMissions(missionLimit),
@@ -416,7 +417,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       core.listStored("toolInvocations", { limit: executionReceiptLimit * 8 }),
       core.listStored("verifications", { limit: executionReceiptLimit * 2 }),
       core.listStored("trace", { limit: executionReceiptLimit * 12 }),
-      core.listStored("riskVetoes", { limit: executionReceiptLimit * 2 }),
+      core.listStored("riskVetoes", { limit: riskVetoLimit }),
     ]);
     if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows]
       .some((rows) => !Array.isArray(rows))) {
@@ -498,6 +499,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
         evidence: evidence.skipped,
         modelInvocations: modelInvocations.skipped,
         executionReceipts: executionReceipts.skipped,
+        riskVetoes: [],
       }),
       summary: Object.freeze({
         missions: Object.freeze({
@@ -535,6 +537,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
           sourceRows: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
           projected: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
           skipped: [],
+          omittedByLimit: riskVetoRows.length >= riskVetoLimit ? 1 : 0,
         }),
       }),
       metadataCoverage: Object.freeze({
