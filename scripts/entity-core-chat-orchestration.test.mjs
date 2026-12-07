@@ -283,7 +283,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
     "requestsCommanderHandoff(userText)",
     'messageType: "handoff"',
     'taskStatus: "waiting-for-approval"',
-    "no real-money or paper trade was made",
+    "no trade or external financial transaction was performed",
   ]) assert.ok(commander.toLowerCase().includes(item.toLowerCase()), "Commander stage must own " + item);
 
   assert.ok(!/runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/.test(sharedPipeline));

@@ -919,7 +919,7 @@ async function submitFinanceChat(page, prompt) {
   await answer.waitFor({ state: "visible" });
   const responseText = await answer.innerText();
   assert.match(responseText, /Finance & News research report/);
-  assert.match(responseText, /No broker order, real-money trade or paper trade was placed/);
+  assert.match(responseText, /No trade, broker order or external financial transaction was performed/);
   assert.match(responseText, /2024/);
   assert.doesNotMatch(responseText, /load a local model|generative model is not loaded/i,
     "Finance & News deterministic reporting must not be blocked by local model readiness.");

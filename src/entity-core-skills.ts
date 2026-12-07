@@ -191,7 +191,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "submitEntityTask",
     requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis","entity-core-finance-news-commander-risk-audit","entity-core-finance-news-publish"],
     approvalGate: "user-action",
-    dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no broker orders, paper trading, raw-data redistribution or automatic specialist dispatch.",
+    dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no trade execution, broker-order submission, raw-data redistribution or automatic specialist dispatch.",
   },
   {
     skillId: "finance-news.commander-handoff",
