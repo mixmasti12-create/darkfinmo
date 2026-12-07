@@ -804,6 +804,10 @@ test("cross-runtime handoff checkpoints persist one immutable terminal decision 
   assert.match(chromiumAcceptance, /The second restart did not expose the committed source receipt/);
   assert.match(chromiumAcceptance, /await client\.request\("\/dispatch-checkpoints\/reconcile", "POST"/);
   assert.match(chromiumAcceptance, /second interruption/);
+  assert.match(chromiumAcceptance, /executionSourceReceipt/);
+  assert.match(chromiumAcceptance, /readExecutionHandoff/);
+  assert.match(chromiumAcceptance, /allTasksRetainAcceptedSourceLineage/);
+  assert.match(chromiumAcceptance, /acceptedSourceLineageOnAllSixTasks/);
   assert.equal((chromiumAcceptance.match(/await page\.reload\(/g) ?? []).length, 2,
     "The real two-ledger browser test must restart both runtimes before source receipt and target checkpoint recovery.");
 });
