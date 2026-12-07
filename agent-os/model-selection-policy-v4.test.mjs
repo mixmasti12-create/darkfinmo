@@ -128,6 +128,7 @@ test("v4 does not borrow evidence across runtime, role, task type, complexity or
     evidence("model-a", 23, { taskProfileId: "agent-task:news_research" }),
     evidence("model-a", 24, { complexity: "standard" }),
     evidence("model-a", 25, { providerId: "different-provider" }),
+    evidence("model-a", 26, { providerKind: "local_llama_cpp" }),
   ];
   const result = recommendTaskModelsV4({
     agentId: "data-scout",
@@ -156,7 +157,7 @@ test("stale, future, replayed and conflicting invocation IDs cannot inflate exac
     now: NOW,
   });
   assert.equal(result.status, "insufficient_task_samples");
-  assert.equal(result.candidates[0].distinctTaskCount, 4);
+  assert.equal(result.candidates[0].distinctTaskCount, 3, "the conflicting replay invalidates its original invocation identity");
 });
 
 test("exact cohort invocation failures reduce per-task reliability and can block a candidate", () => {
@@ -246,7 +247,7 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
 
   assert.throws(() => recommendTaskModelsV4({
     agentId: "data-scout",
-    taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os" },
+    taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os", taskType: "company_research", providerId: "browser-webgpu", providerKind: "browser_webllm" },
     models,
     now: NOW,
   }), /registered for this role and runtime/);

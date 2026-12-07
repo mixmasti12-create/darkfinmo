@@ -277,7 +277,17 @@ export function recommendTaskModelsV4(input = {}) {
       && record.providerKind === providerKind
       && record.modelId === model.modelName
     ));
-    const records = cohort?.records ?? [];
+    // Provider kind is not part of the shared cohort-key serialization, so
+    // enforce it (and every other dimension) again on the selected records.
+    const records = (cohort?.records ?? []).filter((record) =>
+      record.sourceRuntime === profile.sourceRuntime
+      && record.agentId === profile.agentId
+      && record.taskProfileId === profile.taskProfileId
+      && record.complexity === "routine"
+      && record.providerId === providerId
+      && record.providerKind === providerKind
+      && record.modelId === model.modelName
+    );
     const metrics = buildTaskMetrics(records);
     if (metrics.distinctTaskCount < MIN_ROUTINE_DISTINCT_TASKS) {
       candidates.push({
