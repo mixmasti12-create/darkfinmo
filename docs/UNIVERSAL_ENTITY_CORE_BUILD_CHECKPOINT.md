@@ -1139,3 +1139,35 @@ Complete one user-facing, auditable owner-approved journey using the actual Miss
 
 Add interruption tests before mission commit, after mission commit, after source dispatch receipt commit, before target checkpoint reconciliation, during specialist execution, and after Risk Auditor review but before terminal execution receipt persistence. Verify recovery after reload and competing-tab behaviour. Keep canonical source/target stores and private memories separate; exchange only approved inputs and bounded references/hashes. Keep execution foreground/manual and finance-only.
 
+
+
+---
+
+## Continuation update — 2026-12-07 — Quant Strategist execution integration (validation pending)
+
+**Working branch:** `feat/entity-core-quant-strategist-model-evidence-20261207`  
+**Latest recorded branch head at this update:** `19756059703b9ec2f41d02a13abf42e90371d53b`  
+**Release status:** implementation is on a feature branch only; do not treat it as merged or deployed until exact-head checks pass.
+
+### Completed in this work unit
+
+- Connected Quant Strategist's bounded local-model commentary to the actual Finance & News `analyze-finance-instrument` execution step. It uses the existing immutable, role-scoped Model Centre and only runs when an explicitly selected browser-local WebGPU model is already loaded. It does not auto-load a model, switch providers, use a hosted fallback, or assign a provider.
+- Kept deterministic instrument resolution and quantitative calculations authoritative. Model-generated commentary is supplementary, source-referenced and non-directional; the contract excludes numeric claims, price targets, trade instructions and buy/sell/hold recommendations. Model output is not treated as independent factual verification.
+- Required a real task execution-run identity and a persisted Model Centre invocation ID plus SHA-256 output hash before accepting completed synthesis. The exact invocation reference is surfaced in the Quant step output for Risk Auditor.
+- Connected the Quant model invocation to Risk Auditor's existing quantitative-output-integrity record. The reviewer stores the exact model invocation ID/output hash and now hashes the normalized Quant synthesis content as part of its reviewed-output digest. Raw model prompts and reports are not copied into the verification ledger.
+- Fixed a checkpoint persistence gap: whitelisted deterministic quantitative review material is now sanitized and retained in the task checkpoint (20 KB maximum), allowing the existing instrument-research checkpoint to be reused after same-profile interruption/reload without persisting raw excerpts, raw prices or unrecognized fields.
+- Added the Quant synthesis unit test to the repository-wide `npm test` script and added tests for role/task/model-invocation correlation, Risk reviewed-output hashing and checkpoint data minimization.
+
+### Exact acceptance still required
+
+- The implementation is **not yet accepted**. Full GitHub CI, TypeScript, production build, built-server/API smoke, full browser regression and CircleCI must pass against the final feature-branch head. A browser smoke on an earlier branch commit does not substitute for exact-head validation.
+- No live browser-local model invocation has been performed in a real user session as part of this code change. The local-model path is guarded and traceable, but model quality and factual correctness are not proven by unit tests.
+- This does not add new autonomous departments, background scheduling or always-on workers. It does not expand permissions or external side effects and makes no changes to live provider configuration.
+
+### Remaining organizational release gates
+
+The six role identities and multiple execution surfaces exist, but the workforce is not yet an L3/L4 autonomous organization. Remaining work includes role-complete operational workflows with real tools and independent review; repeatable measured task cohorts; cross-device canonical persistence and restart/recovery evidence; scheduled/recurring work with free-tier-safe execution; physical Android/device acceptance; and owner-approved department-level orchestration. Level 4 strategy/resource coordination remains a roadmap target, not a current capability.
+
+### Production release boundary
+
+The inspected Render Free production service is manually pinned to a GitLab snapshot branch from 2026-11-11, has automatic deployment disabled, and is not linked to this active GitHub repository. No production source switch, deployment, worker activation, database mutation, paid service, credential/permission change or trading action was made. A release requires a separately validated and explicitly approved source/release alignment plan.
