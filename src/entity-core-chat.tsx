@@ -4973,7 +4973,10 @@ export function EntityCoreChat() {
         agentId: entityModelRecommendationAgentId,
         taskProfile: taskProfileV4,
         models,
-        benchmarksByModel: { [runtimeStatus.modelId]: readinessRows },
+        benchmarksByModel: {
+          [runtimeStatus.modelId]: readinessRows[0]?.status === "workflow_observed"
+            ? [readinessRows[0]] : [],
+        },
         taskEvidenceRecords: taskEvidence.records,
         now: new Date(),
         maxEvidenceAgeDays: 30,
