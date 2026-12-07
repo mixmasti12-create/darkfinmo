@@ -2010,9 +2010,10 @@ export class BrowserAgentOSCore {
     };
   }
 
-  async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
+  async claimNextTask(agentIdInput: string, missionIdInput?: string | null, taskIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
+    const taskId = taskIdInput ? cleanText(taskIdInput, "taskId", 120) : null;
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent cannot claim execution tasks.");
     return new Promise((resolve, reject) => {
@@ -2127,9 +2128,12 @@ export class BrowserAgentOSCore {
           const next = tasks.map((item) => recoveredTaskIds.has(String(item.taskId))
             ? { ...item, status: "queued", leaseUntil: null, updatedAt: now }
             : item)
-            .filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
+            .filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId) && (!taskId || item.taskId === taskId))
             .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
           if (!next) {
+            if (taskId) {
+              throw new Error("The selected task is no longer queued for this agent and mission. Refresh the dispatch candidate before retrying.");
+            }
             result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
             return;
           }
@@ -3872,7 +3876,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
-    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
+    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null, typeof body.taskId === "string" ? body.taskId : null);
     if (method === "POST" && route === "/runtime/wait-children") return this.waitForChildren(body);
     const childTasksMatch = route.match(/^\/tasks\/([^/]+)\/children$/);
     if (method === "GET" && childTasksMatch) {
