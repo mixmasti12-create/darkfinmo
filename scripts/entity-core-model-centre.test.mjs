@@ -830,12 +830,13 @@ test("Entity Core opens the conversation with a resumable interrupted task after
   const signalIndex = chat.indexOf("markEntityStateReady();", readyIndex);
   const awaitIndex = chat.indexOf("await entityStateReady;", readyIndex);
   const selectRecoveryIndex = chat.indexOf("const resumableTasks =", awaitIndex);
-  const selectConversationIndex = chat.indexOf("const initialConversation =", selectRecoveryIndex);
+  const directLoadIndex = chat.indexOf("loadEntityChatConversation(task.conversationId!)", selectRecoveryIndex);
   assert.ok(readyIndex >= 0, "startup must expose a task-recovery readiness barrier");
   assert.ok(signalIndex > readyIndex, "the readiness barrier must resolve after task recovery and lock release");
   assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
   assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
-  assert.ok(selectConversationIndex > selectRecoveryIndex, "the initial conversation must be selected from resumable task lineage");
+  assert.ok(directLoadIndex > selectRecoveryIndex, "the exact task conversation must be loaded from resumable task lineage");
+  assert.ok(chat.includes("listEntityChatConversations().catch(() => initialRows)"), "conversation history must be refreshed after task recovery");
   assert.match(chat, /task\.status === "interrupted"/);
   assert.ok(chat.includes("row.conversationId === task.conversationId"));
 });
