@@ -12,7 +12,7 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
   { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
   // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
-  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
+  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "ux.observations.readonly", "messages.send", "memory.write"] },
   { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "learning.model.invoke", "memory.write"] },
 ]);
 
@@ -213,6 +213,7 @@ export function createAgentOS(options = {}) {
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
     ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
+    ["ux.observation.review", "UX observation review", "Triage owner-supplied financial-product UX observations against a fixed checklist; records local evidence and never inspects live pages or telemetry.", "ux.observations.readonly", "website"],
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"]
   ];
@@ -230,7 +231,7 @@ export function createAgentOS(options = {}) {
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect"],
     "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect"],
-    "ux-intelligence": ["news.source.triage", "agent.task.request", "agent.task.children.inspect"]
+    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
@@ -1447,8 +1448,11 @@ export function createAgentOS(options = {}) {
     if (!EVIDENCE_DOMAINS.has(domain)) throw fail("evidence_domain_not_allowed", "Evidence must be finance-related or first-party website telemetry.");
     const claim = clean(input.claim, 1200, "claim");
     const sourceLocation = clean(input.sourceLocation, 2048, "source_location");
-    if (!/^https:\/\/[^\s]+$/i.test(sourceLocation) && !/^SELECT\b/i.test(sourceLocation)) {
-      throw fail("invalid_source_location", "Evidence source_location must be an HTTPS URL or a recorded read-only SELECT query.");
+    const userSuppliedReference = /^user-supplied:\/\/[a-z0-9][a-z0-9._/-]{0,180}$/i.test(sourceLocation)
+      && !sourceLocation.split("/").some(segment => segment === "." || segment === "..");
+    if (!/^https:\/\/[^\s]+$/i.test(sourceLocation) && !/^SELECT\b/i.test(sourceLocation)
+      && !(domain === "user_feedback" && userSuppliedReference)) {
+      throw fail("invalid_source_location", "Evidence source_location must be an HTTPS URL, a recorded read-only SELECT query, or a typed user-supplied reference in the user_feedback domain.");
     }
     const content = clean(input.content ?? claim, 20_000, "content");
     if (typeof input.retrievedAtUtc !== "string") throw fail("invalid_retrieved_at_utc", "retrievedAtUtc is required and must be UTC.");

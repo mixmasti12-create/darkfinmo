@@ -651,3 +651,60 @@ test("real Model Centre assignment is required before an agent claims a queued t
   assert.equal(result.reasonCode, "model_assignment_required");
   assert.equal(core.getMission(task.missionId).tasks[0].status, "queued");
 });
+
+test("UX Intelligence receives only the registered tools and contracts for its assigned job family", async (t) => {
+  const { core } = fixture(t);
+  const promptPayloads = [];
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      listAssignments: () => [{
+        agentId: "ux-intelligence", modelName: "local-test-model", modelAvailable: true,
+      }],
+      async generate(input) {
+        const prompt = input.messages[1].content;
+        promptPayloads.push(JSON.parse(prompt.slice(prompt.indexOf("{"))));
+        return { output: action("request_review", { actionSummary: "The scoped tool context was inspected." }) };
+      },
+    },
+    toolExecutors: {
+      "news.source.triage": async () => ({ summary: "news fixture", result: {}, evidenceFactIds: [] }),
+      "ux.observation.review": async () => ({ summary: "ux fixture", result: {}, evidenceFactIds: [] }),
+      "agent.task.request": async () => ({ summary: "delegation fixture", result: {}, evidenceFactIds: [] }),
+      "agent.task.children.inspect": async () => ({ summary: "child inspection fixture", result: {}, evidenceFactIds: [] }),
+    },
+  });
+
+  const newsMission = core.createMission({ objective: "Triage the supplied financial news capture." });
+  core.enqueueTask({
+    missionId: newsMission.missionId, agentId: "ux-intelligence",
+    taskType: "news_research", objective: "Triage the owner-supplied news capture.",
+  });
+  const newsRun = await runtime.runNext("ux-intelligence");
+  assert.equal(newsRun.status, "needs_review");
+
+  const uxMission = core.createMission({ objective: "Review the supplied mobile UX observation." });
+  core.enqueueTask({
+    missionId: uxMission.missionId, agentId: "ux-intelligence",
+    taskType: "ux_audit", objective: "Review the owner-supplied mobile accessibility observation.",
+  });
+  const uxRun = await runtime.runNext("ux-intelligence");
+  assert.equal(uxRun.status, "needs_review");
+
+  assert.deepEqual(
+    promptPayloads[0].availableTools.map(item => item.toolId).sort(),
+    ["agent.task.children.inspect", "agent.task.request", "news.source.triage"],
+  );
+  assert.deepEqual(
+    promptPayloads[0].availableToolContracts.map(item => item.toolId).sort(),
+    ["agent.task.children.inspect", "agent.task.request", "news.source.triage"],
+  );
+  assert.deepEqual(
+    promptPayloads[1].availableTools.map(item => item.toolId).sort(),
+    ["agent.task.children.inspect", "agent.task.request", "ux.observation.review"],
+  );
+  assert.deepEqual(
+    promptPayloads[1].availableToolContracts.map(item => item.toolId).sort(),
+    ["agent.task.children.inspect", "agent.task.request", "ux.observation.review"],
+  );
+});

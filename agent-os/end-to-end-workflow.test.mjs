@@ -126,7 +126,18 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
             });
           }
         } else if (agentId === "ux-intelligence") {
-          if (step === 1) {
+          if (payload.task?.type === "ux_audit" && step === 1) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Triage the owner-supplied first-party UX observation against the bounded product checklist and record its evidence reference.",
+              toolId: "ux.observation.review",
+              toolInput: { observations: payload.task?.input?.observations ?? [] },
+            });
+          } else if (payload.task?.type === "ux_audit") {
+            output = runtimeAction("complete", {
+              actionSummary: "Completed bounded UX observation triage; the observation remains pending reproduction and independent verification.",
+              resultSummary: "Owner-supplied UX observations were recorded with local evidence references. No live page, DOM, telemetry or customer record was inspected.",
+            });
+          } else if (step === 1) {
             output = runtimeAction("call_tool", {
               actionSummary: "Triage one user-supplied financial news capture while preserving publisher provenance and separate publication, event and ingestion dates.",
               toolId: "news.source.triage",
@@ -360,7 +371,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
     },
   });
   const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
-  assert.equal(uxResult.status, "completed");
+  assert.equal(uxResult.status, "completed", "UX Intelligence run failed: " + JSON.stringify(uxResult));
   assert.equal(uxResult.taskId, uxTask.taskId);
   assert.equal(uxResult.artifact.toolResults[0].toolId, "news.source.triage");
   assert.equal(uxResult.artifact.toolResults[0].result.status, "triaged");
@@ -370,6 +381,36 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(uxResult.artifact.toolResults[0].result.sources[0].eventDate, "2026-12-02");
   assert.equal(uxResult.artifact.toolResults[0].result.sources[0].retrievedAtUtc, retrievalTime);
   assert.ok(uxResult.artifact.evidenceFactIds.length >= 1);
+
+  const uxObservationTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+    agentId: "ux-intelligence", requestedByAgentId: "commander", taskType: "ux_audit",
+    objective: "Review an owner-supplied mobile UX observation for the first-party finance news workflow.",
+    input: {
+      observations: [{
+        observationId: "finance-news-mobile-action",
+        route: "/finance-news",
+        area: "mobile_layout",
+        description: "The primary action is clipped at a 320px viewport.",
+        severity: "high",
+        viewport: "320x640",
+        reproductionSteps: "Open Finance & News at 320px width and inspect the action panel.",
+      }],
+    },
+  });
+  const uxObservationResult = await api("/agents/ux-intelligence/run-next", "POST", {});
+  assert.equal(uxObservationResult.status, "completed", "UX observation task failed: " + JSON.stringify(uxObservationResult));
+  assert.equal(uxObservationResult.taskId, uxObservationTask.taskId);
+  assert.equal(uxObservationResult.artifact.toolResults[0].toolId, "ux.observation.review");
+  assert.equal(uxObservationResult.artifact.toolResults[0].result.status, "triaged");
+  assert.equal(uxObservationResult.artifact.toolResults[0].result.observations[0].status, "needs_reproduction");
+  assert.equal(uxObservationResult.artifact.toolResults[0].result.telemetryAccessed, false);
+  assert.equal(uxObservationResult.artifact.toolResults[0].result.liveSiteInspected, false);
+  const uxObservationFact = companion.core.listEvidence(mission.missionId).find(item =>
+    item.recordedByAgentId === "ux-intelligence"
+      && item.sourceLocation === "user-supplied://ux-observation/finance-news-mobile-action"
+  );
+  assert.ok(uxObservationFact, "UX observation should be persisted as source-owned user_feedback evidence");
+  assert.equal(uxObservationFact.domain, "user_feedback");
 
   const debate = await api("/round-table/debate", "POST", {
     missionId: mission.missionId,
