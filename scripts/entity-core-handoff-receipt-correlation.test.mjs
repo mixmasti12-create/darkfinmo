@@ -503,20 +503,37 @@ test("an executable Risk Auditor task that is not a risk_review blocks terminal 
 });
 
 
-test("missing target result hashes or Risk verification timestamps block terminal closeout", () => {
-  const noResultHashReceipt = receipt("run-no-hash", "browser-task-01");
+test("valid but incomplete result evidence or Risk verification blocks terminal closeout", () => {
+  // A completed shared receipt needs either a result hash or a deliverable
+  // reference. Keep the envelope valid while proving Entity Core independently
+  // requires the stronger SHA-256 result hash for terminal mission closeout.
+  const noResultHashReceipt = receipt("run-no-hash", "browser-task-01", {
+    resultHash: null,
+    resultRef: {
+      runtime: "browser-agent-os",
+      kind: "artifact",
+      id: "artifact-no-hash",
+    },
+  });
   const noResultHash = correlate({
     handoffProjection: projection({
-      executionReceipts: [{ ...noResultHashReceipt, resultHash: null }],
+      executionReceipts: [noResultHashReceipt],
     }),
   });
   assert.equal(noResultHash.closeoutAssessment.ready, false);
   assert.ok(noResultHash.closeoutAssessment.reasons.includes("target_execution_result_hash_missing"));
 
-  const noVerificationTimestampReceipt = receipt("run-no-verification-time", "browser-task-01");
+  // A pending review is a valid receipt state, but it cannot satisfy the
+  // source closeout requirement for passed, independently timestamped review.
+  const noVerificationTimestampReceipt = receipt("run-no-verification-time", "browser-task-01", {
+    verificationStatus: "pending",
+    reviewerAgentId: null,
+    verificationRef: null,
+    verificationAtUtc: null,
+  });
   const noVerificationTimestamp = correlate({
     handoffProjection: projection({
-      executionReceipts: [{ ...noVerificationTimestampReceipt, verificationAtUtc: null }],
+      executionReceipts: [noVerificationTimestampReceipt],
     }),
   });
   assert.equal(noVerificationTimestamp.closeoutAssessment.ready, false);
