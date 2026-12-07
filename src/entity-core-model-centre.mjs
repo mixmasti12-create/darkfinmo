@@ -4,6 +4,15 @@ const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 12_000;
 const MAX_SCHEMA_BYTES = 16_000;
+const MODEL_SELECTION_POLICY_VERSION = "advisory-local-model-selection-v3";
+const MODEL_RECOMMENDATION_AGENT_IDS = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
+const MODEL_RECOMMENDATION_COMPLEXITIES = new Set(["routine", "standard", "complex"]);
+const MODEL_RECOMMENDATION_STATUSES = new Set([
+  "runtime_not_connected", "unsupported_workload", "no_eligible_model",
+  "recommendation_available", "task_complexity_unbenchmarked",
+]);
 
 export const BROWSER_WEBLLM_PROVIDER_ID = "browser-webgpu";
 export const LOCAL_AGENT_OS_PROVIDER_ID = "local-agent-os-companion";
@@ -43,6 +52,69 @@ function validateSchema(schema) {
     throw new Error("The model response schema exceeds the 16 KiB limit.");
   }
   return row;
+}
+
+function validateModelRecommendation(value, expectedAgentId) {
+  const response = objectValue(value);
+  const recommendation = response ? response.recommendation : undefined;
+  const costTelemetry = response ? objectValue(response.costTelemetry) : null;
+  const validRecommendation = recommendation === null
+    || (objectValue(recommendation) !== null
+      && typeof recommendation.modelName === "string"
+      && typeof recommendation.score === "number"
+      && Number.isFinite(recommendation.score)
+      && typeof recommendation.confidence === "string"
+      && typeof recommendation.reason === "string");
+  const validCandidates = response && Array.isArray(response.candidates)
+    && response.candidates.every((item) => {
+      const candidate = objectValue(item);
+      return candidate && typeof candidate.modelName === "string" && typeof candidate.status === "string";
+    });
+  if (!response
+    || response.policyVersion !== MODEL_SELECTION_POLICY_VERSION
+    || response.agentId !== expectedAgentId
+    || !MODEL_RECOMMENDATION_STATUSES.has(response.status)
+    || !Object.hasOwn(response, "recommendation")
+    || !validRecommendation
+    || !validCandidates
+    || response.autoAssignmentPerformed !== false
+    || !costTelemetry
+    || costTelemetry.status !== "not_measured"
+    || response.cloudFallbackEnabled === true
+    || response.cloudFallbackUsed === true) {
+    throw new Error("Local Agent OS returned an invalid or unsafe task-aware model recommendation.");
+  }
+  return response;
+}
+
+function normalizeModelRecommendationRequest(input = {}) {
+  const agentId = cleanText(input.agentId, "Agent ID", 80);
+  if (!MODEL_RECOMMENDATION_AGENT_IDS.has(agentId)) {
+    throw new Error("Task-aware model recommendations require one of the six canonical agent identities.");
+  }
+  const taskProfile = objectValue(input.taskProfile);
+  if (!taskProfile) throw new Error("A task profile is required for a Model Centre recommendation.");
+  const taskType = cleanText(taskProfile.taskType, "Task type", 80);
+  const complexity = cleanText(taskProfile.complexity, "Task complexity", 20);
+  if (!MODEL_RECOMMENDATION_COMPLEXITIES.has(complexity)) {
+    throw new Error("Task complexity must be routine, standard or complex.");
+  }
+  const normalized = { taskType, complexity };
+  if (taskProfile.maxMedianLatencyMs !== undefined) {
+    const value = taskProfile.maxMedianLatencyMs;
+    if (!Number.isInteger(value) || value < 1 || value > 120_000) {
+      throw new Error("Maximum median latency must be a whole number from 1 to 120000 milliseconds.");
+    }
+    normalized.maxMedianLatencyMs = value;
+  }
+  if (taskProfile.maxModelStorageBytes !== undefined) {
+    const value = taskProfile.maxModelStorageBytes;
+    if (!Number.isSafeInteger(value) || value < 0 || value > 100_000_000_000) {
+      throw new Error("Maximum model storage must be a whole number from 0 to 100000000000 bytes.");
+    }
+    normalized.maxModelStorageBytes = value;
+  }
+  return { agentId, taskProfile: normalized };
 }
 
 function normalizeGenerateOptions(options = {}) {
@@ -137,6 +209,7 @@ function validateProvider(provider, index) {
     getStatus: row.getStatus,
     generate: row.generate,
     ...(typeof row.generateStreaming === "function" ? { generateStreaming: row.generateStreaming } : {}),
+    ...(typeof row.recommendModels === "function" ? { recommendModels: row.recommendModels } : {}),
   });
 }
 
@@ -186,6 +259,28 @@ export function createEntityCoreModelCentre(options = {}) {
 
   async function listProviders() {
     return Promise.all([...providers.values()].map(async (provider) => getProviderStatus(provider.providerId)));
+  }
+
+  async function recommendModels(providerId, input = {}) {
+    if (typeof providerId !== "string" || !providerId.trim()) {
+      throw new Error("Task-aware recommendations require an explicitly selected Model Centre provider.");
+    }
+    const provider = resolveProvider(providerId);
+    if (typeof provider.recommendModels !== "function") {
+      throw new Error("The selected Model Centre provider does not expose an advisory recommendation API.");
+    }
+    const request = normalizeModelRecommendationRequest(input);
+    const response = validateModelRecommendation(
+      await provider.recommendModels(request),
+      request.agentId,
+    );
+    return {
+      ...response,
+      providerId: provider.providerId,
+      providerKind: provider.kind,
+      executionLocation: provider.executionLocation,
+      cloudFallbackEnabled: false,
+    };
   }
 
   const recordInvocation = typeof options.recordInvocation === "function" ? options.recordInvocation : null;
@@ -312,6 +407,7 @@ export function createEntityCoreModelCentre(options = {}) {
     getProviderStatus,
     generate,
     generateStreaming,
+    recommendModels,
     getProviderIds: () => [...providers.keys()],
   });
 }
@@ -418,6 +514,16 @@ export function createLocalAgentOSModelProvider(options = {}) {
         assignments,
         cloudFallbackEnabled: false,
       };
+    },
+    async recommendModels(request = {}) {
+      await requirePairing();
+      const normalized = normalizeModelRecommendationRequest(request);
+      const response = await api("/models/recommend", "POST", {
+        requestedByAgentId: "commander",
+        agentId: normalized.agentId,
+        taskProfile: normalized.taskProfile,
+      });
+      return validateModelRecommendation(response, normalized.agentId);
     },
     async generate(messages, request = {}) {
       await requirePairing();

@@ -583,7 +583,8 @@ test("Entity Core recommendation wiring keeps benchmark evidence and private inv
   assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
   assert.ok(chat.includes("modelName: item.modelId,"));
   assert.ok(chat.includes("createdAt: item.recordedAt,"));
-  assert.ok(chat.includes("activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("selectedProviderId === LOCAL_AGENT_OS_PROVIDER_ID"));
   assert.ok(chat.includes("automatic assignment: disabled"));
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
@@ -602,4 +603,212 @@ test("Entity Core complex tasks remain unassigned pending a dedicated complexity
   assert.equal(result.status, "task_complexity_unbenchmarked");
   assert.equal(result.recommendation, null);
   assert.equal(result.autoAssignmentPerformed, false);
+});
+
+
+function localModelRecommendation(agentId = "data-scout", overrides = {}) {
+  return {
+    policyVersion: "advisory-local-model-selection-v3",
+    agentId,
+    status: "recommendation_available",
+    workload: "finance_research",
+    selectionContext: {
+      taskType: "finance_research",
+      complexity: "standard",
+      rankingMode: "role-quality-first",
+      maxMedianLatencyMs: null,
+      maxModelStorageBytes: null,
+      complexitySpecificBenchmark: "not_required",
+      costMetric: "not_measured",
+      latencySampleScope: "agent_wide_recent_history",
+    },
+    recommendation: {
+      modelName: "qwen2.5:0.5b",
+      score: 94,
+      confidence: "measured",
+      reason: "A recent, complete role-readiness benchmark passed.",
+    },
+    candidates: [{
+      modelName: "qwen2.5:0.5b",
+      status: "eligible",
+      score: 94,
+      reliabilityScore: 1,
+      reliabilitySampleCount: 7,
+      medianLatencyMs: 120,
+      reason: "Passed the advisory policy gates.",
+    }],
+    autoAssignmentPerformed: false,
+    costTelemetry: {
+      status: "not_measured",
+      note: "No validated monetary inference-cost metric is available for on-device execution.",
+    },
+    scopeLimitations: ["Synthetic readiness cases do not prove factual accuracy or financial performance."],
+    ...overrides,
+  };
+}
+
+test("Entity Core exposes paired local Agent OS v3 recommendations through its read-only provider API", async () => {
+  const calls = [];
+  let browserInferenceCalls = 0;
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: false, cloudFallbackEnabled: false }),
+    generate: async () => { browserInferenceCalls += 1; return { content: "unexpected" }; },
+    generateStreaming: async () => ({ content: "unexpected" }),
+  });
+  const payload = localModelRecommendation("quant-strategist");
+  const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async (path, method = "GET", body) => {
+      calls.push({ path, method, body });
+      if (path === "/models/recommend" && method === "POST") return payload;
+      throw new Error("Unexpected route: " + method + " " + path);
+    },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser, companion],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+  });
+  const taskProfile = {
+    taskType: "finance_calculation",
+    complexity: "standard",
+    maxMedianLatencyMs: 5000,
+  };
+  const result = await centre.recommendModels(LOCAL_AGENT_OS_PROVIDER_ID, {
+    agentId: "quant-strategist",
+    taskProfile,
+  });
+
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(result.agentId, "quant-strategist");
+  assert.equal(result.providerId, LOCAL_AGENT_OS_PROVIDER_ID);
+  assert.equal(result.providerKind, "local-companion");
+  assert.equal(result.executionLocation, "paired-local-device");
+  assert.equal(result.cloudFallbackEnabled, false);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.deepEqual(calls, [{
+    path: "/models/recommend",
+    method: "POST",
+    body: {
+      requestedByAgentId: "commander",
+      agentId: "quant-strategist",
+      taskProfile,
+    },
+  }]);
+  assert.equal(browserInferenceCalls, 0);
+  await assert.rejects(
+    () => centre.recommendModels(BROWSER_WEBLLM_PROVIDER_ID, {
+      agentId: "quant-strategist",
+      taskProfile,
+    }),
+    /does not expose an advisory recommendation API/,
+  );
+  await assert.rejects(
+    () => centre.recommendModels("unregistered-provider", {
+      agentId: "quant-strategist",
+      taskProfile,
+    }),
+    /not registered/,
+  );
+});
+
+test("paired local recommendation checks explicit pairing and rejects unsafe or mismatched responses", async () => {
+  let paired = false;
+  const calls = [];
+  const provider = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => paired,
+    api: async (path, method, body) => {
+      calls.push({ path, method, body });
+      return localModelRecommendation("data-scout");
+    },
+  });
+  const request = {
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  };
+  await assert.rejects(
+    () => provider.recommendModels(request),
+    /Pair the local Agent OS companion explicitly/,
+  );
+  assert.deepEqual(calls, [], "No local route may be contacted before explicit pairing.");
+
+  paired = true;
+  const accepted = await provider.recommendModels(request);
+  assert.equal(accepted.status, "recommendation_available");
+  assert.equal(accepted.agentId, "data-scout");
+  assert.equal(accepted.autoAssignmentPerformed, false);
+  assert.deepEqual(calls, [{
+    path: "/models/recommend",
+    method: "POST",
+    body: {
+      requestedByAgentId: "commander",
+      agentId: "data-scout",
+      taskProfile: { taskType: "finance_research", complexity: "standard" },
+    },
+  }]);
+
+  for (const unsafe of [
+    localModelRecommendation("different-agent"),
+    localModelRecommendation("data-scout", { autoAssignmentPerformed: true }),
+    localModelRecommendation("data-scout", { policyVersion: "unknown-policy" }),
+    localModelRecommendation("data-scout", { costTelemetry: { status: "measured", note: "invalid" } }),
+    localModelRecommendation("data-scout", { recommendation: { modelName: "remote", score: 80 } }),
+  ]) {
+    const rejectingProvider = createLocalAgentOSModelProvider({
+      origin: "http://127.0.0.1:8765",
+      isExplicitlyPaired: () => true,
+      api: async () => unsafe,
+    });
+    await assert.rejects(
+      () => rejectingProvider.recommendModels(request),
+      /invalid or unsafe task-aware model recommendation/,
+    );
+  }
+  assert.deepEqual(calls, [{
+    path: "/models/recommend",
+    method: "POST",
+    body: {
+      requestedByAgentId: "commander",
+      agentId: "data-scout",
+      taskProfile: { taskType: "finance_research", complexity: "standard" },
+    },
+  }]);
+});
+
+test("paired local model recommendation requests validate canonical identities and bounded task profiles", async () => {
+  let routeCalls = 0;
+  const provider = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async () => {
+      routeCalls += 1;
+      return localModelRecommendation();
+    },
+  });
+  for (const request of [
+    { agentId: "unknown-agent", taskProfile: { taskType: "finance_research", complexity: "standard" } },
+    { agentId: "data-scout", taskProfile: { taskType: "finance_research", complexity: "unsafe" } },
+    { agentId: "data-scout", taskProfile: { taskType: "finance_research", complexity: "standard", maxMedianLatencyMs: 0 } },
+    { agentId: "data-scout", taskProfile: { taskType: "finance_research", complexity: "standard", maxModelStorageBytes: -1 } },
+  ]) {
+    await assert.rejects(() => provider.recommendModels(request));
+  }
+  assert.equal(routeCalls, 0);
+});
+
+test("Entity Core exposes paired Agent OS recommendation wiring without merging its private invocation ledger", async () => {
+  const [chat, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.ok(chat.includes('"/models/recommend"'));
+  assert.ok(chat.includes("sharedEntityCoreModelCentre.recommendModels("));
+  assert.ok(chat.includes("LOCAL_AGENT_OS_PROVIDER_ID"));
+  assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
+  assert.ok(chat.includes("activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID"));
+  assert.ok(chat.includes("The two ledgers remain separate."));
+  assert.ok(store.includes("item.agentId === agentId"));
+  assert.ok(store.includes("item.taskId === taskId"));
 });
