@@ -877,7 +877,15 @@ try {
       || closeout.terminalReceipt.riskReviewTaskCount !== 3
       || closeout.terminalReceipt.openCriticalVetoCount !== 0) {
       throw new Error("Cross-runtime closeout did not produce six terminal receipts and three distinct Risk-verified specialist deliverables: "
-        + JSON.stringify(closeout.receiptSummary.closeoutAssessment));
+        + JSON.stringify({
+          assessment: closeout.receiptSummary.closeoutAssessment,
+          projectionExecutionReceipts: handoffProjection.summary?.executionReceipts,
+          skippedExecutionReceipts: handoffProjection.skipped?.executionReceipts,
+          projectedReceiptOwners: handoffProjection.executionReceipts.map((item) => ({
+            taskId: item.taskRef?.id, agentId: item.agentId, outcome: item.outcome,
+            verificationStatus: item.verificationStatus,
+          })),
+        }));
     }
     const entityStateWithTerminalReceipt = runtime.updateEntityTaskMissionProgress(
       entityStateBeforeCloseout,
