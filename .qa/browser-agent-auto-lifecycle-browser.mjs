@@ -1,0 +1,605 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { build as viteBuild } from "vite";
+import { chromium } from "playwright";
+
+const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
+const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+
+function chunksOf(result) {
+  const outputs = Array.isArray(result) ? result : [result];
+  return outputs.flatMap((item) => item.output ?? []).filter((item) => item.type === "chunk");
+}
+
+async function buildBrowserBundle(input, name) {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: "error",
+    root: process.cwd(),
+    build: {
+      write: false,
+      minify: false,
+      target: "es2022",
+      rollupOptions: {
+        input: resolve(process.cwd(), input),
+        output: { format: "iife", name },
+      },
+    },
+  });
+  const chunks = chunksOf(result);
+  assert.equal(chunks.length, 1, name + " must build to one self-contained browser chunk.");
+  assert.ok(chunks[0].code.length > 1000, name + " bundle must not be empty.");
+  return chunks[0].code;
+}
+
+const [workerSource, runtimeSource] = await Promise.all([
+  buildBrowserBundle("src/browser-agent-os/worker.ts", "DarkFinMoAutoLifecycleWorker"),
+  buildBrowserBundle(".qa/browser-agent-auto-runtime-entry.ts", "DarkFinMoAutoLifecycleRuntime"),
+]);
+assert.match(workerSource, /BrowserAgentOSCore/, "The browser worker must contain the production IndexedDB core.");
+assert.match(runtimeSource, /createBrowserAgentAutoRuntime/, "The acceptance bundle must contain the production site-open coordinator.");
+assert.match(runtimeSource, /runBrowserAgentTask/, "The coordinator bundle must contain the production specialist executor.");
+assert.match(runtimeSource, /runBrowserLearningReview/, "The coordinator bundle must contain the production governed learning review.");
+
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, isMobile: false, deviceScaleFactor: 1 });
+const page = await context.newPage();
+page.setDefaultTimeout(25_000);
+const pageErrors = [];
+page.on("pageerror", (error) => pageErrors.push(error.message));
+
+try {
+  await context.addInitScript(({ source }) => {
+    const NativeWorker = globalThis.Worker;
+    class AcceptanceWorker extends NativeWorker {
+      constructor(_url, options) {
+        const blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        super(blobUrl, options);
+      }
+    }
+    Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: AcceptanceWorker });
+  }, { source: workerSource });
+
+  const acceptanceUrl = baseUrl + "/__darkfinmo-auto-lifecycle-acceptance__";
+  await page.route(acceptanceUrl, (route) => route.fulfill({
+    status: 200,
+    contentType: "text/html; charset=utf-8",
+    body: "<!doctype html><html><head><meta charset=\"utf-8\"><title>DarkFinMo auto lifecycle acceptance</title></head><body><main id=\"acceptance-root\"></main></body></html>",
+  }));
+  const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
+  await page.addScriptTag({ content: runtimeSource });
+
+  const firstPage = await page.evaluate(async ({ modelId }) => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const bundle = window.__darkfinmoAutoLifecycleAcceptance;
+    if (!bundle) throw new Error("The production Browser Agent OS auto-runtime acceptance bundle was not installed.");
+    const client = new bundle.BrowserAgentOSClient();
+    const taskIdsByAgent = {};
+    const evidenceByTask = new Map();
+    let activeClaim = null;
+    let modelState = { loaded: true, modelId };
+    let learningResult = null;
+
+    const api = async (path, method = "GET", body) => {
+      const result = await client.request(path, method, body);
+      if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
+      if (method === "POST" && path.endsWith("/tasks") && result.taskId
+        && ["data-scout", "ux-intelligence"].includes(body?.agentId)) {
+        taskIdsByAgent[body.agentId] = result.taskId;
+      }
+      if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
+        const ids = evidenceByTask.get(body.taskId) ?? [];
+        ids.push(result.factId);
+        evidenceByTask.set(body.taskId, ids);
+      }
+      return result;
+    };
+
+    const modelKernel = {
+      getStatus: () => ({ ...modelState }),
+      generate: async (messages) => {
+        const system = String(messages?.[0]?.content ?? "");
+        const prompt = String(messages?.[1]?.content ?? "");
+        const payloadStart = prompt.indexOf("\n");
+        const payload = payloadStart >= 0 ? JSON.parse(prompt.slice(payloadStart + 1)) : {};
+
+        if (system.includes("You are Commander preparing the accountable mission post-mortem.")) {
+          return { content: JSON.stringify({ summary: "Synthetic lifecycle post-mortem: specialist work completed and independently reviewed.", diagnosticThemes: ["Preserve source dates and reviewer lineage."] }) };
+        }
+        if (system.includes("You are Evolution Agent, the independent meta-improvement analyst")) {
+          const evidence = Array.isArray(payload.evidence) ? payload.evidence : [];
+          const factId = evidence.find((item) => typeof item.factId === "string")?.factId;
+          return {
+            content: JSON.stringify({
+              summary: "One bounded process improvement is proposed from this synthetic mission's persisted evidence.",
+              candidates: factId ? [{
+                title: "Keep source dates distinct",
+                ruleText: "Retain publication date, event date and retrieval timestamp as separate fields when triaging finance sources.",
+                agentIds: ["data-scout", "ux-intelligence"],
+                sourceReferences: [{ type: "evidence", id: factId }],
+              }] : [],
+            }),
+          };
+        }
+        if (system.includes("You are Risk Auditor reviewing a proposed private agent doctrine rule.")) {
+          return { content: JSON.stringify({ passed: true, explanation: "The proposed rule is narrow and linked to an existing fresh mission evidence record.", objections: [] }) };
+        }
+
+        const claim = activeClaim;
+        const task = claim?.task;
+        const agentId = claim?.agentId;
+        if (!task || !agentId) throw new Error("A task model invocation occurred without a live Browser Agent OS claim.");
+        const evidenceFactIds = evidenceByTask.get(task.taskId) ?? [];
+        const shared = { requestReview: false, reviewReason: "", delegations: [], calculationIds: [] };
+
+        if (agentId === "risk-auditor") {
+          const targetTaskId = task.input?.targetTaskId;
+          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
+          if (!isScout && !isUx) throw new Error("Risk Auditor received a target outside the lifecycle mission's two primary research tasks.");
+          return {
+            content: JSON.stringify({
+              ...shared,
+              summary: "Independently reviewed the exact completed research artifact and its source-owned records.",
+              findings: ["Task, artifact and linked evidence references were checked against the mission ledger."],
+              limitations: ["Synthetic source inputs do not establish real-world market or publisher-claim truth."],
+              openQuestions: ["External factual corroboration remains outside this isolated test."],
+              confidence: 0.86,
+              evidenceFactIds: evidenceByTask.get(targetTaskId) ?? [],
+            }),
+            promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+          };
+        }
+
+        if (agentId === "data-scout") {
+          return {
+            content: JSON.stringify({
+              ...shared,
+              summary: "Stored the supplied synthetic official finance source lead with provenance.",
+              findings: ["One allowlisted official source capture was persisted."],
+              limitations: ["The captured text is synthetic and was not fetched from the remote source."],
+              openQuestions: ["No factual claim about RBI policy is asserted."],
+              confidence: 0.72,
+              evidenceFactIds,
+            }),
+            promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+          };
+        }
+
+        if (agentId === "ux-intelligence") {
+          return {
+            content: JSON.stringify({
+              ...shared,
+              summary: "Triaged one synthetic financial-news publisher capture while preserving publication, event and retrieval dates.",
+              findings: ["The lead is labelled as unverified publisher input."],
+              limitations: ["No independent publisher-claim corroboration or network access occurred."],
+              openQuestions: ["The source excerpt remains synthetic."],
+              confidence: 0.71,
+              evidenceFactIds,
+            }),
+            promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+          };
+        }
+        throw new Error("Unexpected executing role: " + agentId);
+      },
+    };
+
+    await api("/models/register", "POST", { modelName });
+    for (const agentId of ["commander", "data-scout", "ux-intelligence", "risk-auditor"]) {
+      await api("/models/assign", "POST", { agentId, modelName });
+    }
+
+    const manualMission = await api("/missions", "POST", {
+      objective: "Keep the manually queued task outside the page auto-dispatch lane.",
+      scope: "finance_only",
+      priority: 5,
+    });
+    const manualTask = await api("/missions/" + encodeURIComponent(manualMission.missionId) + "/tasks", "POST", {
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      objective: "Manual work must remain queued when the page coordinator runs.",
+      priority: 5,
+      input: {
+        autoDispatch: false,
+        sources: [{
+          sourceName: "Synthetic manual source",
+          title: "Manual task isolation fixture",
+          claim: "Synthetic manual test fixture only.",
+          sourceLocation: "https://www.rbi.org.in/",
+          content: "Synthetic excerpt only.",
+          retrievedAtUtc: new Date().toISOString(),
+          ttlSeconds: 3600,
+        }],
+      },
+    });
+
+    window.localStorage.setItem("darkfinmo.agent-os.auto-runtime.v1", "true");
+    const controller = bundle.createBrowserAgentAutoRuntime({
+      autoStart: false,
+      dependencies: {
+        createApi: () => api,
+        getModelStatus: () => ({ ...modelState }),
+        subscribeModelStatus: () => () => undefined,
+        getModelKernel: async () => modelKernel,
+        runLearningReview: async (...args) => {
+          learningResult = await bundle.runBrowserLearningReview(...args);
+          return learningResult;
+        },
+      },
+    });
+    if (!controller.getStatus().enabled) throw new Error("The fixture must begin with a persisted owner auto-run opt-in.");
+
+    const retrievedAt = new Date().toISOString();
+    const report = {
+      query: "Synthetic RBI finance-news lifecycle acceptance",
+      generatedAt: retrievedAt,
+      research: {
+        retrievedAt,
+        results: [
+          {
+            title: "Synthetic official finance-source lead",
+            url: "https://www.rbi.org.in/",
+            snippet: "Synthetic test capture; not a real RBI statement.",
+            engine: "acceptance-fixture",
+            publishedDate: "2026-12-07",
+            eventDate: "2026-12-06",
+            retrievedAt,
+          },
+          {
+            title: "Synthetic financial-news publisher lead",
+            url: "https://www.reuters.com/",
+            snippet: "Synthetic test capture; not a real Reuters report.",
+            engine: "acceptance-fixture",
+            publishedDate: "2026-12-07",
+            eventDate: "2026-12-06",
+            retrievedAt,
+          },
+          {
+            title: "Untrusted source must be rejected",
+            url: "https://untrusted.example/",
+            snippet: "This source is intentionally outside the finance/news allowlist.",
+            retrievedAt,
+          },
+        ],
+      },
+    };
+    const emit = () => document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report } }));
+    emit();
+    emit();
+
+    let researchMission = null;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const missions = (await api("/missions?limit=120")).missions;
+      researchMission = missions.find((item) => item.objective === "Research public finance sources for: " + report.query) ?? null;
+      if (researchMission?.tasks?.length === 2) break;
+      await wait(50);
+    }
+    if (!researchMission || researchMission.tasks.length !== 2) {
+      throw new Error("A validated report did not create exactly one mission with two approved specialist tasks.");
+    }
+    const scoutTask = researchMission.tasks.find((task) => task.agentId === "data-scout");
+    const newsTask = researchMission.tasks.find((task) => task.agentId === "ux-intelligence");
+    if (!scoutTask || !newsTask || scoutTask.input?.autoDispatch !== true || newsTask.input?.autoDispatch !== true) {
+      throw new Error("Official/news lead routing did not preserve explicit automatic-dispatch approval.");
+    }
+    if (scoutTask.input.sources.length !== 1 || scoutTask.input.sources.some((source) => String(source.sourceLocation).includes("untrusted.example"))) {
+      throw new Error("The report ingested an unallowlisted source into Data Scout.");
+    }
+    if (newsTask.input.newsArticles.length !== 1
+      || newsTask.input.newsArticles[0].publicationDate !== "2026-12-07"
+      || newsTask.input.newsArticles[0].eventDate !== "2026-12-06"
+      || !newsTask.input.newsArticles[0].retrievedAtUtc) {
+      throw new Error("News intake lost allowlist filtering or distinct publication/event/retrieval dates.");
+    }
+    taskIdsByAgent["data-scout"] = scoutTask.taskId;
+    taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
+
+    const missionId = researchMission.missionId;
+    const runsForMission = async () => (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
+    const assertNoRun = async (label) => {
+      const before = await runsForMission();
+      await controller.tick();
+      const after = await runsForMission();
+      if (after.length !== before.length) throw new Error(label + " unexpectedly executed queued work.");
+    };
+
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    await assertNoRun("A hidden page");
+    if (hiddenDescriptor) Object.defineProperty(document, "visibilityState", hiddenDescriptor);
+    else delete document.visibilityState;
+
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    await controller.tick();
+    if (controller.getStatus().state !== "offline") throw new Error("Offline page state did not pause the coordinator.");
+    delete navigator.onLine;
+
+    modelState = { loaded: false, modelId: null };
+    await controller.tick();
+    if (controller.getStatus().state !== "waiting_for_model") throw new Error("The coordinator did not wait for the already-loaded local model.");
+    if ((await runsForMission()).length !== 0) throw new Error("The missing-model gate claimed a task.");
+
+    modelState = { loaded: true, modelId: "not-the-assigned-browser-model" };
+    await controller.tick();
+    if (controller.getStatus().state !== "waiting_for_assignment") throw new Error("The coordinator did not fail closed on a model assignment mismatch.");
+    if ((await runsForMission()).length !== 0) throw new Error("The assignment-mismatch gate claimed a task.");
+
+    modelState = { loaded: true, modelId };
+    let releaseLock;
+    let lockEntered;
+    const lockReady = new Promise((resolve) => { lockEntered = resolve; });
+    const heldLock = navigator.locks.request("darkfinmo-agent-os-auto-runtime", { mode: "exclusive" }, async () => {
+      lockEntered();
+      await new Promise((resolve) => { releaseLock = resolve; });
+    });
+    await lockReady;
+    await controller.tick();
+    if (controller.getStatus().state !== "waiting_for_lock") throw new Error("Cross-tab lock contention did not prevent a concurrent automatic tick.");
+    releaseLock();
+    await heldLock;
+
+    const beforeFirstTick = await runsForMission();
+    await controller.tick();
+    const afterFirstTick = await runsForMission();
+    if (afterFirstTick.length - beforeFirstTick.length !== 1) {
+      throw new Error("One coordinator tick must execute exactly one specialist task.");
+    }
+    const afterFirstMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
+    const completedCount = afterFirstMission.tasks.filter((task) => task.status === "completed").length;
+    if (completedCount !== 1) {
+      throw new Error("The first site-open tick must complete one task only: " + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.status])));
+    }
+    const manualAfterFirstTick = (await api("/missions?limit=120")).missions
+      .find((item) => item.missionId === manualMission.missionId)?.tasks?.find((task) => task.taskId === manualTask.taskId);
+    if (manualAfterFirstTick?.status !== "queued") throw new Error("The coordinator executed manually queued work.");
+
+    controller.setEnabled(false);
+    const pausedRunCount = (await runsForMission()).length;
+    await controller.tick();
+    if ((await runsForMission()).length !== pausedRunCount || controller.getStatus().state !== "paused") {
+      throw new Error("Pause did not stop execution while preserving the persisted task/run history.");
+    }
+    controller.stop();
+    client.dispose();
+    window.localStorage.setItem("darkfinmo.agent-os.auto-runtime.v1", "true");
+
+    return {
+      missionId,
+      manualMissionId: manualMission.missionId,
+      manualTaskId: manualTask.taskId,
+      firstTickRunCount: afterFirstTick.length,
+      firstTickCompletedCount: completedCount,
+      coordinatorOptInPersisted: true,
+      duplicateReportSuppressed: true,
+      hiddenAndOfflineGatesVerified: true,
+      missingModelAndAssignmentGatesVerified: true,
+      crossTabLockGateVerified: true,
+      pausePreservedRunCount: pausedRunCount,
+    };
+  }, { modelId });
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addScriptTag({ content: runtimeSource });
+
+  const resumedPage = await page.evaluate(async ({ modelId, missionId, manualMissionId, manualTaskId }) => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const bundle = window.__darkfinmoAutoLifecycleAcceptance;
+    if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
+    const client = new bundle.BrowserAgentOSClient();
+    const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
+    if (!missionBefore || missionBefore.tasks.length !== 2
+      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1) {
+      throw new Error("The first specialist's task and remaining queued task did not persist across reload.");
+    }
+    const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
+      .filter((task) => ["data-scout", "ux-intelligence"].includes(task.agentId))
+      .map((task) => [task.agentId, task.taskId]));
+    const evidenceByTask = new Map();
+    const storedEvidence = await client.request("/evidence?missionId=" + encodeURIComponent(missionId));
+    for (const item of storedEvidence.evidence) {
+      const ids = evidenceByTask.get(item.taskId) ?? [];
+      ids.push(item.factId);
+      evidenceByTask.set(item.taskId, ids);
+    }
+    let activeClaim = null;
+    let modelState = { loaded: true, modelId };
+    let learningResult = null;
+
+    const api = async (path, method = "GET", body) => {
+      const result = await client.request(path, method, body);
+      if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
+      if (path.endsWith("/tasks") && method === "POST" && result.taskId
+        && ["data-scout", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
+      if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
+        const ids = evidenceByTask.get(body.taskId) ?? [];
+        ids.push(result.factId);
+        evidenceByTask.set(body.taskId, ids);
+      }
+      return result;
+    };
+
+    const modelKernel = {
+      getStatus: () => ({ ...modelState }),
+      generate: async (messages) => {
+        const system = String(messages?.[0]?.content ?? "");
+        const prompt = String(messages?.[1]?.content ?? "");
+        const payloadStart = prompt.indexOf("\n");
+        const payload = payloadStart >= 0 ? JSON.parse(prompt.slice(payloadStart + 1)) : {};
+        if (system.includes("You are Commander preparing the accountable mission post-mortem.")) {
+          return { content: JSON.stringify({ summary: "Synthetic lifecycle post-mortem completed after reload.", diagnosticThemes: ["Retain exact source and reviewer lineage."] }) };
+        }
+        if (system.includes("You are Evolution Agent, the independent meta-improvement analyst")) {
+          const factId = (Array.isArray(payload.evidence) ? payload.evidence : []).find((item) => typeof item.factId === "string")?.factId;
+          return { content: JSON.stringify({
+            summary: "A narrow evidence-linked research-process proposal was generated from the completed mission.",
+            candidates: factId ? [{
+              title: "Keep source dates distinct",
+              ruleText: "Keep publication date, event date and retrieval timestamp as separate source fields.",
+              agentIds: ["data-scout", "ux-intelligence"],
+              sourceReferences: [{ type: "evidence", id: factId }],
+            }] : [],
+          }) };
+        }
+        if (system.includes("You are Risk Auditor reviewing a proposed private agent doctrine rule.")) {
+          return { content: JSON.stringify({ passed: true, explanation: "The evidence-linked process rule is bounded and supported by this mission record.", objections: [] }) };
+        }
+
+        const task = activeClaim?.task;
+        const agentId = activeClaim?.agentId;
+        if (!task || !agentId) throw new Error("A post-reload model call occurred without an active task claim.");
+        const shared = { requestReview: false, reviewReason: "", delegations: [], calculationIds: [] };
+        if (agentId === "risk-auditor") {
+          const targetTaskId = task.input?.targetTaskId;
+          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
+          if (!isScout && !isUx) throw new Error("Post-reload Risk Auditor received an unknown target task.");
+          return { content: JSON.stringify({
+            ...shared,
+            summary: "Independently verified the persisted research artifact and its linked evidence after reload.",
+            findings: ["The exact task, artifact and evidence lineage remained available after browser restart."],
+            limitations: ["Synthetic inputs do not establish external factual truth."],
+            openQuestions: [],
+            confidence: 0.85,
+            evidenceFactIds: evidenceByTask.get(targetTaskId) ?? [],
+          }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+        }
+        if (agentId === "data-scout" || agentId === "ux-intelligence") {
+          return { content: JSON.stringify({
+            ...shared,
+            summary: agentId === "data-scout" ? "Stored the synthetic official lead after reload." : "Triaged the synthetic news lead after reload.",
+            findings: ["The source-owned evidence remained linked to the specialist task."],
+            limitations: ["All source content in this acceptance is synthetic."],
+            openQuestions: [],
+            confidence: 0.78,
+            evidenceFactIds: evidenceByTask.get(task.taskId) ?? [],
+          }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+        }
+        throw new Error("Unexpected post-reload role: " + agentId);
+      },
+    };
+
+    const controller = bundle.createBrowserAgentAutoRuntime({
+      autoStart: false,
+      dependencies: {
+        createApi: () => api,
+        getModelStatus: () => ({ ...modelState }),
+        subscribeModelStatus: () => () => undefined,
+        getModelKernel: async () => modelKernel,
+        runLearningReview: async (...args) => {
+          learningResult = await bundle.runBrowserLearningReview(...args);
+          return learningResult;
+        },
+      },
+    });
+    if (!controller.getStatus().enabled) throw new Error("Persisted auto-run opt-in was not restored after reload.");
+
+    const tickHistory = [];
+    let learningReviewPersisted = false;
+    for (let index = 0; index < 8; index += 1) {
+      const beforeRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
+      await controller.tick();
+      const afterRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
+      const delta = afterRuns.length - beforeRuns.length;
+      if (delta > 1) throw new Error("One coordinator tick executed more than one task after reload.");
+      const mission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
+      tickHistory.push({
+        index: index + 1,
+        runsBefore: beforeRuns.length,
+        runsAfter: afterRuns.length,
+        tasks: mission.tasks.map((task) => ({ agentId: task.agentId, taskType: task.taskType, status: task.status })),
+        state: controller.getStatus().state,
+        message: controller.getStatus().message,
+      });
+      const reviewList = await api("/learning/reviews?limit=120");
+      learningReviewPersisted = reviewList.reviews.some((review) => review.missionId === missionId);
+      if (learningReviewPersisted) break;
+      await wait(5);
+    }
+
+    const finalMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
+    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions] = await Promise.all([
+      api("/evidence?missionId=" + encodeURIComponent(missionId)),
+      api("/artifacts?missionId=" + encodeURIComponent(missionId)),
+      api("/verifications?missionId=" + encodeURIComponent(missionId)),
+      api("/learning/reviews?limit=120"),
+      api("/learning/rules?limit=120"),
+      api("/memory?agentId=evolution-agent&limit=120"),
+      api("/missions?limit=120"),
+    ]);
+    const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
+    const missionRules = rules.rules.filter((item) => item.missionId === missionId);
+    const missionVerifications = verifications.verifications;
+    const allPrimaryTasksReviewed = ["data-scout", "ux-intelligence"].every((agentId) => {
+      const task = finalMission.tasks.find((item) => item.agentId === agentId && item.taskType !== "risk_review");
+      return task?.status === "completed" && task.verificationStatus === "passed"
+        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true);
+    });
+    const manualTaskAfter = manualMissions.missions.find((item) => item.missionId === manualMissionId)
+      ?.tasks?.find((item) => item.taskId === manualTaskId);
+
+    if (finalMission.tasks.length !== 4 || finalMission.tasks.some((task) => task.status !== "completed")) {
+      throw new Error("The full lifecycle did not finish exactly two specialist tasks and their two Risk reviews: " + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
+    }
+    if (!allPrimaryTasksReviewed || missionVerifications.length !== 2 || missionVerifications.some((item) => item.passed !== true)) {
+      throw new Error("Risk Auditor did not independently pass both research task artifacts.");
+    }
+    if (evidence.evidence.length < 2 || artifacts.artifacts.length !== 4) {
+      throw new Error("Source-owned evidence or all four primary/reviewer artifacts were not persisted.");
+    }
+    if (missionReviews.length !== 1 || !learningResult || learningResult.automaticReview !== true || learningResult.modelWeightsChanged !== false) {
+      throw new Error("Evolution review did not run exactly once through the governed automatic-review path.");
+    }
+    if (missionRules.length !== 1 || missionRules[0].status !== "candidate"
+      || missionRules[0].riskStatus !== "passed" || missionRules[0].approvedByAgentId) {
+      throw new Error("Evolution output was not retained as an inactive Risk-reviewed candidate awaiting Commander approval.");
+    }
+    if (!memories.memories.some((item) => item.missionId === missionId && item.agentId === "evolution-agent")) {
+      throw new Error("Evolution Agent's private learning record did not persist.");
+    }
+    if (manualTaskAfter?.status !== "queued") throw new Error("The site-open runtime claimed a manually queued task.");
+    if (tickHistory.some((tick) => tick.runsAfter - tick.runsBefore > 1)) {
+      throw new Error("The page coordinator exceeded its one-task-per-tick execution bound.");
+    }
+    controller.stop();
+    client.dispose();
+    return {
+      taskCount: finalMission.tasks.length,
+      completedTaskCount: finalMission.tasks.filter((task) => task.status === "completed").length,
+      independentRiskReviews: missionVerifications.length,
+      persistedEvidence: evidence.evidence.length,
+      persistedArtifacts: artifacts.artifacts.length,
+      evolutionReviewCount: missionReviews.length,
+      inactiveDoctrineCandidates: missionRules.length,
+      evolutionMemorySaved: true,
+      manualTaskRemainedQueued: true,
+      tickHistory,
+    };
+  }, {
+    modelId,
+    missionId: firstPage.missionId,
+    manualMissionId: firstPage.manualMissionId,
+    manualTaskId: firstPage.manualTaskId,
+  });
+
+  assert.equal(resumedPage.taskCount, 4);
+  assert.equal(resumedPage.completedTaskCount, 4);
+  assert.equal(resumedPage.independentRiskReviews, 2);
+  assert.equal(resumedPage.evolutionReviewCount, 1);
+  assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
+  assert.equal(resumedPage.manualTaskRemainedQueued, true);
+  assert.equal(resumedPage.evolutionMemorySaved, true);
+  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 8);
+  assert.deepEqual(pageErrors, [], "The acceptance page must not raise uncaught browser errors.");
+
+  console.log(JSON.stringify({
+    ok: true,
+    acceptance: "site-open Browser Agent OS finance research -> exact one-task ticks -> Risk review -> gated Evolution review",
+    firstPage,
+    resumedPage,
+  }, null, 2));
+} finally {
+  await context.close();
+  await browser.close();
+}
