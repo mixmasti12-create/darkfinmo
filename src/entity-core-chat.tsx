@@ -4845,7 +4845,10 @@ export function EntityCoreChat() {
     setEntityModelRecommendationError("");
     setEntityModelRecommendation(null);
     try {
-      const taskProfile: ModelSelectionTaskProfile = {
+      const taskProfile: ModelSelectionTaskProfile & {
+        taskType: string;
+        complexity: "routine" | "standard" | "complex";
+      } = {
         taskType: entityModelRecommendationTaskType,
         complexity: entityModelRecommendationComplexity,
       };

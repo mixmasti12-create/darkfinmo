@@ -115,10 +115,16 @@ export function createBrowserWebLLMProvider(options: {
   generateStreaming: NonNullable<EntityCoreModelProvider["generateStreaming"]>;
 }): EntityCoreModelProvider;
 
+export type EntityCoreLocalAgentOSApiPath =
+  | "/models/inspect"
+  | "/models/assignments"
+  | "/models/recommend"
+  | "/models/chat";
+
 export function createLocalAgentOSModelProvider(options: {
   origin: string;
   api: (
-    path: string,
+    path: EntityCoreLocalAgentOSApiPath,
     method?: "GET" | "POST",
     body?: Record<string, unknown>,
   ) => Promise<unknown>;
