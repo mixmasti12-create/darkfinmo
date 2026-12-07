@@ -377,7 +377,7 @@ test("an open critical Risk Auditor veto or incomplete veto projection blocks cl
     handoffProjection: projection({
       riskVetoes: [{
         vetoId: "veto-open-1",
-        taskId: "browser-task-01",
+        taskId: null,
         issuedByAgentId: "risk-auditor",
         critical: true,
         status: "open",
