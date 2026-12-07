@@ -592,7 +592,7 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 - Exact PR-head validation passed full GitHub CI (TypeScript, repository tests, production build, built-server/API smoke and full Chromium regression), companion browser/product/auth/account-isolation, isolated Neon Function bundling/standalone-entry/artifact publication and CircleCI. **Post-merge main validation [PASSED]:** repository CI [47916147089](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47916147089), browser/product/auth/account-isolation [47916147124](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47916147124), isolated Function package/standalone-entry publication and CircleCI [workflow/job](https://app.circleci.com/workflow/78a48a70-1d5c-4083-b0ec-922b0e075d37/job/7be4e996-20a1-40b3-a230-c46204117556) passed on the exact merge commit.
 - **Boundary:** one deterministic synthetic owner-opt-in lifecycle is accepted. This does not prove live publisher/issuer/market claims, live-source retrieval accuracy, all-role/all-runtime execution, cross-device durability, always-on operation, L3/L4 autonomy or hosted-worker readiness. No worker, trigger, scheduler, production Function, credential, permission, model assignment or paid service was activated; no trading capability was added.
 
-## Phase 3A.10b.13 — Entity Core Risk review invocation and account lineage [MERGED — POST-MERGE VALIDATION PENDING]
+## Phase 3A.10b.13 — Entity Core Risk review invocation and account lineage [MERGED — POST-MERGE VALIDATED]
 
 **PR #320:** [Bind Risk reviews to exact account-scoped execution receipts](https://github.com/mixmasti12-create/darkfinmo/pull/320)  
 **Validated PR head:** `46657f66e9da8ee78b57a0753166d06dcd9a87e2`  
