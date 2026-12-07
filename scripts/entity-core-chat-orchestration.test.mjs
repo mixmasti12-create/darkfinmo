@@ -639,7 +639,7 @@ test("the legacy Autonomous Entity Console uses the same profile lock for all sh
 });
 
 
-test("Commander rejection receipts close the originating Entity Core approval task", async () => {
+test("Commander rejection and expiry receipts close the originating Entity Core approval task", async () => {
   const [chat, entityCore] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
@@ -654,9 +654,11 @@ test("Commander rejection receipts close the originating Entity Core approval ta
   assert.match(sync, /message\.recipientId !== "commander"/);
   assert.match(sync, /message\.messageType !== "handoff"/);
   assert.match(sync, /message\.status === "completed" && message\.missionRef/);
-  assert.match(sync, /message\.status === "rejected"/);
+  assert.match(sync, /message\.status === "rejected" \|\| message\.status === "expired"/);
+  assert.match(sync, /message\.status === "expired"/);
   assert.match(sync, /transitionEntityTaskRecord\(next, task\.taskId, "failed"/);
   assert.match(sync, /Commander declined this Finance & News handoff/);
+  assert.match(sync, /Commander handoff expired before acceptance/);
   assert.match(sync, /No Agent OS mission was created and no specialist work started/);
   assert.match(sync, /coordinationMessageId: message\.messageId/);
   assert.match(sync, /linkedMissionId: null/);
