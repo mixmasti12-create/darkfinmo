@@ -16,7 +16,7 @@ import type {
   EntityCoreTaskExecutionLeaseReleased,
 } from "./entity-core-task-ledger.mjs";
 import { authConfigured, neonClient } from "./auth-client";
-import { listEntityExecutionVerifications, listEntityModelInvocations } from "./autonomous-entity-store";
+import { listEntityExecutionToolInvocations, listEntityExecutionVerifications, listEntityModelInvocations } from "./autonomous-entity-store";
 
 type LedgerResult<T> = T | EntityCoreTaskLedgerUnavailable;
 
@@ -28,6 +28,7 @@ function getAdapter() {
     client: neonClient,
     listModelInvocations: ({ taskId, limit }) => listEntityModelInvocations({ taskId, limit }),
     listTaskVerifications: ({ taskId, limit }) => listEntityExecutionVerifications({ taskId, limit }),
+    listTaskToolInvocations: ({ taskId, limit }) => listEntityExecutionToolInvocations({ taskId, limit }),
   });
   return adapter;
 }
