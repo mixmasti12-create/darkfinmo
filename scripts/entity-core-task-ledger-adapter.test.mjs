@@ -576,6 +576,7 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
       agentId: "data-scout",
       accountId: userId,
       status: "succeeded",
+      resultDisposition: index === 1 ? "blocked" : "completed",
       outputHash: "sha256:" + "e".repeat(64),
     },
     {
@@ -587,6 +588,7 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
       agentId: "risk-auditor",
       accountId: userId,
       status: "succeeded",
+      resultDisposition: index === 0 ? "blocked" : "completed",
       outputHash: "sha256:" + "f".repeat(64),
     },
   ]);
@@ -624,10 +626,10 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
   assert.equal(result.status, "evidence");
   assert.equal(result.sourceRuntime, "entity-core");
   assert.equal(result.terminalTaskCount, 6);
-  assert.equal(result.verifiedInvocationCount, 5);
-  assert.equal(result.verificationRejectedCount, 1);
-  assert.equal(result.distinctTaskCount, 5);
-  assert.equal(result.records.length, 5);
+  assert.equal(result.verifiedInvocationCount, 3, "blocked target and Risk tools cannot contribute to a verified cohort");
+  assert.equal(result.verificationRejectedCount, 3);
+  assert.equal(result.distinctTaskCount, 3);
+  assert.equal(result.records.length, 3);
   assert.equal(result.records.every((item) => item.sourceRuntime === "entity-core"), true);
   assert.equal(result.records.every((item) => item.taskProfileId === "entity-core-capability:general.public-web-research"), true);
   assert.equal(result.records.every((item) => typeof item.sourceRunId === "string"), true);
