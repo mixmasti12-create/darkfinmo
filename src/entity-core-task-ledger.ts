@@ -9,13 +9,14 @@ import type {
   EntityCoreTaskLedgerRecorded,
   EntityCoreTaskLedgerUnavailable,
   EntityCoreTaskModelEvidence,
+  EntityCoreTaskModelEvidenceCohort,
   EntityCoreTaskExecutionClaimed,
   EntityCoreTaskExecutionClaimDenied,
   EntityCoreTaskExecutionLeaseRenewed,
   EntityCoreTaskExecutionLeaseReleased,
 } from "./entity-core-task-ledger.mjs";
 import { authConfigured, neonClient } from "./auth-client";
-import { listEntityModelInvocations } from "./autonomous-entity-store";
+import { listEntityExecutionVerifications, listEntityModelInvocations } from "./autonomous-entity-store";
 
 type LedgerResult<T> = T | EntityCoreTaskLedgerUnavailable;
 
@@ -26,6 +27,7 @@ function getAdapter() {
   adapter ??= createEntityCoreTaskLedgerAdapter({
     client: neonClient,
     listModelInvocations: ({ taskId, limit }) => listEntityModelInvocations({ taskId, limit }),
+    listTaskVerifications: ({ taskId, limit }) => listEntityExecutionVerifications({ taskId, limit }),
   });
   return adapter;
 }
@@ -44,6 +46,22 @@ export async function listCanonicalEntityCoreTaskModelEvidence(
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
   return current.listTaskModelEvidence(input);
+}
+
+export async function listCanonicalEntityCoreTaskModelEvidenceCohort(input: {
+  agentId: "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
+  capabilityId: string;
+  complexity: "routine" | "standard" | "complex" | "unclassified";
+  providerId?: "browser-webgpu";
+  providerKind?: "browser_webllm";
+  requestedByAgentId?: "commander" | "risk-auditor";
+  maxAgeDays?: number;
+  taskLimit?: number;
+  now?: string | number | Date;
+}): Promise<EntityCoreTaskModelEvidenceCohort | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.listTaskModelEvidenceCohort(input);
 }
 
 export async function recordCanonicalEntityCoreTaskEvent(
