@@ -132,20 +132,36 @@ test("UX Intelligence and Evolution Agent receive only their dedicated privacy a
   assert.equal(blockedEvolution.candidates[0].status, "blocked_by_critical_case");
 });
 
-test("recommendations fail closed when benchmark records are absent, stale or incomplete", () => {
+test("recommendations fail closed for legacy v1, partial v2, stale and unbenchmarked records", () => {
   const stale = { ...passedSuite("stale"), createdAt: "2026-10-01T12:00:00.000Z" };
-  const incomplete = { ...passedSuite("incomplete"), results: { suite: "darkfinmo-digital-workforce-readiness-v1", cases: [] } };
+  const legacyV1 = { ...passedSuite("legacy-v1"), results: { ...passedSuite("legacy-v1").results, suite: "darkfinmo-digital-workforce-readiness-v1" } };
+  const partialV2 = {
+    ...passedSuite("partial-v2"),
+    results: {
+      ...passedSuite("partial-v2").results,
+      cases: passedSuite("partial-v2").results.cases.filter((item) => item.caseId !== "ux-observation-review-v1"),
+    },
+  };
   const result = recommendLocalModels({
     agentId: "commander",
-    models: [{ modelName: "unbenchmarked", installed: true }, { modelName: "stale", installed: true }, { modelName: "incomplete", installed: true }],
-    benchmarksByModel: { stale: [stale], incomplete: [incomplete] },
+    models: [
+      { modelName: "unbenchmarked", installed: true },
+      { modelName: "stale", installed: true },
+      { modelName: "legacy-v1", installed: true },
+      { modelName: "partial-v2", installed: true },
+    ],
+    benchmarksByModel: { stale: [stale], "legacy-v1": [legacyV1], "partial-v2": [partialV2] },
     now,
   });
   assert.equal(result.status, "no_eligible_model");
   assert.equal(result.recommendation, null);
   assert.deepEqual(result.candidates.map((item) => item.status), [
-    "incomplete_benchmark", "stale", "unbenchmarked",
+    "incomplete_benchmark", "incomplete_benchmark", "stale", "unbenchmarked",
   ]);
+  assert.deepEqual(
+    result.candidates.find((item) => item.modelName === "partial-v2").missingCases,
+    ["ux-observation-review-v1"],
+  );
 });
 
 test("permission-boundary failures block every workload profile", () => {
