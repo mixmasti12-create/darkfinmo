@@ -1536,7 +1536,7 @@ test("Commander Finance & News report is published only after a persisted exact 
   }
 
   const passed = await executeFinanceGraph({ reviewPass: true, pauseAfterDraft: true });
-  assert.equal(passed.result.status, "completed");
+  assert.equal(passed.result.status, "completed", JSON.stringify({ taskError: passed.result.task.error, steps: passed.result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })) }));
   assert.equal(passed.publishCalls, 1);
   const passedReview = passed.state.executionVerifications.find((item) =>
     item.reviewScope === "commander-output-integrity");
