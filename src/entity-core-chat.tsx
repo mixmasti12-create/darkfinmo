@@ -1807,7 +1807,7 @@ export function EntityCoreChat() {
             && item.sourceCoordinationMessageId === message.messageId,
           );
           if (!targetMission) continue;
-          const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(task, message, decisionReceipt);
+          const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(task, message, targetMission, decisionReceipt);
           if (!missionLinkReceipt || missionLinkReceipt.missionId !== targetMission.missionId) continue;
           next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
             summary: "Commander accepted this handoff as Finance & News mission " + missionLinkReceipt.missionId + ". The mission is created; specialist assignment and execution have not started.",
