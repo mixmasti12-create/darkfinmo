@@ -1075,17 +1075,20 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   });
 
   const acceptedWaiting = makeWaitingTask("handoff-accepted-task", "coord-accepted-01");
-  const acceptedMessage = messageFor(acceptedWaiting, {
+  const acceptedCheckpointMessage = messageFor(acceptedWaiting, {
+    status: "accepted",
+    missionRef: null,
     decisionRecordedAtUtc: "2026-12-07T10:02:00.000Z",
+    updatedAt: "2026-12-07T10:02:00.000Z",
   });
-  const acceptedReceipt = createEntityHandoffDecisionReceipt(acceptedWaiting, acceptedMessage);
+  const acceptedReceipt = createEntityHandoffDecisionReceipt(acceptedWaiting, acceptedCheckpointMessage);
   assert.deepEqual(acceptedReceipt, {
     version: 1,
     receiptId: "handoff-decision:coord-accepted-01",
     sourceTaskId: acceptedWaiting.taskId,
     coordinationMessageId: "coord-accepted-01",
     outcome: "accepted",
-    missionId: "mission-handoff-accepted-task",
+    missionId: null,
     recordedAtUtc: "2026-12-07T10:02:00.000Z",
     expiresAtUtc: "2026-12-14T10:00:00.000Z",
     reasonCode: "commander_accepted",
@@ -1095,25 +1098,47 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     tasks: [acceptedWaiting],
     taskTrace: [],
   };
+  acceptedState = transitionEntityTaskRecord(acceptedState, acceptedWaiting.taskId, "waiting-for-approval", {
+    coordinationMessageId: acceptedCheckpointMessage.messageId,
+    handoffDecisionReceipt: acceptedReceipt,
+    linkedMissionId: null,
+    summary: "Commander approval was recorded; mission creation is awaiting restart-safe resume.",
+  }, new Date(acceptedReceipt.recordedAtUtc));
+  const checkpointedTask = acceptedState.tasks[0];
+  assert.equal(checkpointedTask.status, "waiting-for-approval");
+  assert.equal(checkpointedTask.linkedMissionId, null);
+  assert.equal(checkpointedTask.handoffDecisionReceipt.outcome, "accepted");
+  assert.equal(acceptedState.taskTrace.at(-1).eventType, "handoff_decision",
+    "The source-owned decision receipt is persisted before a mission exists.");
+
+  const acceptedMessage = messageFor(acceptedWaiting, {
+    decisionRecordedAtUtc: "2026-12-07T10:02:00.000Z",
+    updatedAt: "2026-12-07T10:03:00.000Z",
+  });
+  const linkedDecisionReceipt = createEntityHandoffDecisionReceipt(checkpointedTask, acceptedMessage);
+  assert.deepEqual(linkedDecisionReceipt, acceptedReceipt,
+    "Linking the mission must not mutate or replace the original decision receipt.");
   acceptedState = transitionEntityTaskRecord(acceptedState, acceptedWaiting.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
-    handoffDecisionReceipt: acceptedReceipt,
-    linkedMissionId: acceptedReceipt.missionId,
-    summary: "Commander accepted and created the mission; specialist work has not started.",
-  }, new Date(acceptedReceipt.recordedAtUtc));
+    handoffDecisionReceipt: linkedDecisionReceipt,
+    linkedMissionId: acceptedMessage.missionRef,
+    summary: "Commander accepted and linked the Finance & News mission; specialist work has not started.",
+  }, new Date("2026-12-07T10:03:00.000Z"));
   const acceptedTask = acceptedState.tasks[0];
   assert.equal(acceptedTask.status, "delegated");
   assert.equal(acceptedTask.completedAt, null);
-  assert.equal(acceptedTask.linkedMissionId, acceptedReceipt.missionId);
+  assert.equal(acceptedTask.linkedMissionId, acceptedMessage.missionRef);
   assert.equal(acceptedTask.handoffDecisionReceipt.receiptId, acceptedReceipt.receiptId);
-  assert.equal(acceptedState.taskTrace.at(-1).eventType, "handoff_decision");
-  assert.equal(acceptedState.taskTrace.at(-1).eventId, acceptedReceipt.receiptId);
+  assert.equal(acceptedTask.handoffDecisionReceipt.missionId, null,
+    "Mission linkage is stored separately from the immutable human decision.");
+  assert.equal(acceptedState.taskTrace.filter((event) => event.eventType === "handoff_decision").length, 1,
+    "Mission linkage must not append a second decision receipt.");
   const replayedAcceptance = transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: acceptedReceipt,
-    linkedMissionId: acceptedReceipt.missionId,
-  }, new Date(acceptedReceipt.recordedAtUtc));
-  assert.equal(replayedAcceptance, acceptedState, "Replaying the same decision must be idempotent.");
+    linkedMissionId: acceptedMessage.missionRef,
+  }, new Date("2026-12-07T10:03:00.000Z"));
+  assert.equal(replayedAcceptance, acceptedState, "Replaying the same decision and mission link must be idempotent.");
 
   const rejectedWaiting = makeWaitingTask("handoff-rejected-task", "coord-rejected-01");
   const rejectedMessage = messageFor(rejectedWaiting, {
