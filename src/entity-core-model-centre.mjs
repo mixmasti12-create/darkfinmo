@@ -287,7 +287,9 @@ export function createEntityCoreModelCentre(options = {}) {
   const recordInvocation = typeof options.recordInvocation === "function" ? options.recordInvocation : null;
 
   async function writeBrowserInvocation(messages, generateOptions, provider, result, status, startedAt) {
-    if (provider.kind !== "browser-local" || !recordInvocation || !generateOptions.agentId) return false;
+    if (provider.kind !== "browser-local" || !recordInvocation || !generateOptions.agentId) {
+      return { invocationRecorded: false };
+    }
     try {
       const promptHash = await sha256Text(JSON.stringify(messages));
       const content = typeof result?.content === "string" ? result.content : "";
@@ -330,12 +332,18 @@ export function createEntityCoreModelCentre(options = {}) {
         safetyDisposition: generateOptions.safetyDisposition,
         recordedAt: new Date().toISOString(),
       };
-      await recordInvocation(record);
-      return true;
+      const persisted = await recordInvocation(record);
+      return persisted === true
+        ? {
+            invocationRecorded: true,
+            invocationId: record.invocationId,
+            invocationOutputHash: outputHash,
+          }
+        : { invocationRecorded: false };
     } catch {
       // Invocation metadata is best-effort when browser persistence is unavailable;
       // never replace the model result or original inference error with a log failure.
-      return false;
+      return { invocationRecorded: false };
     }
   }
 
@@ -355,14 +363,14 @@ export function createEntityCoreModelCentre(options = {}) {
       await writeBrowserInvocation(safeMessages, generateOptions, provider, null, "failed", startedAt);
       throw error;
     }
-    const invocationRecorded = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
     return {
       ...result,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
       cloudFallbackUsed: false,
-      ...(provider.kind === "browser-local" ? { invocationRecorded } : {}),
+      ...(provider.kind === "browser-local" ? invocationMetadata : {}),
     };
   }
 
