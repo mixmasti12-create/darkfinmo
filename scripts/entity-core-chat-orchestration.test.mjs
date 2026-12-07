@@ -269,7 +269,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
     "researchAuditResult =",
   ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
   const sourceNormalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
-  const sourceNormalizerEnd = chat.indexOf("\\nfunction titleFromQuery", sourceNormalizerStart);
+  const sourceNormalizerEnd = chat.indexOf("\nfunction titleFromQuery", sourceNormalizerStart);
   const sourceNormalizer = chat.slice(sourceNormalizerStart, sourceNormalizerEnd);
   for (const item of [
     "safePublicUrl(source.url)",
