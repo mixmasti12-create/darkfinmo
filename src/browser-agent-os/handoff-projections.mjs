@@ -488,7 +488,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
         .filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId)))
         .map((row) => ({
           vetoId: requiredText(row.vetoId, "risk veto ID"),
-          taskId: requiredText(row.taskId, "risk veto task ID"),
+          taskId: typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null,
           issuedByAgentId: requiredText(row.issuedByAgentId, "risk veto issuer"),
           critical: row.critical === true,
           status: requiredText(row.status, "risk veto status"),
