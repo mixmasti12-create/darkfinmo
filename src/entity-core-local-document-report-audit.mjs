@@ -105,7 +105,7 @@ export async function createEntityCoreLocalDocumentManifest(files) {
     }));
     const extractedCharacters = chunks.reduce((sum, chunk) => sum + chunk.content.length, 0);
     const parserWarningCount = Array.isArray(file.warnings) ? file.warnings.length : 0;
-    const extractedTextSha256 = await sha256(stableJson(chunks), "extracted text");
+    const extractedTextSha256 = await sha256(chunks.map((chunk) => chunk.content).join("\n"), "extracted text");
     manifest.push({
       fileName,
       kind,
