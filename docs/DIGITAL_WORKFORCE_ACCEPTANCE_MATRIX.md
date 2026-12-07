@@ -437,7 +437,7 @@ The latest main commit at this checkpoint is `e08efcc790a760ba23485a5c265514c07a
 No production deployment, Render/Neon migration, background worker or scheduler activation, secret/credential change, permission escalation, paid model API, live real-money trading or paper-trading path was introduced by these four changes.
 
 
-## Phase 3A.10b.8 — Entity Core → Commander → specialist terminal execution receipt reconciliation [MERGED — PR-HEAD VALIDATED]
+## Phase 3A.10b.8 — Entity Core → Commander → specialist terminal execution receipt reconciliation [MERGED — PR-HEAD AND POST-MERGE VALIDATED]
 
 **PR #257:** [Reconcile verified Finance handoffs with terminal receipts](https://github.com/mixmasti12-create/darkfinmo/pull/257)  
 **Merge commit:** `f4a94b9caff35f6bd6a5d40ec576a3c1b7f90284`  
@@ -457,6 +457,10 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 - Dedicated browser/auth/account-isolation [47794895411](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47794895411) passed, including Mission Control and Entity Core acceptance, mobile/accessibility and sign-in/persistence/sign-out/account isolation.
 - Android Companion [47794895394](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47794895394) and CircleCI `ci/circleci: verify` passed.
 
-**Post-merge validation on `main`:** GitHub CI [47795312127](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312127), browser/auth/account-isolation [47795312068](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312068) and Android Companion [47795312103](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312103) were triggered and were pending at the time of this checkpoint note. Do not treat PR-head results as post-merge results.
+**Post-merge validation on `main` [PASSED on `f4a94b9caff35f6bd6a5d40ec576a3c1b7f90284`]:**
+- Main GitHub CI [47795312127](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312127) passed TypeScript, full repository tests, production build, built-server/API smoke, full Playwright browser regression and the isolated Agent OS Function bundle/standalone-entry check. The Function package was published to its dedicated build-artifact branch only.
+- Post-merge browser/product/auth/account-isolation [47795312068](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312068) passed, including Mission Control and Entity Core acceptance, sign-up/sign-in persistence, sign-out/account isolation, mobile and accessibility coverage.
+- Post-merge Android Companion [47795312103](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312103) passed the native-shell and debug APK build.
+- CircleCI `ci/circleci: verify` passed on the merge commit: [workflow/job](https://app.circleci.com/workflow/e80d80a8-31cd-4a7b-b5fe-139081f1bf42/job/6bd9b65d-742b-4338-893a-a4f1193f9a48).
 
 **Boundary:** this completes a source-owned, user-initiated closeout/reconciliation path. Commander acceptance remains explicit, specialist execution remains foreground/manual, Risk review remains independent, and no scheduler/worker, production Render/Neon service, database migration, paid provider, credential change, permission expansion or real/paper trading capability was activated.
