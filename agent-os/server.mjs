@@ -9,6 +9,7 @@ import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { createRoundTableEngine } from "./round-table.mjs";
 import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
+import { createAgentPerformanceReporter } from "./performance-report.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -97,6 +98,7 @@ export function createLocalAgentOsServer(options = {}) {
     now: options.now,
   });
   const handoffProjection = createNodeAgentOSHandoffProjection({ core, now: options.now });
+  const performanceReporter = createAgentPerformanceReporter({ core, now: options.now });
   const modelProvider = options.modelProvider ?? process.env.DARKFINMO_MODEL_PROVIDER ?? "ollama";
   const modelOrigin = options.modelOrigin ?? (
     modelProvider === "llama.cpp"
@@ -250,6 +252,11 @@ export function createLocalAgentOsServer(options = {}) {
           invocationLimit: Number(url.searchParams.get("invocationLimit") ?? 100),
           receiptLimit: Number(url.searchParams.get("receiptLimit") ?? 200),
         }));
+        return;
+      }
+      if (req.method === "GET" && path === "/performance") {
+        const agentId = url.searchParams.get("agentId") ?? undefined;
+        send(res, 200, performanceReporter.generate({ agentId }));
         return;
       }
       if (req.method === "GET" && path === "/agents") { send(res, 200, { agents: core.listAgents() }); return; }
