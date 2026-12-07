@@ -1753,6 +1753,33 @@ export function EntityCoreChat() {
       if (!loadedState) return null;
       let next = loadedState;
       let hasUnsavedChanges = false;
+      type LinkedAgentMissionSnapshot = {
+        missionId: string;
+        scope?: string;
+        sourceEntityTaskId?: string | null;
+        sourceCoordinationMessageId?: string | null;
+        status?: string;
+        updatedAt?: string;
+        tasks?: Array<{
+          taskId: string;
+          status: string;
+          summary?: string | null;
+          createdAt?: string;
+          updatedAt?: string;
+          completedAt?: string | null;
+        }>;
+      };
+      let targetMissionSnapshot: LinkedAgentMissionSnapshot[] | null = null;
+      if ((inbox.messages ?? []).some((item) => item.status === "completed" && item.missionRef)) {
+        try {
+          const agentClient = getBrowserAgentOSClient();
+          await agentClient.health();
+          const targetData = await agentClient.request<{ missions: LinkedAgentMissionSnapshot[] }>("/missions?limit=200");
+          targetMissionSnapshot = targetData.missions;
+        } catch {
+          // Keep the source task accepted-but-unlinked until its exact target mission can be verified.
+        }
+      }
       for (const message of inbox.messages ?? []) {
         if (message.senderSystem !== "entity-core"
           || message.recipientSystem !== "agent-os"
@@ -1773,8 +1800,15 @@ export function EntityCoreChat() {
             linkedMissionId: null,
           });
         } else if (decisionReceipt.outcome === "accepted" && message.status === "completed" && message.missionRef) {
+          const targetMission = targetMissionSnapshot?.find((item) =>
+            item.missionId === message.missionRef
+            && item.scope === "finance_only"
+            && item.sourceEntityTaskId === task.taskId
+            && item.sourceCoordinationMessageId === message.messageId,
+          );
+          if (!targetMission) continue;
           const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(task, message, decisionReceipt);
-          if (!missionLinkReceipt) continue;
+          if (!missionLinkReceipt || missionLinkReceipt.missionId !== targetMission.missionId) continue;
           next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
             summary: "Commander accepted this handoff as Finance & News mission " + missionLinkReceipt.missionId + ". The mission is created; specialist assignment and execution have not started.",
             evidenceMemoryIds: task.evidenceMemoryIds,
@@ -1816,22 +1850,9 @@ export function EntityCoreChat() {
         try {
           const agentClient = getBrowserAgentOSClient();
           await agentClient.health();
-          const missionData = await agentClient.request<{ missions: Array<{
-            missionId: string;
-            scope?: string;
-            sourceEntityTaskId?: string | null;
-            sourceCoordinationMessageId?: string | null;
-            status?: string;
-            updatedAt?: string;
-            tasks?: Array<{
-              taskId: string;
-              status: string;
-              summary?: string | null;
-              createdAt?: string;
-              updatedAt?: string;
-              completedAt?: string | null;
-            }>;
-          }> }>("/missions?limit=200");
+          const missionData = targetMissionSnapshot
+            ? { missions: targetMissionSnapshot }
+            : await agentClient.request<{ missions: LinkedAgentMissionSnapshot[] }>("/missions?limit=200");
           let handoffProjection: Record<string, unknown> | null = null;
           try {
             handoffProjection = await agentClient.request<Record<string, unknown>>(
