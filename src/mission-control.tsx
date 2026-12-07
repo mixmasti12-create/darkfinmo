@@ -414,7 +414,6 @@ export function MissionControl() {
   const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
   const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
   const [modelRecommendationMaxLatency, setModelRecommendationMaxLatency] = useState("");
-  const [modelRecommendationMaxStorage, setModelRecommendationMaxStorage] = useState("");
   const [modelRecommendationBusy, setModelRecommendationBusy] = useState(false);
   const [modelRecommendationResult, setModelRecommendationResult] = useState<ModelSelectionTaskEvidenceRecommendationV4 | null>(null);
   const [modelRecommendationError, setModelRecommendationError] = useState("");
@@ -1677,9 +1676,6 @@ export function MissionControl() {
                 <div className="mc-model-runtime">
                   <label className="mc-field">Maximum median latency (ms, optional)
                     <input type="number" min="1" max="120000" step="1" value={modelRecommendationMaxLatency} onChange={(event) => setModelRecommendationMaxLatency(event.target.value)} placeholder="No latency ceiling"/>
-                  </label>
-                  <label className="mc-field">Maximum model storage (bytes, optional)
-                    <input type="number" min="0" max="100000000000" step="1" value={modelRecommendationMaxStorage} onChange={(event) => setModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
                   </label>
                 </div>
                 <div className="mc-actions">
