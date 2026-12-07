@@ -56,9 +56,13 @@ test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Ris
   assert.ok(quant.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(quant.includes("financeQuantCompleted = true"));
 
-  assert.ok(risk.includes("safePublicUrl(source.url)"));
-  assert.ok(risk.includes("Date.parse(source.retrievedAt)"));
-  assert.ok(risk.includes("seenUrls.has(canonicalUrl)"));
+  assert.ok(risk.includes("normalizeFinanceNewsSources(financeResearchResult.sources)"));
+  const normalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
+  const normalizerEnd = chat.indexOf("\\n}", normalizerStart);
+  const sourceNormalizer = chat.slice(normalizerStart, normalizerEnd);
+  assert.ok(sourceNormalizer.includes("safePublicUrl(source.url)"));
+  assert.ok(sourceNormalizer.includes("Date.parse(source.retrievedAt)"));
+  assert.ok(sourceNormalizer.includes("seenUrls.has(canonicalUrl)"));
   assert.ok(risk.includes("sourceClaimsIndependentlyVerified: false"));
   assert.ok(risk.includes("appendRetrievedSourceEvidence(activeState, acceptedSources)"));
   assert.ok(risk.includes("researchAuditResult ="));
