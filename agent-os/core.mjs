@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 3;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -61,6 +62,7 @@ function parseTask(row) {
     agentId: row.agent_id, requestedByAgentId: row.requested_by_agent_id,
     taskType: row.task_type, objective: row.objective, status: row.status, priority: row.priority,
     input: json(row.input_json) ?? {}, output: json(row.output_json), outputHash: row.output_hash,
+    complexity: row.complexity ?? "unclassified",
     verificationStatus: row.verification_status, attempts: row.attempts, leaseUntil: row.lease_until,
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
@@ -85,7 +87,7 @@ export function createAgentOS(options = {}) {
   db.exec([
     "CREATE TABLE IF NOT EXISTS agent_registry (agent_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('registered','active','paused')), permissions_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS missions (mission_id TEXT PRIMARY KEY, objective TEXT NOT NULL, scope TEXT NOT NULL CHECK(scope = 'finance_only'), status TEXT NOT NULL CHECK(status IN ('queued','running','blocked','completed','cancelled')), priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), created_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
-    "CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), requested_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), task_type TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), input_json TEXT NOT NULL, output_json TEXT, output_hash TEXT, verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','passed','failed')), attempts INTEGER NOT NULL DEFAULT 0, lease_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);",
+    "CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), requested_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), task_type TEXT NOT NULL, objective TEXT NOT NULL, complexity TEXT, status TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), input_json TEXT NOT NULL, output_json TEXT, output_hash TEXT, verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','passed','failed')), attempts INTEGER NOT NULL DEFAULT 0, lease_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);",
     "CREATE INDEX IF NOT EXISTS agent_tasks_queue_idx ON agent_tasks(agent_id, status, priority DESC, created_at);",
     "CREATE TABLE IF NOT EXISTS agent_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), status TEXT NOT NULL CHECK(status IN ('running','completed','failed','recovered')), started_at TEXT NOT NULL, finished_at TEXT, summary TEXT);",
     "CREATE INDEX IF NOT EXISTS agent_runs_task_idx ON agent_runs(task_id, started_at);",
@@ -164,6 +166,7 @@ export function createAgentOS(options = {}) {
   if (!taskColumns.has("parent_task_id")) {
     db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
   }
+  if (!taskColumns.has("complexity")) db.exec("ALTER TABLE agent_tasks ADD COLUMN complexity TEXT");
   db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_parent_idx ON agent_tasks(parent_task_id)");
 
   const now = iso(options.now ? options.now() : new Date(), "now");
@@ -489,6 +492,69 @@ export function createAgentOS(options = {}) {
       safetyDisposition: row.safety_disposition ?? "not_evaluated",
       errorCode: row.error_code ?? null,
     }));
+  }
+  function listTaskModelEvidence(input = {}) {
+    const requestedByAgentId = clean(input.requestedByAgentId ?? "commander", 80, "requested_by_agent_id");
+    hasPermission(requestedByAgentId, "models.manage");
+    const taskId = clean(input.taskId, 240, "task_id");
+    const row = db.prepare("SELECT * FROM agent_tasks WHERE task_id=?").get(taskId);
+    if (!row) throw fail("task_not_found", "The requested task was not found.", 404);
+    const task = parseTask(row);
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const invocationRows = db.prepare(
+      "SELECT * FROM model_inference_runs WHERE source_runtime='node-agent-os' AND source_task_id=? AND purpose='agent_task' ORDER BY created_at DESC LIMIT ?",
+    ).all(taskId, limit);
+    const records = [];
+    let rejectedInvocationCount = 0;
+    for (const invocation of invocationRows) {
+      try {
+        records.push(createModelEvidenceProjection({
+          sourceRuntime: "node-agent-os",
+          task,
+          invocation: {
+            invocationId: invocation.run_id,
+            sourceRuntime: invocation.source_runtime ?? "node-agent-os",
+            sourceTaskId: invocation.source_task_id,
+            sourceStepId: invocation.source_step_id,
+            agentId: invocation.agent_id,
+            providerId: invocation.provider_id ?? "node-agent-os.local-model-centre",
+            providerKind: invocation.provider_kind ?? "other_local",
+            modelId: invocation.model_name,
+            status: invocation.status,
+            durationMs: invocation.duration_ms,
+            recordedAt: invocation.created_at,
+          },
+        }));
+      } catch {
+        // Old, unlinked, incomplete or mismatched rows remain in history but are
+        // never promoted to task-scoped model evidence.
+        rejectedInvocationCount += 1;
+      }
+    }
+    const now = input.now ?? (options.now ? options.now() : new Date());
+    const cohorts = groupModelEvidenceByCohort(records, {
+      now,
+      ...(input.maxAgeDays === undefined ? {} : { maxAgeDays: input.maxAgeDays }),
+    });
+    const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
+    const isTerminal = ["completed", "failed", "cancelled", "expired"].includes(task.status);
+    const complexityStatus = normalizeModelTaskComplexity(task.complexity);
+    return {
+      sourceRuntime: "node-agent-os",
+      taskId: task.taskId,
+      agentId: task.agentId,
+      taskType: task.taskType,
+      taskStatus: task.status,
+      complexity: complexityStatus,
+      recordCount: records.length,
+      eligibleRecordCount,
+      rejectedInvocationCount,
+      records,
+      cohorts,
+      cohortStatus: !isTerminal ? "awaiting_terminal_task"
+        : complexityStatus === "unclassified" ? "unclassified"
+        : eligibleRecordCount > 0 ? "available" : "insufficient_recent_evidence",
+    };
   }
   function recordModelBenchmark(input = {}) {
     const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
@@ -1064,6 +1130,10 @@ export function createAgentOS(options = {}) {
 
     const objective = clean(input.objective, 500, "objective");
     const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
+    const complexity = input.complexity == null || input.complexity === "" || input.complexity === "unclassified" ? null : input.complexity;
+    if (complexity !== null && !["routine", "standard", "complex"].includes(complexity)) {
+      throw fail("invalid_task_complexity", "Task complexity must be routine, standard or complex.");
+    }
     const priority = Number.isInteger(input.priority) ? input.priority : mission.priority;
     if (priority < 1 || priority > 5) throw fail("invalid_priority", "Task priority must be from 1 to 5.");
     const inputJson = objectJson(input.input ?? {}, "task_input");
@@ -1084,14 +1154,14 @@ export function createAgentOS(options = {}) {
           throw fail("delegation_child_limit_exceeded", "A parent task may delegate at most three child tasks.", 409);
         }
       }
-      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(taskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, "queued", priority, inputJson, createdAt, createdAt);
+      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,complexity,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(taskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, complexity, "queued", priority, inputJson, createdAt, createdAt);
       db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='queued'").run(createdAt, missionId);
       writeTrace({
         missionId, taskId, agentId: requestedByAgentId,
         eventType: parentTaskId ? "task.delegated" : "task.queued",
         summary: parentTaskId ? "Created a bounded child task under an active specialist task." : "Queued work for a specialist agent.",
-        details: { assignedAgentId: targetAgentId, taskType, priority, parentTaskId },
+        details: { assignedAgentId: targetAgentId, taskType, complexity: complexity ?? "unclassified", priority, parentTaskId },
         createdAt,
       });
       if (parentTaskId) {
@@ -2009,7 +2079,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
