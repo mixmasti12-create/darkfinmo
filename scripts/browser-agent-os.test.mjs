@@ -88,7 +88,7 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /outcome: "awaiting_source_receipt"/);
   assert.match(core, /async reconcileDispatchCheckpoint\(/);
   assert.match(core, /sourceReceiptId: receiptId/);
-  assert.match(core, /dispatchCheckpoints\/reconcile/);
+  assert.match(core, /route === "\/dispatch-checkpoints\/reconcile"/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
   assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
   assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
@@ -226,7 +226,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
 test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -335,7 +335,7 @@ test("Finance missions retain paired Entity Core and coordination provenance", a
 
 test("Entity Core mission intake is idempotent per coordination message", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
   assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
   assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
@@ -632,7 +632,7 @@ test("browser Agent OS delegation response schema accepts only bounded executabl
 
 test("browser IndexedDB task lineage enforces permission, ownership, same-mission, depth and child-count boundaries", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /\["parentTaskId", "parentTaskId"\]/);
   assert.match(core, /requestedByAgentId === "commander"/);
   assert.match(core, /permissions\.includes\("tasks\.assign"\)/);
@@ -735,7 +735,7 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(verification, /openCriticalVeto/);
   assert.match(verification, /otherBlockedTasks/);
   assert.match(verification, /status: "queued"/);
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /route === "\/runtime\/wait-children"/);
 });
 
