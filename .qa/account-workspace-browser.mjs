@@ -771,7 +771,16 @@ async function submitPublicResearchChat(page, prompt) {
 
   const answer = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
-  await answer.waitFor({ state: "visible" });
+  try {
+    await answer.waitFor({ state: "visible", timeout: 30000 });
+  } catch (error) {
+    const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts().catch(() => []);
+    const userMessages = await page.locator(".entity-chat-message.is-user").allInnerTexts().catch(() => []);
+    console.error("Public research chat did not reach the expected local-model wait state.", JSON.stringify({
+      assistantMessages, userMessages,
+    }));
+    throw error;
+  }
   const responseText = await answer.innerText();
   assert.match(responseText, /I have not invented an answer/);
   assert.match(responseText, /Fixture public research source/);
