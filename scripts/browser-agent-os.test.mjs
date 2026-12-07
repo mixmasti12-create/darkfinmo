@@ -87,6 +87,9 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
   assert.match(core, /outcome: "awaiting_source_receipt"/);
   assert.match(core, /async reconcileDispatchCheckpoint\(/);
+  assert.match(core, /import \{ BrowserCoordinationBusCore \}/);
+  assert.match(core, /await coordinationBus\.getDispatchReceipt\(receiptId\)/);
+  assert.match(core, /matching source-owned dispatch receipt/);
   assert.match(core, /sourceReceiptId: receiptId/);
   assert.match(core, /route === "\/dispatch-checkpoints\/reconcile"/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
@@ -808,6 +811,8 @@ test("cross-runtime handoff checkpoints persist one immutable terminal decision 
   assert.match(chromiumAcceptance, /readExecutionHandoff/);
   assert.match(chromiumAcceptance, /allTasksRetainAcceptedSourceLineage/);
   assert.match(chromiumAcceptance, /acceptedSourceLineageOnAllSixTasks/);
+  assert.match(chromiumAcceptance, /fabricatedSourceReceiptRejected/);
+  assert.match(chromiumAcceptance, /source-owned dispatch receipt was not persisted/);
   assert.equal((chromiumAcceptance.match(/await page\.reload\(/g) ?? []).length, 2,
     "The real two-ledger browser test must restart both runtimes before source receipt and target checkpoint recovery.");
 });
