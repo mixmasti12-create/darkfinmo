@@ -8,6 +8,11 @@ import {
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
 import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
 import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
+import {
+  assertAgentModelAssignment,
+  assertModelProviderRoute,
+} from "../../shared/agent-model-routing-contract.mjs";
+import { BROWSER_MODEL_IDS } from "../browser-model-kernel-status";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -116,9 +121,20 @@ function getToolId(agentId: RuntimeAgentId, taskType: string): string {
 function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelKernel): void {
   const status = kernel.getStatus();
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model in Model Centre before running an agent.");
-  if (context.modelAssignment.modelName !== status.modelId) {
-    throw new Error("The selected agent is assigned to " + context.modelAssignment.modelName + " but the shared browser model currently loaded is " + status.modelId + ". Assign the loaded model to this agent first.");
-  }
+  assertModelProviderRoute({
+    sourceRuntime: "browser-agent-os",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    executionLocation: "browser",
+    cloudFallbackEnabled: false,
+  });
+  assertAgentModelAssignment({
+    agentId: context.agent.agentId,
+    assignment: context.modelAssignment,
+    assignmentAvailable: status.loaded,
+    availableModelNames: BROWSER_MODEL_IDS,
+    activeModelName: status.modelId,
+  });
   const permissions = Array.isArray(context.agent.permissions) ? context.agent.permissions : [];
   if (!permissions.includes("tasks.execute") || !permissions.includes("tools.execute")) {
     throw new Error("The selected agent does not have the active task and tool execution permissions required for a manual run.");
