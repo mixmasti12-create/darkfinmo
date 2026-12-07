@@ -706,11 +706,28 @@ export class BrowserAgentOSCore {
       throw new Error("Commander requires tasks.review to reconcile cross-runtime dispatch receipts.");
     }
 
-    const missions = await this.getAll<Record<string, unknown>>("missions");
-    const mission = missions.find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
     const targetMissionId = typeof input.targetMissionId === "string" && input.targetMissionId.trim()
       ? cleanText(input.targetMissionId, "Target mission reference", 120)
       : null;
+    const existing = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+      .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+    if (existing) {
+      if (existing.sourceEntityTaskId !== sourceEntityTaskId) {
+        throw new Error("The dispatch checkpoint source task does not match the source receipt.");
+      }
+      // A terminal decision is immutable even when a later conflicting request
+      // would also fail another invariant (for example, rejecting a mission
+      // that was already accepted). Preserve the terminal-state error contract.
+      if (existing.outcome !== "awaiting_source_receipt"
+        && (existing.outcome !== outcome
+          || existing.sourceReceiptId !== receiptId
+          || (existing.targetMissionId ?? null) !== targetMissionId)) {
+        throw new Error("A terminal target dispatch checkpoint cannot be changed by a later receipt.");
+      }
+    }
+
+    const missions = await this.getAll<Record<string, unknown>>("missions");
+    const mission = missions.find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
     if (outcome === "accepted") {
       if (!mission || mission.sourceEntityTaskId !== sourceEntityTaskId || mission.missionId !== targetMissionId) {
         throw new Error("An accepted source receipt must match the already committed target mission and exact Entity Core source task.");
@@ -719,18 +736,8 @@ export class BrowserAgentOSCore {
       throw new Error("A rejected or expired source handoff cannot be reconciled while its target mission exists.");
     }
 
-    const existing = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
-      .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
     if (existing) {
-      if (existing.sourceEntityTaskId !== sourceEntityTaskId) {
-        throw new Error("The dispatch checkpoint source task does not match the source receipt.");
-      }
-      if (existing.outcome !== "awaiting_source_receipt") {
-        if (existing.outcome === outcome
-          && existing.sourceReceiptId === receiptId
-          && (existing.targetMissionId ?? null) === targetMissionId) return existing;
-        throw new Error("A terminal target dispatch checkpoint cannot be changed by a later receipt.");
-      }
+      if (existing.outcome !== "awaiting_source_receipt") return existing;
       if (outcome === "accepted" && existing.targetMissionId !== targetMissionId) {
         throw new Error("The accepted source receipt does not match the mission recorded in the target checkpoint.");
       }
