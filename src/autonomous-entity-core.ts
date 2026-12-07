@@ -325,6 +325,12 @@ export function createEntityHandoffDecisionReceipt(
 export function createEntityHandoffMissionLinkReceipt(
   task: EntityTaskRecord,
   message: Record<string, unknown>,
+  targetMission: {
+    missionId: string;
+    scope?: string;
+    sourceEntityTaskId?: string | null;
+    sourceCoordinationMessageId?: string | null;
+  },
   decisionReceipt: EntityHandoffDecisionReceipt | null = task.handoffDecisionReceipt ?? null,
 ): EntityHandoffMissionLinkReceipt | null {
   if (!task || task.status !== "waiting-for-approval"
@@ -347,6 +353,10 @@ export function createEntityHandoffMissionLinkReceipt(
     || !messageId || messageId !== task.coordinationMessageId
     || sourceTaskId !== task.taskId
     || !missionId || missionId.length > 120
+    || !targetMission || targetMission.scope !== "finance_only"
+    || targetMission.missionId !== missionId
+    || targetMission.sourceEntityTaskId !== task.taskId
+    || targetMission.sourceCoordinationMessageId !== messageId
     || !Number.isFinite(linkedAt) || !Number.isFinite(decisionAt)
     || decisionAt !== Date.parse(decisionReceipt.recordedAtUtc)
     || linkedAt < decisionAt) return null;
