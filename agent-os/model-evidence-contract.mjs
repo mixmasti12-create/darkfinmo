@@ -12,6 +12,13 @@ const TASK_TYPES = Object.freeze({
   "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
   "evolution-agent": ["learning_review"],
 });
+// Browser Agent OS has a stricter executable-task allowlist than Node Agent OS.
+const BROWSER_TASK_TYPES = Object.freeze({
+  "data-scout": ["finance_research"],
+  "quant-strategist": ["finance_calculation"],
+  "risk-auditor": ["risk_review"],
+  "ux-intelligence": ["news_research", "ux_audit"],
+});
 const PROVIDERS = new Set([
   "local_ollama", "local_llama_cpp", "browser_webllm",
   "local_agent_os", "browser-local", "local-companion", "other_local",
@@ -53,7 +60,8 @@ function taskProfile(sourceRuntime, task, agentId) {
     return "entity-core-capability:" + capabilityId;
   }
   const taskType = text(task.taskType, "Agent OS task type", 80);
-  if (!TASK_TYPES[agentId]?.includes(taskType)) throw new TypeError("Task type is not registered for the selected agent role.");
+  const allowedTypes = sourceRuntime === "browser-agent-os" ? BROWSER_TASK_TYPES[agentId] : TASK_TYPES[agentId];
+  if (!allowedTypes?.includes(taskType)) throw new TypeError("Task type is not registered for the selected agent role and runtime.");
   return "agent-task:" + taskType;
 }
 

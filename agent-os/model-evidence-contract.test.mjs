@@ -101,3 +101,24 @@ test("same profile and invocation id in different runtimes never share a cohort"
 test("does not modify advisory Model Centre v3", () => {
   assert.equal(MODEL_SELECTION_POLICY_VERSION, "advisory-local-model-selection-v3");
 });
+
+
+test("Browser Agent OS validates its narrower executable task namespace", () => {
+  const browserResearch = project({
+    sourceRuntime: "browser-agent-os",
+    task: { taskType: "finance_research" },
+    invocation: { providerId: "browser-webgpu", providerKind: "browser_webllm" },
+  });
+  assert.equal(browserResearch.taskProfileId, "agent-task:finance_research");
+  assert.throws(() => project({
+    sourceRuntime: "browser-agent-os",
+    task: { taskType: "company_research" },
+    invocation: { providerId: "browser-webgpu", providerKind: "browser_webllm" },
+  }), /runtime/);
+  const browserUx = project({
+    sourceRuntime: "browser-agent-os",
+    task: { agentId: "ux-intelligence", taskType: "ux_audit" },
+    invocation: { agentId: "ux-intelligence", providerId: "browser-webgpu", providerKind: "browser_webllm" },
+  });
+  assert.equal(browserUx.taskProfileId, "agent-task:ux_audit");
+});
