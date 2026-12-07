@@ -4701,6 +4701,14 @@ export function EntityCoreChat() {
           "Commander prepared an unpublished public-research report. It will not be exposed until Risk Auditor verifies the exact report and evidence references.",
           researchAuditResult.evidenceMemoryIds,
           "completed",
+          {
+            commanderReport: {
+              reportText: commanderReport.reportText,
+              draftAnswer: reply.answer,
+              evidenceRefs: commanderReport.evidenceRefs,
+              acceptedSourceUrls: commanderReport.acceptedSourceUrls,
+            },
+          },
         );
         taskState = activeState;
         return;
@@ -5118,7 +5126,8 @@ export function EntityCoreChat() {
                   draftAnswer: report.draftAnswer,
                   evidenceRefs: Array.isArray(report.evidenceRefs)
                     ? report.evidenceRefs.filter((item): item is string => typeof item === "string") : [],
-                  acceptedSourceUrls: [],
+                  acceptedSourceUrls: Array.isArray(report.acceptedSourceUrls)
+                    ? report.acceptedSourceUrls.filter((item): item is string => typeof item === "string") : [],
                 },
                 needs: [],
                 followUpQuestion: null,
@@ -5130,8 +5139,10 @@ export function EntityCoreChat() {
           && publicResearchResult && researchAuditResult) {
           const priorReview = priorOutputs.find((item) =>
             item.stepId === "audit-public-report" && item.agentId === "risk-auditor");
-          if (priorReview?.output?.commanderReportReview
-            && Array.isArray((priorReview.output.commanderReportReview as { checks?: unknown[] }).checks)) {
+          const savedCommanderReview = getSavedCheckpoint("public-research-commander-risk-review")
+            ?.output?.commanderReportReview;
+          const persistedCommanderReview = priorReview?.output?.commanderReportReview ?? savedCommanderReview;
+          if (persistedCommanderReview?.checks?.length === 5) {
             publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
               commanderReport: priorOutputs.find((item) =>
                 item.stepId === "synthesize-public-evidence" && item.agentId === "commander")?.output?.commanderReport
@@ -5184,6 +5195,14 @@ export function EntityCoreChat() {
             publicResearchCommanderReviewResult.summary,
             researchAuditResult.evidenceMemoryIds,
             publicResearchCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              commanderReportReview: {
+                checks: publicResearchCommanderReviewResult.checks.map((check) => ({
+                  checkId: check.checkId,
+                  status: check.status,
+                })),
+              },
+            },
           );
         } finally {
           taskState = activeState;

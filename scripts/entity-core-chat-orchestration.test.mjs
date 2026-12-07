@@ -755,6 +755,9 @@ test("public research Commander output remains unpublished until exact Risk Audi
   assert.match(pipeline, /if \(taskCapability !== "general\.public-web-research"\) setStreamingText\(partial\)/);
   assert.match(risk, /verifyEntityCorePublicResearchReport/);
   assert.match(risk, /public-research-commander-risk-review/);
+  assert.match(chat, /commanderReport: \{[\s\S]*?acceptedSourceUrls: commanderReport\.acceptedSourceUrls/);
+  assert.match(risk, /commanderReportReview: \{\s*checks:/);
+  assert.match(chat, /getSavedCheckpoint\("public-research-commander-risk-review"\)/);
   assert.match(publish, /reviewScope === "public-research-output-integrity"/);
   assert.match(publish, /verificationMatchesReceipts/);
   assert.match(publish, /reviewedToolInvocationId === draftReceipt\.invocationId/);
