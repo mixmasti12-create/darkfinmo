@@ -4835,6 +4835,9 @@ export function EntityCoreChat() {
                     Handoff decision: {task.handoffDecisionReceipt.outcome}
                     {" · "}{formatTime(task.handoffDecisionReceipt.recordedAtUtc)}
                     {task.handoffDecisionReceipt.expiresAtUtc ? " · deadline " + formatTime(task.handoffDecisionReceipt.expiresAtUtc) : ""}
+                    {task.handoffDecisionReceipt.outcome === "accepted" && !task.linkedMissionId
+                      ? " · Mission setup pending in Mission Control" : ""}
+                    {task.linkedMissionId ? " · Mission " + task.linkedMissionId : ""}
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.receiptSummary ? (
