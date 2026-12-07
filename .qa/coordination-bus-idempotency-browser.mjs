@@ -278,6 +278,26 @@ try {
       && competingDecisions.filter((item) => item.status === "rejected").length === 1
       && (raceDecisionRecord?.status === "accepted" || raceDecisionRecord?.status === "rejected")
       && typeof raceDecisionRecord?.decisionRecordedAtUtc === "string";
+
+    const raceExpiryMessage = await left.sendMessage({
+      ...draft,
+      subject: "Concurrent expiry versus approval test",
+      entityTaskRef: "entity-task-expiry-race",
+      expiresAtUtc: "2001-01-01T00:00:00.000Z",
+    });
+    const competingExpiryAndAcceptance = await Promise.allSettled([
+      left.listMessages("entity-core"),
+      right.updateMessageStatus({
+        messageId: raceExpiryMessage.messageId,
+        status: "accepted",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      }),
+    ]);
+    const expiryRaceRecord = (await right.listMessages("entity-core"))
+      .find((item) => item.messageId === raceExpiryMessage.messageId);
+    const expiryWon = expiryRaceRecord?.status === "expired"
+      && competingExpiryAndAcceptance[1].status === "rejected";
     const messages = await left.listMessages("entity-core");
     const persisted = messages.find((item) => item.messageId === first.messageId);
     return {
@@ -309,6 +329,8 @@ try {
       oneDecisionWon,
       raceDecisionStatus: raceDecisionRecord?.status ?? null,
       raceDecisionRecordedAtUtc: raceDecisionRecord?.decisionRecordedAtUtc ?? null,
+      expiryWon,
+      expiryRaceStatus: expiryRaceRecord?.status ?? null,
     };
   });
 
@@ -328,10 +350,13 @@ try {
     "Retrying the acceptance checkpoint must preserve its original decision timestamp.");
   assert.equal(firstPass.oneDecisionWon, true,
     "Two concurrent Commander decisions must serialize; exactly one outcome may be recorded.");
+  assert.equal(firstPass.expiryWon, true,
+    "A concurrent approval attempt must not overwrite a deadline that has already expired.");
+  assert.equal(firstPass.expiryRaceStatus, "expired");
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
-  assert.equal(firstPass.messageCount, 5, "The legacy message, accepted handoff, two expired handoffs and concurrent-decision record must remain.");
+  assert.equal(firstPass.messageCount, 6, "The legacy, accepted, expired, concurrent-decision and expiry-race rows must remain.");
   assert.equal(firstPass.expiredPendingStatus, "expired", "A due pending handoff must persist an expired terminal status.");
   assert.equal(firstPass.expiredReadStatus, "expired", "A due read handoff must also expire.");
   assert.equal(firstPass.expiredDecisionMutationRejected, true, "An expired handoff cannot later create an accepted mission.");
@@ -365,12 +390,13 @@ try {
       decisionRecordedAtUtc: message?.decisionRecordedAtUtc ?? null,
       raceDecisionStatus: messages.find((item) => item.entityTaskRef === "entity-task-concurrent-decision")?.status ?? null,
       raceDecisionRecordedAtUtc: messages.find((item) => item.entityTaskRef === "entity-task-concurrent-decision")?.decisionRecordedAtUtc ?? null,
+      expiryRaceStatus: messages.find((item) => item.entityTaskRef === "entity-task-expiry-race")?.status ?? null,
       expiredStatuses: messages.filter((item) => item.entityTaskRef === "entity-task-expired-pending"
         || item.entityTaskRef === "entity-task-expired-read").map((item) => item.status),
     };
   });
 
-  assert.equal(afterReload.messageCount, 5);
+  assert.equal(afterReload.messageCount, 6);
   assert.equal(afterReload.messageId, firstPass.firstMessageId);
   assert.equal(afterReload.status, "completed");
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
@@ -383,6 +409,8 @@ try {
   assert.equal(afterReload.raceDecisionStatus, firstPass.raceDecisionStatus);
   assert.equal(afterReload.raceDecisionRecordedAtUtc, firstPass.raceDecisionRecordedAtUtc,
     "The winning concurrent Commander decision must remain immutable after reload.");
+  assert.equal(afterReload.expiryRaceStatus, "expired",
+    "The expiry outcome must remain durable after an approval/expiry race and page reload.");
   assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
   console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, Commander approval checkpoint, resumable mission link, pending/read expiry, terminal immutability and reload persistence.");
   console.log(JSON.stringify({ firstPass, afterReload }));
