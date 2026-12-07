@@ -978,6 +978,14 @@ export function transitionEntityTaskRecord(
   const index = tasks.findIndex((task) => task.taskId === taskId);
   if (index < 0) throw new Error("Entity Core task was not found.");
   const current = tasks[index];
+  if (current.handoffDecisionReceipt && updates.handoffDecisionReceipt !== undefined) {
+    if (JSON.stringify(current.handoffDecisionReceipt) !== JSON.stringify(updates.handoffDecisionReceipt)) {
+      throw new Error("A recorded Entity Core handoff decision receipt is immutable.");
+    }
+    if (current.status === nextStatus
+      && current.coordinationMessageId === updates.coordinationMessageId
+      && current.linkedMissionId === updates.linkedMissionId) return state;
+  }
   const initialFinanceApproval = current.status === "created"
     && current.domain === "finance-news"
     && current.capabilityId === "finance-news.commander-handoff"
@@ -1019,10 +1027,6 @@ export function transitionEntityTaskRecord(
         || nextStatus !== "delegated")
       : handoffDecisionReceipt.missionId !== null || nextStatus !== "failed") {
       throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
-    }
-    if (current.handoffDecisionReceipt
-      && JSON.stringify(current.handoffDecisionReceipt) !== JSON.stringify(handoffDecisionReceipt)) {
-      throw new Error("A recorded Entity Core handoff decision receipt is immutable.");
     }
   }
   tasks[index] = {
