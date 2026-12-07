@@ -2817,6 +2817,15 @@ export function EntityCoreChat() {
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
       } | null = null;
+      // Build the exact source observation before orchestration starts so UX
+      // Intelligence and the dependent Risk Auditor inspect the same input.
+      // The result ref is populated only after the first step has executed.
+      const uxObservationForExecution = taskCapability === "general.first-party-experience-review"
+        ? [
+            userText,
+            ...attachmentsForPrompt.flatMap((file) => file.chunks.map((chunk) => chunk.content)),
+          ].join("\n\n").slice(0, 5_000)
+        : null;
       const uxReviewResultRef: {
         current: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null;
       } = { current: null };
@@ -3287,10 +3296,7 @@ export function EntityCoreChat() {
         try {
           await recordCapabilityProgress("capability-started", "commander", activeCapabilityExecutorId, "Core started the registered capability adapter.");
           await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX Intelligence is reviewing the supplied product-flow observations.");
-          const observation = [
-            userText,
-            ...attachmentsForPrompt.flatMap((file) => file.chunks.map((chunk) => chunk.content)),
-          ].join("\n\n").slice(0, 5_000);
+          const observation = uxObservationForExecution ?? "";
           if (observation.trim().length < 60) {
             const reason = "Please provide at least 60 characters of first-party product-flow or interface observations, or attach a text document containing them. This skill does not inspect a live website, screenshots, telemetry or user accounts.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
@@ -5147,11 +5153,10 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
-      const uxReviewForDispatch = uxReviewResultRef.current;
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
         userInitiated: true,
-        ...(taskCapability === "general.first-party-experience-review" && uxReviewForDispatch
-          ? { entityCoreUxObservation: uxReviewForDispatch.observation }
+        ...(typeof uxObservationForExecution === "string"
+          ? { entityCoreUxObservation: uxObservationForExecution }
           : {}),
       });
       await flushOrchestrationEvents();
