@@ -383,11 +383,25 @@ function capabilityOutput(outcome) {
       try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
     })()
     ? rawReviewMaterial : null;
+  const rawModelInvocation = outcome.modelInvocation;
+  const modelInvocation = rawModelInvocation && typeof rawModelInvocation === "object"
+    && !Array.isArray(rawModelInvocation)
+    && typeof rawModelInvocation.invocationId === "string"
+    && rawModelInvocation.invocationId.trim().length > 0
+    && rawModelInvocation.invocationId.length <= 180
+    && typeof rawModelInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawModelInvocation.outputHash)
+    ? {
+        invocationId: rawModelInvocation.invocationId.trim(),
+        outputHash: rawModelInvocation.outputHash,
+      }
+    : null;
   const output = {
     taskDisposition: "completed",
     summary,
     evidenceRefs,
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
+    ...(modelInvocation ? { modelInvocation } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
