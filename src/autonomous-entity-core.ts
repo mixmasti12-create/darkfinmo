@@ -94,10 +94,62 @@ export interface EntityLinkedMissionExecutionReceipt {
   outcome: "completed" | "failed" | "blocked" | "interrupted" | "waiting_for_input"
     | "waiting_for_approval" | "waiting_for_children" | "needs_review" | "cancelled" | "expired";
   verificationStatus: "passed" | "failed" | "pending" | "not_required" | "not_recorded";
+  reviewerAgentId?: "risk-auditor" | null;
+  verificationRefId?: string | null;
+  verificationAtUtc?: string | null;
   endedAtUtc: string;
   recordedAtUtc: string;
   resultHash: string | null;
   resultArtifactId: string | null;
+}
+export interface EntityLinkedMissionCloseoutAssessment {
+  ready: boolean;
+  outcome: "completed" | "not_ready";
+  reasons: readonly string[];
+  targetTaskCount: number;
+  correlatedTaskCount: number;
+  completedTargetTaskCount: number;
+  specialistTaskCount: number;
+  verifiedSpecialistTaskCount: number;
+  riskReviewTaskCount: number;
+  completedRiskReviewTaskCount: number;
+  terminalReceiptCount: number;
+  openCriticalVetoCount: number;
+}
+export interface EntityLinkedMissionRiskVeto {
+  vetoId: string;
+  taskId: string;
+  issuedByAgentId: string;
+  critical: boolean;
+  status: "open" | "resolved" | "closed" | "dismissed";
+}
+export interface EntityLinkedMissionTargetExecutionReceiptRef {
+  targetTaskRef: { runtime: "browser-agent-os"; kind: "task"; id: string };
+  receiptRef: { runtime: "browser-agent-os"; kind: "execution-receipt"; id: string };
+  runRef: { runtime: "browser-agent-os"; kind: "run"; id: string };
+  agentId: Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+  outcome: EntityLinkedMissionExecutionReceipt["outcome"];
+  verificationStatus: EntityLinkedMissionExecutionReceipt["verificationStatus"];
+  reviewerAgentId: "risk-auditor" | null;
+  verificationRef: { runtime: "browser-agent-os"; kind: "verification"; id: string } | null;
+  resultHash: string | null;
+  resultArtifactId: string | null;
+}
+export interface EntityLinkedMissionTerminalReceipt {
+  version: 1;
+  sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
+  sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
+  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string };
+  outcome: "completed";
+  targetTaskCount: number;
+  verifiedSpecialistTaskCount: number;
+  riskReviewTaskCount: number;
+  targetExecutionReceiptRefs: readonly EntityLinkedMissionTargetExecutionReceiptRef[];
+  receiptId: string;
+  resultHash: string;
+  receiptCount: number;
+  openCriticalVetoCount: number;
+  recordedAtUtc: string;
 }
 export interface EntityLinkedMissionReceiptSummary {
   version: 1;
@@ -110,6 +162,8 @@ export interface EntityLinkedMissionReceiptSummary {
   receiptCoverage: "complete" | "partial";
   receiptCount: number;
   receipts: readonly EntityLinkedMissionExecutionReceipt[];
+  riskVetoes?: readonly EntityLinkedMissionRiskVeto[];
+  closeoutAssessment?: EntityLinkedMissionCloseoutAssessment;
   projectedAt: string;
 }
 export interface EntityLinkedMissionProgress {
@@ -121,6 +175,7 @@ export interface EntityLinkedMissionProgress {
   latestSummary: string | null;
   updatedAt: string;
   receiptSummary?: EntityLinkedMissionReceiptSummary;
+  terminalReceipt?: EntityLinkedMissionTerminalReceipt;
 }
 export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
 
