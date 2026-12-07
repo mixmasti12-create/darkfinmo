@@ -480,3 +480,28 @@ The Phase 3A.10b.6 dispatch-acceptance receipt is not a terminal execution recei
 The latest main commit at this checkpoint is `e08efcc790a760ba23485a5c265514c07a419020`. Post-merge GitHub Actions for this exact main head had not yet been reported when this note was written; treat consolidated post-merge CI, build, built-server smoke, full browser regression and any Android workflow as **pending**, not passed. PR-head validation is recorded separately above.
 
 No production deployment, Render/Neon migration, background worker or scheduler activation, secret/credential change, permission escalation, paid model API, live real-money trading or paper-trading path was introduced by these four changes.
+
+
+## Phase 3A.10b.8 — Entity Core → Commander → specialist terminal execution receipt reconciliation [MERGED — PR-HEAD VALIDATED]
+
+**PR #257:** [Reconcile verified Finance handoffs with terminal receipts](https://github.com/mixmasti12-create/darkfinmo/pull/257)  
+**Merge commit:** `f4a94b9caff35f6bd6a5d40ec576a3c1b7f90284`  
+**Exact validated PR head:** `6d5283cc1815a683389a631bcb86fe014198d813`
+
+- Finance & News intake now includes the exact Entity Core `entityTaskRef` in the Coordination Bus handoff, stores the returned message ID on the source task and places the user request on the first line so Commander mission intake preserves the user's actual objective.
+- Entity Core outbox exposes an explicit reconciliation action after the Commander accepted dispatch receipt exists. It reads the exact Browser Agent OS mission and read-only target handoff projection; it does not dispatch or run a specialist.
+- Reconciliation requires exact source task, accepted message, source-owned dispatch receipt and target mission lineage. The target remains `finance_only`; foreign task/receipt rows are excluded.
+- A terminal Entity Core receipt is produced only when the target task set is complete with no failed/blocked/cancelled tasks, every target task has a valid execution receipt with a SHA-256 result hash, every specialist's latest receipt has independent Risk Auditor verification (`passed`, distinct reviewer, verification reference and timestamp), all required Risk review work is complete, and there is no open critical Risk veto.
+- Browser Agent OS currently leaves its mission aggregate status as `running` after individual tasks complete. Reconciliation therefore accepts `running` or `completed` only when the full target task set is terminal and verified; blocked or other ineligible mission states cannot close out.
+- Risk veto projections now retain an exact mission reference. Mission-wide vetoes from another mission are excluded; legacy mission-wide vetoes without mission identity and skipped receipts whose opaque source reference may be a run ID are preserved as incomplete coverage. These cases cannot be filtered away to create a false terminal closeout.
+- The receipt is deterministic and repeat-safe. If a terminal receipt is already persisted, a later incomplete/blocked snapshot cannot replace or downgrade it. Entity Core browser persistence is protected by the existing task execution lock to serialize same-task reconciliation across tabs.
+- Only bounded metadata, receipt references, evidence/verification IDs and hashes are persisted in the Entity Core source task. Target artifact content, prompts, private memory, workspaces and raw task payloads remain in the Browser Agent OS ledger. The three runtime ledgers remain separate; this workflow does not claim a cross-store atomic transaction.
+
+**Exact PR-head validation [PASSED on `6d5283cc1815a683389a631bcb86fe014198d813`]:**
+- Full GitHub CI [47794895520](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47794895520) passed TypeScript, the complete repository tests, production build, built-server/API smoke, full Playwright regression and the isolated Agent OS Function bundle/standalone-entry check. The Function was published as an artifact only.
+- Dedicated browser/auth/account-isolation [47794895411](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47794895411) passed, including Mission Control and Entity Core acceptance, mobile/accessibility and sign-in/persistence/sign-out/account isolation.
+- Android Companion [47794895394](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47794895394) and CircleCI `ci/circleci: verify` passed.
+
+**Post-merge validation on `main`:** GitHub CI [47795312127](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312127), browser/auth/account-isolation [47795312068](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312068) and Android Companion [47795312103](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47795312103) were triggered and were pending at the time of this checkpoint note. Do not treat PR-head results as post-merge results.
+
+**Boundary:** this completes a source-owned, user-initiated closeout/reconciliation path. Commander acceptance remains explicit, specialist execution remains foreground/manual, Risk review remains independent, and no scheduler/worker, production Render/Neon service, database migration, paid provider, credential change, permission expansion or real/paper trading capability was activated.
