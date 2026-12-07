@@ -469,6 +469,62 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
   assert.equal(result.evidence.length, 2);
 });
 
+test("mission-wide Risk veto projection retains its exact mission reference", async () => {
+  const result = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [
+        mission(),
+        mission({
+          missionId: "mis_browser_private_002",
+          tasks: [task({
+            taskId: "tsk_browser_private_002",
+            missionId: "mis_browser_private_002",
+          })],
+        }),
+      ],
+      riskVetoes: [
+        {
+          vetoId: "veto-mission-wide-01",
+          missionId: "mis_browser_private_001",
+          taskId: null,
+          issuedByAgentId: "risk-auditor",
+          critical: true,
+          status: "open",
+          createdAt,
+        },
+        {
+          vetoId: "veto-mission-wide-02",
+          missionId: "mis_browser_private_002",
+          taskId: null,
+          issuedByAgentId: "risk-auditor",
+          critical: false,
+          status: "closed",
+          createdAt,
+        },
+      ],
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+
+  assert.deepEqual(result.riskVetoes, [{
+    vetoId: "veto-mission-wide-01",
+    missionRef: { runtime: "browser-agent-os", kind: "mission", id: "mis_browser_private_001" },
+    taskId: null,
+    issuedByAgentId: "risk-auditor",
+    critical: true,
+    status: "open",
+    createdAt,
+  }, {
+    vetoId: "veto-mission-wide-02",
+    missionRef: { runtime: "browser-agent-os", kind: "mission", id: "mis_browser_private_002" },
+    taskId: null,
+    issuedByAgentId: "risk-auditor",
+    critical: false,
+    status: "closed",
+    createdAt,
+  }]);
+});
+
 test("execution receipt coverage is partial when any backing store reaches its read ceiling", async () => {
   const saturatedRuns = Array.from({ length: 200 }, (_, index) => ({
     runId: "unrelated-run-" + index,

@@ -1,0 +1,27 @@
+import type {
+  EntityLinkedMissionReceiptSummary,
+  EntityLinkedMissionTerminalReceipt,
+  EntityTaskRecord,
+} from "./autonomous-entity-core";
+
+export interface EntityCoreMissionTerminalReconciliationResult {
+  readonly sourceTask: EntityTaskRecord;
+  readonly missionId: string;
+  readonly missionStatus: string;
+  readonly totalTasks: number;
+  readonly completedTasks: number;
+  readonly failedTasks: number;
+  readonly activeTasks: number;
+  readonly latestSummary: string;
+  readonly receiptSummary: EntityLinkedMissionReceiptSummary;
+  readonly terminalReceipt: EntityLinkedMissionTerminalReceipt | null;
+  readonly updatedAt: string;
+}
+export function reconcileEntityCoreMissionTerminalReceipt(input: {
+  sourceTask: EntityTaskRecord;
+  message: Record<string, unknown>;
+  dispatchReceipt: Record<string, unknown>;
+  mission: Record<string, unknown> & { tasks: readonly Record<string, unknown>[] };
+  handoffProjection: Record<string, unknown>;
+  existingTerminalReceipt?: EntityLinkedMissionTerminalReceipt | null;
+}): Promise<EntityCoreMissionTerminalReconciliationResult>;

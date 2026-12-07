@@ -265,6 +265,26 @@ test("Finance handoff acceptance links the original message to one idempotent mi
   assert.match(entityCore, /"waiting-for-approval": \["delegated"/);
 });
 
+test("Entity Core Finance intake keeps the exact source message ID and renders terminal receipt reconciliation", async () => {
+  const [consoleSource, panelSource, coreSource] = await Promise.all([
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(consoleSource, /entityTaskRef: created\.task\.taskId/);
+  assert.match(consoleSource, /coordinationMessageId: handoffMessage\.messageId/);
+  assert.match(consoleSource, /User request: " \+ query/);
+  assert.match(consoleSource, /updateEntityTaskMissionProgress/);
+  assert.match(consoleSource, /taskId: "entity-core-terminal-receipt:" \+ reconciliation\.sourceTask\.taskId/);
+  assert.match(consoleSource, /acquireEntityTaskExecutionLock\(\{/);
+  assert.match(consoleSource, /onTerminalReceiptReconciled=\{persistMissionReceipt\}/);
+  assert.match(panelSource, /reconcileEntityCoreMissionTerminalReceipt/);
+  assert.match(panelSource, /Reconcile terminal execution receipt/);
+  assert.match(panelSource, /savedTerminalReceipt\.receiptId/);
+  assert.match(coreSource, /function updateEntityTaskMissionProgress\(/);
+  assert.match(coreSource, /A persisted Entity Core terminal mission receipt is immutable/);
+});
+
 test("Coordination terminal receipts are unique, immutable, expiry-gated and idempotent", async () => {
   const [core, protocol, browserAcceptance] = await Promise.all([
     readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8"),

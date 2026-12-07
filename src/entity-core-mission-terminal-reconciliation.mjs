@@ -1,0 +1,244 @@
+import {
+  correlateBrowserAgentMissionReceipts,
+  createEntityCoreMissionTerminalReceipt,
+} from "./entity-core-handoff-receipt-correlation.mjs";
+
+function fail(code, message) {
+  throw Object.assign(new TypeError(message), { code });
+}
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+    && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+}
+function requiredText(value, field, maximum = 180) {
+  if (typeof value !== "string") fail("invalid_terminal_reconciliation", field + " is missing.");
+  const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!result || result.length > maximum) fail("invalid_terminal_reconciliation", field + " is empty or too long.");
+  return result;
+}
+function targetTaskIds(mission) {
+  if (!Array.isArray(mission.tasks) || mission.tasks.length < 1 || mission.tasks.length > 500) {
+    fail("invalid_target_mission", "Target mission must contain between one and 500 tasks for Entity Core closeout.");
+  }
+  const ids = mission.tasks.map((task) => {
+    if (!isPlainObject(task)) fail("invalid_target_mission", "Target mission contains a malformed task record.");
+    return requiredText(task.taskId, "Target task ID");
+  });
+  if (new Set(ids).size !== ids.length) fail("invalid_target_mission", "Target mission contains duplicate task IDs.");
+  return new Set(ids);
+}
+function scopedSkipped(rows, ids) {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((row) => !isPlainObject(row)
+    || typeof row.sourceRef !== "string"
+    || !row.sourceRef.trim()
+    || ids.has(row.sourceRef.trim()));
+}
+function scopeProjection(projection, missionId, ids) {
+  if (!isPlainObject(projection) || projection.sourceRuntime !== "browser-agent-os"
+    || projection.readOnly !== true || !Array.isArray(projection.tasks)
+    || !Array.isArray(projection.executionReceipts) || !Array.isArray(projection.riskVetoes)
+    || !isPlainObject(projection.summary)) {
+    fail("invalid_target_projection", "A read-only Browser Agent OS handoff projection is required.");
+  }
+  const riskVetoes = [];
+  const ambiguousRiskVetoes = [];
+  for (const row of projection.riskVetoes) {
+    if (!isPlainObject(row)) {
+      ambiguousRiskVetoes.push({ sourceRef: null, reasonCode: "malformed_risk_veto" });
+      continue;
+    }
+    const taskId = typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null;
+    if (row.missionRef !== undefined && row.missionRef !== null) {
+      if (!isPlainObject(row.missionRef)
+        || row.missionRef.runtime !== "browser-agent-os"
+        || row.missionRef.kind !== "mission"
+        || typeof row.missionRef.id !== "string"
+        || !row.missionRef.id.trim()) {
+        ambiguousRiskVetoes.push({ sourceRef: typeof row.vetoId === "string" ? row.vetoId : null, reasonCode: "invalid_risk_veto_mission_ref" });
+        continue;
+      }
+      if (row.missionRef.id !== missionId) continue;
+      if (taskId && !ids.has(taskId)) {
+        fail("risk_veto_task_mismatch", "A Risk Auditor veto for this exact mission references a task outside the target mission.");
+      }
+      riskVetoes.push(row);
+      continue;
+    }
+    // Backward compatibility for old task-scoped veto projections is safe because
+    // target task IDs are exact and globally identified. A mission-wide veto with
+    // no mission reference cannot be assigned to this mission or another one.
+    if (taskId && ids.has(taskId)) riskVetoes.push(row);
+    else if (!taskId) {
+      ambiguousRiskVetoes.push({ sourceRef: typeof row.vetoId === "string" ? row.vetoId : null, reasonCode: "mission_scope_unavailable" });
+    }
+  }
+  const skippedRiskVetoes = [
+    ...(Array.isArray(projection.skipped?.riskVetoes) ? projection.skipped.riskVetoes : []),
+    ...ambiguousRiskVetoes,
+  ];
+  const skipped = {
+    ...(isPlainObject(projection.skipped) ? projection.skipped : {}),
+    tasks: scopedSkipped(projection.skipped?.tasks, ids),
+    // A skipped receipt's sourceRef may be a run ID, not a task ID. Preserve all
+    // skips rather than accidentally discarding a missing latest target receipt.
+    executionReceipts: Array.isArray(projection.skipped?.executionReceipts)
+      ? [...projection.skipped.executionReceipts] : [],
+    // The same ambiguity applies to veto source references; only projected rows
+    // with an explicit missionRef or exact task ID are safely scopeable.
+    riskVetoes: skippedRiskVetoes,
+  };
+  return {
+    ...projection,
+    tasks: projection.tasks.filter((row) => isPlainObject(row) && row.missionRef?.id === missionId),
+    executionReceipts: projection.executionReceipts.filter((row) =>
+      isPlainObject(row) && typeof row.taskRef?.id === "string" && ids.has(row.taskRef.id)),
+    riskVetoes,
+    skipped,
+    // Omission counts remain the global source counts. This is conservative:
+    // a truncated source read cannot be silently declared complete for one mission.
+    summary: projection.summary,
+  };
+}
+function progressCounts(mission) {
+  const tasks = mission.tasks;
+  const completedTasks = tasks.filter((task) => task.status === "completed").length;
+  const failedTasks = tasks.filter((task) => ["failed", "blocked", "cancelled"].includes(task.status)).length;
+  return {
+    totalTasks: tasks.length,
+    completedTasks,
+    failedTasks,
+    activeTasks: Math.max(0, tasks.length - completedTasks - failedTasks),
+  };
+}
+
+/**
+ * Reconciles one accepted Entity Core -> Commander handoff with the target
+ * Browser Agent OS mission and its read-only execution receipt projection.
+ * This function never executes tasks or changes either runtime's source ledger.
+ */
+export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
+  const { sourceTask, message, dispatchReceipt, mission, handoffProjection } = input;
+  if (![sourceTask, message, dispatchReceipt, mission, handoffProjection].every(isPlainObject)) {
+    fail("invalid_terminal_reconciliation", "Source task, accepted message, dispatch receipt, target mission and read-only projection are required.");
+  }
+
+  const sourceTaskId = requiredText(sourceTask.taskId, "Entity Core source task ID");
+  const messageId = requiredText(message.messageId, "Coordination message ID");
+  const missionId = requiredText(mission.missionId, "Browser Agent OS mission ID");
+  if (message.entityTaskRef !== sourceTaskId
+    || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
+    || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+    || message.messageType !== "handoff" || message.status !== "completed"
+    || message.missionRef !== missionId) {
+    fail("coordination_link_mismatch", "The completed coordination message does not match the exact source task and target mission.");
+  }
+  if (!["waiting-for-approval", "delegated"].includes(sourceTask.status)) {
+    fail("source_task_not_accepted", "Only an approval-pending or delegated Entity Core handoff can be reconciled.");
+  }
+  if (sourceTask.coordinationMessageId && sourceTask.coordinationMessageId !== messageId) {
+    fail("source_message_mismatch", "The source task is already linked to a different coordination message.");
+  }
+  if (sourceTask.linkedMissionId && sourceTask.linkedMissionId !== missionId) {
+    fail("source_mission_mismatch", "The source task is already linked to a different target mission.");
+  }
+  if (dispatchReceipt.sourceMessageId !== messageId
+    || dispatchReceipt.sourceRuntime !== "entity-core"
+    || dispatchReceipt.sourceTaskRef?.runtime !== "entity-core"
+    || dispatchReceipt.sourceTaskRef?.kind !== "task"
+    || dispatchReceipt.sourceTaskRef?.id !== sourceTaskId
+    || dispatchReceipt.sourceMessageRef?.runtime !== "entity-core"
+    || dispatchReceipt.sourceMessageRef?.kind !== "message"
+    || dispatchReceipt.sourceMessageRef?.id !== messageId
+    || dispatchReceipt.targetRuntime !== "browser-agent-os"
+    || dispatchReceipt.targetRecipientId !== "commander"
+    || dispatchReceipt.outcome !== "accepted"
+    || dispatchReceipt.targetMissionRef?.runtime !== "browser-agent-os"
+    || dispatchReceipt.targetMissionRef?.kind !== "mission"
+    || dispatchReceipt.targetMissionRef?.id !== missionId) {
+    fail("accepted_dispatch_receipt_mismatch", "A source-owned accepted dispatch receipt must match the exact task, message, Commander recipient and target mission.");
+  }
+  const decidedAt = requiredText(dispatchReceipt.decidedAt, "Dispatch receipt decision timestamp", 40);
+  if (!Number.isFinite(Date.parse(decidedAt))) {
+    fail("invalid_dispatch_receipt_timestamp", "The accepted dispatch receipt timestamp is invalid.");
+  }
+  if (dispatchReceipt.expiresAt && Date.parse(decidedAt) > Date.parse(dispatchReceipt.expiresAt)) {
+    fail("expired_dispatch_receipt", "The accepted dispatch receipt was decided after its recorded expiry.");
+  }
+  if (mission.scope !== "finance_only"
+    || mission.sourceEntityTaskId !== sourceTaskId
+    || mission.sourceCoordinationMessageId !== messageId) {
+    fail("mission_origin_mismatch", "The target mission does not retain this exact Entity Core task and accepted message lineage.");
+  }
+
+  const ids = targetTaskIds(mission);
+  const linkedSourceTask = {
+    ...sourceTask,
+    status: "delegated",
+    coordinationMessageId: messageId,
+    linkedMissionId: missionId,
+  };
+  const scoped = scopeProjection(handoffProjection, missionId, ids);
+  let receiptSummary = correlateBrowserAgentMissionReceipts({
+    sourceTask: linkedSourceTask,
+    message,
+    mission,
+    handoffProjection: scoped,
+  });
+  const counts = progressCounts(mission);
+  // Browser Agent OS currently retains "running" after individual tasks finish;
+  // terminal source closeout is derived from the complete task/receipt set, not
+  // from a mission.status="completed" value that this runtime does not write.
+  const missionStateAllowsCloseout = ["running", "completed"].includes(String(mission.status));
+  const missionTasksAreComplete = counts.totalTasks > 0
+    && counts.completedTasks === counts.totalTasks
+    && counts.failedTasks === 0
+    && counts.activeTasks === 0;
+  const correlatedAssessment = receiptSummary.closeoutAssessment;
+  if ((!missionStateAllowsCloseout || !missionTasksAreComplete) && correlatedAssessment) {
+    const reason = missionStateAllowsCloseout
+      ? "target_mission_tasks_not_terminal"
+      : "target_mission_not_closeout_eligible";
+    receiptSummary = Object.freeze({
+      ...receiptSummary,
+      closeoutAssessment: Object.freeze({
+        ...correlatedAssessment,
+        ready: false,
+        outcome: "not_ready",
+        reasons: Object.freeze([...new Set([...correlatedAssessment.reasons, reason])]),
+      }),
+    });
+  }
+  const closeoutReady = missionStateAllowsCloseout
+    && missionTasksAreComplete
+    && receiptSummary.closeoutAssessment?.ready === true;
+  const latestSummary = closeoutReady
+    ? "All " + counts.totalTasks + " target tasks have terminal receipts; the mission is completed and every specialist deliverable passed independent Risk Auditor verification."
+    : "Terminal closeout is not ready: " + (receiptSummary.closeoutAssessment?.reasons ?? ["closeout_assessment_unavailable"]).join(", ") + ".";
+  let terminalReceipt = null;
+  if (closeoutReady) {
+    terminalReceipt = await createEntityCoreMissionTerminalReceipt({
+      sourceTaskId,
+      coordinationMessageId: messageId,
+      missionId,
+      receiptSummary,
+      recordedAtUtc: input.existingTerminalReceipt?.recordedAtUtc ?? receiptSummary.projectedAt,
+    });
+    if (input.existingTerminalReceipt
+      && JSON.stringify(input.existingTerminalReceipt) !== JSON.stringify(terminalReceipt)) {
+      fail("terminal_receipt_immutable", "The previously persisted Entity Core terminal receipt does not match the newly projected source-owned closeout.");
+    }
+  } else if (input.existingTerminalReceipt) {
+    fail("terminal_receipt_immutable", "An existing Entity Core terminal receipt cannot be replaced by an incomplete or non-terminal mission projection.");
+  }
+  return Object.freeze({
+    sourceTask: Object.freeze(linkedSourceTask),
+    missionId,
+    missionStatus: closeoutReady ? "completed" : String(mission.status ?? "in_progress"),
+    ...counts,
+    latestSummary,
+    receiptSummary,
+    terminalReceipt,
+    updatedAt: receiptSummary.projectedAt,
+  });
+}

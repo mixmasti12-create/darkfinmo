@@ -29,6 +29,7 @@ export interface BrowserAgentOSHandoffProjectionResult {
   readonly evidence: readonly Record<string, unknown>[];
   readonly modelInvocations: readonly Record<string, unknown>[];
   readonly executionReceipts: readonly import("../../shared/agent-handoff-contract.mjs").ExecutionReceiptEnvelope[];
+  readonly riskVetoes: readonly Record<string, unknown>[];
   readonly skipped: Readonly<{
     tasks: readonly { sourceRef: string | null; reasonCode: string }[];
     evidence: readonly { sourceRef: string | null; reasonCode: string }[];
