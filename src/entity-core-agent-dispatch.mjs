@@ -2,6 +2,7 @@ import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-co
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
+import { verifyEntityConnectorEvidence, CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS } from "./entity-core-connector-evidence-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
@@ -25,6 +26,10 @@ const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
   "local_document_content_digests_valid",
   "evidence_references_match_local_manifest",
   "privacy_and_untrusted_input_limits_preserved",
+]);
+const CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS_WITH_COMPLETION = new Set([
+  ...CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS,
+  "risk_audit_step_completed",
 ]);
 
 function requireText(value, field, max = 180) {
@@ -197,6 +202,69 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           evidenceRefs,
           verificationStatus: output?.taskDisposition === "completed" && evidenceRefs.length ? "passed" : "failed",
         });
+      }
+
+      const connectorProvider = binding.executorId === "entity-core-github-readonly-risk-audit"
+        ? "github"
+        : binding.executorId === "entity-core-render-readonly-risk-audit" ? "render" : null;
+      if (agentId === "risk-auditor" && connectorProvider) {
+        const reviewedConnector = priorOutputs.find((item) =>
+          item?.stepId === "read-selected-connector-resource"
+          && item?.agentId === "data-scout"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const review = verifyEntityConnectorEvidence(reviewedConnector?.output?.connectorEvidence, connectorProvider);
+        const expectedChecks = [
+          ...review.checks,
+          { checkId: "risk_audit_step_completed", status: output?.taskDisposition === "completed" ? "passed" : "failed" },
+        ];
+        const rawChecks = Array.isArray(output?.reviewChecks) ? output.reviewChecks : [];
+        const checkSuiteMatches = rawChecks.length === expectedChecks.length
+          && expectedChecks.every((expected, index) =>
+            rawChecks[index]?.checkId === expected.checkId && rawChecks[index]?.status === expected.status);
+        const connectorVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedConnector)
+          && review.verificationStatus === "passed"
+          && output.connectorEvidenceIntegrityStatus === "passed"
+          && checkSuiteMatches;
+        const reviewChecks = expectedChecks.map((check) => ({
+          checkId: check.checkId,
+          status: checkSuiteMatches ? check.status : "failed",
+        }));
+        const reviewSummary = connectorVerified
+          ? review.summary
+          : !reviewedConnector
+            ? "Risk Auditor could not locate the exact Data Scout selected-resource result."
+            : "Connected-system evidence review failed: provider identity, read-only boundary, source citations, timestamps or the exact deterministic review receipt did not pass.";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "data-scout",
+          reviewedStepId: "read-selected-connector-resource",
+          reviewScope: "connected-system-evidence-integrity",
+          reviewedOutput: reviewedConnector?.output ?? {
+            summary: "Data Scout did not return selected-resource connector evidence.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: connectorVerified ? "passed" : "failed",
+        });
+        finalOutput = connectorVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Underlying repository and service claims remain unverified.",
+              connectorEvidenceIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked Commander synthesis because the selected connector evidence did not pass independent integrity review.",
+              error: reviewSummary,
+              connectorEvidenceIntegrityStatus: "failed",
+            };
       }
 
       const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
