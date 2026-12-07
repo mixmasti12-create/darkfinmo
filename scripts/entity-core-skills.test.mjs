@@ -57,6 +57,18 @@ test("multi-agent skills fail closed when one required specialist executor is mi
   const finance = skillIndex(getEntityCoreSkills(capabilities, withoutQuant));
   assert.equal(finance.get("finance-news.direct-research")?.registered, false);
 
+  const withoutCommanderRiskReview = completeExecutors.filter((id) =>
+    id !== "entity-core-finance-news-commander-risk-audit");
+  const financeWithoutCommanderRiskReview = skillIndex(getEntityCoreSkills(capabilities, withoutCommanderRiskReview));
+  assert.equal(financeWithoutCommanderRiskReview.get("finance-news.direct-research")?.registered, false,
+    "Finance & News stays unavailable until final Commander report review is registered.");
+
+  const withoutFinancePublish = completeExecutors.filter((id) =>
+    id !== "entity-core-finance-news-publish");
+  const financeWithoutPublish = skillIndex(getEntityCoreSkills(capabilities, withoutFinancePublish));
+  assert.equal(financeWithoutPublish.get("finance-news.direct-research")?.registered, false,
+    "Finance & News stays unavailable until its verified report publication executor is registered.");
+
   const withoutUxRiskAudit = completeExecutors.filter((id) => id !== "entity-core-ux-review-risk-audit");
   const uxReview = skillIndex(getEntityCoreSkills(capabilities, withoutUxRiskAudit));
   assert.equal(uxReview.get("general.first-party-experience-review")?.registered, false,
