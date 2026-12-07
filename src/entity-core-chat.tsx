@@ -5141,8 +5141,10 @@ export function EntityCoreChat() {
             item.stepId === "audit-public-report" && item.agentId === "risk-auditor");
           const savedCommanderReview = getSavedCheckpoint("public-research-commander-risk-review")
             ?.output?.commanderReportReview;
-          const persistedCommanderReview = priorReview?.output?.commanderReportReview ?? savedCommanderReview;
-          if (persistedCommanderReview?.checks?.length === 5) {
+          const persistedCommanderReview = (
+            priorReview?.output?.commanderReportReview ?? savedCommanderReview
+          ) as { checks?: unknown[] } | undefined;
+          if (Array.isArray(persistedCommanderReview?.checks) && persistedCommanderReview.checks.length === 5) {
             publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
               commanderReport: priorOutputs.find((item) =>
                 item.stepId === "synthesize-public-evidence" && item.agentId === "commander")?.output?.commanderReport
@@ -5164,7 +5166,11 @@ export function EntityCoreChat() {
           }
           if (!publicResearchSynthesisResult) await executeConversationCompletionPipeline();
           if (!publicResearchSynthesisResult) {
-            throw new Error("Commander did not persist an unpublished public-research draft.");
+            // The shared pipeline has already persisted the waiting-for-input
+            // disposition and the accepted evidence. Do not fail this task:
+            // it must resume when the owner loads a local model and resends.
+            taskState = activeState;
+            return;
           }
         } finally {
           taskState = activeState;

@@ -753,6 +753,12 @@ test("public research Commander output remains unpublished until exact Risk Audi
   const publish = chat.slice(publishStart, handlersEnd);
   assert.match(pipeline, /if \(taskCapability === "general\.public-web-research"\)[\s\S]*?Commander prepared an unpublished public-research report/);
   assert.match(pipeline, /if \(taskCapability !== "general\.public-web-research"\) setStreamingText\(partial\)/);
+  const synthesisHandler = chat.slice(
+    chat.indexOf("const executePublicResearchSynthesisCapability = async"),
+    chat.indexOf("const executePublicResearchCommanderRiskAuditCapability = async"),
+  );
+  assert.match(synthesisHandler, /if \(!publicResearchSynthesisResult\) \{[\s\S]*?waiting-for-input[\s\S]*?return;/);
+  assert.doesNotMatch(synthesisHandler, /throw new Error\(["]Commander did not persist an unpublished public-research draft/);
   assert.match(risk, /verifyEntityCorePublicResearchReport/);
   assert.match(risk, /public-research-commander-risk-review/);
   assert.match(chat, /commanderReport: \{[\s\S]*?acceptedSourceUrls: commanderReport\.acceptedSourceUrls/);
