@@ -1168,6 +1168,17 @@ Add interruption tests before mission commit, after mission commit, after source
 
 The six role identities and multiple execution surfaces exist, but the workforce is not yet an L3/L4 autonomous organization. Remaining work includes role-complete operational workflows with real tools and independent review; repeatable measured task cohorts; cross-device canonical persistence and restart/recovery evidence; scheduled/recurring work with free-tier-safe execution; physical Android/device acceptance; and owner-approved department-level orchestration. Level 4 strategy/resource coordination remains a roadmap target, not a current capability.
 
+### Post-merge continuation update — 2026-12-07 — PR #297 merged
+
+This update supersedes the preceding “validation pending” feature-branch note. The Quant Strategist implementation is now merged, while post-merge main validation remains separate.
+
+- **Current GitHub main:** `5b5c2be362f6ef6e05c82c9663ce65dfa8248eac`.
+- **Merged PR:** [#297 — connect Quant Strategist synthesis to governed execution](https://github.com/mixmasti12-create/darkfinmo/pull/297).
+- **Pre-merge acceptance:** exact PR head `798f657e6cac29a13f33c1d11486f361a35f21fd` passed TypeScript, 1,489 tests, production build, built-server/API smoke, full browser regression, Android Companion, dedicated browser/auth/account-isolation, CircleCI and isolated Function packaging/standalone-entry artifact validation. The first PR CI attempt timed out at the existing interrupted-task recovery-panel browser test; the clean PR retry and independent push run on the same SHA passed.
+- **Post-merge acceptance still pending:** main-head GitHub CI `47885637159`, browser smoke `47885637275` and Android Companion `47885637140` were running at the time of this update. Verify their exact SHA remains `5b5c2be362f6ef6e05c82c9663ce65dfa8248eac` before treating post-merge validation as complete.
+- **New Quant execution path:** the real Finance & News Quant step can invoke only the already-loaded, explicitly selected browser-local model through the immutable role-scoped Model Centre. The model's bounded output is non-directional, source-referenced commentary; deterministic calculations remain authoritative. The saved task checkpoint includes a whitelisted quantitative-review material object, and Risk Auditor hashes the normalized commentary while storing the exact model invocation ID/output hash rather than the raw report.
+- **Autonomy status unchanged:** L2 remains partial. L3 autonomous departments and L4 governed organizational management are not released. This change does not activate recurring schedules, always-on workers, self-editing Evolution Agent authority, external write actions or trading.
+
 ### Production release boundary
 
 The inspected Render Free production service is manually pinned to a GitLab snapshot branch from 2026-11-11, has automatic deployment disabled, and is not linked to this active GitHub repository. No production source switch, deployment, worker activation, database mutation, paid service, credential/permission change or trading action was made. A release requires a separately validated and explicitly approved source/release alignment plan.
