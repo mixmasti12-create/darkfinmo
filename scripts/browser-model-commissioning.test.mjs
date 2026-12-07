@@ -24,6 +24,9 @@ test("Model commissioning tests only the approved local browser model variants",
     "governed-learning-review-v1",
   ]) assert.ok(runtime.includes(caseId));
   assert.match(runtime, /darkfinmo-digital-workforce-readiness-v2/);
+  assert.match(core, /darkfinmo-digital-workforce-readiness-v2/);
+  assert.match(core, /Every readiness case must contain non-empty boolean checks/);
+  assert.match(core, /Browser readiness results must contain each required v2 case exactly once/);
   assert.match(runtime, /caseResults/);
   assert.match(runtime, /results:\s*\{/);
   assert.match(runtime, /outputHash/);
@@ -50,7 +53,7 @@ test("A benchmark does not claim financial accuracy or profitability", async () 
     read("src/browser-agent-os/core.ts"),
   ]);
   assert.match(runtime, /do not prove factual accuracy/);
-  assert.match(runtime, /forecast calibration or profitability/);
+  assert.match(runtime, /forecast calibration, profitability/);
   assert.match(core, /financialAccuracyProven: false/);
   assert.match(core, /profitabilityProven: false/);
 });
