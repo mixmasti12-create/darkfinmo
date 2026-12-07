@@ -119,7 +119,7 @@ export interface EntityLinkedMissionCloseoutAssessment {
 }
 export interface EntityLinkedMissionRiskVeto {
   vetoId: string;
-  taskId: string;
+  taskId: string | null;
   issuedByAgentId: string;
   critical: boolean;
   status: "open" | "resolved" | "closed" | "dismissed";
