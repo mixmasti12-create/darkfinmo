@@ -2073,6 +2073,8 @@ export function EntityCoreChat() {
       if (next?.schemaVersion === 1) applyEntityState(next);
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
+    let markEntityStateReady!: () => void;
+    const entityStateReady = new Promise<void>((resolve) => { markEntityStateReady = resolve; });
     void (async () => {
       let recoveryLock: { release: () => Promise<void> } | null = null;
       try {
@@ -2114,13 +2116,45 @@ export function EntityCoreChat() {
           try { await recoveryLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
         }
         if (mounted) setLoadingEntityState(false);
+        markEntityStateReady();
       }
     })();
-    void listEntityChatConversations().then(async (rows) => {
+    void listEntityChatConversations().then(async (initialRows) => {
+      if (!mounted) return;
+      // Conversation and task persistence hydrate independently. Wait for
+      // startup recovery before selecting a conversation, or a resumable task
+      // in another chat can remain hidden behind the newest history row.
+      await entityStateReady;
+      if (!mounted) return;
+      // Refresh the conversation index after recovery and load the originating
+      // conversation directly from the recovered task's immutable identity.
+      const rows = await listEntityChatConversations().catch(() => initialRows);
       if (!mounted) return;
       setConversations(rows);
-      if (rows.length) {
-        const first = await loadEntityChatConversation(rows[0].conversationId);
+      const recoveredState = await loadEntityState().catch(() => null);
+      if (recoveredState) applyEntityState(recoveredState);
+      const resumableTasks = (recoveredState?.tasks ?? [])
+        .filter((task) => task.status === "interrupted"
+          && typeof task.conversationId === "string"
+          && Boolean(task.conversationId.trim())
+          && Boolean(task.executionPlan)
+          && task.capabilityId !== "finance-news.commander-handoff"
+          && !task.coordinationMessageId
+          && !task.linkedMissionId
+          && (task.resumeAttempts ?? 0) < 3)
+        .sort((left, right) => String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? "")));
+      let first: EntityChatConversation | null = null;
+      for (const task of resumableTasks) {
+        first = await loadEntityChatConversation(task.conversationId!).catch(() => null);
+        if (first) break;
+      }
+      if (!first && rows.length) first = await loadEntityChatConversation(rows[0].conversationId);
+      if (first && mounted) {
+        setCurrent(first);
+      } else if (!rows.length) {
+        const created = createEntityChatConversation();
+        if (mounted) await persist(created);
+      }
         if (mounted && first) setCurrent(first);
       } else {
         const created = createEntityChatConversation();
