@@ -1149,8 +1149,8 @@ test("linked Finance mission progress is mirrored without completing the Entity 
     sourceTaskId: created.task.taskId,
     coordinationMessageId: "coord-message-1",
     missionId: "finance-mission-1",
-    targetTaskCount: 2,
-    correlatedTaskCount: 2,
+    targetTaskCount: 1,
+    correlatedTaskCount: 1,
     taskCoverage: "complete",
     receiptCoverage: "complete",
     receiptCount: 1,
@@ -1159,13 +1159,18 @@ test("linked Finance mission progress is mirrored without completing the Entity 
       receiptId: "receipt_run-1",
       runId: "run-1",
       agentId: "data-scout",
+      taskType: "finance_research",
       outcome: "completed",
       verificationStatus: "passed",
+      reviewerAgentId: "risk-auditor",
+      verificationRefId: "verification-1",
+      verificationAtUtc: "2026-12-04T12:05:00.000Z",
       endedAtUtc: "2026-12-04T12:04:00.000Z",
       recordedAtUtc: "2026-12-04T12:05:00.000Z",
       resultHash: "sha256:" + "a".repeat(64),
       resultArtifactId: "artifact-1",
     }],
+    riskVetoes: [],
     projectedAt: "2026-12-04T12:05:00.000Z",
   };
   const withReceipts = updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
@@ -1183,6 +1188,82 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
     ...progress, receiptSummary: { ...receiptSummary, receipts: [receiptSummary.receipts[0], receiptSummary.receipts[0]], receiptCount: 2 },
   }), /cannot repeat a receipt or run reference/);
+
+  const closeoutAssessment = {
+    ready: true,
+    outcome: "completed",
+    reasons: [],
+    targetTaskCount: 1,
+    correlatedTaskCount: 1,
+    completedTargetTaskCount: 1,
+    specialistTaskCount: 1,
+    verifiedSpecialistTaskCount: 1,
+    riskReviewTaskCount: 0,
+    completedRiskReviewTaskCount: 0,
+    terminalReceiptCount: 1,
+    openCriticalVetoCount: 0,
+  };
+  const verifiedSummary = { ...receiptSummary, closeoutAssessment };
+  const terminalReceipt = {
+    version: 1,
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: created.task.taskId },
+    sourceMessageRef: { runtime: "entity-core", kind: "message", id: "coord-message-1" },
+    targetMissionRef: { runtime: "browser-agent-os", kind: "mission", id: "finance-mission-1" },
+    outcome: "completed",
+    targetTaskCount: 1,
+    verifiedSpecialistTaskCount: 1,
+    riskReviewTaskCount: 0,
+    targetExecutionReceiptRefs: [{
+      targetTaskRef: { runtime: "browser-agent-os", kind: "task", id: "browser-task-1" },
+      receiptRef: { runtime: "browser-agent-os", kind: "execution-receipt", id: "receipt_run-1" },
+      runRef: { runtime: "browser-agent-os", kind: "run", id: "run-1" },
+      agentId: "data-scout",
+      taskType: "finance_research",
+      outcome: "completed",
+      verificationStatus: "passed",
+      reviewerAgentId: "risk-auditor",
+      verificationRef: { runtime: "browser-agent-os", kind: "verification", id: "verification-1" },
+      resultHash: "sha256:" + "a".repeat(64),
+      resultArtifactId: "artifact-1",
+    }],
+    receiptId: "mission_execution_" + "c".repeat(32),
+    resultHash: "sha256:" + "d".repeat(64),
+    receiptCount: 1,
+    openCriticalVetoCount: 0,
+    recordedAtUtc: "2026-12-04T12:06:00.000Z",
+  };
+  const completedProgress = {
+    ...progress,
+    missionStatus: "completed",
+    totalTasks: 1,
+    completedTasks: 1,
+    failedTasks: 0,
+    activeTasks: 0,
+    receiptSummary: verifiedSummary,
+    terminalReceipt,
+  };
+  const withTerminalReceipt = updateEntityTaskMissionProgress(
+    delegated, created.task.taskId, "finance-mission-1", completedProgress,
+  );
+  assert.equal(withTerminalReceipt.tasks[0].status, "delegated",
+    "Persisting a source terminal receipt and closing the task are separate auditable transitions.");
+  assert.equal(withTerminalReceipt.tasks[0].linkedMissionProgress.terminalReceipt.receiptId, terminalReceipt.receiptId);
+  const closed = transitionEntityTaskRecord(withTerminalReceipt, created.task.taskId, "completed", {
+    summary: "Finance mission completed with independently verified deliverables.",
+    coordinationMessageId: "coord-message-1",
+    linkedMissionId: "finance-mission-1",
+  });
+  assert.equal(closed.tasks[0].status, "completed");
+  assert.equal(closed.tasks[0].linkedMissionProgress.terminalReceipt.resultHash, terminalReceipt.resultHash);
+
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
+    receiptSummary: { ...verifiedSummary, closeoutAssessment: { ...closeoutAssessment, ready: false, outcome: "not_ready" } },
+  }), /before complete Risk-verified closeout/);
+  assert.throws(() => updateEntityTaskMissionProgress(withTerminalReceipt, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
+    terminalReceipt: { ...terminalReceipt, resultHash: "sha256:" + "e".repeat(64) },
+  }), /persisted Entity Core terminal mission receipt is immutable/);
 });
 
 test("Entity Core memory retrieval ranks relevant local records and preserves verification provenance", () => {
