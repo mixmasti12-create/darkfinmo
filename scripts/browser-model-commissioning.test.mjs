@@ -42,6 +42,8 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(mission, /recommendLocalModels/);
   assert.match(mission, /Generate advisory recommendation/);
   assert.match(mission, /automatic assignment: not performed/);
+  assert.match(mission, /type TaskAgentId = AgentId/);
+  assert.match(mission, /"evolution-agent": \\[\\{ value: "learning_review"/);
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
   assert.match(mission, /Run browser model commissioning/);
@@ -151,4 +153,20 @@ test("complex browser tasks remain unassigned until complexity-specific benchmar
   assert.equal(result.status, "task_complexity_unbenchmarked");
   assert.equal(result.recommendation, null);
   assert.equal(result.autoAssignmentPerformed, false);
+});
+
+
+test("Evolution Agent is available for its governed learning-review workload", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const result = recommendLocalModels({
+    agentId: "evolution-agent",
+    taskProfile: { taskType: "learning_review", complexity: "standard" },
+    models: [{ modelName, installed: true, sizeBytes: null }],
+    benchmarksByModel: { [modelName]: [browserReadinessBenchmark(modelName)] },
+    now: new Date("2026-12-07T12:05:00.000Z"),
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.workload, "Governed learning review");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.recommendation.modelName, modelName);
 });
