@@ -13,6 +13,8 @@ import {
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
+  listEntityModelInvocations,
+  listEntityExecutionToolInvocations,
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
@@ -5020,6 +5022,7 @@ export function EntityCoreChat() {
         executionPlan: dispatcherPlan,
         capabilityExecutors,
         loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+        listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
         saveState: async (nextState: EntityState) => {
           // Agent memory/checkpoint writes share the same canonical browser
           // Entity Core state as task progress; keep every local snapshot aligned.
@@ -5155,6 +5158,9 @@ export function EntityCoreChat() {
       ));
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
         userInitiated: true,
+        ...(typeof trackedTask!.canonicalAccountId === "string" && trackedTask!.canonicalAccountId.trim()
+          ? { entityCoreCanonicalAccountId: trackedTask!.canonicalAccountId }
+          : {}),
         ...(typeof uxObservationForExecution === "string"
           ? { entityCoreUxObservation: uxObservationForExecution }
           : {}),
