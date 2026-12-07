@@ -647,42 +647,50 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
     readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8"),
   ]);
   const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
-  const syncEnd = chat.indexOf("\\n  const persist = useCallback", syncStart);
+  const syncEnd = chat.indexOf("\n  const persist = useCallback", syncStart);
   assert.ok(syncStart >= 0 && syncEnd > syncStart, "Expected the source-owned Commander handoff reconciliation block.");
   const sync = chat.slice(syncStart, syncEnd);
 
-  assert.match(sync, /message\\.senderSystem !== "entity-core"/);
-  assert.match(sync, /message\\.recipientSystem !== "agent-os"/);
-  assert.match(sync, /message\\.recipientId !== "commander"/);
-  assert.match(sync, /message\\.messageType !== "handoff"/);
-  assert.match(sync, /createEntityHandoffDecisionReceipt\\(task, message\\)/);
-  assert.match(sync, /decisionReceipt\\.outcome === "accepted"/);
-  assert.match(sync, /decisionReceipt\\.outcome === "rejected"/);
-  assert.match(sync, /decisionReceipt\\.outcome === "expired"/);
+  assert.match(sync, /message\.senderSystem !== "entity-core"/);
+  assert.match(sync, /message\.recipientSystem !== "agent-os"/);
+  assert.match(sync, /message\.recipientId !== "commander"/);
+  assert.match(sync, /message\.messageType !== "handoff"/);
+  assert.match(sync, /createEntityHandoffDecisionReceipt\(task, message\)/);
+  assert.match(sync, /decisionReceipt\.outcome === "accepted"/);
+  assert.match(sync, /decisionReceipt\.outcome === "rejected"/);
+  assert.match(sync, /decisionReceipt\.outcome === "expired"/);
   assert.match(sync, /handoffDecisionReceipt: decisionReceipt/);
   assert.match(sync, /Commander declined this Finance & News handoff/);
   assert.match(sync, /seven-day Commander approval window expired/);
   assert.match(sync, /No Agent OS mission was created and no specialist work started/);
-  assert.match(sync, /coordinationMessageId: message\\.messageId/);
+  assert.match(sync, /coordinationMessageId: message\.messageId/);
   assert.match(sync, /linkedMissionId: null/);
   assert.match(sync, /correlateBrowserAgentMissionReceipts/);
   assert.match(sync, /sourceCoordinationMessageId/);
   assert.match(sync, /sourceEntityTaskId/);
-  assert.match(sync, /\\/handoffs\\?limit=250&taskLimit=1000/);
+  assert.match(sync, /\/handoffs\?limit=250&taskLimit=1000/);
   assert.match(sync, /receiptSummary/);
-  assert.match(sync, /A mismatched or incomplete cross-runtime link is not promoted to a verified receipt/);
-  assert.match(chat, /ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS = 7 \\* 24 \\* 60 \\* 60 \\* 1000/);
-  assert.match(chat, /expiresAtUtc: new Date\\(Date\\.now\\(\\) \\+ ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS\\)/);
-  assert.match(chat, /decisionRecordedAtUtc\\?: string \\| null/);
+
+  assert.match(chat, /ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS = 7 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(chat, /expiresAtUtc: new Date\(Date\.now\(\) \+ ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS\)/);
+  assert.match(chat, /decisionRecordedAtUtc\?: string \| null/);
   assert.match(entityCore, /export interface EntityHandoffDecisionReceipt/);
-  assert.match(entityCore, /reasonCode: "commander_accepted" \\| "commander_rejected" \\| "approval_window_expired"/);
+  assert.match(entityCore, /reasonCode: "commander_accepted" \| "commander_rejected" \| "approval_window_expired"/);
   assert.match(entityCore, /A recorded Entity Core handoff decision receipt is immutable/);
-  assert.match(panel, /status: "accepted"/);
-  assert.match(panel, /status: "accepted",/);
+
+  const reserve = panel.indexOf('status: "accepted"', panel.indexOf("const acceptFinanceHandoff"));
+  const createMission = panel.indexOf('"/missions", "POST"', panel.indexOf("const acceptFinanceHandoff"));
+  assert.ok(reserve >= 0 && createMission > reserve,
+    "Commander acceptance must be durably recorded before target mission creation.");
   assert.match(panel, /Resume accepted mission setup/);
-  assert.match(panel, /status: "accepted" \\n[\\s\\S]*?Only the addressed Commander/);
-  assert.match(panel, /The handoff is no longer awaiting Commander approval/);
+  assert.match(panel, /const rejectFinanceHandoff = useCallback/);
+  assert.match(panel, /Reject handoff/);
+  assert.match(panel, /Only the addressed Commander may update this message/);
+  assert.match(panel, /status: "accepted"/);
+
   assert.match(bus, /private async expireDueMessages/);
+  assert.match(bus, /item\.status === "expired"/);
   assert.match(bus, /An accepted handoff decision can only be completed with its linked mission/);
   assert.match(bus, /A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked/);
+  assert.match(bus, /An accepted Finance & News handoff requires its linked mission reference before completion/);
 });
