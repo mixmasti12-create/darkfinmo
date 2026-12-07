@@ -1,5 +1,5 @@
 export const COORDINATION_BUS_DB_NAME = "darkfinmo-coordination-bus";
-export const COORDINATION_BUS_SCHEMA_VERSION = 2;
+export const COORDINATION_BUS_SCHEMA_VERSION = 3;
 export const COORDINATION_BUS_CHANNEL = "darkfinmo-coordination-events";
 export const COORDINATION_AGENT_IDS = Object.freeze([
   "commander",

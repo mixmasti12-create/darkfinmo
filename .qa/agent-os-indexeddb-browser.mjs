@@ -32,15 +32,18 @@ async function buildBrowserBundle(input, name) {
   return chunks[0].code;
 }
 
-const [workerSource, runtimeSource] = await Promise.all([
+const [workerSource, runtimeSource, coordinationSource] = await Promise.all([
   buildBrowserBundle("src/browser-agent-os/worker.ts", "DarkFinMoAcceptanceWorker"),
   buildBrowserBundle(".qa/browser-agent-runtime-entry.ts", "DarkFinMoAcceptanceRuntime"),
+  buildBrowserBundle(".qa/coordination-bus-runtime-entry.ts", "DarkFinMoCoordinationAcceptanceRuntime"),
 ]);
 
 assert.match(workerSource, /BrowserAgentOSCore/,
   "The browser worker bundle must include the production BrowserAgentOSCore.");
 assert.match(runtimeSource, /runBrowserAgentTask/,
   "The runtime bundle must include the production Browser Agent OS execution function.");
+assert.match(coordinationSource, /BrowserCoordinationBusCore/,
+  "The coordination bundle must include the production Coordination Bus core.");
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
@@ -77,6 +80,7 @@ try {
   const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
   await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
 
   const firstPass = await page.evaluate(async ({ modelId }) => {
     const modelName = modelId;
@@ -84,6 +88,213 @@ try {
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
 
     const client = new runtime.BrowserAgentOSClient();
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("The production Coordination Bus runtime bundle was not installed.");
+    }
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
+    const crossRuntimeSourceTaskId = "entity-task-cross-runtime-recovery-fixture";
+    const crossRuntimeMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Recover one approved Entity Core task across runtime restarts",
+      body: "Commander must create one finance-only target mission and preserve the exact source task and message IDs.",
+      entityTaskRef: crossRuntimeSourceTaskId,
+    });
+    const crossRuntimeMission = await client.request("/missions", "POST", {
+      objective: "Cross-runtime accepted-handoff recovery acceptance fixture.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: crossRuntimeSourceTaskId,
+      sourceCoordinationMessageId: crossRuntimeMessage.messageId,
+    });
+    const crossRuntimeCheckpointSet = await client.request("/dispatch-checkpoints?limit=100");
+    const crossRuntimeCheckpoint = crossRuntimeCheckpointSet.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === crossRuntimeMessage.messageId
+    );
+    if (!crossRuntimeCheckpoint || crossRuntimeCheckpoint.sourceEntityTaskId !== crossRuntimeSourceTaskId
+      || crossRuntimeCheckpoint.targetMissionId !== crossRuntimeMission.missionId
+      || crossRuntimeCheckpoint.outcome !== "awaiting_source_receipt"
+      || crossRuntimeMessage.status !== "pending") {
+      throw new Error("The two-ledger saga did not persist the target mission/checkpoint before source acknowledgement.");
+    }
+
+    const dispatchAcceptedTaskId = "entity-task-dispatch-accepted-fixture";
+    const acceptedSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Accept synthetic finance handoff fixture",
+      body: "Create one synthetic finance mission for the dispatch receipt acceptance test.",
+      entityTaskRef: dispatchAcceptedTaskId,
+    });
+    const dispatchAcceptedSource = {
+      sourceEntityTaskId: dispatchAcceptedTaskId,
+      sourceCoordinationMessageId: acceptedSourceMessage.messageId,
+      receiptId: "dispatch_receipt_" + acceptedSourceMessage.messageId,
+    };
+    const acceptedMission = await client.request("/missions", "POST", {
+      objective: "Synthetic accepted handoff recovery fixture.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+      sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+    });
+    const acceptedSourceDecision = await coordination.updateMessageStatus({
+      messageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: acceptedMission.missionId,
+    });
+    if (acceptedSourceDecision.dispatchReceipt?.receiptId !== dispatchAcceptedSource.receiptId) {
+      throw new Error("The source Coordination Bus did not persist the accepted fixture receipt.");
+    }
+    const acceptedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...dispatchAcceptedSource,
+      outcome: "accepted",
+      targetMissionId: acceptedMission.missionId,
+    });
+    const repeatedAcceptedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...dispatchAcceptedSource,
+      outcome: "accepted",
+      targetMissionId: acceptedMission.missionId,
+    });
+    const retriedMission = await client.request("/missions", "POST", {
+      objective: "Retry must reuse the same accepted target mission.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+      sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+    });
+    let acceptedMissionMismatchRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        ...dispatchAcceptedSource,
+        outcome: "accepted",
+        targetMissionId: "different-target-mission",
+      });
+    } catch (error) {
+      acceptedMissionMismatchRejected = /already committed target mission/.test(String(error?.message ?? error));
+    }
+    let terminalCheckpointMutationRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        ...dispatchAcceptedSource,
+        outcome: "rejected",
+        targetMissionId: null,
+      });
+    } catch (error) {
+      terminalCheckpointMutationRejected = /terminal target dispatch checkpoint cannot be changed/.test(String(error?.message ?? error));
+    }
+    const rejectedSourceTaskId = "entity-task-dispatch-rejected-fixture";
+    const rejectedSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Reject synthetic finance handoff fixture",
+      body: "No target mission should be created for this rejected handoff.",
+      entityTaskRef: rejectedSourceTaskId,
+    });
+    const rejectedSourceDecision = await coordination.updateMessageStatus({
+      messageId: rejectedSourceMessage.messageId,
+      status: "rejected",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    const rejectedSource = {
+      sourceEntityTaskId: rejectedSourceTaskId,
+      sourceCoordinationMessageId: rejectedSourceMessage.messageId,
+      receiptId: rejectedSourceDecision.dispatchReceipt?.receiptId,
+    };
+    if (rejectedSource.receiptId !== "dispatch_receipt_" + rejectedSourceMessage.messageId) {
+      throw new Error("The source Coordination Bus did not persist the rejected fixture receipt.");
+    }
+    const rejectedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...rejectedSource,
+      outcome: "rejected",
+      targetMissionId: null,
+    });
+    const expiredSourceTaskId = "entity-task-dispatch-expired-fixture";
+    const expiredSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Expire synthetic finance handoff fixture",
+      body: "The fixture is expired before the Commander records its closure.",
+      entityTaskRef: expiredSourceTaskId,
+    });
+    const expiryOpening = indexedDB.open("darkfinmo-coordination-bus", 3);
+    const expiryDatabase = await new Promise((resolve, reject) => {
+      expiryOpening.onsuccess = () => resolve(expiryOpening.result);
+      expiryOpening.onerror = () => reject(expiryOpening.error ?? new Error("Could not open source receipt fixture database."));
+    });
+    const expiryTransaction = expiryDatabase.transaction(["messages"], "readwrite");
+    const expiryStore = expiryTransaction.objectStore("messages");
+    const expiryRead = expiryStore.get(expiredSourceMessage.messageId);
+    expiryRead.onsuccess = () => expiryStore.put({
+      ...expiryRead.result,
+      expiresAt: "2026-12-06T00:00:00.000Z",
+    });
+    await new Promise((resolve, reject) => {
+      expiryTransaction.oncomplete = resolve;
+      expiryTransaction.onerror = () => reject(expiryTransaction.error ?? new Error("Could not persist expired fixture timestamp."));
+      expiryTransaction.onabort = () => reject(expiryTransaction.error ?? new Error("Expired fixture timestamp transaction was aborted."));
+    });
+    expiryDatabase.close();
+    const expiredSourceDecision = await coordination.updateMessageStatus({
+      messageId: expiredSourceMessage.messageId,
+      status: "expired",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    const expiredSource = {
+      sourceEntityTaskId: expiredSourceTaskId,
+      sourceCoordinationMessageId: expiredSourceMessage.messageId,
+      receiptId: expiredSourceDecision.dispatchReceipt?.receiptId,
+    };
+    if (expiredSource.receiptId !== "dispatch_receipt_" + expiredSourceMessage.messageId) {
+      throw new Error("The source Coordination Bus did not persist the expired fixture receipt.");
+    }
+    const expiredCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...expiredSource,
+      outcome: "expired",
+      targetMissionId: null,
+    });
+    let fabricatedSourceReceiptRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        sourceEntityTaskId: "entity-task-without-source-receipt",
+        sourceCoordinationMessageId: "coord-message-without-source-receipt",
+        receiptId: "dispatch_receipt_coord-message-without-source-receipt",
+        outcome: "rejected",
+        targetMissionId: null,
+      });
+    } catch (error) {
+      fabricatedSourceReceiptRejected = /matching source-owned dispatch receipt/.test(String(error?.message ?? error));
+    }
+    const dispatchCheckpointsBeforeReload = await client.request("/dispatch-checkpoints?limit=100");
+    if (acceptedCheckpoint.checkpointId !== repeatedAcceptedCheckpoint.checkpointId
+      || acceptedCheckpoint.checkpointId !== (await client.request("/dispatch-checkpoints?limit=100"))
+        .checkpoints.find((item) => item.sourceCoordinationMessageId === dispatchAcceptedSource.sourceCoordinationMessageId)?.checkpointId
+      || retriedMission.missionId !== acceptedMission.missionId
+      || !acceptedMissionMismatchRejected || !terminalCheckpointMutationRejected
+      || !fabricatedSourceReceiptRejected
+      || rejectedCheckpoint.outcome !== "rejected" || expiredCheckpoint.outcome !== "expired"
+      || dispatchCheckpointsBeforeReload.checkpoints.length !== 4) {
+      throw new Error("Dispatch checkpoint idempotency, source correlation, terminal immutability or rejected/expired persistence failed.");
+    }
+
     const apiCalls = [];
     const taskIdsByAgent = {};
     let activeClaim = null;
@@ -101,7 +312,7 @@ try {
     };
 
     const setAgentPermissions = async (agentId, nextPermissions = null) => {
-      const opening = indexedDB.open("darkfinmo-agent-os-browser", 6);
+      const opening = indexedDB.open("darkfinmo-agent-os-browser", 7);
       const db = await new Promise((resolve, reject) => {
         opening.onsuccess = () => resolve(opening.result);
         opening.onerror = () => reject(opening.error ?? new Error("Could not open the Agent OS authorization test database."));
@@ -206,11 +417,52 @@ try {
       },
     };
 
+    const executionSourceTaskId = "entity-task-specialist-execution-fixture";
+    const executionSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Run the approved finance research and verification workflow",
+      body: "This synthetic owner-approved task must remain finance-only and return verified specialist deliverables to Entity Core.",
+      entityTaskRef: executionSourceTaskId,
+    });
     const mission = await api("/missions", "POST", {
-      objective: "Synthetic browser-local acceptance: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
+      objective: "Synthetic owner-approved finance workflow: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
       scope: "finance_only",
       priority: 3,
+      sourceEntityTaskId: executionSourceTaskId,
+      sourceCoordinationMessageId: executionSourceMessage.messageId,
     });
+    const executionSourceDecision = await coordination.updateMessageStatus({
+      messageId: executionSourceMessage.messageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: mission.missionId,
+    });
+    const executionSourceReceipt = executionSourceDecision.dispatchReceipt;
+    if (!executionSourceReceipt || executionSourceReceipt.outcome !== "accepted"
+      || executionSourceReceipt.targetMissionRef?.id !== mission.missionId) {
+      throw new Error("The main specialist execution mission requires its source-owned accepted handoff receipt.");
+    }
+    const executionTargetCheckpoint = await api("/dispatch-checkpoints/reconcile", "POST", {
+      sourceEntityTaskId: executionSourceTaskId,
+      sourceCoordinationMessageId: executionSourceMessage.messageId,
+      receiptId: executionSourceReceipt.receiptId,
+      outcome: executionSourceReceipt.outcome,
+      targetMissionId: mission.missionId,
+    });
+    if (executionTargetCheckpoint.outcome !== "accepted"
+      || executionTargetCheckpoint.sourceReceiptId !== executionSourceReceipt.receiptId) {
+      throw new Error("The main specialist execution mission requires a reconciled target dispatch checkpoint.");
+    }
+    const readExecutionHandoff = async (messageId) => {
+      if (messageId !== executionSourceMessage.messageId) return null;
+      return (await coordination.listMessages("entity-core", 200))
+        .find((item) => item.messageId === messageId) ?? null;
+    };
     const tasks = {};
     const taskSpecs = [
       {
@@ -329,7 +581,7 @@ try {
     const runs = [];
     for (const agentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
       const result = await runtime.runBrowserAgentTask(
-        api, modelKernel, agentId, undefined, mission.missionId,
+        api, modelKernel, agentId, undefined, mission.missionId, readExecutionHandoff,
       );
       if (result.status !== "completed") throw new Error(agentId + " did not complete: " + (result.error ?? result.status));
       runs.push(result);
@@ -337,7 +589,7 @@ try {
 
     for (const targetAgentId of ["data-scout", "quant-strategist", "ux-intelligence"]) {
       const result = await runtime.runBrowserAgentTask(
-        api, modelKernel, "risk-auditor", undefined, mission.missionId,
+        api, modelKernel, "risk-auditor", undefined, mission.missionId, readExecutionHandoff,
       );
       if (result.status !== "completed" || result.verification?.passed !== true) {
         throw new Error("Risk Auditor failed its " + targetAgentId + " review: " + (result.error ?? JSON.stringify(result.verification ?? result)));
@@ -378,6 +630,10 @@ try {
     const targetTaskIds = [tasks["data-scout"].taskId, tasks["quant-strategist"].taskId, tasks["ux-intelligence"].taskId];
     const allTaskRunLinksMatch = missionRuns.every((item) =>
       item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId) && item.status === "completed"
+    );
+    const allTasksRetainAcceptedSourceLineage = missionTasks.length === 6 && missionTasks.every((item) =>
+      item.sourceEntityTaskId === executionSourceTaskId
+      && item.sourceCoordinationMessageId === executionSourceMessage.messageId
     );
     const allToolRunLinksMatch = missionTools.every((item) => {
       const run = runByTask.get(item.taskId);
@@ -441,6 +697,9 @@ try {
     if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
       throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
     }
+    if (!allTasksRetainAcceptedSourceLineage) {
+      throw new Error("One or more specialist or Risk Auditor tasks lost the accepted Entity Core source task/message lineage.");
+    }
     if (!privateMemoryOwnershipValid) {
       throw new Error("Private memory was missing, crossed agent boundaries or linked to the wrong task.");
     }
@@ -460,6 +719,46 @@ try {
       missionId: mission.missionId,
       modelId,
       taskIds: expectedTaskIds,
+      specialistExecutionHandoff: {
+        sourceEntityTaskId: executionSourceTaskId,
+        sourceCoordinationMessageId: executionSourceMessage.messageId,
+        sourceReceiptId: executionSourceReceipt.receiptId,
+        targetMissionId: mission.missionId,
+        targetCheckpointId: executionTargetCheckpoint.checkpointId,
+      },
+      dispatchCheckpointFixtures: {
+        accepted: {
+          sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+          targetMissionId: acceptedMission.missionId,
+          checkpointId: acceptedCheckpoint.checkpointId,
+          outcome: acceptedCheckpoint.outcome,
+          stage: acceptedCheckpoint.stage,
+        },
+        rejected: {
+          sourceEntityTaskId: rejectedSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: rejectedSource.sourceCoordinationMessageId,
+          checkpointId: rejectedCheckpoint.checkpointId,
+          outcome: rejectedCheckpoint.outcome,
+        },
+        expired: {
+          sourceEntityTaskId: expiredSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: expiredSource.sourceCoordinationMessageId,
+          checkpointId: expiredCheckpoint.checkpointId,
+          outcome: expiredCheckpoint.outcome,
+        },
+        crossRuntime: {
+          sourceEntityTaskId: crossRuntimeSourceTaskId,
+          sourceCoordinationMessageId: crossRuntimeMessage.messageId,
+          targetMissionId: crossRuntimeMission.missionId,
+          checkpointId: crossRuntimeCheckpoint.checkpointId,
+          outcome: crossRuntimeCheckpoint.outcome,
+          stage: crossRuntimeCheckpoint.stage,
+        },
+        acceptedMissionMismatchRejected,
+        terminalCheckpointMutationRejected,
+        fabricatedSourceReceiptRejected,
+      },
       evidenceId,
       calculationId: calcId,
       counts: {
@@ -488,6 +787,9 @@ try {
         independentReviewers: allVerificationsAreIndependent,
         privateMemoryOwnership: privateMemoryOwnershipValid,
         modelAssignments: persistedAssignmentsValid,
+        acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
+        sourceReceiptAndTargetCheckpoint: executionSourceReceipt.receiptId === executionTargetCheckpoint.sourceReceiptId
+          && executionTargetCheckpoint.targetMissionId === mission.missionId,
       },
       resultStatuses: runs.map((item) => [item.agentId,item.status]),
       apiRequests: apiCalls.length,
@@ -496,15 +798,21 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
-    if (!runtime) throw new Error("The runtime bundle did not reload.");
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("One or both production runtime bundles did not reload.");
+    }
     const client = new runtime.BrowserAgentOSClient();
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
     const request = (path) => client.request(path);
     const [
       missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
-      scoutMemory,quantMemory,uxMemory,riskMemory,
+      scoutMemory,quantMemory,uxMemory,riskMemory,dispatchCheckpoints,
     ] = await Promise.all([
       request("/missions?limit=80"),
       request("/evidence?missionId=" + encodeURIComponent(missionId)),
@@ -520,13 +828,77 @@ try {
       request("/memory?agentId=quant-strategist"),
       request("/memory?agentId=ux-intelligence"),
       request("/memory?agentId=risk-auditor"),
+      request("/dispatch-checkpoints?limit=100"),
     ]);
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
     const checkpointsForMission = checkpoints.checkpoints.filter((item) => taskIds.includes(item.taskId));
+    const crossRuntimeFixture = dispatchCheckpointFixtures.crossRuntime;
+    const sourceMessages = await coordination.listMessages("entity-core", 200);
+    const sourceReceiptsBeforeDecision = await coordination.listDispatchReceipts(200);
+    const crossRuntimeSourceMessage = sourceMessages.find((item) => item.messageId === crossRuntimeFixture.sourceCoordinationMessageId);
+    const crossRuntimeTargetMission = missionList.missions.find((item) => item.missionId === crossRuntimeFixture.targetMissionId);
+    const crossRuntimeTargetCheckpoint = dispatchCheckpoints.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === crossRuntimeFixture.sourceCoordinationMessageId
+    );
+    if (!crossRuntimeSourceMessage || crossRuntimeSourceMessage.entityTaskRef !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeSourceMessage.status !== "pending" || sourceReceiptsBeforeDecision.some((item) =>
+        item.sourceMessageId === crossRuntimeFixture.sourceCoordinationMessageId
+      )
+      || !crossRuntimeTargetMission
+      || crossRuntimeTargetMission.sourceEntityTaskId !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeTargetMission.sourceCoordinationMessageId !== crossRuntimeFixture.sourceCoordinationMessageId
+      || !crossRuntimeTargetCheckpoint
+      || crossRuntimeTargetCheckpoint.checkpointId !== crossRuntimeFixture.checkpointId
+      || crossRuntimeTargetCheckpoint.outcome !== "awaiting_source_receipt") {
+      throw new Error("After reload, the source message, target mission and awaiting-receipt checkpoint must retain exact cross-runtime lineage.");
+    }
+    const sourceDecision = await coordination.updateMessageStatus({
+      messageId: crossRuntimeFixture.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: crossRuntimeFixture.targetMissionId,
+    });
+    const crossRuntimeReceipt = sourceDecision.dispatchReceipt;
+    if (!crossRuntimeReceipt || crossRuntimeReceipt.outcome !== "accepted"
+      || crossRuntimeReceipt.sourceTaskRef?.id !== crossRuntimeFixture.sourceEntityTaskId
+      || crossRuntimeReceipt.sourceMessageRef?.id !== crossRuntimeFixture.sourceCoordinationMessageId
+      || crossRuntimeReceipt.targetMissionRef?.id !== crossRuntimeFixture.targetMissionId) {
+      throw new Error("The source ledger failed to commit the accepted dispatch receipt with exact source and target references.");
+    }
     const toolsForMission = toolInvocations.invocations.filter((item) => taskIds.includes(item.taskId));
     const runsForMission = runList.runs.filter((item) => taskIds.includes(item.taskId));
+    const persistedDispatchCheckpoints = dispatchCheckpoints.checkpoints.filter((item) =>
+      Object.values(dispatchCheckpointFixtures).some((fixture) =>
+        fixture && typeof fixture === "object"
+        && item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+      )
+    );
+    const checkpointBySource = new Map(persistedDispatchCheckpoints.map((item) => [
+      item.sourceCoordinationMessageId, item,
+    ]));
     const assertions = {
+      acceptedDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.accepted.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.outcome === "accepted"
+        && checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.targetMissionId === dispatchCheckpointFixtures.accepted.targetMissionId,
+      rejectedDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.rejected.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.rejected.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.rejected.sourceCoordinationMessageId)?.outcome === "rejected",
+      expiredDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.expired.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.outcome === "expired",
+      crossRuntimeSourceTargetLineageSurvivedFirstReload: crossRuntimeSourceMessage.entityTaskRef === crossRuntimeFixture.sourceEntityTaskId
+        && crossRuntimeTargetMission.missionId === crossRuntimeFixture.targetMissionId
+        && crossRuntimeTargetCheckpoint.checkpointId === crossRuntimeFixture.checkpointId
+        && crossRuntimeTargetCheckpoint.stage === "target_mission_committed",
+      crossRuntimeSourceReceiptCommittedWhileTargetCheckpointStillAwaited: crossRuntimeReceipt.receiptId
+        === "dispatch_receipt_" + crossRuntimeFixture.sourceCoordinationMessageId
+        && crossRuntimeTargetCheckpoint.outcome === "awaiting_source_receipt",
+      acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
+        && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
+      fabricatedSourceReceiptWasRejected: dispatchCheckpointFixtures.fabricatedSourceReceiptRejected,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
       allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
       allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
@@ -557,15 +929,126 @@ try {
       )),
     };
     await client.dispose();
-    return { assertions, taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]) };
-  }, { missionId: firstPass.missionId, taskIds: firstPass.taskIds });
+    return {
+      assertions,
+      crossRuntimeReceipt,
+      crossRuntimeFixture,
+      taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]),
+    };
+  }, {
+    missionId: firstPass.missionId,
+    taskIds: firstPass.taskIds,
+    dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
+  });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
     assert.equal(passed, true, "IndexedDB reload persistence: " + name);
   }
-  assert.deepEqual(pageErrors, [], "Real Browser Agent OS Worker/IndexedDB acceptance must not produce page errors.");
-  console.log("PASS: real Chromium Worker + BrowserAgentOSCore IndexedDB persisted six finance tasks, six model/tool/checkpoint runs and three separate Risk Auditor verifications across page reload. Model generation used a deterministic test stub; no WebLLM weights or remote APIs were invoked.");
-  console.log(JSON.stringify({ firstPass, reload: reloadResult }));
+
+  // Simulate a second interruption: the source-owned receipt committed, but
+  // the target-owned checkpoint has not yet been reconciled. Reload both runtimes
+  // and recover only from the durable source receipt.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
+  const recoveryResult = await page.evaluate(async ({ fixture, receipt }) => {
+    const runtime = window.__darkfinmoAcceptanceRuntime;
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("Both production runtimes must reload before dispatch recovery.");
+    }
+    const client = new runtime.BrowserAgentOSClient();
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
+    const [messagesBefore, receiptsBefore, checkpointsBefore, missionsBefore] = await Promise.all([
+      coordination.listMessages("entity-core", 200),
+      coordination.listDispatchReceipts(200),
+      client.request("/dispatch-checkpoints?limit=100"),
+      client.request("/missions?limit=200"),
+    ]);
+    const sourceMessageBefore = messagesBefore.find((item) => item.messageId === fixture.sourceCoordinationMessageId);
+    const sourceReceiptsBefore = receiptsBefore.filter((item) => item.sourceMessageId === fixture.sourceCoordinationMessageId);
+    const targetCheckpointBefore = checkpointsBefore.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const targetMissionsBefore = missionsBefore.missions.filter((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    if (!sourceMessageBefore || sourceMessageBefore.status !== "completed"
+      || sourceMessageBefore.missionRef !== fixture.targetMissionId
+      || sourceReceiptsBefore.length !== 1 || sourceReceiptsBefore[0].receiptId !== receipt.receiptId
+      || !targetCheckpointBefore || targetCheckpointBefore.outcome !== "awaiting_source_receipt"
+      || targetCheckpointBefore.sourceReceiptId !== null
+      || targetCheckpointBefore.targetMissionId !== fixture.targetMissionId
+      || targetMissionsBefore.length !== 1 || targetMissionsBefore[0].missionId !== fixture.targetMissionId) {
+      throw new Error("The second restart did not expose the committed source receipt and still-pending target mirror.");
+    }
+
+    const reconciliationInput = {
+      sourceEntityTaskId: fixture.sourceEntityTaskId,
+      sourceCoordinationMessageId: fixture.sourceCoordinationMessageId,
+      receiptId: receipt.receiptId,
+      outcome: receipt.outcome,
+      targetMissionId: receipt.targetMissionRef?.id ?? null,
+    };
+    const recoveredCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", reconciliationInput);
+    const repeatedRecovery = await client.request("/dispatch-checkpoints/reconcile", "POST", reconciliationInput);
+    const repeatedSourceDecision = await coordination.updateMessageStatus({
+      messageId: fixture.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: fixture.targetMissionId,
+    });
+    const [messagesAfter, receiptsAfter, checkpointsAfter, missionsAfter] = await Promise.all([
+      coordination.listMessages("entity-core", 200),
+      coordination.listDispatchReceipts(200),
+      client.request("/dispatch-checkpoints?limit=100"),
+      client.request("/missions?limit=200"),
+    ]);
+    const sourceMessageAfter = messagesAfter.find((item) => item.messageId === fixture.sourceCoordinationMessageId);
+    const sourceReceiptsAfter = receiptsAfter.filter((item) => item.sourceMessageId === fixture.sourceCoordinationMessageId);
+    const targetCheckpointAfter = checkpointsAfter.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const targetMissionsAfter = missionsAfter.missions.filter((item) =>
+      item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+    );
+    const result = {
+      sourceStatus: sourceMessageAfter?.status,
+      sourceMissionRef: sourceMessageAfter?.missionRef,
+      sourceReceiptCount: sourceReceiptsAfter.length,
+      sourceReceiptId: sourceReceiptsAfter[0]?.receiptId,
+      targetMissionCount: targetMissionsAfter.length,
+      targetMissionId: targetMissionsAfter[0]?.missionId,
+      checkpointId: targetCheckpointAfter?.checkpointId,
+      checkpointOutcome: targetCheckpointAfter?.outcome,
+      checkpointStage: targetCheckpointAfter?.stage,
+      checkpointReceiptId: targetCheckpointAfter?.sourceReceiptId,
+      checkpointHistory: targetCheckpointAfter?.history?.map((item) => item.stage),
+      repeatedCheckpointId: repeatedRecovery.checkpointId,
+      repeatedReceiptId: repeatedSourceDecision.dispatchReceipt?.receiptId,
+    };
+    await client.dispose();
+    return result;
+  }, { fixture: reloadResult.crossRuntimeFixture, receipt: reloadResult.crossRuntimeReceipt });
+
+  assert.equal(recoveryResult.sourceStatus, "completed");
+  assert.equal(recoveryResult.sourceMissionRef, reloadResult.crossRuntimeFixture.targetMissionId);
+  assert.equal(recoveryResult.sourceReceiptCount, 1);
+  assert.equal(recoveryResult.sourceReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.equal(recoveryResult.targetMissionCount, 1, "Recovery must not duplicate the target mission.");
+  assert.equal(recoveryResult.targetMissionId, reloadResult.crossRuntimeFixture.targetMissionId);
+  assert.equal(recoveryResult.checkpointId, reloadResult.crossRuntimeFixture.checkpointId);
+  assert.equal(recoveryResult.checkpointOutcome, "accepted");
+  assert.equal(recoveryResult.checkpointStage, "source_outcome_confirmed");
+  assert.equal(recoveryResult.checkpointReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.deepEqual(recoveryResult.checkpointHistory, ["target_mission_committed", "source_outcome_confirmed"]);
+  assert.equal(recoveryResult.repeatedCheckpointId, reloadResult.crossRuntimeFixture.checkpointId);
+  assert.equal(recoveryResult.repeatedReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
+  assert.deepEqual(pageErrors, [], "Real cross-runtime dispatch recovery must not produce browser errors.");
+  console.log("PASS: real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
+  console.log(JSON.stringify({ firstPass, reload: reloadResult, crossRuntimeRecovery: recoveryResult }));
 } finally {
   await context.close();
   await browser.close();

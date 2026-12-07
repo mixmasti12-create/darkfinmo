@@ -1,3 +1,4 @@
+import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
@@ -6,7 +7,7 @@ export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAg
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 6;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 7;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -131,6 +132,12 @@ const STORES = Object.freeze({
   riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
   workerTicks: { keyPath: "tickId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   commissioningReports: { keyPath: "reportId", indexes: [["createdAt", "createdAt"]] },
+  dispatchCheckpoints: { keyPath: "checkpointId", indexes: [
+    ["sourceCoordinationMessageId", "sourceCoordinationMessageId"],
+    ["sourceEntityTaskId", "sourceEntityTaskId"],
+    ["targetMissionId", "targetMissionId"],
+    ["updatedAt", "updatedAt"],
+  ] },
 });
 
 
@@ -139,7 +146,7 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
   "artifacts", "runs", "checkpoints", "trace", "workspaceEntries", "doctrine",
   "debates", "learningReviews", "schedules", "models", "assignments",
   "benchmarks", "invocations", "toolInvocations", "verifications", "riskVetoes",
-  "workerTicks", "commissioningReports",
+  "workerTicks", "commissioningReports", "dispatchCheckpoints",
 ] as const satisfies readonly (keyof typeof STORES)[];
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
@@ -410,7 +417,8 @@ export class BrowserAgentOSCore {
         for (const [indexName, keyPath] of definition.indexes) {
           if (!store.indexNames.contains(indexName)) {
             store.createIndex(indexName, keyPath, {
-              unique: name === "missions" && indexName === "sourceCoordinationMessageId",
+              unique: (name === "missions" || name === "dispatchCheckpoints")
+                && indexName === "sourceCoordinationMessageId",
             });
           }
         }
@@ -632,6 +640,178 @@ export class BrowserAgentOSCore {
     return updated;
   }
 
+  private async createDispatchCheckpointForMission(mission: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+    const sourceTaskId = typeof mission.sourceEntityTaskId === "string" ? mission.sourceEntityTaskId.trim() : "";
+    const sourceMessageId = typeof mission.sourceCoordinationMessageId === "string" ? mission.sourceCoordinationMessageId.trim() : "";
+    if (!sourceTaskId && !sourceMessageId) return null;
+    if (!sourceTaskId || !sourceMessageId || typeof mission.missionId !== "string") {
+      throw new Error("An Entity Core dispatch checkpoint requires the exact source task, source message and target mission IDs.");
+    }
+    const existing = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+      .find((item) => item.sourceCoordinationMessageId === sourceMessageId);
+    if (existing) {
+      if (existing.sourceEntityTaskId !== sourceTaskId || existing.targetMissionId !== mission.missionId) {
+        throw new Error("The source handoff is already bound to a different task or target mission.");
+      }
+      return existing;
+    }
+    const timestamp = nowIso();
+    const checkpoint = {
+      checkpointId: makeId("dispatch"),
+      sourceRuntime: "entity-core",
+      sourceEntityTaskId: sourceTaskId,
+      sourceCoordinationMessageId: sourceMessageId,
+      targetRuntime: "browser-agent-os",
+      targetRole: "commander",
+      targetMissionId: mission.missionId,
+      outcome: "awaiting_source_receipt",
+      stage: "target_mission_committed",
+      sourceReceiptId: null,
+      history: [{
+        stage: "target_mission_committed",
+        outcome: "awaiting_source_receipt",
+        recordedAt: timestamp,
+        targetMissionId: mission.missionId,
+      }],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    try {
+      await this.write(["dispatchCheckpoints"], (tx) => {
+        tx.objectStore("dispatchCheckpoints").add(checkpoint);
+      });
+      return checkpoint;
+    } catch (error) {
+      const raced = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+        .find((item) => item.sourceCoordinationMessageId === sourceMessageId);
+      if (raced && raced.sourceEntityTaskId === sourceTaskId && raced.targetMissionId === mission.missionId) return raced;
+      throw error;
+    }
+  }
+
+  async reconcileDispatchCheckpoint(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const sourceEntityTaskId = cleanText(input.sourceEntityTaskId, "Entity Core source task reference", 120);
+    const sourceCoordinationMessageId = cleanText(input.sourceCoordinationMessageId, "Coordination message reference", 120);
+    const receiptId = cleanText(input.receiptId, "Source dispatch receipt reference", 180);
+    const outcome = input.outcome;
+    if (outcome !== "accepted" && outcome !== "rejected" && outcome !== "expired") {
+      throw new Error("Dispatch reconciliation requires an accepted, rejected or expired source receipt.");
+    }
+    if (receiptId !== "dispatch_receipt_" + sourceCoordinationMessageId) {
+      throw new Error("The source dispatch receipt ID does not match the exact coordination message.");
+    }
+    const commander = await this.getOne<Record<string, unknown>>("agents", "commander");
+    if (!commander || commander.status === "paused") throw new Error("Commander must be registered and active to reconcile a source handoff receipt.");
+    const commanderPermissions = Array.isArray(commander.permissions) ? commander.permissions as string[] : [];
+    if (!commanderPermissions.includes("tasks.review")) {
+      throw new Error("Commander requires tasks.review to reconcile cross-runtime dispatch receipts.");
+    }
+
+    const targetMissionId = typeof input.targetMissionId === "string" && input.targetMissionId.trim()
+      ? cleanText(input.targetMissionId, "Target mission reference", 120)
+      : null;
+    const existing = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+      .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+    if (existing) {
+      if (existing.sourceEntityTaskId !== sourceEntityTaskId) {
+        throw new Error("The dispatch checkpoint source task does not match the source receipt.");
+      }
+      // A terminal decision is immutable even when a later conflicting request
+      // would also fail another invariant (for example, rejecting a mission
+      // that was already accepted). Preserve the terminal-state error contract.
+      if (existing.outcome !== "awaiting_source_receipt" && existing.outcome !== outcome) {
+        throw new Error("A terminal target dispatch checkpoint cannot be changed by a later receipt.");
+      }
+    }
+
+    const missions = await this.getAll<Record<string, unknown>>("missions");
+    const mission = missions.find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+    if (outcome === "accepted") {
+      if (!mission || mission.sourceEntityTaskId !== sourceEntityTaskId || mission.missionId !== targetMissionId) {
+        throw new Error("An accepted source receipt must match the already committed target mission and exact Entity Core source task.");
+      }
+    } else if (mission || targetMissionId) {
+      throw new Error("A rejected or expired source handoff cannot be reconciled while its target mission exists.");
+    }
+
+    // Do not trust a caller-supplied receipt-shaped object. Read the authoritative
+    // receipt from the separate source Coordination Bus ledger before mirroring it.
+    const coordinationBus = new BrowserCoordinationBusCore();
+    await coordinationBus.health();
+    const sourceReceipt = await coordinationBus.getDispatchReceipt(receiptId);
+    if (!sourceReceipt
+      || sourceReceipt.sourceRuntime !== "entity-core"
+      || sourceReceipt.sourceTaskRef.runtime !== "entity-core"
+      || sourceReceipt.sourceTaskRef.id !== sourceEntityTaskId
+      || sourceReceipt.sourceMessageRef.runtime !== "entity-core"
+      || sourceReceipt.sourceMessageRef.id !== sourceCoordinationMessageId
+      || sourceReceipt.sourceMessageId !== sourceCoordinationMessageId
+      || sourceReceipt.targetRuntime !== "browser-agent-os"
+      || sourceReceipt.targetRecipientId !== "commander"
+      || sourceReceipt.outcome !== outcome
+      || (sourceReceipt.targetMissionRef?.id ?? null) !== targetMissionId) {
+      throw new Error("A matching source-owned dispatch receipt is required before target checkpoint reconciliation.");
+    }
+
+    if (existing) {
+      if (existing.outcome !== "awaiting_source_receipt") return existing;
+      if (outcome === "accepted" && existing.targetMissionId !== targetMissionId) {
+        throw new Error("The accepted source receipt does not match the mission recorded in the target checkpoint.");
+      }
+    }
+
+    const timestamp = nowIso();
+    const initialHistory = existing?.history && Array.isArray(existing.history)
+      ? existing.history as Array<Record<string, unknown>>
+      : (outcome === "accepted" ? [{
+          stage: "target_mission_committed",
+          outcome: "awaiting_source_receipt",
+          recordedAt: typeof mission?.createdAt === "string" ? mission.createdAt : timestamp,
+          targetMissionId,
+        }] : []);
+    const checkpoint = {
+      checkpointId: existing?.checkpointId ?? makeId("dispatch"),
+      sourceRuntime: "entity-core",
+      sourceEntityTaskId,
+      sourceCoordinationMessageId,
+      targetRuntime: "browser-agent-os",
+      targetRole: "commander",
+      targetMissionId,
+      outcome,
+      stage: "source_outcome_confirmed",
+      sourceReceiptId: receiptId,
+      history: [...initialHistory, {
+        stage: "source_outcome_confirmed",
+        outcome,
+        sourceReceiptId: receiptId,
+        recordedAt: timestamp,
+        targetMissionId,
+      }].slice(-8),
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    };
+
+    try {
+      await this.write(["dispatchCheckpoints"], (tx) => {
+        tx.objectStore("dispatchCheckpoints").put(checkpoint);
+      });
+      return checkpoint;
+    } catch (error) {
+      const raced = (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+        .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+      if (raced && raced.sourceEntityTaskId === sourceEntityTaskId
+        && raced.outcome === outcome && raced.sourceReceiptId === receiptId
+        && (raced.targetMissionId ?? null) === targetMissionId) return raced;
+      throw error;
+    }
+  }
+
+  async listDispatchCheckpoints(limitInput?: number): Promise<Array<Record<string, unknown>>> {
+    return (await this.getAll<Record<string, unknown>>("dispatchCheckpoints"))
+      .sort((left, right) => String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? "")))
+      .slice(0, Math.max(1, Math.min(250, Number(limitInput) || 100)));
+  }
+
   async createMission(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const objective = cleanText(input.objective, "mission objective", 500);
     const priority = Number(input.priority ?? 3);
@@ -649,31 +829,70 @@ export class BrowserAgentOSCore {
     if (sourceCoordinationMessageId) {
       const existing = (await this.getAll<Record<string, unknown>>("missions"))
         .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
-      if (existing) return existing;
+      if (existing) {
+        if (existing.sourceEntityTaskId !== sourceEntityTaskId) {
+          throw new Error("The same coordination message cannot be reused for a different Entity Core source task.");
+        }
+        await this.createDispatchCheckpointForMission(existing);
+        return existing;
+      }
     }
+    const timestamp = nowIso();
+    const missionId = makeId("mis");
     const mission = {
-      missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
+      missionId, objective, scope: BROWSER_AGENT_OS_SCOPE,
       sourceEntityTaskId, sourceCoordinationMessageId,
       intakeSource: sourceEntityTaskId ? "entity-core-handoff" : "commander-created",
       status: "queued", priority, createdByAgentId: "commander",
-      createdAt: nowIso(), updatedAt: nowIso(), tasks: [],
+      createdAt: timestamp, updatedAt: timestamp, tasks: [],
     };
     const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId, {
       sourceEntityTaskId, sourceCoordinationMessageId,
     });
+    const dispatchCheckpoint = sourceCoordinationMessageId && sourceEntityTaskId
+      ? {
+          checkpointId: makeId("dispatch"),
+          sourceRuntime: "entity-core",
+          sourceEntityTaskId,
+          sourceCoordinationMessageId,
+          targetRuntime: "browser-agent-os",
+          targetRole: "commander",
+          targetMissionId: missionId,
+          outcome: "awaiting_source_receipt",
+          stage: "target_mission_committed",
+          sourceReceiptId: null,
+          history: [{
+            stage: "target_mission_committed",
+            outcome: "awaiting_source_receipt",
+            recordedAt: timestamp,
+            targetMissionId: missionId,
+          }],
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }
+      : null;
     try {
-      await this.write(["missions", "trace"], (tx) => {
+      const stores: Array<keyof typeof STORES> = ["missions", "trace"];
+      if (dispatchCheckpoint) stores.push("dispatchCheckpoints");
+      await this.write(stores, (tx) => {
         tx.objectStore("missions").add(mission);
         tx.objectStore("trace").add(trace);
+        if (dispatchCheckpoint) tx.objectStore("dispatchCheckpoints").add(dispatchCheckpoint);
       });
       return mission;
     } catch (error) {
-      // A concurrent Commander acceptance can win the unique source-message index.
-      // Return that committed mission instead of creating a duplicate or failing a retry.
+      // The source message index arbitrates concurrent Commander acceptance.
+      // The mission and its first recovery checkpoint commit in the same target transaction.
       if (sourceCoordinationMessageId) {
         const existing = (await this.getAll<Record<string, unknown>>("missions"))
           .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
-        if (existing) return existing;
+        if (existing) {
+          if (existing.sourceEntityTaskId !== sourceEntityTaskId) {
+            throw new Error("The same coordination message cannot be reused for a different Entity Core source task.");
+          }
+          await this.createDispatchCheckpointForMission(existing);
+          return existing;
+        }
       }
       throw error;
     }
@@ -3149,6 +3368,8 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
+    if (method === "GET" && route === "/dispatch-checkpoints") return { checkpoints: await this.listDispatchCheckpoints(limit(100)) };
+    if (method === "POST" && route === "/dispatch-checkpoints/reconcile") return this.reconcileDispatchCheckpoint(body);
     if (method === "GET" && route === "/handoffs") {
       const projection = createBrowserAgentOSHandoffProjection({ core: this });
       return projection.project({

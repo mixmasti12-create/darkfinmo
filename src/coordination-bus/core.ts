@@ -15,10 +15,25 @@ import type {
 
 type CoordinationMessage = CoordinationMessageDraft & {
   messageId: string;
-  status: "pending" | "read" | "completed" | "rejected";
+  status: "pending" | "read" | "completed" | "rejected" | "expired";
   createdAt: string;
   updatedAt: string;
   idempotencyKey?: string;
+  expiresAt?: string | null;
+};
+
+type DispatchOutcomeReceipt = {
+  receiptId: string;
+  sourceMessageId: string;
+  sourceRuntime: "entity-core";
+  sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
+  sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
+  targetRuntime: "browser-agent-os";
+  targetRecipientId: "commander";
+  outcome: "accepted" | "rejected" | "expired";
+  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string } | null;
+  decidedAt: string;
+  expiresAt: string | null;
 };
 
 type CoordinationKnowledge = CoordinationKnowledgeDraft & {
@@ -96,6 +111,18 @@ export class BrowserCoordinationBusCore {
         ]) {
           if (!knowledge.indexNames.contains(name)) knowledge.createIndex(name, keyPath, { unique: false });
         }
+        const receipts = db.objectStoreNames.contains("dispatchReceipts")
+          ? opening.transaction!.objectStore("dispatchReceipts")
+          : db.createObjectStore("dispatchReceipts", { keyPath: "receiptId" });
+        for (const [name, keyPath] of [
+          ["sourceMessageId", "sourceMessageId"],
+          ["outcome", "outcome"],
+          ["decidedAt", "decidedAt"],
+        ]) {
+          if (!receipts.indexNames.contains(name)) {
+            receipts.createIndex(name, keyPath, { unique: name === "sourceMessageId" });
+          }
+        }
       };
       opening.onsuccess = () => {
         const db = opening.result;
@@ -111,13 +138,13 @@ export class BrowserCoordinationBusCore {
     return this.databasePromise;
   }
 
-  private async getAll<T>(storeName: "messages" | "knowledge"): Promise<T[]> {
+  private async getAll<T>(storeName: "messages" | "knowledge" | "dispatchReceipts"): Promise<T[]> {
     const db = await this.database();
     const transaction = db.transaction(storeName, "readonly");
     return requestValue(transaction.objectStore(storeName).getAll()) as Promise<T[]>;
   }
 
-  private async getOne<T>(storeName: "messages" | "knowledge", key: string): Promise<T | null> {
+  private async getOne<T>(storeName: "messages" | "knowledge" | "dispatchReceipts", key: string): Promise<T | null> {
     const db = await this.database();
     const transaction = db.transaction(storeName, "readonly");
     const result = await requestValue(transaction.objectStore(storeName).get(key));
@@ -155,7 +182,7 @@ export class BrowserCoordinationBusCore {
   }
 
   private async write(
-    stores: Array<"messages" | "knowledge">,
+    stores: Array<"messages" | "knowledge" | "dispatchReceipts">,
     operation: (transaction: IDBTransaction) => void,
     eventType: string,
     recordId: string,
@@ -203,13 +230,15 @@ export class BrowserCoordinationBusCore {
   }
 
   async snapshot(): Promise<Record<string, unknown>> {
-    const [messages, knowledge] = await Promise.all([
+    const [messages, knowledge, dispatchReceipts] = await Promise.all([
       this.getAll<CoordinationMessage>("messages"),
       this.getAll<CoordinationKnowledge>("knowledge"),
+      this.getAll<DispatchOutcomeReceipt>("dispatchReceipts"),
     ]);
     return {
       service: "darkfinmo-coordination-bus",
       messageCount: messages.length,
+      dispatchReceiptCount: dispatchReceipts.length,
       pendingForEntityCore: messages.filter((item) => item.recipientSystem === "entity-core" && item.status === "pending").length,
       pendingForAgentOS: messages.filter((item) => item.recipientSystem === "agent-os" && item.status === "pending").length,
       activeKnowledgeCount: knowledge.filter((item) => item.status === "active").length,
@@ -235,12 +264,21 @@ export class BrowserCoordinationBusCore {
     }
 
     const timestamp = nowIso();
+    const isEntityCoreCommanderHandoff = draft.senderSystem === "entity-core"
+      && draft.senderId === "entity-core"
+      && draft.recipientSystem === "agent-os"
+      && draft.recipientId === "commander"
+      && draft.messageType === "handoff"
+      && Boolean(draft.entityTaskRef);
     const message: CoordinationMessage = {
       ...draft,
       messageId: makeId("cbmsg"),
       status: "pending",
       createdAt: timestamp,
       updatedAt: timestamp,
+      ...(isEntityCoreCommanderHandoff
+        ? { expiresAt: new Date(Date.parse(timestamp) + 7 * 24 * 60 * 60 * 1000).toISOString() }
+        : {}),
     };
     try {
       await this.write(["messages"], (transaction) => {
@@ -262,8 +300,8 @@ export class BrowserCoordinationBusCore {
     const messageId = typeof input.messageId === "string" ? input.messageId.trim() : "";
     const status = input.status;
     if (!messageId) throw new Error("Message ID is required.");
-    if (status !== "read" && status !== "completed" && status !== "rejected") {
-      throw new Error("Message status must be read, completed or rejected.");
+    if (status !== "read" && status !== "completed" && status !== "rejected" && status !== "expired") {
+      throw new Error("Message status must be read, completed, rejected or expired.");
     }
     const actor = normalizeActor(input.actorSystem, input.actorId);
     const existing = await this.getOne<CoordinationMessage>("messages", messageId);
@@ -271,38 +309,131 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
-    if ((existing.status === "completed" || existing.status === "rejected") && status !== existing.status) {
+    const isDispatchHandoff = existing.senderSystem === "entity-core"
+      && existing.senderId === "entity-core"
+      && existing.recipientSystem === "agent-os"
+      && existing.recipientId === "commander"
+      && existing.messageType === "handoff"
+      && typeof existing.entityTaskRef === "string" && Boolean(existing.entityTaskRef.trim());
+    const terminalStatuses = new Set(["completed", "rejected", "expired"]);
+    if (status === "expired" && !isDispatchHandoff) {
+      throw new Error("Only an Entity Core-to-Commander finance handoff can receive a dispatch expiry outcome.");
+    }
+    if (terminalStatuses.has(existing.status) && status !== existing.status) {
       throw new Error("A terminal coordination message cannot change status.");
     }
     const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
     if (includesMissionRef) {
-      if (status !== "completed"
-        || existing.senderSystem !== "entity-core"
-        || existing.senderId !== "entity-core"
-        || existing.recipientSystem !== "agent-os"
-        || existing.recipientId !== "commander"
-        || existing.messageType !== "handoff"
-        || !existing.entityTaskRef) {
+      if (status !== "completed" || !isDispatchHandoff) {
         throw new Error("Only Commander can link a Finance & News mission to an Entity Core handoff.");
       }
     }
-    const missionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
-    if (includesMissionRef && (!missionRef || missionRef.length > 120)) {
+    const suppliedMissionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
+    if (includesMissionRef && (!suppliedMissionRef || suppliedMissionRef.length > 120)) {
       throw new Error("A linked mission reference must contain 1 to 120 characters.");
     }
-    if (existing.status === "completed" && missionRef !== undefined && existing.missionRef !== missionRef) {
+    if (existing.status === "completed" && suppliedMissionRef !== undefined && existing.missionRef !== suppliedMissionRef) {
       throw new Error("A completed handoff cannot be relinked to a different Finance & News mission.");
     }
+    if (isDispatchHandoff && status === "completed" && !(suppliedMissionRef || existing.missionRef)) {
+      throw new Error("Accepting an Entity Core handoff requires its committed target Finance mission reference.");
+    }
+    if (isDispatchHandoff && (status === "rejected" || status === "expired")
+      && (existing.missionRef || suppliedMissionRef)) {
+      throw new Error("A handoff with a committed target mission cannot be rejected or expired.");
+    }
+    if (isDispatchHandoff && status === "expired") {
+      const expiry = typeof existing.expiresAt === "string" ? Date.parse(existing.expiresAt) : NaN;
+      if (!Number.isFinite(expiry) || Date.now() < expiry) {
+        throw new Error("An Entity Core handoff can be marked expired only after its recorded expiry time.");
+      }
+    }
+
+    const previousReceipt = isDispatchHandoff && terminalStatuses.has(status)
+      ? await this.getOne<DispatchOutcomeReceipt>("dispatchReceipts", "dispatch_receipt_" + messageId)
+      : null;
+    const receiptOutcome = status === "completed" ? "accepted" : status;
+    const missionRef = suppliedMissionRef ?? existing.missionRef ?? null;
+    if (previousReceipt) {
+      if (previousReceipt.outcome !== receiptOutcome
+        || (previousReceipt.targetMissionRef?.id ?? null) !== missionRef) {
+        throw new Error("The source handoff already has a different terminal dispatch receipt.");
+      }
+      return {
+        messageId,
+        status,
+        updatedAt: existing.updatedAt,
+        dispatchReceipt: previousReceipt,
+      };
+    }
+
     const updated: CoordinationMessage = {
       ...existing,
       status,
-      ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
+      ...(suppliedMissionRef !== undefined ? { missionRef: suppliedMissionRef } : {}),
       updatedAt: nowIso(),
     };
-    await this.write(["messages"], (transaction) => {
-      transaction.objectStore("messages").put(updated);
-    }, "message-updated", messageId);
-    return { messageId, status, updatedAt: updated.updatedAt };
+    const receipt: DispatchOutcomeReceipt | null = isDispatchHandoff && terminalStatuses.has(status)
+      ? {
+          receiptId: "dispatch_receipt_" + messageId,
+          sourceMessageId: messageId,
+          sourceRuntime: "entity-core",
+          sourceTaskRef: { runtime: "entity-core", kind: "task", id: existing.entityTaskRef as string },
+          sourceMessageRef: { runtime: "entity-core", kind: "message", id: messageId },
+          targetRuntime: "browser-agent-os",
+          targetRecipientId: "commander",
+          outcome: receiptOutcome as "accepted" | "rejected" | "expired",
+          targetMissionRef: receiptOutcome === "accepted" && missionRef
+            ? { runtime: "browser-agent-os", kind: "mission", id: missionRef }
+            : null,
+          decidedAt: updated.updatedAt,
+          expiresAt: typeof existing.expiresAt === "string" ? existing.expiresAt : null,
+        }
+      : null;
+
+    try {
+      await this.write(
+        receipt ? ["messages", "dispatchReceipts"] : ["messages"],
+        (transaction) => {
+          transaction.objectStore("messages").put(updated);
+          if (receipt) transaction.objectStore("dispatchReceipts").add(receipt);
+        },
+        receipt ? "dispatch-outcome-recorded" : "message-updated",
+        receipt?.receiptId ?? messageId,
+      );
+    } catch (error) {
+      if (receipt) {
+        const [latestMessage, committedReceipt] = await Promise.all([
+          this.getOne<CoordinationMessage>("messages", messageId),
+          this.getOne<DispatchOutcomeReceipt>("dispatchReceipts", receipt.receiptId),
+        ]);
+        if (latestMessage?.status === status && committedReceipt
+          && committedReceipt.outcome === receipt.outcome
+          && (committedReceipt.targetMissionRef?.id ?? null) === missionRef) {
+          return { messageId, status, updatedAt: latestMessage.updatedAt, dispatchReceipt: committedReceipt };
+        }
+      }
+      throw error;
+    }
+    return {
+      messageId,
+      status,
+      updatedAt: updated.updatedAt,
+      ...(receipt ? { dispatchReceipt: receipt } : {}),
+    };
+  }
+
+  async getDispatchReceipt(receiptIdInput: string): Promise<DispatchOutcomeReceipt | null> {
+    const receiptId = typeof receiptIdInput === "string" ? receiptIdInput.trim() : "";
+    if (!receiptId || receiptId.length > 180) throw new Error("A valid dispatch receipt ID is required.");
+    return this.getOne<DispatchOutcomeReceipt>("dispatchReceipts", receiptId);
+  }
+
+  async listDispatchReceipts(limitInput?: number): Promise<DispatchOutcomeReceipt[]> {
+    const receipts = await this.getAll<DispatchOutcomeReceipt>("dispatchReceipts");
+    return receipts
+      .sort((left, right) => right.decidedAt.localeCompare(left.decidedAt))
+      .slice(0, boundedLimit(limitInput, 100));
   }
 
   async listKnowledge(includeWithdrawn = false, limitInput?: number): Promise<CoordinationKnowledge[]> {
@@ -359,6 +490,9 @@ export class BrowserCoordinationBusCore {
     }
     if (method === "POST" && route === "/messages") return this.sendMessage(body);
     if (method === "POST" && route === "/messages/status") return this.updateMessageStatus(body);
+    if (method === "GET" && route === "/dispatch-receipts") {
+      return { receipts: await this.listDispatchReceipts(limit) };
+    }
     if (method === "GET" && route === "/knowledge") {
       return { entries: await this.listKnowledge(url.searchParams.get("includeWithdrawn") === "1", limit) };
     }

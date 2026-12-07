@@ -1764,9 +1764,12 @@ export function EntityCoreChat() {
             coordinationMessageId: message.messageId,
             linkedMissionId: message.missionRef,
           });
-        } else if (message.status === "rejected") {
+        } else if (message.status === "rejected" || message.status === "expired") {
+          const closureSummary = message.status === "expired"
+            ? "Commander handoff expired before acceptance. No Agent OS mission was created and no specialist work started."
+            : "Commander declined this Finance & News handoff. No Agent OS mission was created and no specialist work started.";
           next = transitionEntityTaskRecord(next, task.taskId, "failed", {
-            summary: "Commander declined this Finance & News handoff. No Agent OS mission was created and no specialist work started.",
+            summary: closureSummary,
             evidenceMemoryIds: task.evidenceMemoryIds,
             coordinationMessageId: message.messageId,
             linkedMissionId: null,

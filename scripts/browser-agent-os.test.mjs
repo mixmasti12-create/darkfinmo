@@ -79,11 +79,19 @@ test("Browser Agent OS declares six identities, five executable finance roles an
     "meta", "agents", "missions", "tasks", "messages", "memories", "evidence",
     "calculations", "artifacts", "runs", "checkpoints", "trace", "skills",
     "doctrine", "debates", "learningReviews", "schedules", "models",
-    "assignments", "benchmarks", "invocations",
+    "assignments", "benchmarks", "invocations", "dispatchCheckpoints",
   ]) {
     assert.match(core, new RegExp("\\b" + store + ": \\{ keyPath:"), "Missing IndexedDB store " + store);
   }
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
+  assert.match(core, /outcome: "awaiting_source_receipt"/);
+  assert.match(core, /async reconcileDispatchCheckpoint\(/);
+  assert.match(core, /import \{ BrowserCoordinationBusCore \}/);
+  assert.match(core, /await coordinationBus\.getDispatchReceipt\(receiptId\)/);
+  assert.match(core, /matching source-owned dispatch receipt/);
+  assert.match(core, /sourceReceiptId: receiptId/);
+  assert.match(core, /route === "\/dispatch-checkpoints\/reconcile"/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
   assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
   assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
@@ -221,7 +229,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
 test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -330,11 +338,11 @@ test("Finance missions retain paired Entity Core and coordination provenance", a
 
 test("Entity Core mission intake is idempotent per coordination message", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
-  assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
+  assert.match(core, /unique: \(name === "missions" \|\| name === "dispatchCheckpoints"\)\s*&& indexName === "sourceCoordinationMessageId"/);
   assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
-  assert.match(core, /concurrent Commander acceptance can win the unique source-message index/);
+  assert.match(core, /The source message index arbitrates concurrent Commander acceptance/);
   assert.match(core, /sourceEntityTaskId, sourceCoordinationMessageId/);
   assert.match(core, /snapshot\.schemaVersion === 4/);
   assert.match(core, /\|\| snapshot\.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION/);
@@ -627,7 +635,7 @@ test("browser Agent OS delegation response schema accepts only bounded executabl
 
 test("browser IndexedDB task lineage enforces permission, ownership, same-mission, depth and child-count boundaries", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /\["parentTaskId", "parentTaskId"\]/);
   assert.match(core, /requestedByAgentId === "commander"/);
   assert.match(core, /permissions\.includes\("tasks\.assign"\)/);
@@ -730,7 +738,7 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(verification, /openCriticalVeto/);
   assert.match(verification, /otherBlockedTasks/);
   assert.match(verification, /status: "queued"/);
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 6/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /route === "\/runtime\/wait-children"/);
 });
 
@@ -770,6 +778,43 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
   assert.match(claim, /Expired user-triggered task lease was recovered and returned to the queue/);
   assert.match(claim, /leaseUntil: null, updatedAt: now/);
   assert.match(claim, /latestCheckpoint/);
+});
+
+test("cross-runtime handoff checkpoints persist one immutable terminal decision per source message", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const panel = await read("src/coordination-bus/panel.tsx");
+  const chromiumAcceptance = await read(".qa/agent-os-indexeddb-browser.mjs");
+  assert.match(core, /dispatchCheckpoints: \{ keyPath: "checkpointId"/);
+  assert.match(core, /\["sourceCoordinationMessageId", "sourceCoordinationMessageId"\]/);
+  assert.match(core, /unique: \(name === "missions" \|\| name === "dispatchCheckpoints"\)/);
+  assert.match(core, /target_mission_committed/);
+  assert.match(core, /source_outcome_confirmed/);
+  assert.match(core, /A terminal target dispatch checkpoint cannot be changed/);
+  assert.match(panel, /Only the active Commander workspace can reconcile/);
+  assert.match(core, /receiptId !== "dispatch_receipt_" \+ sourceCoordinationMessageId/);
+  assert.match(core, /async listDispatchCheckpoints\(/);
+  assert.match(core, /route === "\/dispatch-checkpoints"/);
+  assert.match(core, /route === "\/dispatch-checkpoints\/reconcile"/);
+  assert.match(panel, /Resume acceptance recovery/);
+  assert.match(panel, /Reject handoff/);
+  assert.match(panel, /Mark expired/);
+  assert.match(panel, /Sync target checkpoint/);
+  assert.match(panel, /syncTargetDispatchCheckpoint/);
+  assert.match(chromiumAcceptance, /BrowserCoordinationBusCore/);
+  assert.match(chromiumAcceptance, /await coordination\.sendMessage\(/);
+  assert.match(chromiumAcceptance, /await client\.request\("\/missions", "POST"/);
+  assert.match(chromiumAcceptance, /await coordination\.updateMessageStatus\(/);
+  assert.match(chromiumAcceptance, /The second restart did not expose the committed source receipt/);
+  assert.match(chromiumAcceptance, /await client\.request\("\/dispatch-checkpoints\/reconcile", "POST"/);
+  assert.match(chromiumAcceptance, /second interruption/);
+  assert.match(chromiumAcceptance, /executionSourceReceipt/);
+  assert.match(chromiumAcceptance, /readExecutionHandoff/);
+  assert.match(chromiumAcceptance, /allTasksRetainAcceptedSourceLineage/);
+  assert.match(chromiumAcceptance, /acceptedSourceLineageOnAllSixTasks/);
+  assert.match(chromiumAcceptance, /fabricatedSourceReceiptRejected/);
+  assert.match(chromiumAcceptance, /The source Coordination Bus did not persist the/);
+  assert.equal((chromiumAcceptance.match(/await page\.reload\(/g) ?? []).length, 2,
+    "The real two-ledger browser test must restart both runtimes before source receipt and target checkpoint recovery.");
 });
 
 test("repeated expired browser task leases stop after the bounded attempt limit", async () => {
