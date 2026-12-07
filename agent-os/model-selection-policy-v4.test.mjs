@@ -256,7 +256,7 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
     taskProfile: { ...routineProfile(), sourceRuntime: "browser-agent-os", providerId: "browser-webgpu", providerKind: "local_ollama" },
     models,
     now: NOW,
-  }), /provider kind is not supported/);
+  }), /Provider kind is not supported/);
 });
 
 test("Model Selection v4 rejects incomplete inputs and does not change policy v3", async () => {
