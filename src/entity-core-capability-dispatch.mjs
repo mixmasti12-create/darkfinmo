@@ -95,6 +95,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "model-synthesis",
   },
   {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-risk-audit",
     agentId: "risk-auditor",
@@ -361,6 +373,22 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId: "entity-core-finance-news-synthesis",
               dependsOn: ["audit-finance-evidence"],
             },
+            {
+              stepId: "audit-finance-report",
+              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit.",
+              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-commander-risk-audit",
+              dependsOn: ["synthesize-finance-report"],
+            },
+            {
+              stepId: "publish-finance-report",
+              instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
+              expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
+              agentId: "commander",
+              executorId: "entity-core-finance-news-publish",
+              dependsOn: ["audit-finance-report"],
+            },
           ]
         : [{
             stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
@@ -480,6 +508,31 @@ function capabilityOutput(outcome) {
       };
     }
   }
+  const rawCommanderReport = outcome.commanderReport;
+  let commanderReport = null;
+  if (rawCommanderReport && typeof rawCommanderReport === "object" && !Array.isArray(rawCommanderReport)
+    && typeof rawCommanderReport.reportText === "string"
+    && rawCommanderReport.reportText.length > 0 && rawCommanderReport.reportText.length <= 10_000
+    && Array.isArray(rawCommanderReport.evidenceRefs) && rawCommanderReport.evidenceRefs.length <= 40
+    && rawCommanderReport.evidenceRefs.every((item) => typeof item === "string" && item.trim().length <= 180)) {
+    commanderReport = {
+      reportText: rawCommanderReport.reportText,
+      evidenceRefs: [...new Set(rawCommanderReport.evidenceRefs.map((item) => item.trim()))],
+    };
+  }
+  const rawCommanderReportReview = outcome.commanderReportReview;
+  let commanderReportReview = null;
+  if (rawCommanderReportReview && typeof rawCommanderReportReview === "object" && !Array.isArray(rawCommanderReportReview)
+    && Array.isArray(rawCommanderReportReview.checks) && rawCommanderReportReview.checks.length > 0
+    && rawCommanderReportReview.checks.length <= 16
+    && rawCommanderReportReview.checks.every((item) => item && typeof item === "object"
+      && !Array.isArray(item) && typeof item.checkId === "string"
+      && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status))) {
+    commanderReportReview = {
+      checks: rawCommanderReportReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+    };
+  }
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -510,6 +563,8 @@ function capabilityOutput(outcome) {
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
+    ...(commanderReport ? { commanderReport } : {}),
+    ...(commanderReportReview ? { commanderReportReview } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
