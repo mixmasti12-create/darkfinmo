@@ -469,6 +469,43 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
   assert.equal(result.evidence.length, 2);
 });
 
+test("execution receipt coverage is partial when any backing store reaches its read ceiling", async () => {
+  const saturatedRuns = Array.from({ length: 200 }, (_, index) => ({
+    runId: "unrelated-run-" + index,
+    taskId: "unrelated-task-" + index,
+    missionId: "unrelated-mission",
+  }));
+  const fromRuns = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [task()] })],
+      evidenceRows: [],
+      runs: saturatedRuns,
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(fromRuns.summary.executionReceipts.omittedByLimit, 1);
+  assert.equal(fromRuns.executionReceipts.length, 0);
+
+  const saturatedVerifications = Array.from({ length: 400 }, (_, index) => ({
+    verificationId: "unrelated-verification-" + index,
+    taskId: "unrelated-task-" + index,
+    missionId: "unrelated-mission",
+    reviewerAgentId: "risk-auditor",
+    passed: true,
+    createdAt,
+  }));
+  const fromVerifications = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [task()] })],
+      evidenceRows: [],
+      verifications: saturatedVerifications,
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(fromVerifications.summary.executionReceipts.omittedByLimit, 1);
+  assert.equal(fromVerifications.executionReceipts.length, 0);
+});
+
 test("Browser Agent OS projection exposes only a read method and fails closed without source readers", async () => {
   assert.throws(
     () => createBrowserAgentOSHandoffProjection({ core: {} }),
