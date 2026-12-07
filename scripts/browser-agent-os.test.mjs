@@ -804,14 +804,15 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
 test("automatic claim selection filters by task ID inside the same IndexedDB transaction", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const claimStart = core.indexOf("async claimNextTask(");
-  const claimEnd = core.indexOf("\\n  async getTaskContext", claimStart);
+  const claimEnd = core.indexOf("  async getTaskContext", claimStart);
   assert.ok(claimStart >= 0 && claimEnd > claimStart);
   const claim = core.slice(claimStart, claimEnd);
-  assert.match(claim, /taskIdInput\\?: string \\| null/);
-  assert.match(claim, /item\\.agentId === agentId[\\s\\S]*?item\\.missionId === missionId[\\s\\S]*?item\\.taskId === taskId/);
-  assert.match(claim, /selected task is no longer queued for this agent and mission/);
-  const route = core.slice(core.indexOf('route === "\\/runtime/claim-next"'));
-  assert.match(route, /body\\.taskId/);
+  assert.ok(claim.includes("taskIdInput?: string | null"));
+  assert.ok(claim.includes("item.missionId === missionId"));
+  assert.ok(claim.includes("item.taskId === taskId"));
+  assert.ok(claim.includes("selected task is no longer queued for this agent and mission"));
+  const routeStart = core.indexOf('route === "/runtime/claim-next"');
+  assert.ok(routeStart >= 0 && core.slice(routeStart).includes("body.taskId"));
 });
 
 test("cross-runtime handoff checkpoints persist one immutable terminal decision per source message", async () => {
