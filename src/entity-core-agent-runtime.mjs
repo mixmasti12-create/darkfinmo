@@ -166,7 +166,7 @@ function normalizeSkills(value) {
   return value.map((item, index) => cloneJsonObject(item, "Agent skill " + (index + 1), 4_000));
 }
 
-function createAgentScopedModelCentre(modelCentre, { agentId, task, step }) {
+function createAgentScopedModelCentre(modelCentre, { agentId, task, step, context }) {
   if (!modelCentre || typeof modelCentre !== "object"
     || typeof modelCentre.generate !== "function") return modelCentre ?? null;
 
@@ -178,6 +178,9 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step }) {
     agentId,
     sourceTaskId: cleanText(task.taskId, "Model invocation task ID", 120),
     sourceStepId: cleanText(step.stepId, "Model invocation step ID", 100),
+    ...(typeof context?.entityCoreCanonicalAccountId === "string" && context.entityCoreCanonicalAccountId.trim()
+      ? { sourceAccountId: cleanText(context.entityCoreCanonicalAccountId, "Model invocation account ID", 80) }
+      : {}),
   };
 
   function bindInvocationOptions(input = {}) {
@@ -391,7 +394,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
           skills,
           workspace,
-          modelCentre: createAgentScopedModelCentre(options.modelCentre, { agentId, task, step }),
+          modelCentre: createAgentScopedModelCentre(options.modelCentre, { agentId, task, step, context }),
         });
         const output = cloneJson(rawOutput, "Agent output", MAX_OUTPUT_BYTES);
         if (!output || typeof output !== "object" || Array.isArray(output)) {
