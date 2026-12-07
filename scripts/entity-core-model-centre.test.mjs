@@ -810,9 +810,13 @@ test("Entity Core exposes paired Agent OS recommendation wiring without merging 
   assert.ok(chat.includes('"/models/recommend"'));
   assert.ok(chat.includes("sharedEntityCoreModelCentre.recommendModels("));
   assert.ok(chat.includes("LOCAL_AGENT_OS_PROVIDER_ID"));
-  assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
   assert.ok(chat.includes("activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID"));
-  assert.ok(chat.includes("The two ledgers remain separate."));
+  assert.ok(chat.includes("listCanonicalEntityCoreTaskModelEvidenceCohort("));
+  assert.ok(chat.includes("listEntityModelBenchmarks("));
+  assert.ok(chat.includes("recordEntityModelBenchmark("));
+  assert.ok(chat.includes("recommendTaskModelsV4("));
+  assert.ok(chat.includes("Paired local Agent OS"));
+  assert.ok(chat.includes("No evidence is imported from Node or Browser Agent OS"));
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
 });
