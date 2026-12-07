@@ -129,7 +129,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     fail("accepted_dispatch_receipt_mismatch", "A source-owned accepted dispatch receipt must match the exact task, message, Commander recipient and target mission.");
   }
   const decidedAt = requiredText(dispatchReceipt.decidedAt, "Dispatch receipt decision timestamp", 40);
-  if (!Number.isFinite(Date.parse(decidedAt)) || Date.parse(decidedAt) > Date.now() + 60_000) {
+  if (!Number.isFinite(Date.parse(decidedAt))) {
     fail("invalid_dispatch_receipt_timestamp", "The accepted dispatch receipt timestamp is invalid.");
   }
   if (dispatchReceipt.expiresAt && Date.parse(decidedAt) > Date.parse(dispatchReceipt.expiresAt)) {
