@@ -641,6 +641,20 @@ try {
       input: { ...taskSpecs[0].input, autoDispatch: true },
       priority: 2,
     });
+    let missingAutomaticTaskIdRejected = false;
+    try {
+      await client.request("/runtime/claim-next", "POST", {
+        agentId: "data-scout",
+        missionId: autoClaimMission.missionId,
+        autoDispatchOnly: true,
+      });
+    } catch (error) {
+      missingAutomaticTaskIdRejected = /Automatic task claims require an exact task ID/.test(String(error?.message ?? error));
+    }
+    if (!missingAutomaticTaskIdRejected) {
+      throw new Error("An automatic-only claim without task identity must fail closed.");
+    }
+
     let autoClaimResult = null;
     try {
       autoClaimResult = await client.request("/runtime/claim-next", "POST", {
