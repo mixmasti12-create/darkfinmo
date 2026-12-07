@@ -1376,7 +1376,7 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
 });
 
 test("Commander Finance & News report is published only after a persisted exact Risk Auditor review", async () => {
-  async function executeFinanceGraph({ reviewPass }) {
+  async function executeFinanceGraph({ reviewPass, pauseAfterDraft = false }) {
     let state = createInitialEntityState();
     let publishCalls = 0;
     const commanderReport = {
@@ -1445,7 +1445,7 @@ test("Commander Finance & News report is published only after a persisted exact 
           evidenceRefs: ["memory-finance-1"],
         }),
         "entity-core-finance-news-synthesis": async () => ({
-          taskDisposition: "completed",
+          taskDisposition: pauseAfterDraft ? "waiting-for-approval" : "completed",
           summary: "Commander prepared an unpublished report draft.",
           evidenceRefs: ["memory-finance-1"],
           commanderReport,
@@ -1525,11 +1525,17 @@ test("Commander Finance & News report is published only after a persisted exact 
       executionRunId: reviewPass ? "finance-commander-run-pass" : "finance-commander-run-fail",
       conversationId: "finance-commander-conversation",
     });
-    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    let result = await orchestrator.execute(planned.task, { userInitiated: true });
+    if (pauseAfterDraft) {
+      assert.equal(result.status, "waiting_for_approval");
+      assert.equal(result.task.steps.find((step) => step.stepId === "synthesize-finance-report")?.status, "completed");
+      assert.equal(result.task.steps.find((step) => step.stepId === "audit-finance-report")?.status, "pending");
+      result = await orchestrator.resume(result.task, { userInitiated: true, approvalGranted: true });
+    }
     return { result, state, publishCalls };
   }
 
-  const passed = await executeFinanceGraph({ reviewPass: true });
+  const passed = await executeFinanceGraph({ reviewPass: true, pauseAfterDraft: true });
   assert.equal(passed.result.status, "completed");
   assert.equal(passed.publishCalls, 1);
   const passedReview = passed.state.executionVerifications.find((item) =>
