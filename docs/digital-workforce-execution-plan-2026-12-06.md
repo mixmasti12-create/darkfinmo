@@ -112,6 +112,40 @@ Progression is a release decision backed by measured acceptance criteria, not an
 - **UX Intelligence — product experience:** evaluates first-party UX evidence, accessibility, task clarity, error recovery and financial-news communication quality.
 - **Evolution Agent — organizational learning:** reviews completed and failed mission evidence, identifies repeated failure patterns, proposes bounded operational improvements and preserves private learning notes. It cannot execute ordinary tasks, acquire tools, change permissions, edit code, deploy, access credentials or trade.
 
+## Business Capability Layer
+
+The Business Capability Layer turns the six canonical employee roles into governed business workflows. It defines what DarkFinMo can deliver; it does not add new agent identities or replace Entity Core, the Universal Agent Runtime, the six specialist roles or Model Centre. Capabilities are composed across employees according to task ownership, specialist permissions and independent review.
+
+### Capability domains and rollout order
+
+| Capability domain | Intended work | Current implementation position |
+|---|---|---|
+| Research and intelligence | Market, issuer, company, industry and finance-news research with source provenance, publication/event dates and retrieval timestamps | Partial: Data Scout has public-research and Finance & News collection paths; claim-level factual corroboration and qualifying real-task cohorts remain open |
+| Software development | Inspect repositories, explain code, prepare scoped changes, run tests and prepare reviewed deployments | Partial: repository/service integrations and coding assistance exist; unrestricted repository writes, production changes and autonomous deployments are not enabled |
+| Data management | Import, profile, validate, transform, retain and trace datasets and documents | Partial: bounded browser-local file/document analysis and finance data workflows exist; broader governed data lifecycle automation remains open |
+| Financial analysis | Fundamentals and market analysis, deterministic calculations, risk/reward, scenarios and uncertainty-aware forecasts | Finance-first: selected analysis paths exist; deterministic calculations remain authoritative and no autonomous real-money or paper trading is permitted |
+| Workflow automation | Decompose objectives, route tasks, coordinate handoffs, run approved bounded workflows and recover from interruption | Partial: typed handoffs and owner-opt-in site-open browser execution exist; hosted always-on workers and recurring schedules remain uncommissioned |
+| Compliance and verification | Review evidence, provenance, calculation integrity, policy boundaries and deliverable quality | Partial: Risk Auditor has independent review for selected Data Scout, Quant Strategist and UX outputs; coverage is not universal and metadata integrity is not proof of claim truth |
+| Customer operations | Triage customer requests, prepare support research and draft owner-reviewed responses | Planned: no broad customer-record access or autonomous external customer communication is enabled |
+| Monitoring and reporting | Monitor permitted services/workflows, detect exceptions, measure completion/reliability and publish operational reports | Partial: task traces, receipts, checkpoints and selected dashboards exist; unattended cross-service monitoring and alerting remain open |
+
+Finance & News Intelligence remains the first specialist department and the primary product identity. Other capability domains may be introduced incrementally as reusable, permissioned workflows; they must not turn DarkFinMo into an unrestricted general-purpose operations agent.
+
+### Mandatory capability contract
+
+Every capability must declare and pass review for:
+
+1. **Purpose and ownership:** named business outcome, accountable role, task type, scope, success criteria and acceptance owner.
+2. **Inputs and data rights:** permitted sources, source terms, provenance, timestamps, sensitivity, retention and privacy boundary.
+3. **Tools and authority:** allowlisted tool/skill IDs, executor, input/output contracts, required permissions and execution location. A registry entry alone grants no authority.
+4. **Side-effect policy:** read/write separation, explicit owner approval for external communications, repository writes, production changes, credential or permission changes and other high-impact actions.
+5. **Verification:** deterministic checks and, where material, independent Risk Auditor review bound to the exact task, run, step, invocation and output hash.
+6. **Deliverable and evidence:** source-linked output, limitations, exceptions, execution receipts and a clear completed/partial/blocked disposition.
+7. **Outcome measurement:** task success, first-pass verification, evidence completeness, error/rework rate, latency, resource use, recovery success and policy violations.
+8. **Operational controls:** cancellation, quotas, bounded retries, idempotency, checkpoint/resume, monitoring, escalation, rollback and a tested stop control.
+
+A department is not considered operational because it has agents assigned or a workflow configured. Its capability contracts must be satisfied by real permitted execution and evidence-backed outcomes. Synthetic tests validate code paths but do not substitute for qualifying real business-task evidence.
+
 ## Shared Core architecture
 
 1. **Entity Core:** one chat-first user interface for requests, files, research, coding, tasks, approvals, status and final results.
