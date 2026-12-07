@@ -1,4 +1,5 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
@@ -969,6 +970,9 @@ export class BrowserAgentOSCore {
     if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
     if (!EXECUTABLE_SPECIALIST_IDS.has(agentId)) throw new Error("Tasks must be assigned to one of the four executable finance specialists.");
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
+    const rawComplexity = input.complexity;
+    const complexity = rawComplexity === undefined || rawComplexity === null || rawComplexity === "" || rawComplexity === "unclassified" ? "unclassified" : rawComplexity;
+    if (!["unclassified", "routine", "standard", "complex"].includes(String(complexity))) throw new Error("Task complexity must be routine, standard, complex or unclassified.");
     const allowedTypes: Record<string, string[]> = {
       "data-scout": ["finance_research"],
       "quant-strategist": ["finance_calculation"],
@@ -1065,7 +1069,7 @@ export class BrowserAgentOSCore {
           const task = {
             taskId, missionId, parentTaskId: parent?.taskId ?? null, handoffMessageId,
             ...entityCoreOrigin,
-            agentId, requestedByAgentId, taskType, objective,
+            agentId, requestedByAgentId, taskType, objective, complexity,
             status: "queued", priority: Math.min(5, Math.max(1, priority)),
             input: taskInput, output: null, outputHash: null,
             verificationStatus: "pending", attempts: 0, leaseUntil: null,
@@ -1128,10 +1132,13 @@ export class BrowserAgentOSCore {
       const objective = cleanText(item.objective, "delegatedTaskObjective", 500);
       if (FORBIDDEN_TEXT.test(objective)) throw new Error("Delegated objective contains a prohibited action.");
       const taskInput = jsonObject(item.input ?? {}, "delegatedTaskInput", 12_000);
+      const rawComplexity = item.complexity;
+      const complexity = rawComplexity === undefined || rawComplexity === null || rawComplexity === "" || rawComplexity === "unclassified" ? "unclassified" : rawComplexity;
+      if (!["unclassified", "routine", "standard", "complex"].includes(String(complexity))) throw new Error("Delegated task complexity must be routine, standard, complex or unclassified.");
       if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Delegated task input contains a prohibited action.");
       validateTaskInputs(agentId, taskInput, taskType);
       return {
-        agentId, taskType, objective, input: taskInput,
+        agentId, taskType, objective, input: taskInput, complexity,
         priority: Number.isInteger(item.priority) ? Math.min(5, Math.max(1, Number(item.priority))) : 3,
       };
     });
@@ -1207,7 +1214,7 @@ export class BrowserAgentOSCore {
               taskId, missionId, parentTaskId, handoffMessageId,
               ...entityCoreOrigin,
               agentId: request.agentId, requestedByAgentId: requesterAgentId,
-              taskType: request.taskType, objective: request.objective,
+              taskType: request.taskType, objective: request.objective, complexity: request.complexity,
               status: "queued", priority: request.priority,
               input: request.input, output: null, outputHash: null,
               verificationStatus: "pending", attempts: 0, leaseUntil: null,
@@ -1577,6 +1584,7 @@ export class BrowserAgentOSCore {
       runId: makeId("infer"),
       taskRunId,
       taskId,
+      stepId,
       missionId,
       agentId,
       providerId,
@@ -1607,6 +1615,7 @@ export class BrowserAgentOSCore {
           const sameContent = existing.missionId === missionId
             && existing.taskId === taskId
             && existing.taskRunId === taskRunId
+            && (existing.stepId ?? null) === stepId
             && existing.agentId === agentId
             && existing.providerId === providerId
             && existing.modelId === modelId
@@ -1661,6 +1670,80 @@ export class BrowserAgentOSCore {
   }
 
 
+  async listTaskModelEvidence(input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
+    const [task, requester, invocations, runs] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("agents", requestedByAgentId),
+      this.listModelInvocations({ taskId, limit: Number.isInteger(input.limit) ? Number(input.limit) : 100 }),
+      this.getAll<Record<string, unknown>>("runs"),
+    ]);
+    if (!task) throw new Error("The requested Browser Agent OS task was not found.");
+    const reviewerPermissions = Array.isArray(requester?.permissions) ? requester.permissions as string[] : [];
+    const reviewerAllowed = requestedByAgentId === "commander"
+      ? reviewerPermissions.includes("tasks.review")
+      : requestedByAgentId === "risk-auditor" && reviewerPermissions.includes("audit.verify");
+    if (!requester || requester.status === "paused" || !reviewerAllowed) {
+      throw new Error("Task-scoped model evidence requires an active Commander or Risk Auditor reviewer.");
+    }
+    const taskAgentId = cleanText(task.agentId, "task agentId", 80);
+    const taskType = cleanText(task.taskType, "taskType", 80);
+    const taskStatus = cleanText(task.status, "task status", 40);
+    const terminalTask = ["completed", "failed", "cancelled", "expired"].includes(taskStatus);
+    const records: Array<Record<string, unknown>> = [];
+    let rejectedInvocationCount = 0;
+    for (const invocation of invocations) {
+      const sourceRunId = typeof invocation.taskRunId === "string" ? invocation.taskRunId : "";
+      const invocationAgentId = typeof invocation.agentId === "string" ? invocation.agentId : "";
+      const sourceRun = runs.find((run) => run.runId === sourceRunId);
+      const runMatches = Boolean(sourceRun && sourceRun.taskId === taskId && sourceRun.agentId === invocationAgentId
+        && sourceRun.missionId === task.missionId
+        && ["completed", "failed", "cancelled", "expired"].includes(String(sourceRun.status)));
+      if (!terminalTask || !runMatches || invocation.missionId !== task.missionId) {
+        rejectedInvocationCount += 1;
+        continue;
+      }
+      try {
+        records.push(createModelEvidenceProjection({
+          sourceRuntime: "browser-agent-os",
+          task: { taskId, agentId: taskAgentId, taskType, status: taskStatus, complexity: task.complexity },
+          invocation: {
+            invocationId: cleanText(invocation.runId, "invocationId", 240),
+            sourceRuntime: "browser-agent-os",
+            sourceTaskId: taskId,
+            sourceRunId,
+            ...(typeof invocation.stepId === "string" ? { sourceStepId: invocation.stepId } : {}),
+            agentId: cleanText(invocationAgentId, "invocation agentId", 80),
+            providerId: cleanText(invocation.providerId, "providerId", 96),
+            providerKind: cleanText(invocation.providerKind, "providerKind", 40),
+            modelId: cleanText(invocation.modelId, "modelId", 180),
+            status: cleanText(invocation.status, "invocation status", 40),
+            durationMs: typeof invocation.durationMs === "number" ? invocation.durationMs : Number.NaN,
+            recordedAt: typeof invocation.createdAt === "string" ? invocation.createdAt : "",
+          },
+        }));
+      } catch {
+        rejectedInvocationCount += 1;
+      }
+    }
+    const nowValue = input.now;
+    const now = typeof nowValue === "string" || typeof nowValue === "number" || nowValue instanceof Date
+      ? nowValue : new Date();
+    const maxAgeDays = input.maxAgeDays === undefined ? undefined : Number(input.maxAgeDays);
+    const cohorts = groupModelEvidenceByCohort(records, {
+      now,
+      ...(maxAgeDays === undefined ? {} : { maxAgeDays }),
+    });
+    const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
+    const complexity = normalizeModelTaskComplexity(task.complexity);
+    return {
+      sourceRuntime: "browser-agent-os", taskId, agentId: taskAgentId, taskType,
+      taskStatus, complexity, recordCount: records.length, eligibleRecordCount,
+      rejectedInvocationCount, records, cohorts,
+      cohortStatus: !terminalTask ? "awaiting_terminal_task" : complexity === "unclassified" ? "unclassified" : eligibleRecordCount > 0 ? "available" : "insufficient_recent_evidence",
+    };
+  }
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
@@ -3486,7 +3569,11 @@ export class BrowserAgentOSCore {
       taskId: url.searchParams.get("taskId"),
       agentId: url.searchParams.get("agentId"),
       limit: limit(100),
-    }) };
+    }) };    if (method === "GET" && route === "/models/task-evidence") {
+      const taskId = url.searchParams.get("taskId");
+      if (!taskId) throw new Error("taskId is required to inspect task-scoped model evidence.");
+      return this.listTaskModelEvidence({ taskId, requestedByAgentId: url.searchParams.get("requestedByAgentId") ?? "commander", limit: limit(100), maxAgeDays: url.searchParams.has("maxAgeDays") ? Number(url.searchParams.get("maxAgeDays")) : undefined });
+    }
     if (method === "POST" && route === "/runtime/model-invocations") return this.recordModelInvocation(body);
     if (method === "GET" && route === "/worker/status") {
       const history = await this.listStored("workerTicks", { limit: limit(15) });
