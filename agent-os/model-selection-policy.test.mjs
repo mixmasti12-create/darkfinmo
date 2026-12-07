@@ -134,7 +134,7 @@ test("UX Intelligence and Evolution Agent receive only their dedicated privacy a
 
 test("recommendations fail closed when benchmark records are absent, stale or incomplete", () => {
   const stale = { ...passedSuite("stale"), createdAt: "2026-10-01T12:00:00.000Z" };
-  const incomplete = { ...passedSuite("incomplete"), results: { suite: "other-suite", cases: [] } };
+  const incomplete = { ...passedSuite("incomplete"), results: { suite: "darkfinmo-digital-workforce-readiness-v1", cases: [] } };
   const result = recommendLocalModels({
     agentId: "commander",
     models: [{ modelName: "unbenchmarked", installed: true }, { modelName: "stale", installed: true }, { modelName: "incomplete", installed: true }],
