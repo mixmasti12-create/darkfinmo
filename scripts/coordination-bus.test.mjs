@@ -275,6 +275,8 @@ test("Entity Core Finance intake keeps the exact source message ID and renders t
   assert.match(consoleSource, /coordinationMessageId: handoffMessage\.messageId/);
   assert.match(consoleSource, /User request: " \+ query/);
   assert.match(consoleSource, /updateEntityTaskMissionProgress/);
+  assert.match(consoleSource, /taskId: "entity-core-terminal-receipt:" \+ reconciliation\.sourceTask\.taskId/);
+  assert.match(consoleSource, /acquireEntityTaskExecutionLock\(\{/);
   assert.match(consoleSource, /onTerminalReceiptReconciled=\{persistMissionReceipt\}/);
   assert.match(panelSource, /reconcileEntityCoreMissionTerminalReceipt/);
   assert.match(panelSource, /Reconcile terminal execution receipt/);
