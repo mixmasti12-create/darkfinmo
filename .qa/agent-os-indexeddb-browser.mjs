@@ -815,17 +815,49 @@ try {
     const mainExecutionAcceptedMessage = sourceMessages.find((item) => item.messageId === executionSourceMessage.messageId);
     const missionForCloseout = (await api("/missions?limit=80"))
       .missions.find((item) => item.missionId === mission.missionId);
-    if (!sourceTaskBeforeCloseout || sourceTaskBeforeCloseout.status !== "delegated"
+    const sourceMessageIdentity = mainExecutionAcceptedMessage ? {
+      entityTaskRef: mainExecutionAcceptedMessage.entityTaskRef,
+      senderSystem: mainExecutionAcceptedMessage.senderSystem,
+      senderId: mainExecutionAcceptedMessage.senderId,
+      recipientSystem: mainExecutionAcceptedMessage.recipientSystem,
+      recipientId: mainExecutionAcceptedMessage.recipientId,
+      messageType: mainExecutionAcceptedMessage.messageType,
+      status: mainExecutionAcceptedMessage.status,
+      missionRef: mainExecutionAcceptedMessage.missionRef,
+      messageId: mainExecutionAcceptedMessage.messageId,
+    } : null;
+    if (!sourceTaskBeforeCloseout || sourceTaskBeforeCloseout.taskId !== executionSourceTaskId
+      || sourceTaskBeforeCloseout.status !== "delegated"
       || sourceTaskBeforeCloseout.coordinationMessageId !== executionSourceMessage.messageId
       || sourceTaskBeforeCloseout.linkedMissionId !== mission.missionId
-      || !mainExecutionAcceptedMessage || mainExecutionAcceptedMessage.status !== "completed"
+      || !mainExecutionAcceptedMessage || mainExecutionAcceptedMessage.entityTaskRef !== executionSourceTaskId
+      || mainExecutionAcceptedMessage.senderSystem !== "entity-core" || mainExecutionAcceptedMessage.senderId !== "entity-core"
+      || mainExecutionAcceptedMessage.recipientSystem !== "agent-os" || mainExecutionAcceptedMessage.recipientId !== "commander"
+      || mainExecutionAcceptedMessage.messageType !== "handoff" || mainExecutionAcceptedMessage.status !== "completed"
       || mainExecutionAcceptedMessage.missionRef !== mission.missionId
       || !sourceReceipt || sourceReceipt.outcome !== "accepted"
       || sourceReceipt.sourceTaskRef?.id !== executionSourceTaskId
       || sourceReceipt.sourceMessageRef?.id !== executionSourceMessage.messageId
       || sourceReceipt.targetMissionRef?.id !== mission.missionId
       || !missionForCloseout) {
-      throw new Error("The source-owned Entity Core task, accepted Coordination Bus receipt and target mission do not share exact lineage.");
+      throw new Error("Cross-runtime source identity mismatch: " + JSON.stringify({
+        expected: { sourceTaskId: executionSourceTaskId, messageId: executionSourceMessage.messageId, missionId: mission.missionId },
+        actualTask: sourceTaskBeforeCloseout ? {
+          taskId: sourceTaskBeforeCloseout.taskId,
+          status: sourceTaskBeforeCloseout.status,
+          coordinationMessageId: sourceTaskBeforeCloseout.coordinationMessageId,
+          linkedMissionId: sourceTaskBeforeCloseout.linkedMissionId,
+        } : null,
+        actualMessage: sourceMessageIdentity,
+        actualReceipt: sourceReceipt ? {
+          receiptId: sourceReceipt.receiptId,
+          outcome: sourceReceipt.outcome,
+          sourceTaskRef: sourceReceipt.sourceTaskRef,
+          sourceMessageRef: sourceReceipt.sourceMessageRef,
+          targetMissionRef: sourceReceipt.targetMissionRef,
+        } : null,
+        missionFound: Boolean(missionForCloseout),
+      }));
     }
     const closeout = await runtime.reconcileEntityCoreMissionTerminalReceipt({
       sourceTask: sourceTaskBeforeCloseout,
