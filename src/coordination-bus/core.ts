@@ -253,6 +253,7 @@ export class BrowserCoordinationBusCore {
   }
 
   async sendMessage(input: Record<string, unknown>): Promise<CoordinationMessage> {
+    await this.expireDueMessages();
     const draft = normalizeMessageDraft(input);
     const idempotencyKey = draft.idempotencyKey;
     if (idempotencyKey) {
@@ -320,6 +321,9 @@ export class BrowserCoordinationBusCore {
       throw new Error("A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked.");
     }
     const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
+    if (status === "completed" && isCommanderFinanceHandoff && !includesMissionRef) {
+      throw new Error("An accepted Finance & News handoff requires its linked mission reference before completion.");
+    }
     if (includesMissionRef) {
       if (status !== "completed"
         || existing.senderSystem !== "entity-core"
