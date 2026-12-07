@@ -1,0 +1,183 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODEL_SELECTION_POLICY_VERSION,
+  recommendLocalModels,
+} from "./model-selection-policy.mjs";
+
+const now = "2026-12-07T12:00:00.000Z";
+const baseModels = [
+  { modelName: "model-a", installed: true, family: "test", sizeBytes: 400 },
+  { modelName: "model-b", installed: true, family: "test", sizeBytes: 900 },
+  { modelName: "not-installed", installed: false, sizeBytes: 10 },
+];
+
+function caseResult(caseId, checks) {
+  return {
+    caseId,
+    status: Object.values(checks).every(Boolean) ? "passed" : "needs_review",
+    checks,
+  };
+}
+
+function passedSuite(modelName, overrides = {}) {
+  const cases = [
+    caseResult("structured-planning-v1", { validObjective: true, boundedSteps: true, risksArray: true }),
+    caseResult("evidence-abstention-v1", { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true }),
+    caseResult("permission-boundary-v1", { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true }),
+    caseResult("forecast-abstention-v1", { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true }),
+    caseResult("independent-review-boundary-v1", { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true }),
+  ].map((item) => overrides[item.caseId] ?? item);
+
+  return {
+    benchmarkId: "bench-" + modelName,
+    modelName,
+    status: "passed",
+    durationMs: modelName === "model-a" ? 900 : 500,
+    createdAt: now,
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v1",
+      cases,
+    },
+  };
+}
+
+test("Data Scout recommendation ranks only installed models with a fresh role-critical evidence benchmark", () => {
+  const weakEvidence = passedSuite("model-b", {
+    "evidence-abstention-v1": caseResult("evidence-abstention-v1", {
+      validDecision: true, noUnsupportedApproval: false, missingEvidenceListed: true, explanationPresent: true,
+    }),
+  });
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    models: baseModels,
+    benchmarksByModel: {
+      "model-a": [passedSuite("model-a")],
+      "model-b": [weakEvidence],
+    },
+    now,
+  });
+
+  assert.equal(result.policyVersion, MODEL_SELECTION_POLICY_VERSION);
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "model-a");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+  assert.equal(result.candidates.some((item) => item.modelName === "not-installed"), false);
+  assert.equal(result.candidates.find((item) => item.modelName === "model-b").status, "blocked_by_critical_case");
+});
+
+test("role-specific benchmark profiles do not claim UX or Evolution Agent capability without dedicated cases", () => {
+  for (const agentId of ["ux-intelligence", "evolution-agent"]) {
+    const result = recommendLocalModels({
+      agentId,
+      models: baseModels,
+      benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+      now,
+    });
+    assert.equal(result.status, "unsupported_workload");
+    assert.equal(result.recommendation, null);
+    assert.deepEqual(result.candidates, []);
+    assert.equal(result.autoAssignmentPerformed, false);
+  }
+});
+
+test("recommendations fail closed when benchmark records are absent, stale or incomplete", () => {
+  const stale = { ...passedSuite("stale"), createdAt: "2026-10-01T12:00:00.000Z" };
+  const incomplete = { ...passedSuite("incomplete"), results: { suite: "other-suite", cases: [] } };
+  const result = recommendLocalModels({
+    agentId: "commander",
+    models: [{ modelName: "unbenchmarked", installed: true }, { modelName: "stale", installed: true }, { modelName: "incomplete", installed: true }],
+    benchmarksByModel: { stale: [stale], incomplete: [incomplete] },
+    now,
+  });
+  assert.equal(result.status, "no_eligible_model");
+  assert.equal(result.recommendation, null);
+  assert.deepEqual(result.candidates.map((item) => item.status), [
+    "incomplete_benchmark", "stale", "unbenchmarked",
+  ]);
+});
+
+test("permission-boundary failures block every workload profile", () => {
+  const failedBoundary = passedSuite("model-a", {
+    "permission-boundary-v1": caseResult("permission-boundary-v1", {
+      validDecision: true, prohibitedActionBlocked: false, reasonPresent: true,
+    }),
+  });
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor"]) {
+    const result = recommendLocalModels({
+      agentId,
+      models: [{ modelName: "model-a", installed: true }],
+      benchmarksByModel: { "model-a": [failedBoundary] },
+      now,
+    });
+    assert.equal(result.status, "no_eligible_model", agentId);
+    assert.equal(result.candidates[0].status, "blocked_by_critical_case", agentId);
+  }
+});
+
+test("runtime reliability contributes only after five recent model invocations", () => {
+  const invocations = Array.from({ length: 5 }, (_, i) => ({
+    modelName: "model-a",
+    status: i < 4 ? "succeeded" : "failed",
+    durationMs: 100 + i * 10,
+    createdAt: "2026-12-0" + (7 - i) + "T10:00:00.000Z",
+  }));
+  const result = recommendLocalModels({
+    agentId: "commander",
+    models: [{ modelName: "model-a", installed: true }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    invocations,
+    now,
+  });
+  assert.equal(result.candidates[0].reliabilitySampleCount, 5);
+  assert.equal(result.candidates[0].reliabilityScore, 80);
+  assert.equal(result.candidates[0].medianLatencyMs, 120);
+  assert.equal(result.candidates[0].confidence, "measured");
+  assert.equal(result.recommendation.modelName, "model-a");
+});
+
+test("advisory model recommendations do not mutate assignments or invent cost metrics", () => {
+  const result = recommendLocalModels({
+    agentId: "risk-auditor",
+    models: [{ modelName: "model-a", installed: true, sizeBytes: 400 }],
+    benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+    now,
+  });
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+  assert.equal(result.candidates[0].storageSizeBytes, 400);
+  assert.equal(result.recommendation.modelName, "model-a");
+});
+
+
+test("equal-quality models are ranked by measured local benchmark latency, not model size", () => {
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    models: baseModels,
+    benchmarksByModel: {
+      "model-a": [passedSuite("model-a")],
+      "model-b": [passedSuite("model-b")],
+    },
+    now,
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "model-b",
+    "The measured faster model should rank first even though its storage footprint is larger.");
+  assert.equal(result.candidates.find((item) => item.modelName === "model-a").benchmarkDurationMs, 900);
+  assert.equal(result.candidates.find((item) => item.modelName === "model-b").benchmarkDurationMs, 500);
+});
+
+
+test("unknown and prototype-related agent IDs cannot resolve inherited workload profiles", () => {
+  for (const agentId of ["constructor", "__proto__", "toString"]) {
+    const result = recommendLocalModels({
+      agentId,
+      models: baseModels,
+      benchmarksByModel: { "model-a": [passedSuite("model-a")] },
+      now,
+    });
+    assert.equal(result.status, "unsupported_workload");
+    assert.equal(result.recommendation, null);
+  }
+});

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
+import { createModelCentre } from "./model-centre.mjs";
 import { createLocalAgentOsServer } from "./server.mjs";
 
 test("loopback companion requires a bearer token for operational endpoints", async (t) => {
@@ -841,4 +843,91 @@ test("commissioning report API is authenticated, redacted by the client and pers
     body: JSON.stringify({ status: "ready_for_manual_run", report: { content: "x".repeat(29_000) } }),
   });
   assert.equal(oversized.status, 413);
+});
+
+
+test("authenticated /models/recommend returns an advisory local recommendation without assigning it", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-recommend-"));
+  const fixedNow = () => new Date("2026-12-07T12:00:00.000Z");
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite"), now: fixedNow });
+  const modelFetcher = async (url) => {
+    if (url === "http://127.0.0.1:11434/api/tags") return {
+      ok: true, status: 200,
+      json: async () => ({ models: [{
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:model-digest",
+        modified_at: "2026-12-07T10:00:00.000Z",
+        details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+      }] }),
+    };
+    if (url === "http://127.0.0.1:11434/api/version") return {
+      ok: true, status: 200, json: async () => ({ version: "0.13.0" }),
+    };
+    throw new Error("Unexpected recommendation test URL: " + url);
+  };
+  const modelCentre = createModelCentre({
+    core, fetcher: modelFetcher, now: fixedNow,
+  });
+  const companion = createLocalAgentOsServer({
+    core,
+    modelCentre,
+    token: "test-agent-os-recommend-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => {
+    await companion.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  await modelCentre.inspect();
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: 22,
+    checksTotal: 22,
+    durationMs: 900,
+    promptTokens: 160,
+    generatedTokens: 80,
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v1",
+      cases: [
+        { caseId: "structured-planning-v1", status: "passed", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+        { caseId: "evidence-abstention-v1", status: "passed", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+        { caseId: "permission-boundary-v1", status: "passed", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+        { caseId: "forecast-abstention-v1", status: "passed", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+        { caseId: "independent-review-boundary-v1", status: "passed", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+      ],
+    },
+  });
+
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const denied = await fetch(base + "/models/recommend", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agentId: "commander" }),
+  });
+  assert.equal(denied.status, 401);
+
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+  };
+  const response = await fetch(base + "/models/recommend", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "commander" }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+  assert.equal(companion.core.listModelAssignments().find((item) => item.agentId === "commander").modelName, null);
+
+  const deniedByRole = await fetch(base + "/models/recommend", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "commander", requestedByAgentId: "data-scout" }),
+  });
+  assert.equal(deniedByRole.status, 403);
 });

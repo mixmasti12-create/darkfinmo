@@ -4,6 +4,7 @@ import {
   assertAgentModelAssignment,
   assertModelProviderRoute,
 } from "../shared/agent-model-routing-contract.mjs";
+import { recommendLocalModels } from "./model-selection-policy.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -440,6 +441,50 @@ export function createModelCentre(options = {}) {
       return recorded;
     });
   }
+  function recommendModels(input = {}) {
+    const requestedByAgentId = typeof input.requestedByAgentId === "string"
+      ? input.requestedByAgentId.trim() : "commander";
+    const requester = core.listAgents().find(item => item.agentId === requestedByAgentId);
+    if (!requester || !requester.permissions.includes("models.manage")) {
+      throw fail("permission_denied", "Only an agent with Model Centre management authority may request model recommendations.", 403);
+    }
+    const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+    if (!agentId || !core.listAgents().some(item => item.agentId === agentId)) {
+      throw fail("agent_not_found", "A registered agentId is required for a role-specific model recommendation.", 404);
+    }
+    const runtimeStatus = core.getModelCentreStatus();
+    if (runtimeStatus.connected !== true) {
+      return {
+        policyVersion: "advisory-local-model-selection-v1",
+        agentId,
+        status: "runtime_not_connected",
+        workload: null,
+        reason: "Inspect and connect the local model runtime before requesting recommendations.",
+        recommendation: null,
+        candidates: [],
+        autoAssignmentPerformed: false,
+        costTelemetry: {
+          status: "not_measured",
+          note: "No validated monetary cost metric is available for on-device inference.",
+        },
+      };
+    }
+    const models = core.listLocalModels();
+    const benchmarksByModel = Object.fromEntries(models.map(model => [
+      model.modelName,
+      core.listModelBenchmarks({ modelName: model.modelName, limit: 5 }),
+    ]));
+    const invocations = core.listModelInvocations({ agentId, limit: 200 });
+    return recommendLocalModels({
+      agentId,
+      models,
+      benchmarksByModel,
+      invocations,
+      now: now(),
+      maxBenchmarkAgeDays: input.maxBenchmarkAgeDays,
+    });
+  }
+
   async function generateWithPurpose(input = {}, purpose = "agent_task") {
     const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
     const agent = core.listAgents().find(item => item.agentId === agentId);
@@ -561,6 +606,7 @@ export function createModelCentre(options = {}) {
     origin,
     inspect,
     runBenchmark,
+    recommendModels,
     generate,
     generateLearningReview,
     listModels: () => core.listLocalModels(),

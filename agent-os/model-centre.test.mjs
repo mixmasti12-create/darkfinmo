@@ -454,3 +454,74 @@ test("llama.cpp provider refuses remote runtimes and does not fall back to cloud
   assert.equal(status.cloudFallbackEnabled, false);
   assert.equal(status.downloadsEnabled, false);
 });
+
+
+test("Model Centre recommends only benchmark-qualified local models without changing agent assignments", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const now = () => new Date();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher, now });
+  const inspected = await centre.inspect();
+  assert.equal(inspected.connected, true);
+
+  const cases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+  ].map((item) => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: 22,
+    checksTotal: 22,
+    durationMs: 950,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v1", cases },
+  });
+
+  const assignmentBefore = centre.listAssignments().find((item) => item.agentId === "data-scout");
+  assert.equal(assignmentBefore.modelName, null);
+  const recommendation = centre.recommendModels({ agentId: "data-scout" });
+  assert.equal(recommendation.status, "recommendation_available");
+  assert.equal(recommendation.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(recommendation.recommendation.score, 100);
+  assert.equal(recommendation.autoAssignmentPerformed, false);
+  assert.equal(recommendation.costTelemetry.status, "not_measured");
+  assert.equal(recommendation.candidates[0].status, "eligible");
+  assert.deepEqual(
+    centre.listAssignments().find((item) => item.agentId === "data-scout"),
+    assignmentBefore,
+    "A recommendation must not alter the saved model assignment.",
+  );
+
+  assert.throws(
+    () => centre.recommendModels({ agentId: "data-scout", requestedByAgentId: "data-scout" }),
+    (error) => error.code === "permission_denied",
+  );
+  const evolution = centre.recommendModels({ agentId: "evolution-agent" });
+  assert.equal(evolution.status, "unsupported_workload");
+  assert.equal(evolution.recommendation, null);
+});
+
+test("Model Centre recommendation fails closed when the local runtime is disconnected or models are unbenchmarked", async (t) => {
+  const { core } = fixture(t);
+  const offline = fakeOllama({ offline: true });
+  const offlineCentre = createModelCentre({ core, fetcher: offline.fetcher });
+  await offlineCentre.inspect();
+  const disconnected = offlineCentre.recommendModels({ agentId: "commander" });
+  assert.equal(disconnected.status, "runtime_not_connected");
+  assert.equal(disconnected.recommendation, null);
+  assert.equal(disconnected.autoAssignmentPerformed, false);
+
+  const online = fakeOllama();
+  const connectedCentre = createModelCentre({ core, fetcher: online.fetcher });
+  await connectedCentre.inspect();
+  const unbenchmarked = connectedCentre.recommendModels({ agentId: "commander" });
+  assert.equal(unbenchmarked.status, "no_eligible_model");
+  assert.equal(unbenchmarked.recommendation, null);
+  assert.equal(unbenchmarked.candidates[0].status, "unbenchmarked");
+});
