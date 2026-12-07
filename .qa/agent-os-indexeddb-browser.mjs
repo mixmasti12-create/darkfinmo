@@ -757,6 +757,7 @@ try {
         },
         acceptedMissionMismatchRejected,
         terminalCheckpointMutationRejected,
+        fabricatedSourceReceiptRejected,
       },
       evidenceId,
       calculationId: calcId,
@@ -897,6 +898,7 @@ try {
         && crossRuntimeTargetCheckpoint.outcome === "awaiting_source_receipt",
       acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
         && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
+      fabricatedSourceReceiptWasRejected: dispatchCheckpointFixtures.fabricatedSourceReceiptRejected,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
       allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
       allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
