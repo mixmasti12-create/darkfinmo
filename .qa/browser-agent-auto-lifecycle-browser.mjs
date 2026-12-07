@@ -534,7 +534,7 @@ try {
     }
 
     const finalMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns] = await Promise.all([
+    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns, toolInvocations] = await Promise.all([
       api("/evidence?missionId=" + encodeURIComponent(missionId)),
       api("/artifacts?missionId=" + encodeURIComponent(missionId)),
       api("/verifications?missionId=" + encodeURIComponent(missionId)),
@@ -543,6 +543,7 @@ try {
       api("/memory?agentId=evolution-agent&limit=120"),
       api("/missions?limit=120"),
       api("/runs?limit=120"),
+      api("/tool-invocations?limit=120"),
     ]);
     const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
     const missionRules = rules.rules.filter((item) => item.missionId === missionId);
@@ -558,11 +559,15 @@ try {
     const failedCalculationTask = finalMission.tasks.find((task) => task.taskId === failureTaskId);
     const failedCalculationRun = allRuns.runs.find((run) => run.missionId === missionId
       && run.taskId === failureTaskId && run.agentId === "quant-strategist");
+    const failedToolInvocation = toolInvocations.invocations.find((item) =>
+      item.missionId === missionId && item.taskId === failureTaskId
+      && item.agentId === "quant-strategist" && item.status === "failed");
     const completedTasks = finalMission.tasks.filter((task) => task.status === "completed");
     if (finalMission.tasks.length !== 5 || completedTasks.length !== 4
       || !failedCalculationTask || failedCalculationTask.status !== "failed"
-      || !failedCalculationRun || failedCalculationRun.status !== "failed") {
-      throw new Error("The full lifecycle must finish two specialist tasks and two Risk reviews, while retaining one real deterministic calculator failure: "
+      || !failedCalculationRun || failedCalculationRun.status !== "failed"
+      || !failedToolInvocation || !String(failedToolInvocation.summary ?? "").includes("Unsupported calculation operation")) {
+      throw new Error("The full lifecycle must finish two specialist tasks and two Risk reviews, while retaining the registered calculator's failed task/run/tool receipt: "
         + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
     }
     if (!allPrimaryTasksReviewed || missionVerifications.length !== 2 || missionVerifications.some((item) => item.passed !== true)) {
