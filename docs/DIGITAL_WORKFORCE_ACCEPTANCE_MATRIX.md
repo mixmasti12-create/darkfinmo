@@ -1,8 +1,9 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** PR #267 is merged and its supported Entity Core → Browser Agent OS → Entity Core mission-closeout path is accepted. The exact six-task Chromium workflow proves specialist execution, three independent Risk reviews, six terminal receipts and Entity Core IndexedDB persistence after reload. Broader all-role/all-runtime acceptance, factual live-data verification, cross-device durability, task-aware model optimization, L3/L4 autonomy and production worker release remain open.  
-**Baseline main commit:** `b189d8b08a9b796b024e29eb077f1c962e673063`  
+**Status:** PRs #267–#269 are merged. The supported Entity Core → Browser Agent OS six-task closeout path is accepted, and Node Agent OS now has advisory task-aware Model Centre policy v3. Broader all-role/all-runtime execution, live factual research, task-aware routing in the other runtimes, task-specific cost/reliability telemetry, cross-device durability, L3/L4 autonomy and production worker commissioning remain open.  
+**Baseline main commit:** `01ad2cf1b6792968db0b9b9ec019b4047176bb06`  
 **Latest cross-runtime acceptance:** PR #267, validated head `893a0536609d0a1cdb9c91c14c0a178c81bb7a9f`  
+**Latest Model Centre change:** PR #269, merge commit `01ad2cf1b6792968db0b9b9ec019b4047176bb06`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
