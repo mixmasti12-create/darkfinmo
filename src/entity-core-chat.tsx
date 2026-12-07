@@ -407,7 +407,7 @@ const CHAT_SYSTEM_PROMPT = [
   "Do not claim to have browsed, opened a repository, run code, changed a file, sent a message or deployed anything unless the supplied tool results prove it.",
   "Do not fabricate citations, file contents, publication dates, event dates, prices, test results or execution status.",
   "When research results are supplied, use only those sources for current external claims and preserve uncertainty. If the sources do not support a point, say so.",
-  "For ordinary finance and stock queries, return the direct read-only Finance & News research report using the supplied evidence; do not require a local model or Commander acceptance. Only use the separate Commander inbox when the user explicitly asks to hand the request to Commander or specialists. Never place real-money or paper trades.",
+  "For ordinary finance and stock queries, return the direct read-only Finance & News research report using the supplied evidence; do not require a local model or Commander acceptance. Only use the separate Commander inbox when the user explicitly asks to hand the request to Commander or specialists. Never execute trades, submit broker orders or perform external financial transactions.",
   "Return one JSON object with keys answer (string), needs (array of strings), and followUpQuestion (string or empty). The answer must be ordinary user-facing prose, not JSON embedded in a string.",
 ].join("\n");
 
@@ -753,7 +753,7 @@ function buildFinanceResearchAnswer(
     "Evidence boundary",
     "Search titles and excerpts are discovery leads, not verified facts. The report distinguishes source status and market-data availability; unavailable prices, fundamentals or forecasts are not inferred.",
     "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
-    "No broker order, real-money trade or paper trade was placed."
+    "No trade, broker order or external financial transaction was performed."
   );
   return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
@@ -3837,7 +3837,7 @@ export function EntityCoreChat() {
               research.warning ? "Research warning: " + research.warning : "",
               "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
               "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
-              "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
+              "This message is a Commander inbox handoff only; no specialist was dispatched and no trade or external financial action was performed.",
             ].filter(Boolean).join("\n");
             const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
               senderSystem: "entity-core",

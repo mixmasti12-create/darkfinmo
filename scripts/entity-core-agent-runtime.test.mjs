@@ -1345,7 +1345,7 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     "",
     "Evidence boundary",
     "Search titles and excerpts are discovery leads, not verified facts.",
-    "No broker order, real-money trade or paper trade was placed.",
+    "No trade, broker order or external financial transaction was performed.",
   ].join("\n");
   const valid = verifyEntityCoreFinanceReport({
     commanderReport: {

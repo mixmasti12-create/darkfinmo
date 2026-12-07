@@ -48,7 +48,7 @@ export function verifyEntityCoreFinanceReport(input = {}) {
       checkId: "limitations_and_no_trade_boundary_preserved",
       status: reportText.includes("Evidence boundary")
         && reportText.includes("not verified facts")
-        && reportText.includes("No broker order, real-money trade or paper trade was placed.")
+        && reportText.includes("No trade, broker order or external financial transaction was performed.")
         ? "passed" : "failed",
     },
   ];

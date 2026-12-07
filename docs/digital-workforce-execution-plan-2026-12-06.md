@@ -642,7 +642,7 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 
 **Not proven:** claim-level publisher truth, live public-source quality, a qualifying real five-task Model Centre cohort, all-six-role/all-runtime execution, physical Android acceptance, hosted-worker commissioning, always-on operation or L3/L4 autonomy. No production worker, schedule, trigger, secret/permission change, model reassignment, paid infrastructure or trading capability is enabled by this slice.
 
-## Phase 3A.10b.14 — Entity Core Commander Finance & News publication gate [MERGED — PR #322; EXACT PR-HEAD CHECKS PASSED; POST-MERGE MAIN CI PENDING]
+## Phase 3A.10b.14 — Entity Core Commander Finance & News publication gate [MERGED — EXACT PR-HEAD AND POST-MERGE CHECKS PASSED]
 
 **PR #322:** [Gate Commander Finance & News publication on independent Risk verification](https://github.com/mixmasti12-create/darkfinmo/pull/322)  
 **Validated PR head:** `d33eb4d0aab4dbeb033dc7685cb8660842a24858`  
@@ -654,8 +654,23 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 - Commander publication requires the persisted passing review and exact target/Risk invocation receipts. The complete unique five-check suite must pass. Missing, failed, blocked, stale or mismatched evidence prevents publication and task closeout.
 - Acceptance covers deterministic tampering, pass/blocked orchestration paths, interruption after the draft followed by resume, publication-order tracing and authenticated account/run/invocation/hash receipt assertions.
 - **Exact PR-head checks [PASSED]:** GitHub repository CI [47935720429](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47935720429), browser/product/auth/account-isolation [47935720638](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47935720638), and CircleCI [workflow/job](https://app.circleci.com/workflow/8819ae7c-8073-4148-9f69-18bd4482159e/job/a66e86da-aa99-4f0f-a6f1-56e4ee8e71c1) passed on the exact validated PR head.
-- **Post-merge checks:** browser/product/auth/account-isolation [47936191274](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191274) and CircleCI [workflow/job](https://app.circleci.com/workflow/efc6b5f3-f8fc-4bdb-a5e3-68999704f8cf/job/790cae32-a415-4bff-a68b-9dafb216fab7) passed on the merge commit. Main repository CI [47936191302](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191302) was still running at this documentation checkpoint.
+- **Post-merge checks [PASSED]:** main repository CI [47936191302](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191302), browser/product/auth/account-isolation [47936191274](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191274) and CircleCI [workflow/job](https://app.circleci.com/workflow/efc6b5f3-f8fc-4bdb-a5e3-68999704f8cf/job/790cae32-a415-4bff-a68b-9dafb216fab7) all passed on merge commit `6a715124c64c0296b4ed751407e6b06a682af9d7`.
 - **Boundary:** this proves deterministic reconstruction, evidence linkage, account/run lineage and preservation of limitations. It does not verify the factual truth of publisher/issuer/market claims, live-source quality or other Commander output types. It does not establish a real five-task Model Centre cohort, always-on execution or L3/L4 autonomy. No trading, worker, schedule, trigger, permission or production-deployment capability is enabled by this slice.
+
+## Phase 3A.10b.15 — retire trading terminology from Finance & News [MERGED — PR #324; EXACT PR-HEAD CHECKS PASSED]
+
+**PR #324:** [Remove retired trading terminology from Finance & News workflows](https://github.com/mixmasti12-create/darkfinmo/pull/324)  
+**Validated PR head:** `0fbb365b02fee2e01bad2d61e50f10bc4f884765`  
+**Merge commit:** `d51354514c109e7118993594a6e7650b7d380e79`
+
+- Removes the retired paper-trading phrasing from the Finance & News prompt, skill data boundary, report-verification helper, and associated deterministic/browser acceptance expectations.
+- The active copy now states that no trade, broker order or external financial transaction is performed. This is a wording and test-consistency change only; no trading integration or execution capability is introduced.
+- Changed seven files: Entity Core Finance & News prompt and report boundary, skill boundary, deterministic verifier, orchestration/runtime/browser tests and authenticated browser acceptance.
+- A direct scan of all seven PR-head files confirmed no remaining paper-trading wording.
+- **Exact PR-head checks [PASSED]:** GitHub repository CI [47936543525](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936543525), authenticated browser/product/account-isolation [47936543468](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936543468), and CircleCI [workflow/job](https://app.circleci.com/workflow/c86e8b37-7a42-4726-a186-a7253f498aa4/job/7f8bc4c3-0b78-4219-aa5c-66c9f4bd2a06) passed.
+- **Post-merge checks:** main CI [47937087658](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47937087658), browser/product/auth/account-isolation [47937087851](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47937087851) and CircleCI were still running or pending at this documentation checkpoint.
+
+**Boundary:** finance analysis remains read-only. The merge does not activate any order placement, trading, worker, schedule, trigger, secret, permission or production deployment action.
 
 ## Next implementation gate — broaden independent review and real task evidence [OPEN]
 
