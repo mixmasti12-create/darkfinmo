@@ -1445,7 +1445,7 @@ test("Commander Finance & News report is published only after a persisted exact 
           evidenceRefs: ["memory-finance-1"],
         }),
         "entity-core-finance-news-synthesis": async () => ({
-          taskDisposition: pauseAfterDraft ? "waiting-for-approval" : "completed",
+          taskDisposition: "completed",
           summary: "Commander prepared an unpublished report draft.",
           evidenceRefs: ["memory-finance-1"],
           commanderReport,
@@ -1518,19 +1518,40 @@ test("Commander Finance & News report is published only after a persisted exact 
       executors: bridge.executors,
       authorize: async () => true,
     });
-    const planned = orchestrator.plan({
+    const taskRequest = {
       query: "Research the requested company and produce a finance report.",
       taskId: reviewPass ? "finance-commander-review-pass" : "finance-commander-review-fail",
       traceId: reviewPass ? "finance-commander-trace-pass" : "finance-commander-trace-fail",
       executionRunId: reviewPass ? "finance-commander-run-pass" : "finance-commander-run-fail",
       conversationId: "finance-commander-conversation",
-    });
-    let result = await orchestrator.execute(planned.task, { userInitiated: true });
+    };
+    let result;
     if (pauseAfterDraft) {
-      assert.equal(result.status, "waiting_for_approval");
+      // Simulate a browser interruption after the Commander tool has completed
+      // and its receipt is persisted, but before pending Risk/publish steps start.
+      const draftPlan = { ...executionPlan, steps: executionPlan.steps.slice(0, 3) };
+      const draftOrchestrator = createUniversalEntityOrchestrator({
+        planner: () => draftPlan,
+        executors: bridge.executors,
+        authorize: async () => true,
+      });
+      const draftTask = draftOrchestrator.plan(taskRequest);
+      result = await draftOrchestrator.execute(draftTask.task, { userInitiated: true });
+      assert.equal(result.status, "completed");
       assert.equal(result.task.steps.find((step) => step.stepId === "synthesize-finance-report")?.status, "completed");
-      assert.equal(result.task.steps.find((step) => step.stepId === "audit-finance-report")?.status, "pending");
-      result = await orchestrator.resume(result.task, { userInitiated: true, approvalGranted: true });
+      assert.equal(state.executionToolInvocations.find((item) =>
+        item.stepId === "synthesize-finance-report")?.resultDisposition, "completed");
+
+      const completePlan = orchestrator.plan(taskRequest).task;
+      const resumedTask = result.task;
+      resumedTask.steps.push(...completePlan.steps.slice(3));
+      resumedTask.status = "waiting_for_approval";
+      delete resumedTask.completedAt;
+      delete resumedTask.result;
+      result = await orchestrator.resume(resumedTask, { userInitiated: true, approvalGranted: true });
+    } else {
+      const planned = orchestrator.plan(taskRequest);
+      result = await orchestrator.execute(planned.task, { userInitiated: true });
     }
     return { result, state, publishCalls };
   }
