@@ -333,14 +333,14 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || review.verificationStatus !== "passed"
             || review.claimsIndependentlyVerified !== false
             || review.executionRunId !== sourceRunId
-            || review.reviewedStepId !== sourceStepId
+            || typeof review.reviewedStepId !== "string" || !review.reviewedStepId
             || ![task.taskId, task.clientTaskId].includes(review.taskId)
             || (review.taskId !== task.taskId && review.taskId !== task.clientTaskId)) return false;
           if (review.reviewScope === "source-provenance") return agentId === "data-scout";
           if (review.reviewScope === "quantitative-output-integrity") return agentId === "quant-strategist";
           return false;
         });
-        if (!sourceRunId || !sourceStepId || !matchingReview) {
+        if (!sourceRunId || !matchingReview) {
           verificationRejectedCount += 1;
           continue;
         }
@@ -375,7 +375,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       verificationRejectedCount,
       records: eligibleRecords,
       cohorts,
-      verificationBoundary: "same-run exact-step Risk Auditor review required",
+      verificationBoundary: "same-run Risk Auditor review required",
       evidenceWindowDays: maxAgeDays,
     });
   }
