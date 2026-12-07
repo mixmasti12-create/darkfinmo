@@ -207,6 +207,17 @@ test("reconciliation rejects source message, source task, receipt and mission mi
   );
 });
 
+test("complete task receipts cannot close a mission whose own state is still running", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(input({
+    mission: mission({ status: "running" }),
+  }));
+  assert.equal(result.receiptSummary.receiptCoverage, "complete");
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("target_mission_not_completed"));
+  assert.equal(result.missionStatus, "running");
+  assert.equal(result.terminalReceipt, null);
+});
+
 test("a delegated source task cannot be silently relinked to another accepted mission", async () => {
   await assert.rejects(
     reconcileEntityCoreMissionTerminalReceipt(input({
@@ -216,6 +227,21 @@ test("a delegated source task cannot be silently relinked to another accepted mi
       }),
     })),
     error => error.code === "source_mission_mismatch",
+  );
+});
+
+test("a persisted terminal receipt cannot be followed by an incomplete mission snapshot", async () => {
+  const first = await reconcileEntityCoreMissionTerminalReceipt(input());
+  await assert.rejects(
+    reconcileEntityCoreMissionTerminalReceipt(input({
+      mission: mission({ status: "running" }),
+      sourceTask: {
+        ...first.sourceTask,
+        linkedMissionProgress: { terminalReceipt: first.terminalReceipt },
+      },
+      existingTerminalReceipt: first.terminalReceipt,
+    })),
+    error => error.code === "terminal_receipt_immutable",
   );
 });
 
