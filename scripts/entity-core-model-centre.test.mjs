@@ -578,15 +578,16 @@ test("Entity Core recommendation wiring keeps benchmark evidence and private inv
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(chat, /getBrowserAgentOSClient()/);
-  assert.match(chat, //models/benchmarks?limit=30/);
-  assert.match(chat, /listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })/);
-  assert.match(chat, /modelName: item.modelId,[\s\S]*?createdAt: item.recordedAt/);
-  assert.match(chat, /activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID/);
-  assert.match(chat, /automatic assignment: disabled/);
-  assert.match(store, /item.agentId === agentId/);
-  assert.match(store, /item.taskId === taskId/);
-  assert.match(store, /sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))/);
+  assert.ok(chat.includes("getBrowserAgentOSClient()"));
+  assert.ok(chat.includes('"/models/benchmarks?limit=30"'));
+  assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
+  assert.ok(chat.includes("modelName: item.modelId,"));
+  assert.ok(chat.includes("createdAt: item.recordedAt,"));
+  assert.ok(chat.includes("activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("automatic assignment: disabled"));
+  assert.ok(store.includes("item.agentId === agentId"));
+  assert.ok(store.includes("item.taskId === taskId"));
+  assert.ok(store.includes("sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))"));
 });
 
 test("Entity Core complex tasks remain unassigned pending a dedicated complexity benchmark", () => {
