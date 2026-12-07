@@ -401,7 +401,7 @@ export interface EntityCoreExecutionVerification {
   reviewerAgentId: "risk-auditor";
   reviewedAgentId: EntityCoreAgentId;
   reviewedStepId: string;
-  reviewScope: "source-provenance" | "quantitative-output-integrity";
+  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
@@ -538,7 +538,7 @@ export interface EntityState {
   agentCheckpoints?: EntityAgentCheckpoint[];
   /** Metadata-only source ledger for actual Entity Core capability executor calls. */
   executionToolInvocations?: EntityCoreToolInvocation[];
-  /** Independent Risk Auditor decisions linked to a different worker's exact step output. */
+  /** Independent Risk Auditor decisions linked to a different worker's exact step output, including bounded experience-report integrity. */
   executionVerifications?: EntityCoreExecutionVerification[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];

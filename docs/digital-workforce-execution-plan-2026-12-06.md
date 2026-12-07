@@ -1,8 +1,8 @@
 # DarkFinMo Digital Workforce — Execution Plan
-Date: 7 December 2026
+Date: 8 December 2026
 Status: active implementation plan
 
-## Current implementation checkpoint — 7 December 2026
+## Current implementation checkpoint — 8 December 2026
 
 **Post-#293 workforce checkpoint — 7 December 2026:** The following changes are now present on `main` after the earlier Model Centre/Data Scout checkpoint.
 
@@ -16,7 +16,7 @@ Status: active implementation plan
 
 **Current release boundary:** Entity Core recovery remains browser-local and foreground. The Browser Agent OS auto coordinator is an explicit, visible-page owner opt-in. The separate Neon worker prototype remains uncommissioned, with no production trigger or dedicated worker login; Render production/release services remain manually pinned with auto-deploy disabled. L3/L4 autonomy, all-six-role/all-runtime acceptance, a qualifying five-real-task Model Centre cohort, factual publisher/issuer corroboration, cross-device durability and physical Android acceptance remain open. No real-money trading or paper-trading path is authorized.
 
-**Latest main:** `aaccd52a5ebe81be8798cb25106090fd68061368` (PR #310; recovery fix and post-merge acceptance validated on 7 December 2026).
+**Latest main:** `4807f95b1e960aa75a73d961034a0619d1dc0914` (PR #313; Evolution Agent Browser Model Centre v4 learning-review registration; full post-merge CI and CircleCI validation passed).
 
 PR #267 closes one bounded Entity Core → Commander → Browser Agent OS → Entity Core mission loop. Chromium exercised the browser runtimes, IndexedDB stores, permission gates, registered tools, Browser Coordination Bus and Entity Core terminal-closeout code. Three specialist tasks and three separate Risk Auditor reviews yielded six correlated terminal receipts; the source-owned receipt persisted in Entity Core IndexedDB, remained immutable and survived reload. The Risk verification trace uses the exact reviewer task/run completion timestamp, preserving strict run-window checks while eliminating a clock-boundary race. Exact PR head `893a0536609d0a1cdb9c91c14c0a178c81bb7a9f` passed full GitHub CI, Chromium/browser smoke and CircleCI before merge.
 
@@ -577,3 +577,17 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 The site-open auto coordinator is implemented and explicitly opt-in, but its complete task lifecycle is not yet accepted as a working digital department. Build one deterministic browser acceptance that proves, on a visible open page and with an already-loaded owner-assigned local model: (1) a validated Entity Core finance-search report is admitted and only allowlisted finance/news leads are converted to the supported specialist task types; (2) the owner-enabled coordinator acquires the exclusive cross-tab lock and claims no more than one explicitly marked task per tick; (3) agent identity, mission scope, role, capability, tool permission and model assignment are revalidated before execution; (4) the actual registered tool runs and persists source-owned evidence, artifact/checkpoint and execution receipt; (5) Risk Auditor performs a separate review tied to the exact target task/run/evidence; (6) only after required research tasks are terminal and reviewed may the bounded Evolution review run, with proposals inactive until Commander approval; and (7) reload/restart, duplicate report delivery, hidden/offline state, missing model, assignment mismatch, lock contention, tool failure and pause/disable all preserve task/evidence integrity. Record per-tick counts and state transitions without treating idle/waiting ticks as completed work.
 
 Use deterministic synthetic finance evidence and a local test model; do not require paid APIs, real-world external writes, live market trading, automatic model download/assignment, hosted fallback or production service changes. This acceptance is for the visible-page coordinator only. The Neon worker prototype remains a separate uncommissioned architecture and L3/L4 autonomy remain unreleased.
+
+
+## Phase 3A.10b.10 — UX Intelligence independent report verification [PR #314 OPEN]
+
+**PR:** [#314 — Add independent Risk Auditor verification to UX review](https://github.com/mixmasti12-create/darkfinmo/pull/314)  
+**Validated code/test revision:** `3686cb10dd3479e9e809248a4729155c17b2a2a9` (CircleCI passed). The current PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits; its CircleCI run is pending.
+
+- UX Intelligence produces a bounded six-dimension index from explicitly supplied first-party observations; Risk Auditor independently recomputes that index from the same ephemeral task context.
+- A task/run/step-bound `experience-report-integrity` record carries deterministic checks and a hash of the reviewed output. The raw observation is not stored in the verification ledger.
+- The originating Entity Core task remains incomplete unless the independent verification record is persisted with a passing result.
+- The acceptance boundary is deliberately narrow: no live-site inspection, DOM/screenshots/telemetry, customer-account access, WCAG conformance result or usability-study claim.
+- CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. The latest PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits and is awaiting its own CircleCI result. A full GitHub Actions run for the latest head has not yet been reported; PR #314 is not merged or deployed.
+
+**Next after this slice:** complete the visible-page Browser Agent OS end-to-end lifecycle acceptance already specified below, then expand independent Risk Auditor coverage to additional Commander and business-capability deliverables. Keep hosted worker commissioning and L3/L4 autonomy as separate release gates.

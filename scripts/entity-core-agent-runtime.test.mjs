@@ -7,6 +7,8 @@ import {
 } from "../src/entity-core-agent-runtime.mjs";
 import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentCapabilityExecutors } from "../src/entity-core-agent-dispatch.mjs";
+import { reviewFirstPartyExperience } from "../src/entity-core-experience-review.ts";
+import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 
 function makeRuntime(overrides = {}) {
@@ -1149,5 +1151,133 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
     item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
   assert.equal(riskInvocation.status, "succeeded", "the Risk tool executed, but its disposition blocks dependent synthesis");
+  assert.equal(riskInvocation.resultDisposition, "blocked");
+});
+
+test("Risk Auditor independently verifies the UX Intelligence report and fail-closes inconsistent output", async () => {
+  const observation = "The main task button is not clear on mobile. Loading errors have no retry action. Keyboard focus is not visible, and privacy permissions are unclear.";
+  const timestamp = "2026-12-08T00:00:00.000Z";
+  const validMaterial = reviewFirstPartyExperience(observation, new Date(timestamp));
+
+  const directValid = verifyEntityCoreExperienceReview(observation, validMaterial);
+  assert.equal(directValid.verificationStatus, "passed");
+  assert.ok(directValid.checks.every((check) => check.status === "passed"));
+
+  const directTampered = verifyEntityCoreExperienceReview(observation, {
+    ...validMaterial,
+    dimensions: validMaterial.dimensions.map((item, index) => index === 0
+      ? { ...item, evidenceQuote: "This text was not supplied by the user." }
+      : item),
+  });
+  assert.equal(directTampered.verificationStatus, "failed");
+  assert.ok(directTampered.checks.some((check) => check.status === "failed"));
+
+  async function executeUxGraph(material, suffix) {
+    let state = createInitialEntityState();
+    const plan = {
+      version: 1,
+      route: "first-party-experience-review",
+      capabilityId: "general.first-party-experience-review",
+      approvalGate: "user-action",
+      steps: [
+        {
+          stepId: "review-first-party-experience",
+          instruction: "Index supplied first-party observations.",
+          expectedOutcome: "A bounded deterministic report.",
+          agentId: "ux-intelligence",
+          executorId: "entity-core-ux-review",
+          dependsOn: [],
+        },
+        {
+          stepId: "audit-first-party-experience",
+          instruction: "Independently recompute and verify the report.",
+          expectedOutcome: "A task-bound integrity record.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-ux-review-risk-audit",
+          dependsOn: ["review-first-party-experience"],
+        },
+      ],
+    };
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan: plan,
+      capabilityExecutors: {
+        "entity-core-ux-review": async () => ({
+          taskDisposition: "completed",
+          summary: "UX Intelligence indexed six user-observation dimensions.",
+          evidenceRefs: [],
+          experienceReviewMaterial: material,
+        }),
+        "entity-core-ux-review-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: "Risk Auditor completed the deterministic report-integrity check.",
+          evidenceRefs: [],
+        }),
+      },
+      loadState: async () => state,
+      saveState: async (next) => {
+        state = next;
+        return { supported: true, backend: "indexeddb" };
+      },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => [{
+        agentId,
+        skillId: "general.first-party-experience-review",
+        requiredToolContracts: [{
+          executorId: agentId === "ux-intelligence"
+            ? "entity-core-ux-review"
+            : "entity-core-ux-review-risk-audit",
+          contractId: "entity-core:" + agentId,
+          permissionKeys: agentId === "ux-intelligence"
+            ? ["entity.experience.review", "entity.workspace.read", "entity.workspace.write"]
+            : ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"],
+        }],
+      }],
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => plan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const planned = orchestrator.plan({
+      query: "Review our first-party experience observations.",
+      taskId: "ux-task-" + suffix,
+      traceId: "ux-trace-" + suffix,
+      executionRunId: "ux-run-" + suffix,
+      conversationId: "ux-conversation",
+    });
+    const result = await orchestrator.execute(planned.task, {
+      userInitiated: true,
+      entityCoreUxObservation: observation,
+    });
+    return { state, result };
+  }
+
+  const passed = await executeUxGraph(validMaterial, "valid");
+  assert.equal(passed.result.status, "completed");
+  const accepted = passed.state.executionVerifications.find((item) =>
+    item.reviewScope === "experience-report-integrity");
+  assert.equal(accepted.reviewerAgentId, "risk-auditor");
+  assert.equal(accepted.reviewedAgentId, "ux-intelligence");
+  assert.equal(accepted.reviewedStepId, "review-first-party-experience");
+  assert.equal(accepted.verificationStatus, "passed");
+  assert.ok(accepted.reviewChecks.every((check) => check.status === "passed"));
+  assert.equal(accepted.claimsIndependentlyVerified, false);
+  assert.equal(JSON.stringify(passed.state.executionVerifications).includes(observation), false,
+    "The raw user observation must not be stored in the verification ledger.");
+
+  const blocked = await executeUxGraph({
+    ...validMaterial,
+    dimensions: validMaterial.dimensions.map((item, index) => index === 0
+      ? { ...item, evidenceQuote: "This text was not supplied by the user." }
+      : item),
+  }, "tampered");
+  assert.equal(blocked.result.status, "blocked");
+  const rejected = blocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "experience-report-integrity");
+  assert.equal(rejected.verificationStatus, "failed");
+  assert.ok(rejected.reviewChecks.some((check) => check.status === "failed"));
+  const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
+    item.agentId === "risk-auditor" && item.stepId === "audit-first-party-experience");
+  assert.equal(riskInvocation.status, "succeeded");
   assert.equal(riskInvocation.resultDisposition, "blocked");
 });

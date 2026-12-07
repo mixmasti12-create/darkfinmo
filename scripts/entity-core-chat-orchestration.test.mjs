@@ -321,14 +321,24 @@ test("UX review and local task history use dedicated capability implementations 
   );
   const uxWait = ux.indexOf("UX review is waiting for sufficient first-party observations.");
   const uxWaitReply = ux.indexOf("content: reason", uxWait);
-  const uxDone = ux.indexOf("UX coverage review is ready for the originating conversation.");
-  const uxDoneReply = ux.indexOf("content: answer", uxDone);
+  const uxDone = ux.indexOf("UX Intelligence prepared the six-dimension observation index");
+  const uxResult = ux.indexOf("uxReviewResultRef.current = { observation, review };");
+  const riskStart = chat.indexOf("const executeUxReviewRiskAuditCapability = async");
+  const riskEnd = chat.indexOf("const executeFinanceNewsDataScoutCapability = async", riskStart);
+  const uxRiskAudit = chat.slice(riskStart, riskEnd);
+  const riskDone = uxRiskAudit.indexOf("Risk Auditor completed deterministic report-integrity checks");
+  const verificationGate = chat.indexOf("Entity Core cannot complete the UX review without a persisted passing Risk Auditor verification.");
+  const finalUxReport = chat.indexOf("content: answer", verificationGate);
   const uxRejected = ux.indexOf("UX review is waiting for corrected first-party observations.");
   const uxRejectedReply = ux.indexOf("content: reason +", uxRejected);
   assert.ok(uxWait >= 0 && uxWaitReply > uxWait,
     "UX insufficient-input disposition must precede its chat response.");
-  assert.ok(uxDone >= 0 && uxDoneReply > uxDone,
-    "UX completion trace must precede its report.");
+  assert.ok(uxResult >= 0 && uxDone > uxResult,
+    "UX Intelligence must persist its observation index before the Risk Auditor stage.");
+  assert.ok(riskStart > uxStart && riskEnd > riskStart && riskDone >= 0,
+    "Risk Auditor must execute as a distinct second UX capability stage.");
+  assert.ok(verificationGate > riskStart && finalUxReport > verificationGate,
+    "The final UX report must remain gated by a persisted passing Risk Auditor verification.");
   assert.ok(uxRejected >= 0 && uxRejectedReply > uxRejected,
     "UX validation-failure disposition must precede its waiting response.");
 
@@ -423,7 +433,8 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
   assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
-  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
+  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);\s*await flushOrchestrationEvents\(\);/);
+  assert.match(chat, /entityCoreUxObservation: uxReviewForDispatch\.observation/);
 });
 
 

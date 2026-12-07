@@ -112,6 +112,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     agentId: "commander",
     executionMode: "model-synthesis",
   },
+  {
+    capabilityId: "general.first-party-experience-review",
+    executorId: "entity-core-ux-review-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
@@ -242,9 +248,10 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   }
   const isPublicResearch = capabilityId === "general.public-web-research";
   const isLocalDocumentAnalysis = capabilityId === "general.local-document-analysis";
+  const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
   const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isPublicResearch
+  const requiredAgentIds = isPublicResearch || isExperienceReview
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
@@ -301,7 +308,26 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
             dependsOn: ["collect-local-document-context"],
           },
         ]
-      : isFinanceNews
+      : isExperienceReview
+        ? [
+            {
+              stepId: "review-first-party-experience",
+              instruction: "UX Intelligence builds a bounded index of the supplied first-party experience observations. It must not claim live-site, accessibility-conformance or usability-test results.",
+              expectedOutcome: "A report bound to the supplied observation text, with explicit scope limitations.",
+              agentId: "ux-intelligence",
+              executorId,
+              dependsOn: [],
+            },
+            {
+              stepId: "audit-first-party-experience",
+              instruction: "Risk Auditor independently recomputes the deterministic experience report from the same ephemeral user observation and checks its dimensions, coverage, quotes, timestamp and caveats before the task can complete.",
+              expectedOutcome: "A task-bound experience-report-integrity record; block completion if the report is missing or inconsistent.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-ux-review-risk-audit",
+              dependsOn: ["review-first-party-experience"],
+            },
+          ]
+        : isFinanceNews
         ? [
             {
               stepId: "collect-finance-evidence",
@@ -454,6 +480,25 @@ function capabilityOutput(outcome) {
       };
     }
   }
+  const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
+  const experienceReviewMaterial = rawExperienceReviewMaterial
+    && typeof rawExperienceReviewMaterial === "object"
+    && !Array.isArray(rawExperienceReviewMaterial)
+    && rawExperienceReviewMaterial.reviewType === "user-supplied-first-party-observation-index"
+    && typeof rawExperienceReviewMaterial.generatedAt === "string"
+    && Number.isFinite(Date.parse(rawExperienceReviewMaterial.generatedAt))
+    && Number.isInteger(rawExperienceReviewMaterial.characterCount)
+    && rawExperienceReviewMaterial.characterCount >= 20
+    && rawExperienceReviewMaterial.characterCount <= 5_000
+    && Array.isArray(rawExperienceReviewMaterial.dimensions)
+    && rawExperienceReviewMaterial.dimensions.length === 6
+    && Array.isArray(rawExperienceReviewMaterial.caveats)
+    && rawExperienceReviewMaterial.caveats.length <= 12
+    && rawExperienceReviewMaterial.caveats.every((item) => typeof item === "string" && item.length <= 500)
+    && Object.keys(rawExperienceReviewMaterial).every((key) =>
+      ["reviewType", "generatedAt", "characterCount", "dimensions", "caveats"].includes(key))
+    && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
+    ? rawExperienceReviewMaterial : null;
   const output = {
     taskDisposition: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "blocked" : "completed",
@@ -464,6 +509,7 @@ function capabilityOutput(outcome) {
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
+    ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
