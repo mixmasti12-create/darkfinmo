@@ -332,6 +332,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
     sourceTaskId,
     coordinationMessageId,
     missionId,
+    targetTaskIds: Object.freeze([...missionTaskIds].sort()),
     targetTaskCount: missionTaskIds.size,
     correlatedTaskCount: tasksById.size,
     taskCoverage,
