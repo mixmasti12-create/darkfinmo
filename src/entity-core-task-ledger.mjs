@@ -373,6 +373,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || reviewerTool.stepId !== review.reviewerStepId
             || reviewerTool.agentId !== "risk-auditor"
             || reviewerTool.status !== "succeeded"
+            || reviewerTool.resultDisposition !== "completed"
             || reviewerTool.accountId !== listed.accountId
             || reviewerTool.outputHash !== review.reviewerToolOutputHash
             || !reviewedTool || reviewedTool.taskId !== review.taskId
@@ -381,6 +382,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || reviewedTool.stepId !== review.reviewedStepId
             || reviewedTool.agentId !== review.reviewedAgentId
             || reviewedTool.status !== "succeeded"
+            || reviewedTool.resultDisposition !== "completed"
             || reviewedTool.accountId !== listed.accountId
             || !review.reviewedToolOutputHash
             || reviewedTool.outputHash !== review.reviewedToolOutputHash
