@@ -5158,6 +5158,20 @@ export function EntityCoreChat() {
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
       }
+      if (taskCapability === "general.first-party-experience-review"
+        && dispatchResult.status === "waiting_for_input") {
+        const waitingUxTask = taskState?.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId && item.status === "waiting-for-input");
+        const waitingUxMessage = [...working.messages].reverse().find((message) =>
+          message.role === "assistant"
+          && message.taskId === trackedTask!.taskId
+          && message.taskStatus === "waiting-for-input");
+        if (!waitingUxTask || !waitingUxMessage) {
+          throw new Error("Entity Core could not persist the UX review input-wait state.");
+        }
+        activeState = taskState ?? activeState;
+        return;
+      }
       if (taskCapability === "general.first-party-experience-review") {
         const completedUxReview = uxReviewResultRef.current;
         const verification = (taskState?.executionVerifications ?? []).find((item) =>
