@@ -5209,7 +5209,7 @@ export function EntityCoreChat() {
             return typeof candidate.invocationId === "string" && typeof candidate.outputHash === "string"
               ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash } : null;
           };
-          activeState = await loadEntityState();
+          activeState = (await loadEntityState()) ?? activeState;
           taskState = activeState;
           const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
             ? activeState.executionToolInvocations : [];

@@ -229,6 +229,15 @@ export interface EntityCapabilityCheckpointOutput {
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  commanderReport?: {
+    reportText: string;
+    draftAnswer?: string;
+    evidenceRefs: string[];
+    acceptedSourceUrls?: string[];
+  };
+  commanderReportReview?: {
+    checks: Array<{ checkId: string; status: "passed" | "failed" | "not_applicable" }>;
+  };
   audit?: {
     reviewedSourceCount: number;
     acceptedSourceCount: number;
@@ -408,7 +417,7 @@ export interface EntityCoreExecutionVerification {
   reviewerToolInvocationId?: string;
   reviewerToolOutputHash?: string;
   accountId?: string | null;
-  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity";
+  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
@@ -1308,6 +1317,52 @@ function sanitizeCapabilityCheckpointOutput(
   const quantReviewMaterialWithinLimit = quantitativeReviewMaterial
     && JSON.stringify(quantitativeReviewMaterial).length <= 20_000
     ? quantitativeReviewMaterial : null;
+  const rawCommanderReport = value.commanderReport
+    && typeof value.commanderReport === "object" && !Array.isArray(value.commanderReport)
+    ? value.commanderReport : null;
+  const commanderEvidenceRefs = Array.isArray(rawCommanderReport?.evidenceRefs)
+    ? [...new Set(rawCommanderReport.evidenceRefs.slice(0, 40)
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0 && item.trim().length <= 180)
+      .map((item) => item.trim()))]
+    : [];
+  const commanderSourceUrls = Array.isArray(rawCommanderReport?.acceptedSourceUrls)
+    ? [...new Set(rawCommanderReport.acceptedSourceUrls.slice(0, 12).flatMap((item): string[] => {
+      if (typeof item !== "string") return [];
+      try {
+        const url = new URL(item);
+        return url.protocol === "https:" && !url.username && !url.password ? [url.href.slice(0, 500)] : [];
+      } catch { return []; }
+    }))]
+    : [];
+  const commanderReport = rawCommanderReport
+    && typeof rawCommanderReport.reportText === "string"
+    && rawCommanderReport.reportText.trim().length > 0
+    && rawCommanderReport.reportText.length <= 10_000
+    && commanderEvidenceRefs.length > 0
+    && (rawCommanderReport.draftAnswer === undefined
+      || (typeof rawCommanderReport.draftAnswer === "string" && rawCommanderReport.draftAnswer.length <= 6_000))
+    ? {
+        reportText: rawCommanderReport.reportText,
+        ...(typeof rawCommanderReport.draftAnswer === "string" ? { draftAnswer: rawCommanderReport.draftAnswer } : {}),
+        evidenceRefs: commanderEvidenceRefs,
+        ...(commanderSourceUrls.length ? { acceptedSourceUrls: commanderSourceUrls } : {}),
+      }
+    : null;
+  const rawCommanderReportReview = value.commanderReportReview
+    && typeof value.commanderReportReview === "object" && !Array.isArray(value.commanderReportReview)
+    ? value.commanderReportReview : null;
+  const commanderReportReviewChecks = Array.isArray(rawCommanderReportReview?.checks)
+    ? rawCommanderReportReview.checks.slice(0, 5).flatMap((item): Array<{ checkId: string; status: "passed" | "failed" | "not_applicable" }> => (
+      item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status)
+        ? [{ checkId: item.checkId, status: item.status as "passed" | "failed" | "not_applicable" }]
+        : []
+    ))
+    : [];
+  const commanderReportReview = commanderReportReviewChecks.length === 5
+    ? { checks: commanderReportReviewChecks }
+    : null;
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1338,6 +1393,8 @@ function sanitizeCapabilityCheckpointOutput(
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
     ...(quantReviewMaterialWithinLimit ? { quantitativeReviewMaterial: quantReviewMaterialWithinLimit } : {}),
+    ...(commanderReport ? { commanderReport } : {}),
+    ...(commanderReportReview ? { commanderReportReview } : {}),
     ...(audit ? { audit } : {}),
   };
 }
