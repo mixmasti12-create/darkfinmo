@@ -285,6 +285,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
           quantitativeReviewMaterial: reviewScope === "quantitative-output-integrity"
             ? input.reviewedOutput?.quantitativeReviewMaterial ?? null : null,
+          dataScoutSynthesis: reviewScope === "source-provenance"
+            ? input.reviewedOutput?.dataScoutSynthesis ?? null : null,
           modelInvocation: reviewedModelInvocation,
         }), "reviewed output");
         const reviewOutputHash = await sha256(stableJson({
