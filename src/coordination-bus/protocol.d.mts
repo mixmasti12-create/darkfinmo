@@ -13,6 +13,7 @@ export interface CoordinationMessageDraft {
   body: string;
   missionRef: string | null;
   entityTaskRef: string | null;
+  expiresAtUtc?: string;
   idempotencyKey?: string;
 }
 export interface CoordinationKnowledgeDraft {
