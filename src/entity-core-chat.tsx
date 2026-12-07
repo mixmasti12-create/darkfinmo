@@ -5461,7 +5461,12 @@ export function EntityCoreChat() {
   ]);
 
   return (
-    <section className="entity-chat" aria-label="Entity Core assistant">
+    <section
+      className="entity-chat"
+      aria-label="Entity Core assistant"
+      data-active-conversation-id={active?.conversationId ?? ""}
+      data-interrupted-recovery-count={activeInterruptedTasks.length}
+    >
       <aside className="entity-chat-sidebar">
         <div className="entity-chat-sidebar-head">
           <strong>Entity Core</strong>
