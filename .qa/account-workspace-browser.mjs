@@ -926,12 +926,18 @@ async function submitFinanceChat(page, prompt) {
     event.eventType === "step_started" && event.agentId === "data-scout"
       && event.toolId === "entity-core-finance-news"),
   "The originating task trace must identify the dedicated Finance & News Data Scout executor.");
-  assert.ok(task.traceEvents.some((event) =>
-    event.stepId === "finance-synthesis"
+  const riskReviewEventIndex = task.traceEvents.findIndex((event) =>
+    event.stepId === "commander-report-risk-review"
+      && event.agentId === "risk-auditor");
+  const publishEventIndex = task.traceEvents.findIndex((event) =>
+    event.stepId === "finance-report-published"
       && event.agentId === "commander"
-      && event.toolId === "finance-report-builder"
-      && event.summary.includes("Finance & News report was completed and is ready")),
-  "The originating task must persist the completed Finance report disposition before the response is shown.");
+      && event.toolId === "finance-report-publisher"
+      && event.summary.includes("after the exact Risk Auditor verification was persisted"));
+  assert.ok(riskReviewEventIndex >= 0,
+    "The originating task trace must record the post-synthesis Risk Auditor review.");
+  assert.ok(publishEventIndex > riskReviewEventIndex,
+    "Commander must publish the Finance & News report only after the exact Risk Auditor review.");
 
   const calls = financeRequests.slice(priorRequestCount);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
