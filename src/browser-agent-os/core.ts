@@ -1928,14 +1928,14 @@ export class BrowserAgentOSCore {
     // The pure policy blocks unclassified, standard and complex workloads before
     // any model inventory or task-history read. No model is loaded or invoked.
     if (taskProfile.complexity !== "routine") {
-      return recommendTaskModelsV4({
+      return { ...recommendTaskModelsV4({
         agentId,
         taskProfile,
         models: [],
         benchmarksByModel: {},
         taskEvidenceRecords: [],
         now: referenceTime,
-      });
+      }) };
     }
 
     const models = (await this.listModels()).filter((model) => model.installed === true);
