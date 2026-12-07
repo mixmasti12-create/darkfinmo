@@ -85,6 +85,7 @@ import {
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
+import { buildEntityCorePublicResearchReport, verifyEntityCorePublicResearchReport } from "./entity-core-public-research-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -2840,6 +2841,14 @@ export function EntityCoreChat() {
       let activeCapabilityLeadAgentId: EntityCoreAgentId = "commander";
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
+      let publicResearchSynthesisResult: {
+        draftAnswer: string;
+        commanderReport: ReturnType<typeof buildEntityCorePublicResearchReport>;
+        needs: string[];
+        followUpQuestion: string | null;
+      } | null = null;
+      let publicResearchCommanderReviewResult: ReturnType<typeof verifyEntityCorePublicResearchReport> | null = null;
+      let publicResearchPublished = false;
       let financeResearchResult: ResearchResponse | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
@@ -4662,9 +4671,39 @@ export function EntityCoreChat() {
         promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
         inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
         outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
-      }, (partial) => setStreamingText(partial));
+      }, (partial) => {
+        // Public-research Commander output remains unpublished until the separate
+        // Risk Auditor stage verifies the exact report and evidence ledger.
+        if (taskCapability !== "general.public-web-research") setStreamingText(partial);
+      });
       const reply = parseModelReply(generated.content);
       setStreamingText("");
+      if (taskCapability === "general.public-web-research") {
+        if (!publicResearchResult || !researchAuditResult || !researchAuditResult.evidenceMemoryIds.length) {
+          throw new Error("Public-research Commander cannot prepare a report without accepted sources and a Risk-reviewed evidence ledger.");
+        }
+        const commanderReport = buildEntityCorePublicResearchReport({
+          draftAnswer: reply.answer,
+          sources: publicResearchResult.sources,
+          evidenceRefs: researchAuditResult.evidenceMemoryIds,
+        });
+        publicResearchSynthesisResult = {
+          draftAnswer: reply.answer,
+          commanderReport,
+          needs: reply.needs,
+          followUpQuestion: reply.followUpQuestion,
+        };
+        await recordCapabilityProgress(
+          "public-research-commander-draft",
+          "commander",
+          "entity-core-public-research-synthesis",
+          "Commander prepared an unpublished public-research report. It will not be exposed until Risk Auditor verifies the exact report and evidence references.",
+          researchAuditResult.evidenceMemoryIds,
+          "completed",
+        );
+        taskState = activeState;
+        return;
+      }
       await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
       activeState = await persistSharedEntityState(transitionEntityTaskRecord(
         activeState, activeTask.taskId, "completed",
@@ -5021,13 +5060,222 @@ export function EntityCoreChat() {
         }
       };
 
-      const executePublicResearchSynthesisCapability = async () => {
+      const restorePublicResearchExecutionState = (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        if (!publicResearchResult) {
+          const savedSearch = getSavedCheckpoint("public-search");
+          const savedSources = Array.isArray(savedSearch?.output?.sources)
+            ? savedSearch.output.sources as EntityChatSource[] : [];
+          const scoutOutput = priorOutputs.find((item) =>
+            item.stepId === "collect-public-evidence" && item.agentId === "data-scout");
+          publicResearchResult = {
+            sources: savedSources,
+            warning: typeof savedSearch?.output?.warning === "string" ? savedSearch.output.warning : null,
+            analysis: typeof savedSearch?.output?.analysis === "string" ? savedSearch.output.analysis : null,
+            ...(scoutOutput?.output?.dataScoutSynthesis
+              ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
+              : {}),
+          };
+        }
+        if (!researchAuditResult) {
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const savedReview = getSavedCheckpoint("risk-review");
+          const reviewOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-public-evidence" && item.agentId === "risk-auditor");
+          const audit = (savedEvidence?.output?.audit ?? savedReview?.output?.audit) as Record<string, unknown> | undefined;
+          const evidenceMemoryIds = Array.isArray(savedEvidence?.evidenceMemoryIds)
+            ? savedEvidence.evidenceMemoryIds.filter((item): item is string => typeof item === "string")
+            : Array.isArray(reviewOutput?.output?.evidenceRefs)
+              ? reviewOutput.output.evidenceRefs.filter((item): item is string => typeof item === "string") : [];
+          if (savedEvidence?.status === "completed" || reviewOutput) {
+            researchAuditResult = {
+              summary: typeof reviewOutput?.output?.summary === "string"
+                ? reviewOutput.output.summary : "Risk Auditor resumed its persisted public-research provenance review.",
+              reviewedSourceCount: Number.isSafeInteger(audit?.reviewedSourceCount) ? Number(audit?.reviewedSourceCount) : 0,
+              acceptedSourceCount: Number.isSafeInteger(audit?.acceptedSourceCount) ? Number(audit?.acceptedSourceCount) : evidenceMemoryIds.length,
+              rejectedSourceCount: Number.isSafeInteger(audit?.rejectedSourceCount) ? Number(audit?.rejectedSourceCount) : 0,
+              evidenceMemoryIds,
+            };
+          }
+        }
+        if (!publicResearchSynthesisResult) {
+          const draft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-public-evidence" && item.agentId === "commander")?.output?.commanderReport
+            ?? getSavedCheckpoint("public-research-commander-draft")?.output?.commanderReport;
+          if (draft && typeof draft === "object" && !Array.isArray(draft)) {
+            const report = draft as Record<string, unknown>;
+            if (typeof report.draftAnswer === "string" && typeof report.reportText === "string") {
+              publicResearchSynthesisResult = {
+                draftAnswer: report.draftAnswer,
+                commanderReport: {
+                  reportText: report.reportText,
+                  draftAnswer: report.draftAnswer,
+                  evidenceRefs: Array.isArray(report.evidenceRefs)
+                    ? report.evidenceRefs.filter((item): item is string => typeof item === "string") : [],
+                  acceptedSourceUrls: [],
+                },
+                needs: [],
+                followUpQuestion: null,
+              };
+            }
+          }
+        }
+      };
+
+      const executePublicResearchSynthesisCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
+          restorePublicResearchExecutionState(input.priorOutputs);
           if (taskCapability !== "general.public-web-research" || !publicResearchResult || !researchAuditResult) {
             throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
           }
-          await executeConversationCompletionPipeline();
+          if (!publicResearchSynthesisResult) await executeConversationCompletionPipeline();
+          if (!publicResearchSynthesisResult) {
+            throw new Error("Commander did not persist an unpublished public-research draft.");
+          }
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executePublicResearchCommanderRiskAuditCapability = async (input: UniversalEntityExecutorInput) => {
+        beginCapabilityExecution();
+        try {
+          restorePublicResearchExecutionState(input.priorOutputs);
+          if (taskCapability !== "general.public-web-research"
+            || !publicResearchResult || !researchAuditResult || !publicResearchSynthesisResult) {
+            throw new Error("Risk Auditor received no completed public-research Commander draft or accepted evidence ledger.");
+          }
+          const commanderDraft = input.priorOutputs.find((item) =>
+            item.stepId === "synthesize-public-evidence" && item.agentId === "commander");
+          const report = commanderDraft?.output?.commanderReport ?? publicResearchSynthesisResult.commanderReport;
+          publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
+            commanderReport: report,
+            draftAnswer: publicResearchSynthesisResult.draftAnswer,
+            acceptedSources: publicResearchResult.sources,
+            expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
+          });
+          await recordCapabilityProgress(
+            "public-research-commander-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            publicResearchCommanderReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            publicResearchCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executePublicResearchPublishCapability = async (input: UniversalEntityExecutorInput) => {
+        beginCapabilityExecution();
+        try {
+          restorePublicResearchExecutionState(input.priorOutputs);
+          if (taskCapability !== "general.public-web-research"
+            || !publicResearchResult || !researchAuditResult || !publicResearchSynthesisResult
+            || !publicResearchCommanderReviewResult) {
+            throw new Error("Commander cannot publish because the public-research draft or Risk review is missing.");
+          }
+          const riskOutput = input.priorOutputs.find((item) =>
+            item.stepId === "audit-public-report" && item.agentId === "risk-auditor");
+          const commanderDraft = input.priorOutputs.find((item) =>
+            item.stepId === "synthesize-public-evidence" && item.agentId === "commander");
+          const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+            const candidate = value as Record<string, unknown>;
+            return typeof candidate.invocationId === "string" && typeof candidate.outputHash === "string"
+              ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash } : null;
+          };
+          activeState = await loadEntityState();
+          taskState = activeState;
+          const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
+            ? activeState.executionToolInvocations : [];
+          const findPersistedReceipt = (stepId: string, agentId: EntityCoreAgentId, toolId: string) => {
+            const record = [...persistedToolRows].reverse().find((item) =>
+              item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+              && item.status === "succeeded"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+            return record ? { invocationId: record.invocationId, outputHash: record.outputHash! } : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("synthesize-public-evidence", "commander", "entity-core-public-research-synthesis");
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-public-report", "risk-auditor", "entity-core-public-research-commander-risk-audit");
+          const verification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "commander"
+            && item.reviewedStepId === "synthesize-public-evidence"
+            && item.reviewerStepId === "audit-public-report"
+            && item.reviewScope === "public-research-output-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length === 5
+            && item.reviewChecks.every((check) => check.status === "passed"));
+          const verificationMatchesReceipts = verification && draftReceipt && riskReceipt
+            && verification.reviewedToolInvocationId === draftReceipt.invocationId
+            && verification.reviewedToolOutputHash === draftReceipt.outputHash
+            && verification.reviewerToolInvocationId === riskReceipt.invocationId
+            && verification.reviewerToolOutputHash === riskReceipt.outputHash;
+          if (!verificationMatchesReceipts || publicResearchCommanderReviewResult.verificationStatus !== "passed") {
+            throw new Error("Commander publication requires the exact persisted passing Risk Auditor review and matching tool receipts.");
+          }
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: publicResearchSynthesisResult.commanderReport.reportText.slice(0, 500),
+              evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+            },
+          ));
+          await recordCapabilityProgress(
+            "public-research-report-published",
+            "commander",
+            "public-research-report-publisher",
+            "Commander published the public-research report after the exact Risk Auditor verification was persisted.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: publicResearchSynthesisResult.commanderReport.reportText,
+            needs: [...publicResearchSynthesisResult.needs,
+              ...(publicResearchSynthesisResult.followUpQuestion ? [publicResearchSynthesisResult.followUpQuestion] : [])],
+            sources: publicResearchResult.sources,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+            status: "complete",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "chat-result-saved",
+            "commander",
+            "entity-chat-store",
+            "Risk-approved public-research report was saved to the originating conversation.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+          publicResearchPublished = true;
         } finally {
           taskState = activeState;
         }
@@ -5145,7 +5393,15 @@ export function EntityCoreChat() {
             },
             "entity-core-public-research-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
-              return executePublicResearchSynthesisCapability();
+              return executePublicResearchSynthesisCapability(input);
+            },
+            "entity-core-public-research-commander-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executePublicResearchCommanderRiskAuditCapability(input);
+            },
+            "entity-core-public-research-publish": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executePublicResearchPublishCapability(input);
             },
             "entity-core-finance-news": (input) => {
               setActiveCapabilityIdentity(input);
@@ -5209,6 +5465,48 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: researchAuditResult.summary,
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                    audit: {
+                      reviewedSourceCount: researchAuditResult.reviewedSourceCount,
+                      acceptedSourceCount: researchAuditResult.acceptedSourceCount,
+                      rejectedSourceCount: researchAuditResult.rejectedSourceCount,
+                      sourceClaimsIndependentlyVerified: false,
+                    },
+                  }
+                : currentTask;
+            }
+            if (taskCapability === "general.public-web-research"
+              && input.step.executorId === "entity-core-public-research-synthesis") {
+              return publicResearchSynthesisResult
+                ? {
+                    status: "completed",
+                    summary: "Commander prepared an unpublished public-research report draft.",
+                    commanderReport: {
+                      reportText: publicResearchSynthesisResult.commanderReport.reportText,
+                      draftAnswer: publicResearchSynthesisResult.draftAnswer,
+                      evidenceRefs: publicResearchSynthesisResult.commanderReport.evidenceRefs,
+                    },
+                    evidenceRefs: publicResearchSynthesisResult.commanderReport.evidenceRefs,
+                  }
+                : currentTask;
+            }
+            if (taskCapability === "general.public-web-research"
+              && input.step.executorId === "entity-core-public-research-commander-risk-audit") {
+              return publicResearchCommanderReviewResult
+                ? {
+                    status: "completed",
+                    summary: publicResearchCommanderReviewResult.summary,
+                    commanderReportReview: { checks: publicResearchCommanderReviewResult.checks },
+                    evidenceRefs: publicResearchCommanderReviewResult.evidenceRefs,
+                  }
+                : currentTask;
+            }
+            if (taskCapability === "general.public-web-research"
+              && input.step.executorId === "entity-core-public-research-publish") {
+              return publicResearchPublished
+                ? {
+                    status: "completed",
+                    summary: "Commander published the public-research report after exact Risk Auditor verification.",
+                    evidenceRefs: publicResearchSynthesisResult?.commanderReport.evidenceRefs ?? [],
                   }
                 : currentTask;
             }
@@ -5462,6 +5760,19 @@ export function EntityCoreChat() {
         }
         activeState = taskState ?? activeState;
         return;
+      }
+      if (taskCapability === "general.public-web-research") {
+        const verification = (taskState?.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.reviewedStepId === "synthesize-public-evidence"
+          && item.reviewScope === "public-research-output-integrity");
+        if (dispatchResult.status !== "completed" || !publicResearchPublished || !verification
+          || verification.verificationStatus !== "passed") {
+          throw new Error("Entity Core cannot publish a public-research answer without a persisted passing Risk Auditor verification.");
+        }
+        activeState = taskState ?? activeState;
+        taskState = activeState;
       }
       if (taskCapability === "general.first-party-experience-review") {
         const completedUxReview = uxReviewResultRef.current;
