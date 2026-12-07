@@ -89,9 +89,14 @@ function invocation(agentId = "data-scout", executorId = "entity-core-agent:data
 
 test("agent Model Centre calls are bound to immutable role, task, run, step and selected-provider identity", async () => {
   const calls = [];
+  const statusProviders = [];
   const centre = {
     defaultProviderId: "browser-webgpu",
-    getStatus: async () => ({ providerId: "browser-webgpu", status: "ready" }),
+    getStatus: async () => { throw new Error("The scoped status read must not follow a changed default provider."); },
+    getProviderStatus: async (providerId) => {
+      statusProviders.push(providerId);
+      return { providerId, status: "ready" };
+    },
     generate: async (messages, options) => {
       calls.push({ method: "generate", messages, options });
       return { content: "A bounded specialist result." };
@@ -108,6 +113,8 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
     modelCentre: centre,
     handlers: {
       "data-scout": async ({ modelCentre }) => {
+        const status = await modelCentre.getStatus();
+        assert.equal(status.providerId, "browser-webgpu");
         const ordinary = await modelCentre.generate(
           [{ role: "user", content: "Summarize these supplied sources." }],
           { temperature: 0.2, maxTokens: 128 },
@@ -157,6 +164,7 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
 
   assert.equal(result.summary, "Model-backed Data Scout result.");
   assert.equal(calls.length, 2);
+  assert.deepEqual(statusProviders, ["browser-webgpu"]);
   for (const call of calls) {
     assert.equal(call.options.system, "entity-core");
     assert.equal(call.options.sourceRuntime, "entity-core");
