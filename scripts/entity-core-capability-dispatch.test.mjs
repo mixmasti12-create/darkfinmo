@@ -225,7 +225,7 @@ test("the registry registers separate executor identities for supported capabili
     executeCapability: async () => undefined,
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
-  assert.equal(Object.keys(registry).length, routes.length + 5);
+  assert.equal(Object.keys(registry).length, routes.length + 6);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
