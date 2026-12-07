@@ -86,13 +86,68 @@ test("Agent task claims are scoped to the selected mission", async () => {
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
   ]);
-  assert.match(runtime, /missionId: missionId \?\? null/);
-  assert.match(core, /claimNextTask\(agentIdInput: string, missionIdInput\?: string \| null\)/);
-  assert.match(core, /item\.missionId === missionId/);
+  assert.match(runtime, /missionId: selectedMissionId/);
+  assert.match(core, /claimNextTask\([\s\S]*claimOptions: \{ taskId\?: string \| null; autoDispatchOnly\?: boolean \}/);
+  assert.match(core, /String\(item\.taskId \?\? ""\) === requestedTaskId/);
+  assert.match(core, /autoDispatchOnly[\s\S]*?autoDispatch === true/);
+  assert.match(runtime, /taskId: requestedTaskId/);
+  assert.match(runtime, /autoDispatchOnly: true/);
+  assert.match(core, /An exact task claim requires a valid task ID/);
+  assert.match(core, /Automatic task claims require an exact task ID/);
   assert.match(mission, /task\.missionId === selectedMissionId/);
   assert.match(mission, /value="ux_audit">UX review/);
   assert.match(mission, /value="news_research">News research/);
   assert.match(mission, /uxObservations/);
+});
+
+test("automatic execution sends an exact task ID and requires explicit autoDispatch approval", async () => {
+  const missionId = "auto-claim-mission";
+  const taskId = "auto-approved-task";
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const calls = [];
+  const mission = {
+    missionId,
+    scope: "finance_only",
+    intakeSource: "commander-created",
+    tasks: [{
+      taskId,
+      missionId,
+      agentId: "data-scout",
+      taskType: "finance_research",
+      status: "queued",
+      input: { autoDispatch: true },
+    }],
+  };
+  const api = async (path, method = "GET", body) => {
+    calls.push({ path, method, body });
+    if (path === "/models/assignments") return { assignments: [{ agentId: "data-scout", modelName: modelId }] };
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") return { status: "idle", agentId: "data-scout" };
+    throw new Error("Unexpected API route: " + path);
+  };
+  const kernel = { getStatus: () => ({ loaded: true, modelId }) };
+  const result = await runBrowserAgentTask(
+    api, kernel, "data-scout", undefined, missionId, undefined,
+    { taskId, autoDispatchOnly: true },
+  );
+  assert.equal(result.status, "idle");
+  const claim = calls.find((call) => call.path === "/runtime/claim-next");
+  assert.deepEqual(claim?.body, {
+    agentId: "data-scout",
+    missionId,
+    taskId,
+    autoDispatchOnly: true,
+  });
+
+  calls.length = 0;
+  const rejected = await runBrowserAgentTask(
+    api, kernel, "data-scout", undefined, missionId, undefined,
+    { autoDispatchOnly: true },
+  );
+  assert.equal(rejected.status, "blocked");
+  assert.match(rejected.error, /exact task selected/);
+  assert.equal(calls.some((call) => call.path === "/runtime/claim-next"), false,
+    "Automatic execution must not fall back to a broad mission claim.");
 });
 
 test("UX Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {

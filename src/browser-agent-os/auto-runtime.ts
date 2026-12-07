@@ -539,7 +539,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
         const result = await runBrowserAgentTask(api, kernel, agentId, (stage) => {
           this.status = { ...this.status, lastTickAt: new Date().toISOString() };
           this.setState("running", agentId + " · " + stage);
-        }, selected.mission.missionId);
+        }, selected.mission.missionId, undefined, {
+          taskId: selected.task.taskId,
+          autoDispatchOnly: true,
+        });
         this.status = {
           ...this.status,
           lastTickAt: new Date().toISOString(),

@@ -306,6 +306,9 @@ test("UX review and local task history use dedicated capability implementations 
 
   assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
   assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
+  assert.match(chat, /const uxObservationForExecution = taskCapability === "general\.first-party-experience-review"/);
+  assert.match(chat, /const observation = uxObservationForExecution \?\? "";/);
+  assert.match(chat, /entityCoreUxObservation: uxObservationForExecution/);
   assert.match(chat, /This capability requires its dedicated registered handler; the legacy fallback is not permitted/);
   assert.doesNotMatch(chat, /if \(taskTraceReviewRequested\) \{/);
   assert.doesNotMatch(chat, /if \(experienceReviewRequested\) \{/);
@@ -434,7 +437,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
   assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
   assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);\s*await flushOrchestrationEvents\(\);/);
-  assert.match(chat, /entityCoreUxObservation: uxReviewForDispatch\.observation/);
+  assert.match(chat, /entityCoreUxObservation: uxObservationForExecution/);
 });
 
 

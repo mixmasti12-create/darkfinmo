@@ -528,6 +528,13 @@ export type BrowserAgentHandoffMessageReader = (
   messageId: string,
 ) => Promise<Record<string, unknown> | null>;
 
+export interface BrowserAgentTaskClaimOptions {
+  /** Restrict the persistent claim transaction to this exact queued task. */
+  taskId?: string;
+  /** Require the exact task to carry an explicit autoDispatch: true opt-in. */
+  autoDispatchOnly?: boolean;
+}
+
 async function readAcceptedCoordinationHandoff(messageId: string): Promise<Record<string, unknown> | null> {
   const inbox = await getBrowserCoordinationBusClient().request<{
     messages: Array<Record<string, unknown> & { messageId?: string }>;
@@ -542,6 +549,7 @@ export async function runBrowserAgentTask(
   onStage: ((stage: string) => void) | undefined,
   missionId: string,
   handoffMessageReader?: BrowserAgentHandoffMessageReader,
+  claimOptions: BrowserAgentTaskClaimOptions = {},
 ): Promise<AgentExecutionResult> {
   if (agentId === "commander") {
     return { status: "blocked", agentId, error: "Commander coordinates mission planning and review; specialist tasks are run individually." };
@@ -562,6 +570,16 @@ export async function runBrowserAgentTask(
   const selectedMissionId = typeof missionId === "string" ? missionId.trim() : "";
   if (!selectedMissionId || selectedMissionId.length > 120) {
     return { status: "blocked", agentId, error: "Select one valid finance mission before dispatching specialist work." };
+  }
+  const requestedTaskId = typeof claimOptions.taskId === "string" ? claimOptions.taskId.trim() : "";
+  if (claimOptions.taskId !== undefined && (!requestedTaskId || requestedTaskId.length > 120)) {
+    return { status: "blocked", agentId, error: "The exact task claim must include a valid task ID." };
+  }
+  if (claimOptions.autoDispatchOnly !== undefined && typeof claimOptions.autoDispatchOnly !== "boolean") {
+    return { status: "blocked", agentId, error: "The automatic-dispatch claim scope must be an explicit boolean." };
+  }
+  if (claimOptions.autoDispatchOnly === true && !requestedTaskId) {
+    return { status: "blocked", agentId, error: "Automatic dispatch requires the exact task selected by the approved queue filter." };
   }
   try {
     const missionData = await api<{
@@ -598,7 +616,12 @@ export async function runBrowserAgentTask(
 
   try {
     onStage?.("Claiming one queued task");
-    claim = await api<RunClaim>("/runtime/claim-next", "POST", { agentId, missionId: missionId ?? null });
+    claim = await api<RunClaim>("/runtime/claim-next", "POST", {
+      agentId,
+      missionId: selectedMissionId,
+      ...(requestedTaskId ? { taskId: requestedTaskId } : {}),
+      ...(claimOptions.autoDispatchOnly === true ? { autoDispatchOnly: true } : {}),
+    });
     if (claim.status === "idle" || claim.status === "busy") {
       return { status: claim.status, agentId, taskId: claim.taskId, error: claim.reason };
     }
@@ -608,6 +631,12 @@ export async function runBrowserAgentTask(
 
     const task = claim.task;
     const runId = claim.runId;
+    if (requestedTaskId && task.taskId !== requestedTaskId) {
+      throw new Error("The persistent claim returned a different task than the exact selected task.");
+    }
+    if (claimOptions.autoDispatchOnly === true && task.input?.autoDispatch !== true) {
+      throw new Error("The persistent claim did not return a task with explicit automatic-dispatch approval.");
+    }
     onStage?.("Loading private agent context");
     const activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);

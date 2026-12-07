@@ -27,6 +27,8 @@ test("only tasks explicitly marked for automatic dispatch are eligible for the p
   const runtime = await read("src/browser-agent-os/auto-runtime.ts");
   assert.match(runtime, /input\?\.autoDispatch === true/);
   assert.match(runtime, /task\.status === "queued"/);
+  assert.match(runtime, /taskId: selected\.task\.taskId/);
+  assert.match(runtime, /autoDispatchOnly: true/);
   assert.match(runtime, /SPECIALIST_IDS\.includes/);
   assert.match(runtime, /one specialist per interval/);
   assert.match(runtime, /MAX_AUTO_SOURCES = 3/);

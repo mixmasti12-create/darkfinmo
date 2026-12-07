@@ -574,6 +574,17 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
     return {
       taskId: task.taskId,
       traceId: task.traceId,
+      executionRunId: task.executionRunId ?? null,
+      verificationRecords: (state?.executionVerifications ?? [])
+        .filter((item) => item.taskId === task.taskId)
+        .map((item) => ({
+          executionRunId: item.executionRunId,
+          reviewedStepId: item.reviewedStepId,
+          reviewScope: item.reviewScope,
+          verificationStatus: item.verificationStatus,
+          reviewSummary: item.reviewSummary,
+          reviewChecks: item.reviewChecks ?? [],
+        })),
       conversationId: task.conversationId,
       matchingTaskCount: conversationTasks.length,
       capabilityId: task.capabilityId,
@@ -872,7 +883,19 @@ async function submitUxReviewConversation(page, initialPrompt, observations) {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const report = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: "First-party experience review" }).last();
-  await report.waitFor({ state: "visible" });
+  try {
+    await report.waitFor({ state: "visible" });
+  } catch (error) {
+    const diagnosticTask = await latestConnectorTask(page, "general.first-party-experience-review", initialPrompt);
+    const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts();
+    const executionTrace = await page.locator('[aria-label="Task execution trace"]').allInnerTexts();
+    console.error("UX follow-up diagnostic:", JSON.stringify({
+      task: diagnosticTask,
+      assistantMessages: assistantMessages.slice(-8),
+      executionTrace: executionTrace.slice(-8),
+    }, null, 2));
+    throw error;
+  }
   const reportText = await report.innerText();
   assert.match(reportText, /Task clarity and next action: mentioned/);
   assert.match(reportText, /Accessibility and input support: mentioned/);
@@ -895,7 +918,9 @@ async function submitUxReviewConversation(page, initialPrompt, observations) {
   assert.ok(completed.traceEvents.some((event) => event.stepId === "ux-review"
     && event.agentId === "ux-intelligence"
     && event.toolId === "first-party-experience-review"));
-  assert.ok(completed.traceSummaries.includes("UX coverage review is ready for the originating conversation."));
+  assert.ok(completed.traceSummaries.some((summary) =>
+    summary.includes("UX Intelligence prepared the six-dimension observation index")
+    && summary.includes("Risk Auditor verification is required before task completion")));
   assert.equal(financeRequests.length, priorResearchCalls,
     "The deterministic UX review must not trigger public research.");
   assert.equal(connectorRequests.length, priorConnectorCalls,

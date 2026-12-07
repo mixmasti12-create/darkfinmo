@@ -617,6 +617,98 @@ try {
       await api("/models/assign", "POST", { agentId, modelName });
     }
 
+    // Auto-dispatch must claim the exact selected task, not a higher-priority
+    // manually queued task owned by the same specialist in the same mission.
+    const autoClaimMission = await client.request("/missions", "POST", {
+      objective: "Exact auto-dispatch claim isolation acceptance fixture.",
+      scope: "finance_only",
+      priority: 3,
+    });
+    const autoClaimTaskPath = "/missions/" + encodeURIComponent(autoClaimMission.missionId) + "/tasks";
+    const manualHighPriorityTask = await client.request(autoClaimTaskPath, "POST", {
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      objective: "Manual task must remain untouched by the automatic coordinator.",
+      input: { ...taskSpecs[0].input, autoDispatch: false },
+      priority: 5,
+    });
+    const autoApprovedTask = await client.request(autoClaimTaskPath, "POST", {
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      objective: "Automatically approved task selected by exact task identity.",
+      input: { ...taskSpecs[0].input, autoDispatch: true },
+      priority: 2,
+    });
+    let missingAutomaticTaskIdRejected = false;
+    try {
+      await client.request("/runtime/claim-next", "POST", {
+        agentId: "data-scout",
+        missionId: autoClaimMission.missionId,
+        autoDispatchOnly: true,
+      });
+    } catch (error) {
+      missingAutomaticTaskIdRejected = /Automatic task claims require an exact task ID/.test(String(error?.message ?? error));
+    }
+    if (!missingAutomaticTaskIdRejected) {
+      throw new Error("An automatic-only claim without task identity must fail closed.");
+    }
+
+    let autoClaimResult = null;
+    try {
+      autoClaimResult = await client.request("/runtime/claim-next", "POST", {
+        agentId: "data-scout",
+        missionId: autoClaimMission.missionId,
+        taskId: autoApprovedTask.taskId,
+        autoDispatchOnly: true,
+      });
+      if (autoClaimResult.status !== "claimed"
+        || autoClaimResult.task?.taskId !== autoApprovedTask.taskId
+        || autoClaimResult.task?.input?.autoDispatch !== true) {
+        throw new Error("The automatic claim did not return the exact auto-approved task.");
+      }
+      const afterAutoClaim = await client.request("/missions?limit=100");
+      const autoClaimMissionAfter = afterAutoClaim.missions.find((item) => item.missionId === autoClaimMission.missionId);
+      const manualAfterAutoClaim = autoClaimMissionAfter?.tasks?.find((item) => item.taskId === manualHighPriorityTask.taskId);
+      if (manualAfterAutoClaim?.status !== "queued") {
+        throw new Error("The higher-priority manual task was changed by the automatic claim.");
+      }
+      await client.request("/runtime/fail", "POST", {
+        agentId: "data-scout",
+        taskId: autoApprovedTask.taskId,
+        runId: autoClaimResult.runId,
+        reason: "Automatic task-claim acceptance fixture completed; releasing its temporary lease.",
+      });
+      autoClaimResult = null;
+
+      const manualRejectedFromAutoLane = await client.request("/runtime/claim-next", "POST", {
+        agentId: "data-scout",
+        missionId: autoClaimMission.missionId,
+        taskId: manualHighPriorityTask.taskId,
+        autoDispatchOnly: true,
+      });
+      if (manualRejectedFromAutoLane.status !== "idle") {
+        throw new Error("A manually queued task was eligible for an automatic-only claim.");
+      }
+      const afterManualRejection = await client.request("/missions?limit=100");
+      const manualAfterRejection = afterManualRejection.missions
+        .find((item) => item.missionId === autoClaimMission.missionId)?.tasks
+        ?.find((item) => item.taskId === manualHighPriorityTask.taskId);
+      if (manualAfterRejection?.status !== "queued") {
+        throw new Error("The manual task must remain queued after an automatic-only claim rejects it.");
+      }
+    } finally {
+      if (autoClaimResult?.status === "claimed" && autoClaimResult.runId) {
+        await client.request("/runtime/fail", "POST", {
+          agentId: "data-scout",
+          taskId: autoApprovedTask.taskId,
+          runId: autoClaimResult.runId,
+          reason: "Cleanup after exact auto-dispatch task-claim acceptance.",
+        });
+      }
+    }
+
     const savedQuantPermissions = await setAgentPermissions("quant-strategist");
     try {
       await setAgentPermissions("quant-strategist", savedQuantPermissions.filter((item) => item !== "finance.calculate"));
@@ -1352,7 +1444,7 @@ try {
   assert.equal(recoveryResult.repeatedCheckpointId, reloadResult.crossRuntimeFixture.checkpointId);
   assert.equal(recoveryResult.repeatedReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
   assert.deepEqual(pageErrors, [], "Real cross-runtime dispatch recovery must not produce browser errors.");
-  console.log("PASS: real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
+  console.log("PASS: exact auto-dispatch claims ignored a higher-priority manual task, rejected missing task identity and preserved the manual queue; real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
   console.log(JSON.stringify({ firstPass, reload: reloadResult, crossRuntimeRecovery: recoveryResult }));
 } finally {
   await context.close();
