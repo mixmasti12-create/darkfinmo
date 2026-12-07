@@ -1471,8 +1471,7 @@ export function AutonomousEntityConsole() {
         </li>;
       })}</ul> : <p className="entity-muted">No hypotheses yet. A connected local model can propose source-cited hypotheses during evidence reflection.</p>}
     </div>
-    <CoordinationPanel
-      system="entity-core"
+    <CoordinationPanel system="entity-core"
       entityTasks={state.tasks ?? []}
       onTerminalReceiptReconciled={persistMissionReceipt}
     />
