@@ -657,9 +657,9 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(sync, /message\.messageType !== "handoff"/);
   assert.match(sync, /createEntityHandoffDecisionReceipt\(task, message\)/);
   assert.match(sync, /createEntityHandoffMissionLinkReceipt\(task, message, targetMission, decisionReceipt\)/);
-  assert.match(sync, /targetMission\.scope === "finance_only"/);
-  assert.match(sync, /targetMission\.sourceEntityTaskId === task\.taskId/);
-  assert.match(sync, /targetMission\.sourceCoordinationMessageId === message\.messageId/);
+  assert.match(sync, /item\.scope === "finance_only"/);
+  assert.match(sync, /item\.sourceEntityTaskId === task\.taskId/);
+  assert.match(sync, /item\.sourceCoordinationMessageId === message\.messageId/);
   assert.match(sync, /Keep the source task accepted-but-unlinked until its exact target mission can be verified/);
   assert.match(sync, /handoffMissionLinkReceipt: missionLinkReceipt/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted"/);
@@ -687,6 +687,9 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(chat, /link recorded/);
   assert.match(entityCore, /export interface EntityHandoffDecisionReceipt/);
   assert.match(entityCore, /export interface EntityHandoffMissionLinkReceipt/);
+  assert.match(entityCore, /targetMission\.scope !== "finance_only"/);
+  assert.match(entityCore, /targetMission\.sourceEntityTaskId !== task\.taskId/);
+  assert.match(entityCore, /targetMission\.sourceCoordinationMessageId !== messageId/);
   assert.match(entityCore, /separately correlated mission-link receipt/);
   assert.match(entityCore, /reasonCode: "commander_accepted" \| "commander_rejected" \| "approval_window_expired"/);
   assert.match(entityCore, /A recorded Entity Core handoff decision receipt is immutable/);
