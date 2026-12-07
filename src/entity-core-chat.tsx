@@ -1855,11 +1855,11 @@ export function EntityCoreChat() {
               }
             }
             let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
-            if (receiptSummary?.closeoutAssessment.ready === true) {
+            if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
               try {
                 terminalReceipt = await createEntityCoreMissionTerminalReceipt({
                   sourceTaskId: entityTask.taskId,
-                  coordinationMessageId: entityTask.coordinationMessageId,
+                  coordinationMessageId: acceptedMessage.messageId,
                   missionId: mission.missionId,
                   receiptSummary,
                   recordedAtUtc: new Date().toISOString(),
