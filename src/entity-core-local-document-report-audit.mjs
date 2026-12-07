@@ -43,7 +43,6 @@ function validateManifest(manifest) {
   if (!Array.isArray(manifest) || manifest.length < 1 || manifest.length > MAX_FILES) {
     throw new RangeError("A local-document report requires one to " + MAX_FILES + " selected file manifests.");
   }
-  const names = new Set();
   return manifest.map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new TypeError("Local-document manifest entry is malformed.");
