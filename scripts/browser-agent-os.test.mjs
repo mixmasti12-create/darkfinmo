@@ -780,6 +780,7 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
 test("cross-runtime handoff checkpoints persist one immutable terminal decision per source message", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const panel = await read("src/coordination-bus/panel.tsx");
+  const chromiumAcceptance = await read(".qa/agent-os-indexeddb-browser.mjs");
   assert.match(core, /dispatchCheckpoints: \{ keyPath: "checkpointId"/);
   assert.match(core, /\["sourceCoordinationMessageId", "sourceCoordinationMessageId"\]/);
   assert.match(core, /unique: \(name === "missions" \|\| name === "dispatchCheckpoints"\)/);
@@ -796,6 +797,15 @@ test("cross-runtime handoff checkpoints persist one immutable terminal decision 
   assert.match(panel, /Mark expired/);
   assert.match(panel, /Sync target checkpoint/);
   assert.match(panel, /syncTargetDispatchCheckpoint/);
+  assert.match(chromiumAcceptance, /BrowserCoordinationBusCore/);
+  assert.match(chromiumAcceptance, /await coordination\.sendMessage\(/);
+  assert.match(chromiumAcceptance, /await client\.request\("\/missions", "POST"/);
+  assert.match(chromiumAcceptance, /await coordination\.updateMessageStatus\(/);
+  assert.match(chromiumAcceptance, /The second restart did not expose the committed source receipt/);
+  assert.match(chromiumAcceptance, /await client\.request\("\/dispatch-checkpoints\/reconcile", "POST"/);
+  assert.match(chromiumAcceptance, /second interruption/);
+  assert.equal((chromiumAcceptance.match(/await page\.reload\(/g) ?? []).length, 2,
+    "The real two-ledger browser test must restart both runtimes before source receipt and target checkpoint recovery.");
 });
 
 test("repeated expired browser task leases stop after the bounded attempt limit", async () => {
