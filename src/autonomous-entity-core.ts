@@ -404,6 +404,7 @@ export interface EntityCoreExecutionVerification {
   reviewedStepId: string;
   reviewerStepId?: string;
   reviewedToolInvocationId?: string | null;
+  reviewedToolOutputHash?: string;
   reviewerToolInvocationId?: string;
   reviewerToolOutputHash?: string;
   accountId?: string | null;
