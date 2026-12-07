@@ -3827,7 +3827,7 @@ export function EntityCoreChat() {
           );
           const acceptedSourceUrls = financeResearchResult.sources
             .map((source) => safePublicUrl(source.url))
-            .filter((url): url is string => Boolean(url));
+            .filter((url): url is string => Boolean(url && expectedReportText.includes(url)));
           financeCommanderReviewResult = verifyEntityCoreFinanceReport({
             commanderReport: commanderDraft?.output?.commanderReport ?? null,
             expectedReportText,
@@ -3874,6 +3874,7 @@ export function EntityCoreChat() {
             item.taskId === activeTask.taskId
             && item.traceId === activeTask.traceId
             && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
             && item.reviewerAgentId === "risk-auditor"
             && item.reviewedAgentId === "commander"
             && item.reviewedStepId === "synthesize-finance-report"
