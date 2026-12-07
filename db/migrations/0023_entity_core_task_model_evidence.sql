@@ -164,7 +164,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'taskId', v_task.task_id, 'clientTaskId', v_task.client_task_id,
-    'status', v_task.status, 'version', v_task.version,
+    'status', v_task.status, 'complexity', v_task.complexity, 'version', v_task.version,
     'eventSequence', v_task.event_sequence, 'createdAt', v_task.created_at,
     'duplicate', false
   );
