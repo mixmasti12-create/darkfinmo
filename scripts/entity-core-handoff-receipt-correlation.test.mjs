@@ -500,3 +500,49 @@ test("an executable Risk Auditor task that is not a risk_review blocks terminal 
   assert.equal(result.closeoutAssessment.ready, false);
   assert.ok(result.closeoutAssessment.reasons.includes("unsupported_risk_auditor_task_type"));
 });
+
+
+test("missing target result hashes or Risk verification timestamps block terminal closeout", () => {
+  const noResultHash = correlate({
+    handoffProjection: projection({
+      executionReceipts: [receipt("run-no-hash", "browser-task-01", { resultHash: null })],
+    }),
+  });
+  assert.equal(noResultHash.closeoutAssessment.ready, false);
+  assert.ok(noResultHash.closeoutAssessment.reasons.includes("target_execution_result_hash_missing"));
+
+  const noVerificationTimestamp = correlate({
+    handoffProjection: projection({
+      executionReceipts: [receipt("run-no-verification-time", "browser-task-01", { verificationAtUtc: null })],
+    }),
+  });
+  assert.equal(noVerificationTimestamp.closeoutAssessment.ready, false);
+  assert.ok(noVerificationTimestamp.closeoutAssessment.reasons.includes("independent_risk_auditor_verification_incomplete"));
+});
+
+test("Risk veto projection accepts only Risk Auditor authorship and this mission task lineage", () => {
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-wrong-author",
+        taskId: null,
+        issuedByAgentId: "commander",
+        critical: true,
+        status: "open",
+        createdAt: recordedAt,
+      }],
+    }),
+  }), /must be issued by the Risk Auditor/);
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-other-task",
+        taskId: "task-from-another-mission",
+        issuedByAgentId: "risk-auditor",
+        critical: true,
+        status: "open",
+        createdAt: recordedAt,
+      }],
+    }),
+  }), /must identify a task in this exact finance mission/);
+});
