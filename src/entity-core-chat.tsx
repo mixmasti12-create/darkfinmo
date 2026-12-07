@@ -4888,6 +4888,7 @@ export function EntityCoreChat() {
           }
 
           const prompt = attachmentPrompt(usableFiles);
+          const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
           const fileSummaries = usableFiles.map((file) =>
             file.fileName + " (" + file.kind + ", " + file.fileSize + " bytes, "
               + file.chunks.reduce((total, chunk) => total + chunk.content.length, 0) + " extracted characters"
@@ -4899,6 +4900,7 @@ export function EntityCoreChat() {
             prompt,
             summary,
             fileNames: usableFiles.map((file) => file.fileName),
+            manifest,
           };
           await recordCapabilityProgress(
             "capability-started",
@@ -4914,7 +4916,7 @@ export function EntityCoreChat() {
             summary,
             [],
             "completed",
-            { analysis: summary },
+            { analysis: summary, fileManifest: manifest },
           );
           // Data Scout ends after the browser-local intake checkpoint. The
           // dependent Commander step owns all model-backed synthesis.
@@ -4922,6 +4924,104 @@ export function EntityCoreChat() {
         } finally {
           taskState = activeState;
         }
+      };
+
+      const waitForLocalDocumentReattachment = async (reason: string) => {
+        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+          activeState,
+          activeTask.taskId,
+          "waiting-for-input",
+          { summary: reason },
+        ));
+        await recordCapabilityProgress(
+          "local-document-analysis",
+          "data-scout",
+          activeCapabilityExecutorId,
+          reason,
+          [],
+          "waiting",
+        );
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: reason,
+          needs: [reason],
+          taskId: activeTask.taskId,
+          taskStatus: "waiting-for-input",
+          status: "needs-input",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        taskState = activeState;
+      };
+
+      const restoreLocalDocumentExecutionState = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ): Promise<boolean> => {
+        if (localDocumentResult) return true;
+        const priorIntake = priorOutputs.find((item) =>
+          item.stepId === "collect-local-document-context" && item.agentId === "data-scout");
+        const savedIntake = getSavedCheckpoint("local-document-analysis");
+        const rawManifest = Array.isArray(priorIntake?.output?.fileManifest)
+          ? priorIntake.output.fileManifest
+          : Array.isArray(savedIntake?.output?.fileManifest)
+            ? savedIntake.output.fileManifest : null;
+        if (!rawManifest) {
+          await waitForLocalDocumentReattachment(
+            "This local-document task has no persisted file manifest. Start a new document-analysis request and reattach the files; original file contents are never saved by Entity Core.",
+          );
+          return false;
+        }
+        if (!attachmentsForPrompt.length || attachmentsForPrompt.length > MAX_ATTACHMENTS) {
+          await waitForLocalDocumentReattachment(
+            "Reattach the same one to three local files to resume this analysis. DarkFinMo persists only their bounded manifest and extracted-text digests, not original file bytes or extracted text.",
+          );
+          return false;
+        }
+        const allowedKinds = new Set(["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"]);
+        const invalidFile = attachmentsForPrompt.find((file) => {
+          const sizeLimit = file.kind === "word" || file.kind === "spreadsheet" || file.kind === "pdf"
+            ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes
+            : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+          return !allowedKinds.has(file.kind)
+            || !file.fileName
+            || file.fileName.length > 120
+            || !Number.isInteger(file.fileSize)
+            || file.fileSize <= 0
+            || file.fileSize > sizeLimit
+            || !Array.isArray(file.chunks)
+            || file.chunks.length > ENTITY_DOCUMENT_LIMITS.maxChunks
+            || file.chunks.some((chunk) => typeof chunk.content !== "string"
+              || chunk.content.length > ENTITY_DOCUMENT_LIMITS.maxChunkChars);
+        });
+        const usableFiles = attachmentsForPrompt.filter((file) => Array.isArray(file.chunks) && file.chunks.length > 0);
+        if (invalidFile || !usableFiles.length) {
+          await waitForLocalDocumentReattachment(
+            "The reattached file(s) failed the original local-file limits or contained no selectable text. Reattach the exact supported files, then retry.",
+          );
+          return false;
+        }
+        const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+        if (JSON.stringify(manifest) !== JSON.stringify(rawManifest)) {
+          await waitForLocalDocumentReattachment(
+            "The reattached files do not match the exact Data Scout manifest for this interrupted task. Start a new document-analysis request to review different file content.",
+          );
+          return false;
+        }
+        const prompt = attachmentPrompt(usableFiles);
+        const savedSummary = typeof priorIntake?.output?.summary === "string"
+          ? priorIntake.output.summary
+          : typeof priorIntake?.output?.analysis === "string"
+            ? priorIntake.output.analysis
+            : typeof savedIntake?.output?.analysis === "string"
+              ? savedIntake.output.analysis
+              : "Data Scout restored the browser-local file manifest.";
+        localDocumentResult = {
+          prompt,
+          summary: savedSummary,
+          fileNames: usableFiles.map((file) => file.fileName),
+          manifest,
+        };
+        return true;
       };
 
       const executeLocalDocumentSynthesisCapability = async () => {
