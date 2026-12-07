@@ -534,18 +534,6 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 - The acceptance boundary is deliberately narrow: no live-site inspection, DOM/screenshots/telemetry, customer-account access, WCAG conformance result or usability-study claim.
 - The PR is merged into `main`; its review scope is now present alongside Data Scout source-provenance and Quant Strategist quantitative-output-integrity review. This expands integrity review coverage, not independent verification of the truth of market/publisher claims.
 
-## Phase 3A.10b.10 — UX Intelligence independent report verification [MERGED — PR #314]
-
-**PR:** [#314 — Add independent Risk Auditor verification to UX review](https://github.com/mixmasti12-create/darkfinmo/pull/314)  
-**Merge commit:** `874bb9bf4effab25658189a0105502d37f59ee62`  
-**Validated code/test revision:** `3686cb10dd3479e9e809248a4729155c17b2a2a9`
-
-- UX Intelligence produces a bounded six-dimension index from explicitly supplied first-party observations; Risk Auditor independently recomputes that index from the same ephemeral task observation.
-- A task/run/step-bound `experience-report-integrity` record carries deterministic checks and a hash of the reviewed output. The raw observation is not stored in the verification ledger.
-- The originating Entity Core task remains incomplete unless the independent verification record is persisted with a passing result.
-- The acceptance boundary is deliberately narrow: no live-site inspection, DOM/screenshots/telemetry, customer-account access, WCAG conformance result or usability-study claim.
-- Its review scope complements Data Scout source-provenance and Quant Strategist quantitative-output-integrity review; it does not independently verify market/publisher claim truth.
-
 ## Phase 3A.10b.11 — exact Browser Agent OS automatic task claim [MERGED — PR #315]
 
 **PR:** [#315 — Bind automatic dispatch to exact approved task](https://github.com/mixmasti12-create/darkfinmo/pull/315)  
