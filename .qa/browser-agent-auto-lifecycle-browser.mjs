@@ -186,7 +186,7 @@ try {
     };
 
     await api("/models/register", "POST", { modelName });
-    for (const agentId of ["commander", "data-scout", "ux-intelligence", "risk-auditor"]) {
+    for (const agentId of ["commander", "data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName });
     }
 
@@ -296,6 +296,20 @@ try {
     taskIdsByAgent["data-scout"] = scoutTask.taskId;
     taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
 
+    // A valid task contract with an unsupported deterministic calculation reaches
+    // the real registered calculator and must fail as a terminal task/run.
+    const calculationFailureTask = await api("/missions/" + encodeURIComponent(researchMission.missionId) + "/tasks", "POST", {
+      agentId: "quant-strategist",
+      requestedByAgentId: "commander",
+      taskType: "finance_calculation",
+      objective: "Exercise an unsupported calculation operation and preserve its failed execution receipt.",
+      priority: 1,
+      input: { autoDispatch: true, calculation: { operation: "unsupported_acceptance_operation" } },
+    });
+    if (!calculationFailureTask?.taskId || calculationFailureTask.input?.autoDispatch !== true) {
+      throw new Error("The deterministic calculator-failure acceptance task was not queued with explicit automatic dispatch approval.");
+    }
+
     const missionId = researchMission.missionId;
     const runsForMission = async () => (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
     const assertNoRun = async (label) => {
@@ -367,6 +381,7 @@ try {
 
     return {
       missionId,
+      failureTaskId: calculationFailureTask.taskId,
       manualMissionId: manualMission.missionId,
       manualTaskId: manualTask.taskId,
       firstTickRunCount: afterFirstTick.length,
@@ -383,7 +398,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource });
 
-  const resumedPage = await page.evaluate(async ({ modelId, missionId, manualMissionId, manualTaskId }) => {
+  const resumedPage = await page.evaluate(async ({ modelId, missionId, failureTaskId, manualMissionId, manualTaskId }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const bundle = window.__darkfinmoAutoLifecycleAcceptance;
     if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
@@ -519,7 +534,7 @@ try {
     }
 
     const finalMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions] = await Promise.all([
+    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns] = await Promise.all([
       api("/evidence?missionId=" + encodeURIComponent(missionId)),
       api("/artifacts?missionId=" + encodeURIComponent(missionId)),
       api("/verifications?missionId=" + encodeURIComponent(missionId)),
@@ -527,6 +542,7 @@ try {
       api("/learning/rules?limit=120"),
       api("/memory?agentId=evolution-agent&limit=120"),
       api("/missions?limit=120"),
+      api("/runs?limit=120"),
     ]);
     const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
     const missionRules = rules.rules.filter((item) => item.missionId === missionId);
@@ -539,8 +555,15 @@ try {
     const manualTaskAfter = manualMissions.missions.find((item) => item.missionId === manualMissionId)
       ?.tasks?.find((item) => item.taskId === manualTaskId);
 
-    if (finalMission.tasks.length !== 4 || finalMission.tasks.some((task) => task.status !== "completed")) {
-      throw new Error("The full lifecycle did not finish exactly two specialist tasks and their two Risk reviews: " + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
+    const failedCalculationTask = finalMission.tasks.find((task) => task.taskId === failureTaskId);
+    const failedCalculationRun = allRuns.runs.find((run) => run.missionId === missionId
+      && run.taskId === failureTaskId && run.agentId === "quant-strategist");
+    const completedTasks = finalMission.tasks.filter((task) => task.status === "completed");
+    if (finalMission.tasks.length !== 5 || completedTasks.length !== 4
+      || !failedCalculationTask || failedCalculationTask.status !== "failed"
+      || !failedCalculationRun || failedCalculationRun.status !== "failed") {
+      throw new Error("The full lifecycle must finish two specialist tasks and two Risk reviews, while retaining one real deterministic calculator failure: "
+        + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
     }
     if (!allPrimaryTasksReviewed || missionVerifications.length !== 2 || missionVerifications.some((item) => item.passed !== true)) {
       throw new Error("Risk Auditor did not independently pass both research task artifacts.");
@@ -579,11 +602,12 @@ try {
   }, {
     modelId,
     missionId: firstPage.missionId,
+    failureTaskId: firstPage.failureTaskId,
     manualMissionId: firstPage.manualMissionId,
     manualTaskId: firstPage.manualTaskId,
   });
 
-  assert.equal(resumedPage.taskCount, 4);
+  assert.equal(resumedPage.taskCount, 5);
   assert.equal(resumedPage.completedTaskCount, 4);
   assert.equal(resumedPage.independentRiskReviews, 2);
   assert.equal(resumedPage.evolutionReviewCount, 1);
