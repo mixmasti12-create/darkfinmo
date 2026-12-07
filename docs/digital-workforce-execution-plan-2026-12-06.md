@@ -4,7 +4,7 @@ Status: active implementation plan
 
 ## Current implementation checkpoint — 7 December 2026
 
-**Latest main:** `dcb9d41a5e9b42ef08b4826fd4525cf1008662e8` (PRs #267–#282 merged).
+**Latest main:** `dcb9d41a5e9b42ef08b4826fd4525cf1008662e8` (PRs #267–#280 and #282 merged; PR #281 was closed as superseded).
 
 PR #267 closes one bounded Entity Core → Commander → Browser Agent OS → Entity Core mission loop. Chromium exercised the browser runtimes, IndexedDB stores, permission gates, registered tools, Browser Coordination Bus and Entity Core terminal-closeout code. Three specialist tasks and three separate Risk Auditor reviews yielded six correlated terminal receipts; the source-owned receipt persisted in Entity Core IndexedDB, remained immutable and survived reload. The Risk verification trace uses the exact reviewer task/run completion timestamp, preserving strict run-window checks while eliminating a clock-boundary race. Exact PR head `893a0536609d0a1cdb9c91c14c0a178c81bb7a9f` passed full GitHub CI, Chromium/browser smoke and CircleCI before merge.
 

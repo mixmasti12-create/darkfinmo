@@ -1,9 +1,9 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** PRs #267–#282 are merged. One six-task Entity Core → Browser Agent OS mission closeout is accepted. Task-linked, privacy-minimised model invocation evidence is now available in Node Agent OS, Browser Agent OS and Entity Core, with runtime-owned task/run lineage, explicit task complexity where persisted, account/owner checks in Entity Core, freshness filtering and replay protection. Model Centre policy v3 remains advisory and has not yet been upgraded to select models from these task-specific cohorts. Remaining gates are evidence-qualified task-specific model selection, complete six-role/all-runtime job acceptance, live factual research, cross-device durability, physical Android acceptance, L3/L4 autonomy and production worker commissioning.  
+**Status:** PRs #267–#280 and #282 are merged; PR #281 was closed as superseded. One six-task Entity Core → Browser Agent OS mission closeout is accepted. Task-linked, privacy-minimised model invocation evidence is now available in Node Agent OS, Browser Agent OS and Entity Core, with runtime-owned task/run lineage, explicit task complexity where persisted, account/owner checks in Entity Core, freshness filtering and replay protection. Model Centre policy v3 remains advisory and has not yet been upgraded to select models from these task-specific cohorts. Remaining gates are evidence-qualified task-specific model selection, complete six-role/all-runtime job acceptance, live factual research, cross-device durability, physical Android acceptance, L3/L4 autonomy and production worker commissioning.  
 **Baseline main commit:** `dcb9d41a5e9b42ef08b4826fd4525cf1008662e8`  
 **Latest cross-runtime execution acceptance:** PR #267, validated head `893a0536609d0a1cdb9c91c14c0a178c81bb7a9f`  
-**Latest Entity Core Model Centre integration:** PR #275, merge commit `e73d810f6562b8c3f51001d9967dbab7f30064d8`  
+**Entity Core Model Centre v3 foundation:** PR #275, merge commit `e73d810f6562b8c3f51001d9967dbab7f30064d8`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
