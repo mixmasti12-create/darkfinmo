@@ -210,7 +210,12 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step }) {
   const scoped = {
     ...(selectedProviderId ? { defaultProviderId: selectedProviderId } : {}),
     ...(typeof modelCentre.getStatus === "function"
-      ? { getStatus: () => modelCentre.getStatus() } : {}),
+      ? {
+          getStatus: () => selectedProviderId && typeof modelCentre.getProviderStatus === "function"
+            ? modelCentre.getProviderStatus(selectedProviderId)
+            : modelCentre.getStatus(),
+        }
+      : {}),
     generate: (messages, inputOptions = {}) =>
       modelCentre.generate(messages, bindInvocationOptions(inputOptions)),
     ...(typeof modelCentre.generateStreaming === "function"
