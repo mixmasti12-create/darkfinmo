@@ -11,7 +11,6 @@ import {
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
-  listEntityModelInvocations,
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
@@ -36,7 +35,6 @@ import {
 } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import {
-  recommendLocalModels,
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
@@ -897,6 +895,7 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     providerId: status.providerId,
     sourceTaskId: task.taskId,
     sourceStepId: "device-task-report",
+    sourceExecutionRunId: task.executionRunId ?? undefined,
     promptTemplateId: "entity-core.device-task-report.v1",
     inputContractId: "entity-core.device-task-report.input.v1",
     outputContractId: "entity-core.device-task-report.output.v1",
@@ -4002,6 +4001,7 @@ export function EntityCoreChat() {
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
         sourceTaskId: activeTask.taskId,
         sourceStepId: codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        sourceExecutionRunId: activeTask.executionRunId ?? undefined,
         promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
         inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
         outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
