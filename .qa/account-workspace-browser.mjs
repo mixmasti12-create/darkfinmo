@@ -24,6 +24,10 @@ const retiredOrderLedgerTables = [
 let currentUser = null;
 let nextUserNumber = 1;
 
+function testUserId(number) {
+  return "00000000-0000-4000-8000-" + String(number).padStart(12, "0");
+}
+
 const authRequests = [];
 const dataRequests = [];
 const unexpectedAuthRequests = [];
@@ -145,7 +149,7 @@ async function handleAuth(route) {
       return;
     }
     const user = {
-      id: "00000000-0000-4000-8000-" + String(nextUserNumber++).padStart(12, "0"),
+      id: testUserId(nextUserNumber++),
       email,
       name,
       password,
@@ -1414,13 +1418,13 @@ try {
   assert.equal(accountAArchive.recordCounts.agent_os_job_events, 1);
   assert.equal(accountAArchive.recordCounts.agent_os_job_queue, 1);
   assert.equal(accountAArchive.recordCounts.workspace_records, 1);
-  assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, testUserId(1));
   for (const table of retiredOrderLedgerTables) {
     assert.equal(Object.hasOwn(accountAArchive.data, table), false, table + " must not be included in account exports");
     assert.equal(dataRequests.includes("GET " + table), false, table + " must never be requested by the export");
   }
-  assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, "test-user-1");
-  assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, testUserId(1));
+  assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, testUserId(1));
   for (const rows of Object.values(accountAArchive.data)) {
     for (const row of rows) assert.equal(row.user_id, undefined, "Exported rows must omit the internal owner ID.");
   }
@@ -1470,7 +1474,7 @@ try {
   await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
   await page.locator(".account-watchlist-list").getByRole("button", { name: "Remove NIFTY 50", exact: true }).click();
   await page.getByText("NIFTY 50 removed from your account watchlist.", { exact: true }).waitFor();
-  assert.equal((watchlists.get("test-user-1") || []).length, 0, "the remove action should update account A's saved list");
+  assert.equal((watchlists.get(testUserId(1)) || []).length, 0, "the remove action should update account A's saved list");
   await page.locator(".account-watchlist-form input").fill("NIFTY 50");
   await page.getByRole("button", { name: "Add to account", exact: true }).click();
   await page.getByText("NIFTY 50 added to your account watchlist.", { exact: true }).waitFor();
@@ -1500,8 +1504,8 @@ try {
 
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Your account watchlist is empty.", { exact: true }).waitFor();
-  assert.equal((watchlists.get("test-user-1") || []).length, 1, "account A should retain its own watchlist item");
-  assert.equal((watchlists.get("test-user-2") || []).length, 0, "account B should have no access to account A's watchlist");
+  assert.equal((watchlists.get(testUserId(1)) || []).length, 1, "account A should retain its own watchlist item");
+  assert.equal((watchlists.get(testUserId(2)) || []).length, 0, "account B should have no access to account A's watchlist");
 
   await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByText("Signed out. Sign in again to load your account watchlist.", { exact: true }).waitFor();
