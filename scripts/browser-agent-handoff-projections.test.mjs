@@ -106,7 +106,7 @@ function modelInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts, checkpoints, toolInvocations, verifications, traceRows } = {}) {
+function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts, checkpoints, toolInvocations, verifications, traceRows, riskVetoes } = {}) {
   const calls = [];
   return {
     calls,
@@ -123,6 +123,7 @@ function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts
         toolInvocations: toolInvocations ?? [],
         verifications: verifications ?? [],
         trace: traceRows ?? [],
+        riskVetoes: riskVetoes ?? [],
       };
       if (!Object.hasOwn(rows, storeName)) throw new Error("Unexpected source store: " + storeName);
       return rows[storeName];
