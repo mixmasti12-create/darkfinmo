@@ -861,7 +861,7 @@ try {
     }
     const closeout = await runtime.reconcileEntityCoreMissionTerminalReceipt({
       sourceTask: sourceTaskBeforeCloseout,
-      message: acceptedSourceMessage,
+      message: mainExecutionAcceptedMessage,
       dispatchReceipt: sourceReceipt,
       mission: missionForCloseout,
       handoffProjection,
