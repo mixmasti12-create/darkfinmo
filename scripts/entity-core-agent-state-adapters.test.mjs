@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentStateAdapters } from "../src/entity-core-agent-state-adapters.mjs";
+import { verifyEntityConnectorEvidence } from "../src/entity-core-connector-evidence-audit.mjs";
 
 test("state adapters persist per-agent memory and checkpoint data through injected Entity Core storage", async () => {
   let state = createInitialEntityState();
@@ -656,6 +657,106 @@ test("verification adapter accepts only the exact account-bound public-research 
   await adapters.verifications.record(valid);
   assert.equal(state.executionVerifications.length, 1);
   assert.equal(state.executionVerifications[0].reviewScope, "public-research-output-integrity");
+  assert.equal(state.executionVerifications[0].reviewedToolInvocationId, target.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolInvocationId, reviewer.invocationId);
+  assert.equal(state.executionVerifications[0].reviewedToolOutputHash, target.outputHash);
+  assert.equal(state.executionVerifications[0].reviewerToolOutputHash, reviewer.outputHash);
+});
+
+test("verification adapter persists connected-system reviews only for exact provider, task, account and tool receipts", async () => {
+  let state = createInitialEntityState();
+  const ownerAccountId = "11111111-1111-4111-8111-111111111111";
+  const otherAccountId = "22222222-2222-4222-8222-222222222222";
+  let sequence = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    now: () => new Date("2026-12-08T05:00:00.000Z"),
+    makeId: (prefix) => prefix + "-connector-" + (++sequence),
+  });
+  const task = { taskId: "connector-task-1", traceId: "connector-trace-1", executionRunId: "connector-run-1" };
+  const connectorEvidence = {
+    handled: true,
+    provider: "github",
+    context: [
+      "GitHub repository: example/project",
+      "Access: explicitly selected repository, authenticated GitHub App user session, read-only only.",
+      "No repository write, commit, PR creation, merge, workflow dispatch or secret access was performed.",
+    ].join("\\n"),
+    sources: [{
+      title: "example/project · README",
+      url: "https://github.com/example/project",
+      snippet: "Read-only repository metadata.",
+      publishedAt: null,
+      retrievedAt: "2026-12-08T05:00:00.000Z",
+    }],
+  };
+  const review = verifyEntityConnectorEvidence(connectorEvidence, "github");
+  const checks = [...review.checks, { checkId: "risk_audit_step_completed", status: "passed" }];
+  async function recordTool(agentId, stepId, toolId, output, accountId = ownerAccountId) {
+    const started = await adapters.toolInvocations.start({
+      ...task, stepId, agentId, toolId, capabilityId: "general.github-readonly",
+      accountId, permissionKeys: ["entity.evidence.review"], inputManifest: { stepId },
+    });
+    const finished = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId, status: "succeeded", output,
+    });
+    return finished.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const target = await recordTool("data-scout", "read-selected-connector-resource",
+    "entity-core-github-readonly", { taskDisposition: "completed", connectorEvidence });
+  const reviewer = await recordTool("risk-auditor", "audit-selected-connector-evidence",
+    "entity-core-github-readonly-risk-audit", {
+      taskDisposition: "completed", connectorEvidenceIntegrityStatus: "passed", reviewChecks: checks,
+    });
+  const valid = {
+    ...task,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "read-selected-connector-resource",
+    reviewerStepId: "audit-selected-connector-evidence",
+    reviewedToolInvocationId: target.invocationId,
+    reviewedToolOutputHash: target.outputHash,
+    reviewerToolInvocationId: reviewer.invocationId,
+    reviewScope: "connected-system-evidence-integrity",
+    reviewedOutput: { taskDisposition: "completed", connectorEvidence },
+    reviewSummary: review.summary,
+    reviewChecks: checks,
+    evidenceRefs: [],
+    verificationStatus: "passed",
+    accountId: ownerAccountId,
+  };
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewChecks: checks.slice(0, 9) }),
+    /complete unique provider-scoped deterministic check suite/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, accountId: otherAccountId }),
+    /exact successful, account-bound Risk Auditor tool invocation/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewedStepId: "another-read-step" }),
+    /exact Data Scout connector read and Risk review steps/,
+  );
+  const wrongTarget = await recordTool("data-scout", "read-selected-connector-resource",
+    "different-github-read-tool", { taskDisposition: "completed", connectorEvidence });
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid, reviewedToolInvocationId: wrongTarget.invocationId, reviewedToolOutputHash: wrongTarget.outputHash,
+    }),
+    /exact provider-specific Data Scout tool invocation/,
+  );
+  const wrongReviewer = await recordTool("risk-auditor", "audit-selected-connector-evidence",
+    "different-github-risk-tool", { taskDisposition: "completed", connectorEvidenceIntegrityStatus: "passed", reviewChecks: checks });
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewerToolInvocationId: wrongReviewer.invocationId }),
+    /exact provider-specific Risk Auditor tool invocation/,
+  );
+  assert.equal(state.executionVerifications.length, 0);
+  await adapters.verifications.record(valid);
+  assert.equal(state.executionVerifications.length, 1);
+  assert.equal(state.executionVerifications[0].reviewScope, "connected-system-evidence-integrity");
+  assert.equal(state.executionVerifications[0].reviewedAgentId, "data-scout");
   assert.equal(state.executionVerifications[0].reviewedToolInvocationId, target.invocationId);
   assert.equal(state.executionVerifications[0].reviewerToolInvocationId, reviewer.invocationId);
   assert.equal(state.executionVerifications[0].reviewedToolOutputHash, target.outputHash);
