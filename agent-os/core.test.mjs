@@ -1352,3 +1352,157 @@ test("execution trace records mission, task, evidence and message events", (t) =
   assert.ok(events.some(event => event.eventType === "task.completed"));
   assert.ok(events.some(event => event.eventType === "agent.message_sent"));
 });
+
+
+test("Node Agent OS persists declared task complexity and exposes only task-linked model evidence", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Test task-scoped model evidence collection." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    complexity: "routine",
+    objective: "Collect a bounded official-source research artifact.",
+    input: { region: "IN" },
+  });
+  assert.equal(task.complexity, "routine");
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    complexity: "guess",
+    objective: "Invalid complexity must fail closed.",
+  }), error => error.code === "invalid_task_complexity");
+
+  const legacyTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Legacy tasks remain explicitly unclassified.",
+  });
+  assert.equal(legacyTask.complexity, "unclassified");
+
+  core.db.prepare(
+    "INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run("qwen2.5:0.5b", 500_000_000, null, null, "qwen2", "0.5B", "Q4_K_M", "{}", 1,
+    "2026-11-30T12:00:00.000Z", "2026-11-30T12:00:00.000Z", "2026-11-30T12:00:00.000Z");
+
+  const claimed = core.claimNextTask("data-scout");
+  assert.equal(claimed.taskId, task.taskId);
+  core.completeTask({
+    agentId: "data-scout",
+    taskId: task.taskId,
+    output: { summary: "Bounded task output.", sourceCount: 1 },
+  });
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "qwen2.5:0.5b",
+    status: "succeeded",
+    outputHash: "a".repeat(64),
+    sourceRuntime: "node-agent-os",
+    sourceTaskId: task.taskId,
+    sourceStepId: "research-summary",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    durationMs: 240,
+    purpose: "agent_task",
+  });
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "qwen2.5:0.5b",
+    status: "failed",
+    errorCode: "provider_timeout",
+    sourceRuntime: "node-agent-os",
+    sourceTaskId: task.taskId,
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    durationMs: 320,
+    purpose: "agent_task",
+  });
+
+  const evidence = core.listTaskModelEvidence({ taskId: task.taskId, now: "2026-12-07T13:00:00.000Z" });
+  assert.equal(evidence.sourceRuntime, "node-agent-os");
+  assert.equal(evidence.taskStatus, "completed");
+  assert.equal(evidence.complexity, "routine");
+  assert.equal(evidence.recordCount, 2);
+  assert.equal(evidence.eligibleRecordCount, 2);
+  assert.equal(evidence.rejectedInvocationCount, 0);
+  assert.equal(evidence.cohortStatus, "available");
+  assert.equal(evidence.cohorts.length, 1);
+  assert.equal(evidence.cohorts[0].records.length, 2);
+  assert.deepEqual(evidence.records.map(record => record.status).sort(), ["failed", "succeeded"]);
+  assert.equal(JSON.stringify(evidence).includes("Bounded task output"), false);
+  assert.equal(JSON.stringify(evidence).includes("Collect a bounded official-source"), false);
+  assert.throws(
+    () => core.listTaskModelEvidence({ taskId: task.taskId, requestedByAgentId: "data-scout" }),
+    error => error.code === "permission_denied",
+  );
+  assert.throws(
+    () => core.listTaskModelEvidence({ taskId: "missing-task" }),
+    error => error.code === "task_not_found",
+  );
+
+  const legacyEvidence = core.listTaskModelEvidence({
+    taskId: legacyTask.taskId,
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(legacyEvidence.complexity, "unclassified");
+  assert.equal(legacyEvidence.cohortStatus, "awaiting_terminal_task");
+  assert.equal(legacyEvidence.cohorts.length, 0);
+});
+
+test("Node Agent OS keeps Entity Core and learning-review invocations outside its task evidence cohorts", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Test runtime and purpose boundaries for model evidence." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    complexity: "standard",
+    objective: "Complete a bounded research task.",
+  });
+  const claimed = core.claimNextTask("data-scout");
+  assert.equal(claimed.taskId, task.taskId);
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Completed." } });
+  core.db.prepare(
+    "INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run("model-b", 10, null, null, "test", "tiny", "Q4", "{}", 1,
+    "2026-11-30T12:00:00.000Z", "2026-11-30T12:00:00.000Z", "2026-11-30T12:00:00.000Z");
+
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "model-b",
+    status: "succeeded",
+    outputHash: "b".repeat(64),
+    sourceRuntime: "node-agent-os",
+    sourceTaskId: task.taskId,
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    durationMs: 200,
+    purpose: "agent_task",
+  });
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "model-b",
+    status: "succeeded",
+    outputHash: "c".repeat(64),
+    sourceRuntime: "entity-core",
+    sourceTaskId: task.taskId,
+    providerId: "local-agent-os-companion",
+    providerKind: "local_agent_os",
+    executionLocation: "paired-local-device",
+    durationMs: 205,
+    purpose: "agent_task",
+  });
+
+  const evidence = core.listTaskModelEvidence({ taskId: task.taskId, now: "2026-12-07T13:00:00.000Z" });
+  assert.equal(evidence.recordCount, 1);
+  assert.equal(evidence.eligibleRecordCount, 1);
+  assert.equal(evidence.cohorts.length, 1);
+  assert.equal(evidence.records[0].sourceRuntime, "node-agent-os");
+  assert.equal(evidence.records[0].providerId, "node-agent-os.local-model-centre");
+});
