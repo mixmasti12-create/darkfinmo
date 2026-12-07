@@ -434,7 +434,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             && item.reviewedStepId === reviewedStepId
             && item.reviewedAgentId === reviewedAgentId
             && item.reviewerAgentId === reviewerAgentId
-            && (item.reviewScope ?? "source-provenance") === reviewScope);
+            && (item.reviewScope ?? "source-provenance") === reviewScope
+            && (item.accountId ?? null) === accountId);
           if (duplicate) {
             if (duplicate.reviewedOutputHash === reviewedOutputHash
               && duplicate.reviewOutputHash === reviewOutputHash
