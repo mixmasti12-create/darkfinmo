@@ -355,6 +355,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
   if (!isPlainObject(summary) || summary.sourceTaskId !== sourceTaskId
     || summary.coordinationMessageId !== coordinationMessageId || summary.missionId !== missionId
     || summary.taskCoverage !== "complete" || summary.receiptCoverage !== "complete"
+    || !Array.isArray(summary.targetTaskIds) || summary.targetTaskIds.length !== summary.targetTaskCount
     || !isPlainObject(summary.closeoutAssessment) || summary.closeoutAssessment.ready !== true
     || summary.closeoutAssessment.outcome !== "completed"
     || summary.closeoutAssessment.openCriticalVetoCount !== 0
@@ -370,6 +371,14 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
   }
 
+  const missionTaskIds = new Set(summary.targetTaskIds.map((id) => requiredText(id, "Target mission task ID")));
+  if (missionTaskIds.size !== summary.targetTaskCount) {
+    fail("terminal_receipt_not_ready", "The target mission task ID set is incomplete or duplicated.");
+  }
+  if (summary.riskVetoes.some((veto) => veto.taskId !== null && !missionTaskIds.has(veto.taskId))) {
+    fail("terminal_receipt_not_ready", "A task-scoped Risk Auditor veto does not belong to the linked target mission.");
+  }
+
   const latestByTask = new Map();
   for (const row of summary.receipts) {
     if (!isPlainObject(row)) fail("invalid_terminal_receipt", "A target execution receipt is malformed.");
@@ -381,6 +390,9 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     }
   }
   const receipts = [...latestByTask.values()].sort((left, right) => left.targetTaskId.localeCompare(right.targetTaskId));
+  if (receipts.length !== missionTaskIds.size || receipts.some((row) => !missionTaskIds.has(row.targetTaskId))) {
+    fail("terminal_receipt_not_ready", "Every target mission task must have exactly one latest terminal execution receipt.");
+  }
   const assessment = summary.closeoutAssessment;
   const verifiedSpecialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor"
     && row.outcome === "completed" && row.verificationStatus === "passed"
