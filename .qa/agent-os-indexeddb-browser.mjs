@@ -812,14 +812,14 @@ try {
       coordination.getDispatchReceipt(executionSourceReceipt.receiptId),
     ]);
     const sourceTaskBeforeCloseout = entityStateBeforeCloseout?.tasks?.find((item) => item.taskId === executionSourceTaskId);
-    const acceptedSourceMessage = sourceMessages.find((item) => item.messageId === executionSourceMessage.messageId);
+    const mainExecutionAcceptedMessage = sourceMessages.find((item) => item.messageId === executionSourceMessage.messageId);
     const missionForCloseout = (await api("/missions?limit=80"))
       .missions.find((item) => item.missionId === mission.missionId);
     if (!sourceTaskBeforeCloseout || sourceTaskBeforeCloseout.status !== "delegated"
       || sourceTaskBeforeCloseout.coordinationMessageId !== executionSourceMessage.messageId
       || sourceTaskBeforeCloseout.linkedMissionId !== mission.missionId
-      || !acceptedSourceMessage || acceptedSourceMessage.status !== "completed"
-      || acceptedSourceMessage.missionRef !== mission.missionId
+      || !mainExecutionAcceptedMessage || mainExecutionAcceptedMessage.status !== "completed"
+      || mainExecutionAcceptedMessage.missionRef !== mission.missionId
       || !sourceReceipt || sourceReceipt.outcome !== "accepted"
       || sourceReceipt.sourceTaskRef?.id !== executionSourceTaskId
       || sourceReceipt.sourceMessageRef?.id !== executionSourceMessage.messageId
