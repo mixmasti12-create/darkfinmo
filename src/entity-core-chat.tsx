@@ -34,7 +34,10 @@ import {
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
-import { correlateBrowserAgentMissionReceipts } from "./entity-core-handoff-receipt-correlation.mjs";
+import {
+  correlateBrowserAgentMissionReceipts,
+  createEntityCoreMissionTerminalReceipt,
+} from "./entity-core-handoff-receipt-correlation.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts } from "./entity-core-capability-dispatch.mjs";
@@ -1851,6 +1854,21 @@ export function EntityCoreChat() {
                 // A mismatched or incomplete cross-runtime link is not promoted to a verified receipt.
               }
             }
+            let terminalReceipt: Awaited<ReturnType<typeof createEntityCoreMissionTerminalReceipt>> | null = null;
+            if (receiptSummary?.closeoutAssessment.ready === true && acceptedMessage) {
+              try {
+                terminalReceipt = await createEntityCoreMissionTerminalReceipt({
+                  sourceTaskId: entityTask.taskId,
+                  coordinationMessageId: acceptedMessage.messageId,
+                  missionId: mission.missionId,
+                  receiptSummary,
+                  recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
+                    ?? new Date().toISOString(),
+                });
+              } catch {
+                // Hashing or any incomplete closeout must leave the source task delegated.
+              }
+            }
             const beforeProgress = next;
             next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
               missionStatus: typeof mission.status === "string" ? mission.status : "queued",
@@ -1860,8 +1878,23 @@ export function EntityCoreChat() {
               activeTasks,
               latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
               ...(receiptSummary ? { receiptSummary } : {}),
+              ...(terminalReceipt ? { terminalReceipt } : {}),
               updatedAt,
             });
+            if (terminalReceipt) {
+              const updatedEntityTask = (next.tasks ?? []).find((item) => item.taskId === entityTask.taskId);
+              if (updatedEntityTask?.status === "delegated") {
+                next = transitionEntityTaskRecord(next, entityTask.taskId, "completed", {
+                  summary: "Finance & News mission " + mission.missionId
+                    + " completed with " + terminalReceipt.receiptCount
+                    + " terminal execution receipts and independent Risk Auditor verification. "
+                    + "Entity Core terminal receipt " + terminalReceipt.receiptId + ".",
+                  evidenceMemoryIds: entityTask.evidenceMemoryIds,
+                  coordinationMessageId: entityTask.coordinationMessageId,
+                  linkedMissionId: mission.missionId,
+                });
+              }
+            }
             if (next !== beforeProgress) hasUnsavedChanges = true;
           }
         } catch {
@@ -4821,6 +4854,15 @@ export function EntityCoreChat() {
                     {receipt.resultArtifactId ? " · artifact " + receipt.resultArtifactId : ""}
                   </small>
                 ))}
+                {task.linkedMissionProgress?.terminalReceipt ? (
+                  <small className="entity-chat-receipt-summary">
+                    Entity Core terminal receipt: {task.linkedMissionProgress.terminalReceipt.receiptId}
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.targetTaskCount} target receipts
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.verifiedSpecialistTaskCount} specialist deliverables Risk-verified
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.openCriticalVetoCount} open critical vetoes
+                    {" · "}{task.linkedMissionProgress.terminalReceipt.resultHash}
+                  </small>
+                ) : null}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
                     type="button"

@@ -4,7 +4,10 @@ import {
   createTaskHandoffEnvelope,
   createExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
-import { correlateBrowserAgentMissionReceipts } from "../src/entity-core-handoff-receipt-correlation.mjs";
+import {
+  correlateBrowserAgentMissionReceipts,
+  createEntityCoreMissionTerminalReceipt,
+} from "../src/entity-core-handoff-receipt-correlation.mjs";
 
 const createdAt = "2026-12-07T10:00:00.000Z";
 const endedAt = "2026-12-07T10:05:00.000Z";
@@ -41,7 +44,7 @@ function mission(overrides = {}) {
     scope: "finance_only",
     sourceEntityTaskId: "entity-task-01",
     sourceCoordinationMessageId: "coord-message-01",
-    tasks: [{ taskId: "browser-task-01", agentId: "data-scout" }],
+    tasks: [{ taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" }],
     ...overrides,
   };
 }
@@ -94,18 +97,34 @@ function receipt(id, taskId, overrides = {}) {
   });
 }
 
-function projection({ tasks, executionReceipts, taskOmitted = 0, receiptOmitted = 0, skippedTasks = [], skippedReceipts = [] } = {}) {
+function projection({
+  tasks,
+  executionReceipts,
+  riskVetoes = [],
+  taskOmitted = 0,
+  receiptOmitted = 0,
+  riskVetoOmitted = 0,
+  skippedTasks = [],
+  skippedReceipts = [],
+  skippedRiskVetoes = [],
+} = {}) {
   return {
     sourceRuntime: "browser-agent-os",
     readOnly: true,
     generatedAt: recordedAt,
     tasks: tasks ?? [taskHandoff("browser-task-01")],
     executionReceipts: executionReceipts ?? [receipt("run-01", "browser-task-01")],
+    riskVetoes,
     summary: {
       tasks: { omittedByLimit: taskOmitted },
       executionReceipts: { omittedByLimit: receiptOmitted },
+      riskVetoes: { omittedByLimit: riskVetoOmitted },
     },
-    skipped: { tasks: skippedTasks, executionReceipts: skippedReceipts },
+    skipped: {
+      tasks: skippedTasks,
+      executionReceipts: skippedReceipts,
+      riskVetoes: skippedRiskVetoes,
+    },
   };
 }
 
@@ -125,18 +144,24 @@ test("correlates exact accepted Entity Core task, Coordination Bus message, Brow
   assert.equal(result.sourceTaskId, "entity-task-01");
   assert.equal(result.coordinationMessageId, "coord-message-01");
   assert.equal(result.missionId, "browser-mission-01");
+  assert.deepEqual(result.targetTaskIds, ["browser-task-01"]);
   assert.equal(result.targetTaskCount, 1);
   assert.equal(result.correlatedTaskCount, 1);
   assert.equal(result.taskCoverage, "complete");
   assert.equal(result.receiptCoverage, "complete");
   assert.equal(result.receiptCount, 1);
+  assert.equal(result.riskVetoCoverage, "complete");
   assert.deepEqual(result.receipts, [{
     targetTaskId: "browser-task-01",
     receiptId: "receipt_run-01",
     runId: "run-01",
     agentId: "data-scout",
+    taskType: "finance_research",
     outcome: "completed",
     verificationStatus: "passed",
+    reviewerAgentId: "risk-auditor",
+    verificationRefId: "verification_run-01",
+    verificationAtUtc: recordedAt,
     endedAtUtc: endedAt,
     recordedAtUtc: recordedAt,
     resultHash: "sha256:" + "b".repeat(64),
@@ -288,4 +313,256 @@ test("does not leak task objectives, source text, artifact content, workspace or
   ]) {
     assert.equal(serialized.includes(privateValue), false);
   }
+});
+
+test("closeout requires every target task to have a terminal receipt and a passed independent Risk Auditor review", () => {
+  const unverified = correlate({
+    handoffProjection: projection({
+      executionReceipts: [receipt("run-unverified", "browser-task-01", {
+        verificationStatus: "failed",
+      })],
+    }),
+  });
+  assert.equal(unverified.receiptCoverage, "complete");
+  assert.equal(unverified.closeoutAssessment.ready, false);
+  assert.ok(unverified.closeoutAssessment.reasons.includes("independent_risk_auditor_verification_incomplete"));
+
+  const noReceipt = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" },
+      { taskId: "browser-task-02", agentId: "quant-strategist", taskType: "finance_calculation", status: "completed" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", {
+          assignedAgentIds: ["quant-strategist"],
+          taskType: "finance_calculation",
+        }),
+      ],
+      executionReceipts: [receipt("run-01", "browser-task-01")],
+    }),
+  });
+  assert.equal(noReceipt.taskCoverage, "complete");
+  assert.equal(noReceipt.receiptCoverage, "partial");
+  assert.equal(noReceipt.closeoutAssessment.ready, false);
+  assert.ok(noReceipt.closeoutAssessment.reasons.includes("terminal_execution_receipt_coverage_incomplete"));
+});
+
+test("latest terminal receipt wins when a target task has an earlier failed execution attempt", () => {
+  const earlierFailure = receipt("run-old", "browser-task-01", {
+    outcome: "failed",
+    verificationStatus: "not_recorded",
+    errorCode: "synthetic_failure",
+    reviewerAgentId: null,
+    verificationRef: null,
+    verificationAtUtc: null,
+    recordedAtUtc: "2026-12-07T10:04:00.000Z",
+    endedAtUtc: "2026-12-07T10:03:00.000Z",
+    resultHash: null,
+  });
+  const latestSuccess = receipt("run-new", "browser-task-01", {
+    recordedAtUtc: "2026-12-07T10:09:00.000Z",
+    endedAtUtc: "2026-12-07T10:08:00.000Z",
+    verificationAtUtc: "2026-12-07T10:09:00.000Z",
+  });
+  const result = correlate({
+    handoffProjection: projection({ executionReceipts: [earlierFailure, latestSuccess] }),
+  });
+  assert.equal(result.receiptCoverage, "complete");
+  assert.equal(result.closeoutAssessment.ready, true);
+  assert.equal(result.closeoutAssessment.terminalReceiptCount, 1);
+});
+
+test("an open critical Risk Auditor veto or incomplete veto projection blocks closeout", () => {
+  const vetoed = correlate({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-open-1",
+        taskId: null,
+        issuedByAgentId: "risk-auditor",
+        critical: true,
+        status: "open",
+        createdAt: recordedAt,
+      }],
+    }),
+  });
+  assert.equal(vetoed.closeoutAssessment.ready, false);
+  assert.equal(vetoed.closeoutAssessment.openCriticalVetoCount, 1);
+  assert.ok(vetoed.closeoutAssessment.reasons.includes("critical_risk_veto_open"));
+
+  const truncated = correlate({
+    handoffProjection: projection({ riskVetoOmitted: 1 }),
+  });
+  assert.equal(truncated.riskVetoCoverage, "partial");
+  assert.equal(truncated.closeoutAssessment.ready, false);
+  assert.ok(truncated.closeoutAssessment.reasons.includes("risk_veto_projection_incomplete"));
+});
+
+test("creates a deterministic source-owned mission terminal receipt only from a ready closeout assessment", async () => {
+  const receiptSummary = correlate();
+  const input = {
+    sourceTaskId: "entity-task-01",
+    coordinationMessageId: "coord-message-01",
+    missionId: "browser-mission-01",
+    receiptSummary,
+    recordedAtUtc: recordedAt,
+  };
+  const first = await createEntityCoreMissionTerminalReceipt(input);
+  const repeated = await createEntityCoreMissionTerminalReceipt(input);
+  assert.equal(first.receiptId, repeated.receiptId);
+  assert.equal(first.resultHash, repeated.resultHash);
+  assert.equal(first.outcome, "completed");
+  assert.equal(first.sourceTaskRef.runtime, "entity-core");
+  assert.equal(first.targetMissionRef.id, "browser-mission-01");
+  assert.equal(first.receiptCount, 1);
+  assert.equal(first.openCriticalVetoCount, 0);
+  await assert.rejects(() => createEntityCoreMissionTerminalReceipt({
+    ...input,
+    sourceTaskId: "different-source-task",
+  }), /complete, source-linked, Risk-verified mission closeout/);
+
+  const blockedSummary = correlate({
+    handoffProjection: projection({ riskVetoes: [{
+      vetoId: "veto-open-2",
+      taskId: "browser-task-01",
+      issuedByAgentId: "risk-auditor",
+      critical: true,
+      status: "open",
+      createdAt: recordedAt,
+    }] }),
+  });
+  await assert.rejects(() => createEntityCoreMissionTerminalReceipt({
+    ...input,
+    receiptSummary: blockedSummary,
+  }), /complete, source-linked, Risk-verified mission closeout/);
+});
+
+
+test("a completed Risk Auditor review task is counted separately from verified specialist deliverables", () => {
+  const result = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" },
+      { taskId: "browser-task-02", agentId: "risk-auditor", taskType: "risk_review", status: "completed" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", {
+          assignedAgentIds: ["risk-auditor"],
+          taskType: "risk_review",
+        }),
+      ],
+      executionReceipts: [
+        receipt("run-specialist", "browser-task-01"),
+        receipt("run-risk-review", "browser-task-02", {
+          agentId: "risk-auditor",
+          verificationStatus: "not_recorded",
+          reviewerAgentId: null,
+          verificationRef: null,
+          verificationAtUtc: null,
+        }),
+      ],
+    }),
+  });
+  assert.equal(result.closeoutAssessment.ready, true);
+  assert.equal(result.closeoutAssessment.specialistTaskCount, 1);
+  assert.equal(result.closeoutAssessment.verifiedSpecialistTaskCount, 1);
+  assert.equal(result.closeoutAssessment.riskReviewTaskCount, 1);
+  assert.equal(result.closeoutAssessment.completedRiskReviewTaskCount, 1);
+});
+
+test("an executable Risk Auditor task that is not a risk_review blocks terminal closeout", () => {
+  const result = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" },
+      { taskId: "browser-task-02", agentId: "risk-auditor", taskType: "general_review", status: "completed" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", {
+          assignedAgentIds: ["risk-auditor"],
+          taskType: "general_review",
+        }),
+      ],
+      executionReceipts: [
+        receipt("run-specialist", "browser-task-01"),
+        receipt("run-risk-misc", "browser-task-02", {
+          agentId: "risk-auditor",
+          verificationStatus: "not_recorded",
+          reviewerAgentId: null,
+          verificationRef: null,
+          verificationAtUtc: null,
+        }),
+      ],
+    }),
+  });
+  assert.equal(result.closeoutAssessment.ready, false);
+  assert.ok(result.closeoutAssessment.reasons.includes("unsupported_risk_auditor_task_type"));
+});
+
+
+test("valid but incomplete result evidence or Risk verification blocks terminal closeout", () => {
+  // A completed shared receipt needs either a result hash or a deliverable
+  // reference. Keep the envelope valid while proving Entity Core independently
+  // requires the stronger SHA-256 result hash for terminal mission closeout.
+  const noResultHashReceipt = receipt("run-no-hash", "browser-task-01", {
+    resultHash: null,
+    resultRef: {
+      runtime: "browser-agent-os",
+      kind: "artifact",
+      id: "artifact-no-hash",
+    },
+  });
+  const noResultHash = correlate({
+    handoffProjection: projection({
+      executionReceipts: [noResultHashReceipt],
+    }),
+  });
+  assert.equal(noResultHash.closeoutAssessment.ready, false);
+  assert.ok(noResultHash.closeoutAssessment.reasons.includes("target_execution_result_hash_missing"));
+
+  // A pending review is a valid receipt state, but it cannot satisfy the
+  // source closeout requirement for passed, independently timestamped review.
+  const noVerificationTimestampReceipt = receipt("run-no-verification-time", "browser-task-01", {
+    verificationStatus: "pending",
+    reviewerAgentId: null,
+    verificationRef: null,
+    verificationAtUtc: null,
+  });
+  const noVerificationTimestamp = correlate({
+    handoffProjection: projection({
+      executionReceipts: [noVerificationTimestampReceipt],
+    }),
+  });
+  assert.equal(noVerificationTimestamp.closeoutAssessment.ready, false);
+  assert.ok(noVerificationTimestamp.closeoutAssessment.reasons.includes("independent_risk_auditor_verification_incomplete"));
+});
+
+test("Risk veto projection accepts only Risk Auditor authorship and this mission task lineage", () => {
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-wrong-author",
+        taskId: null,
+        issuedByAgentId: "commander",
+        critical: true,
+        status: "open",
+        createdAt: recordedAt,
+      }],
+    }),
+  }), /must be issued by the Risk Auditor/);
+  assert.throws(() => correlate({
+    handoffProjection: projection({
+      riskVetoes: [{
+        vetoId: "veto-other-task",
+        taskId: "task-from-another-mission",
+        issuedByAgentId: "risk-auditor",
+        critical: true,
+        status: "open",
+        createdAt: recordedAt,
+      }],
+    }),
+  }), /must identify a task in this exact finance mission/);
 });

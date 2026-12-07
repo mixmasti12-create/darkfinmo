@@ -639,6 +639,33 @@ test("the legacy Autonomous Entity Console uses the same profile lock for all sh
 });
 
 
+test("Entity Core closes an accepted linked Finance mission only after creating a verified source terminal receipt", async () => {
+  const [chat, entityCore, receiptCorrelation] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-handoff-receipt-correlation.mjs", import.meta.url), "utf8"),
+  ]);
+  const syncStart = chat.indexOf("const synchronizeAcceptedFinanceHandoffs = useCallback");
+  const syncEnd = chat.indexOf("\n  const persist = useCallback", syncStart);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart);
+  const sync = chat.slice(syncStart, syncEnd);
+
+  assert.match(chat, /createEntityCoreMissionTerminalReceipt/);
+  assert.match(receiptCorrelation, /async function createEntityCoreMissionTerminalReceipt/);
+  assert.match(sync, /receiptSummary\?\.closeoutAssessment\.ready === true/);
+  assert.match(sync, /await createEntityCoreMissionTerminalReceipt\(/);
+  assert.match(sync, /terminalReceipt\?\.recordedAtUtc\s*\?\?\s*new Date\(\)\.toISOString\(\)/);
+  assert.match(sync, /terminalReceipt/);
+  assert.match(sync, /updateEntityTaskMissionProgress\(/);
+  assert.match(sync, /transitionEntityTaskRecord\(next, entityTask\.taskId, "completed"/);
+  assert.match(sync, /if \(updatedEntityTask\?\.status === "delegated"\)/);
+  assert.match(sync, /Entity Core terminal receipt/);
+  assert.match(sync, /Hashing or any incomplete closeout must leave the source task delegated/);
+  assert.match(entityCore, /A persisted Entity Core terminal mission receipt is immutable/);
+  assert.match(entityCore, /complete Risk-verified closeout/);
+  assert.match(entityCore, /independently verified execution receipt/);
+});
+
 test("Commander rejection and expiry receipts close the originating Entity Core approval task", async () => {
   const [chat, entityCore] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),

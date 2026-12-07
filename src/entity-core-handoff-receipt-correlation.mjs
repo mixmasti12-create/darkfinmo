@@ -100,12 +100,44 @@ export function correlateBrowserAgentMissionReceipts(input) {
   }
 
   const missionTaskIds = new Set();
+  const missionTasksById = new Map();
   for (const row of mission.tasks) {
     if (!isPlainObject(row)) fail("invalid_target_mission", "The target mission contains a malformed task record.");
     const id = requiredText(row.taskId, "Target mission task ID");
     if (missionTaskIds.has(id)) fail("duplicate_target_task", "The target mission contains duplicate task IDs.");
     missionTaskIds.add(id);
+    missionTasksById.set(id, row);
   }
+
+  if (!Array.isArray(projection.riskVetoes)) {
+    fail("missing_risk_veto_projection", "A bounded Risk Auditor veto projection is required before source closeout.");
+  }
+  const riskVetoes = projection.riskVetoes.map((row) => {
+    if (!isPlainObject(row)) fail("invalid_risk_veto_projection", "A projected Risk Auditor veto record is malformed.");
+    const status = requiredText(row.status, "Risk veto status", 40);
+    const issuedByAgentId = requiredText(row.issuedByAgentId, "Risk veto issuer", 80);
+    if (issuedByAgentId !== "risk-auditor") {
+      fail("invalid_risk_veto_projection", "A projected risk veto must be issued by the Risk Auditor.");
+    }
+    const taskId = row.taskId === null || row.taskId === undefined
+      ? null : requiredText(row.taskId, "Risk veto task ID");
+    if (taskId !== null && !missionTaskIds.has(taskId)) {
+      fail("risk_veto_task_mismatch", "A task-scoped Risk Auditor veto must identify a task in this exact finance mission.");
+    }
+    if (!["open", "resolved", "closed", "dismissed"].includes(status)) {
+      fail("invalid_risk_veto_projection", "A projected Risk Auditor veto has an unsupported status.");
+    }
+    if (typeof row.critical !== "boolean") fail("invalid_risk_veto_projection", "A projected Risk Auditor veto must identify whether it is critical.");
+    return Object.freeze({
+      vetoId: requiredText(row.vetoId, "Risk veto ID"),
+      taskId,
+      issuedByAgentId,
+      critical: row.critical,
+      status,
+    });
+  });
+  const riskVetoProjectionPartial = summaryOmitted(projection.summary, "riskVetoes")
+    || (Array.isArray(projection.skipped?.riskVetoes) && projection.skipped.riskVetoes.length > 0);
 
   const tasksById = new Map();
   for (const row of projection.tasks) {
@@ -140,7 +172,21 @@ export function correlateBrowserAgentMissionReceipts(input) {
     if (row.assignedAgentIds?.length !== 1 || !EXECUTABLE_AGENT_IDS.has(agentId)) {
       fail("unsupported_target_agent", "A target task must identify exactly one executable finance specialist.");
     }
-    tasksById.set(targetTaskId, { agentId, status: row.status });
+    const missionTask = missionTasksById.get(targetTaskId);
+    if (missionTask.agentId && missionTask.agentId !== agentId) {
+      fail("target_task_agent_mismatch", "The mission task owner does not match its read-only target task projection.");
+    }
+    if (missionTask.taskType && missionTask.taskType !== row.taskType) {
+      fail("target_task_type_mismatch", "The mission task type does not match its read-only target task projection.");
+    }
+    if (missionTask.status && missionTask.status !== row.status) {
+      fail("target_task_status_mismatch", "The mission task status does not match its read-only target task projection.");
+    }
+    tasksById.set(targetTaskId, {
+      agentId,
+      taskType: row.taskType,
+      status: row.status,
+    });
   }
 
   const receipts = [];
@@ -180,13 +226,28 @@ export function correlateBrowserAgentMissionReceipts(input) {
     const resultArtifactId = row.resultRef?.kind === "artifact"
       && row.resultRef.runtime === TARGET_RUNTIME
       ? requiredText(row.resultRef.id, "Result artifact ID") : null;
+    const reviewerAgentId = row.reviewerAgentId === undefined ? null
+      : requiredText(row.reviewerAgentId, "Receipt reviewer agent ID", 80);
+    const verificationRefId = row.verificationRef === undefined ? null
+      : (row.verificationRef?.runtime === TARGET_RUNTIME
+        && row.verificationRef?.kind === "verification"
+        ? requiredText(row.verificationRef.id, "Receipt verification ID") : null);
+    const verificationAtUtc = row.verificationAtUtc === undefined ? null
+      : validTimestamp(row.verificationAtUtc, "Receipt verification timestamp");
+    if (row.verificationRef !== undefined && !verificationRefId) {
+      fail("invalid_target_receipt", "The execution receipt verification reference must remain in the target runtime.");
+    }
     receipts.push(Object.freeze({
       targetTaskId,
       receiptId,
       runId,
       agentId: row.agentId,
+      taskType: tasksById.get(targetTaskId)?.taskType ?? "",
       outcome: row.outcome,
       verificationStatus: row.verificationStatus,
+      reviewerAgentId,
+      verificationRefId,
+      verificationAtUtc,
       endedAtUtc: validTimestamp(row.endedAtUtc, "Receipt end timestamp"),
       recordedAtUtc: validTimestamp(row.recordedAtUtc, "Receipt record timestamp"),
       resultHash,
@@ -201,19 +262,202 @@ export function correlateBrowserAgentMissionReceipts(input) {
   const receiptProjectionPartial = summaryOmitted(projection.summary, "executionReceipts")
     || (Array.isArray(projection.skipped?.executionReceipts) && projection.skipped.executionReceipts.length > 0);
   const taskCoverage = !taskProjectionPartial && tasksById.size === missionTaskIds.size ? "complete" : "partial";
-  const receiptCoverage = taskCoverage === "partial" || receiptProjectionPartial ? "partial" : "complete";
+
+  const latestReceiptByTask = new Map();
+  for (const row of receipts) latestReceiptByTask.set(row.targetTaskId, row);
+  const everyTaskHasReceipt = tasksById.size === missionTaskIds.size
+    && [...tasksById.keys()].every((taskId) => latestReceiptByTask.has(taskId));
+  const receiptCoverage = taskCoverage === "complete" && !receiptProjectionPartial && everyTaskHasReceipt
+    ? "complete" : "partial";
+  const latestReceipts = [...latestReceiptByTask.values()];
+  const specialistTasks = [...tasksById.entries()].filter(([, task]) => task.agentId !== "risk-auditor");
+  const riskAuditorTasks = [...tasksById.entries()].filter(([, task]) => task.agentId === "risk-auditor");
+  const riskReviewTasks = riskAuditorTasks.filter(([, task]) => task.taskType === "risk_review");
+  const unsupportedRiskAuditorTasks = riskAuditorTasks.filter(([, task]) => task.taskType !== "risk_review");
+  const completedTargetTaskCount = [...tasksById.values()].filter((task) => task.status === "completed").length;
+  const verifiedSpecialistTaskCount = specialistTasks.filter(([taskId]) => {
+    const receipt = latestReceiptByTask.get(taskId);
+    return Boolean(receipt && receipt.outcome === "completed"
+      && receipt.verificationStatus === "passed"
+      && receipt.reviewerAgentId === "risk-auditor"
+      && receipt.verificationRefId
+      && receipt.verificationAtUtc);
+  }).length;
+  const completedRiskReviewTaskCount = riskReviewTasks.filter(([taskId, task]) => {
+    const receipt = latestReceiptByTask.get(taskId);
+    return task.taskType === "risk_review" && task.status === "completed"
+      && receipt?.outcome === "completed";
+  }).length;
+  const openCriticalVetoCount = riskVetoes.filter((item) => item.critical && item.status === "open").length;
+  const closeoutReasons = [];
+  if (taskCoverage !== "complete") closeoutReasons.push("target_task_coverage_incomplete");
+  if (receiptCoverage !== "complete") closeoutReasons.push("terminal_execution_receipt_coverage_incomplete");
+  if (riskVetoProjectionPartial) closeoutReasons.push("risk_veto_projection_incomplete");
+  if ([...tasksById.values()].some((task) => task.status !== "completed")) {
+    closeoutReasons.push("target_tasks_not_all_completed");
+  }
+  if (latestReceipts.length !== tasksById.size
+    || latestReceipts.some((receipt) => receipt.outcome !== "completed")) {
+    closeoutReasons.push("one_or_more_target_tasks_did_not_complete");
+  }
+  if (latestReceipts.some((receipt) => !receipt.resultHash)) {
+    closeoutReasons.push("target_execution_result_hash_missing");
+  }
+  if (specialistTasks.length === 0) closeoutReasons.push("no_specialist_tasks_to_verify");
+  if (verifiedSpecialistTaskCount !== specialistTasks.length) {
+    closeoutReasons.push("independent_risk_auditor_verification_incomplete");
+  }
+  if (riskReviewTasks.length > 0 && completedRiskReviewTaskCount !== riskReviewTasks.length) {
+    closeoutReasons.push("risk_review_tasks_not_all_completed");
+  }
+  if (unsupportedRiskAuditorTasks.length > 0) closeoutReasons.push("unsupported_risk_auditor_task_type");
+  if (openCriticalVetoCount > 0) closeoutReasons.push("critical_risk_veto_open");
+  const closeoutAssessment = Object.freeze({
+    ready: closeoutReasons.length === 0,
+    outcome: closeoutReasons.length === 0 ? "completed" : "not_ready",
+    reasons: Object.freeze([...new Set(closeoutReasons)]),
+    targetTaskCount: missionTaskIds.size,
+    correlatedTaskCount: tasksById.size,
+    completedTargetTaskCount,
+    specialistTaskCount: specialistTasks.length,
+    verifiedSpecialistTaskCount,
+    riskReviewTaskCount: riskReviewTasks.length,
+    completedRiskReviewTaskCount,
+    terminalReceiptCount: latestReceipts.length,
+    openCriticalVetoCount,
+  });
 
   return Object.freeze({
     version: 1,
     sourceTaskId,
     coordinationMessageId,
     missionId,
+    targetTaskIds: Object.freeze([...missionTaskIds].sort()),
     targetTaskCount: missionTaskIds.size,
     correlatedTaskCount: tasksById.size,
     taskCoverage,
     receiptCoverage,
     receiptCount: receipts.length,
     receipts: Object.freeze(receipts),
+    riskVetoes: Object.freeze(riskVetoes),
+    riskVetoCoverage: riskVetoProjectionPartial ? "partial" : "complete",
+    closeoutAssessment,
     projectedAt,
+  });
+}
+ 
+export async function createEntityCoreMissionTerminalReceipt(input) {
+  if (!isPlainObject(input)) fail("invalid_terminal_receipt", "Terminal receipt input must be a plain object.");
+  const sourceTaskId = requiredText(input.sourceTaskId, "Entity Core source task ID");
+  const coordinationMessageId = requiredText(input.coordinationMessageId, "Accepted Coordination Bus message ID");
+  const missionId = requiredText(input.missionId, "Linked Browser Agent OS mission ID");
+  const summary = input.receiptSummary;
+  if (!isPlainObject(summary) || summary.sourceTaskId !== sourceTaskId
+    || summary.coordinationMessageId !== coordinationMessageId || summary.missionId !== missionId
+    || summary.taskCoverage !== "complete" || summary.receiptCoverage !== "complete"
+    || !Array.isArray(summary.targetTaskIds) || summary.targetTaskIds.length !== summary.targetTaskCount
+    || !isPlainObject(summary.closeoutAssessment) || summary.closeoutAssessment.ready !== true
+    || summary.closeoutAssessment.outcome !== "completed"
+    || summary.closeoutAssessment.openCriticalVetoCount !== 0
+    || summary.riskVetoCoverage !== "complete"
+    || summary.closeoutAssessment.reasons?.length !== 0
+    || summary.closeoutAssessment.completedTargetTaskCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.terminalReceiptCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.verifiedSpecialistTaskCount !== summary.closeoutAssessment.specialistTaskCount
+    || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) =>
+      veto?.issuedByAgentId !== "risk-auditor" || (veto.critical === true && veto.status === "open"))
+    || !Array.isArray(summary.receipts) || summary.receipts.length > 250) {
+    fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
+  }
+
+  const missionTaskIds = new Set(summary.targetTaskIds.map((id) => requiredText(id, "Target mission task ID")));
+  if (missionTaskIds.size !== summary.targetTaskCount) {
+    fail("terminal_receipt_not_ready", "The target mission task ID set is incomplete or duplicated.");
+  }
+  if (summary.riskVetoes.some((veto) => veto.taskId !== null && !missionTaskIds.has(veto.taskId))) {
+    fail("terminal_receipt_not_ready", "A task-scoped Risk Auditor veto does not belong to the linked target mission.");
+  }
+
+  const latestByTask = new Map();
+  for (const row of summary.receipts) {
+    if (!isPlainObject(row)) fail("invalid_terminal_receipt", "A target execution receipt is malformed.");
+    const taskId = requiredText(row.targetTaskId, "Target task ID");
+    const previous = latestByTask.get(taskId);
+    if (!previous || Date.parse(row.recordedAtUtc) > Date.parse(previous.recordedAtUtc)
+      || (row.recordedAtUtc === previous.recordedAtUtc && row.receiptId.localeCompare(previous.receiptId) > 0)) {
+      latestByTask.set(taskId, row);
+    }
+  }
+  const receipts = [...latestByTask.values()].sort((left, right) => left.targetTaskId.localeCompare(right.targetTaskId));
+  if (receipts.length !== missionTaskIds.size || receipts.some((row) => !missionTaskIds.has(row.targetTaskId))) {
+    fail("terminal_receipt_not_ready", "Every target mission task must have exactly one latest terminal execution receipt.");
+  }
+  const assessment = summary.closeoutAssessment;
+  const verifiedSpecialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor"
+    && row.outcome === "completed" && row.verificationStatus === "passed"
+    && row.reviewerAgentId === "risk-auditor" && Boolean(row.verificationRefId)
+    && Boolean(row.verificationAtUtc)).length;
+  const specialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor").length;
+  const riskReviewTaskCount = receipts.filter((row) => row.agentId === "risk-auditor"
+    && row.taskType === "risk_review").length;
+  const unsupportedRiskAuditorTaskCount = receipts.filter((row) => row.agentId === "risk-auditor"
+    && row.taskType !== "risk_review").length;
+  if (receipts.length !== summary.targetTaskCount
+    || receipts.length !== assessment.targetTaskCount
+    || verifiedSpecialistTaskCount !== specialistTaskCount
+    || specialistTaskCount !== assessment.specialistTaskCount
+    || riskReviewTaskCount !== assessment.riskReviewTaskCount
+    || assessment.completedRiskReviewTaskCount !== riskReviewTaskCount
+    || unsupportedRiskAuditorTaskCount > 0
+    || receipts.some((row) => row.outcome !== "completed"
+      || !/^sha256:[a-f0-9]{64}$/i.test(row.resultHash ?? "")
+      || (row.agentId !== "risk-auditor" && (row.verificationStatus !== "passed"
+        || row.reviewerAgentId !== "risk-auditor" || !row.verificationRefId || !row.verificationAtUtc))
+      || (row.agentId === "risk-auditor" && row.taskType !== "risk_review"))) {
+    fail("terminal_receipt_not_ready", "Every mission task needs a terminal completed receipt and every specialist deliverable needs a passed Risk Auditor verification.");
+  }
+
+  const targetExecutionReceiptRefs = receipts.map((row) => Object.freeze({
+    targetTaskRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "task", id: row.targetTaskId }),
+    receiptRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "execution-receipt", id: row.receiptId }),
+    runRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "run", id: row.runId }),
+    agentId: row.agentId,
+    taskType: row.taskType,
+    outcome: row.outcome,
+    verificationStatus: row.verificationStatus,
+    reviewerAgentId: row.reviewerAgentId ?? null,
+    verificationRef: row.verificationRefId
+      ? Object.freeze({ runtime: TARGET_RUNTIME, kind: "verification", id: row.verificationRefId })
+      : null,
+    verificationAtUtc: row.verificationAtUtc,
+    resultHash: row.resultHash,
+    resultArtifactId: row.resultArtifactId,
+  }));
+  const material = {
+    version: 1,
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: sourceTaskId },
+    sourceMessageRef: { runtime: "entity-core", kind: "message", id: coordinationMessageId },
+    targetMissionRef: { runtime: TARGET_RUNTIME, kind: "mission", id: missionId },
+    outcome: "completed",
+    targetTaskCount: receipts.length,
+    verifiedSpecialistTaskCount: assessment.verifiedSpecialistTaskCount,
+    riskReviewTaskCount: assessment.riskReviewTaskCount,
+    targetExecutionReceiptRefs,
+  };
+  if (!globalThis.crypto?.subtle || typeof TextEncoder !== "function") {
+    fail("secure_hash_unavailable", "Secure hashing is required before Entity Core can issue a terminal mission receipt.");
+  }
+  const digestBytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(material)));
+  const digest = Array.from(new Uint8Array(digestBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const recordedAtUtc = validTimestamp(input.recordedAtUtc ?? summary.projectedAt, "Terminal receipt timestamp");
+
+  return Object.freeze({
+    ...material,
+    receiptId: "mission_execution_" + digest.slice(0, 32),
+    resultHash: "sha256:" + digest,
+    receiptCount: targetExecutionReceiptRefs.length,
+    openCriticalVetoCount: assessment.openCriticalVetoCount,
+    recordedAtUtc,
   });
 }

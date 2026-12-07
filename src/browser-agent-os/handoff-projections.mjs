@@ -405,8 +405,9 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, MAX_MODEL_INVOCATIONS);
     const executionReceiptLimit = boundedLimit(input.executionReceiptLimit, 200, MAX_MODEL_INVOCATIONS);
+    const riskVetoLimit = executionReceiptLimit * 2;
 
-    const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows] = await Promise.all([
+    const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows] = await Promise.all([
       core.listMissions(missionLimit),
       core.listStored("evidence", { limit: evidenceLimit }),
       core.listModelInvocations({ limit: modelInvocationLimit }),
@@ -416,11 +417,24 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       core.listStored("toolInvocations", { limit: executionReceiptLimit * 8 }),
       core.listStored("verifications", { limit: executionReceiptLimit * 2 }),
       core.listStored("trace", { limit: executionReceiptLimit * 12 }),
+      core.listStored("riskVetoes", { limit: riskVetoLimit }),
     ]);
-    if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows]
+    if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows]
       .some((rows) => !Array.isArray(rows))) {
       throw new Error("Browser Agent OS returned an invalid source read for execution receipt projection.");
     }
+
+    // Any source list that reaches its read ceiling may hide a newer run,
+    // verification, artifact or veto. Mark the receipt projection partial rather
+    // than allowing an older successful record to stand in for an unseen latest one.
+    const executionReceiptSourceReadTruncated = runRows.length >= executionReceiptLimit
+      || artifactRows.length >= executionReceiptLimit
+      || checkpointRows.length >= executionReceiptLimit * 4
+      || toolRows.length >= executionReceiptLimit * 8
+      || verificationRows.length >= executionReceiptLimit * 2
+      || traceRows.length >= executionReceiptLimit * 12
+      || invocationRows.length >= modelInvocationLimit
+      || evidenceRows.length >= evidenceLimit;
 
     const financeMissions = missions.filter((mission) =>
       isPlainObject(mission) && mission.scope === "finance_only" && typeof mission.missionId === "string"
@@ -482,11 +496,22 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       evidence: evidence.projected,
       modelInvocations: modelInvocations.projected,
       executionReceipts: executionReceipts.projected,
+      riskVetoes: riskVetoRows
+        .filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId)))
+        .map((row) => ({
+          vetoId: requiredText(row.vetoId, "risk veto ID"),
+          taskId: typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null,
+          issuedByAgentId: requiredText(row.issuedByAgentId, "risk veto issuer"),
+          critical: row.critical === true,
+          status: requiredText(row.status, "risk veto status"),
+          createdAt: requiredText(row.createdAt, "risk veto timestamp"),
+        })),
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
         modelInvocations: modelInvocations.skipped,
         executionReceipts: executionReceipts.skipped,
+        riskVetoes: [],
       }),
       summary: Object.freeze({
         missions: Object.freeze({
@@ -518,7 +543,17 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
           examinedRows: Math.min(scopedRuns.length, executionReceiptLimit),
           projected: executionReceipts.projected.length,
           skipped: executionReceipts.skipped.length,
-          omittedByLimit: Math.max(0, scopedRuns.length - executionReceiptLimit),
+          omittedByLimit: Math.max(
+            0,
+            scopedRuns.length - executionReceiptLimit,
+            executionReceiptSourceReadTruncated ? 1 : 0,
+          ),
+        }),
+        riskVetoes: Object.freeze({
+          sourceRows: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
+          projected: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
+          skipped: [],
+          omittedByLimit: riskVetoRows.length >= riskVetoLimit ? 1 : 0,
         }),
       }),
       metadataCoverage: Object.freeze({

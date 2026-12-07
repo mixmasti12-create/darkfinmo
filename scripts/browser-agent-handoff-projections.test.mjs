@@ -106,7 +106,7 @@ function modelInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts, checkpoints, toolInvocations, verifications, traceRows } = {}) {
+function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts, checkpoints, toolInvocations, verifications, traceRows, riskVetoes } = {}) {
   const calls = [];
   return {
     calls,
@@ -123,6 +123,7 @@ function fixtureCore({ missions, evidenceRows, modelInvocations, runs, artifacts
         toolInvocations: toolInvocations ?? [],
         verifications: verifications ?? [],
         trace: traceRows ?? [],
+        riskVetoes: riskVetoes ?? [],
       };
       if (!Object.hasOwn(rows, storeName)) throw new Error("Unexpected source store: " + storeName);
       return rows[storeName];
@@ -238,6 +239,7 @@ test("Browser Agent OS projects task and evidence records without copying privat
     ["listStored", "toolInvocations", { limit: 1600 }],
     ["listStored", "verifications", { limit: 400 }],
     ["listStored", "trace", { limit: 2400 }],
+    ["listStored", "riskVetoes", { limit: 400 }],
   ]);
   assert.equal(result.summary.tasks.projected, 1);
   assert.equal(result.summary.evidence.projected, 1);
@@ -460,10 +462,48 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
     ["listStored", "toolInvocations", { limit: 1600 }],
     ["listStored", "verifications", { limit: 400 }],
     ["listStored", "trace", { limit: 2400 }],
+    ["listStored", "riskVetoes", { limit: 400 }],
   ]);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.summary.tasks.omittedByLimit, 1);
   assert.equal(result.evidence.length, 2);
+});
+
+test("execution receipt coverage is partial when any backing store reaches its read ceiling", async () => {
+  const saturatedRuns = Array.from({ length: 200 }, (_, index) => ({
+    runId: "unrelated-run-" + index,
+    taskId: "unrelated-task-" + index,
+    missionId: "unrelated-mission",
+  }));
+  const fromRuns = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [task()] })],
+      evidenceRows: [],
+      runs: saturatedRuns,
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(fromRuns.summary.executionReceipts.omittedByLimit, 1);
+  assert.equal(fromRuns.executionReceipts.length, 0);
+
+  const saturatedVerifications = Array.from({ length: 400 }, (_, index) => ({
+    verificationId: "unrelated-verification-" + index,
+    taskId: "unrelated-task-" + index,
+    missionId: "unrelated-mission",
+    reviewerAgentId: "risk-auditor",
+    passed: true,
+    createdAt,
+  }));
+  const fromVerifications = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [task()] })],
+      evidenceRows: [],
+      verifications: saturatedVerifications,
+    }),
+    now: () => new Date(createdAt),
+  }).project();
+  assert.equal(fromVerifications.summary.executionReceipts.omittedByLimit, 1);
+  assert.equal(fromVerifications.executionReceipts.length, 0);
 });
 
 test("Browser Agent OS projection exposes only a read method and fails closed without source readers", async () => {
