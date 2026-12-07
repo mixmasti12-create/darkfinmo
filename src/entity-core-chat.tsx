@@ -2099,6 +2099,9 @@ export function EntityCoreChat() {
         }
         // Surface the durable browser snapshot before optional cross-runtime handoff reconciliation.
         applyEntityState(recovered);
+        // Conversation selection can use the recovered local snapshot now; do not
+        // make it wait for the optional cross-runtime handoff reconciliation read.
+        markEntityStateReady();
         const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
         const current = synchronized ?? recovered;
         applyEntityState(current);
