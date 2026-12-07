@@ -304,6 +304,19 @@ export function createLocalAgentOsServer(options = {}) {
         send(res, 200, { invocations: modelCentre.listInvocations({ agentId: url.searchParams.get("agentId") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 100) }) });
         return;
       }
+      if (req.method === "GET" && path === "/models/task-evidence") {
+        const taskId = url.searchParams.get("taskId");
+        if (!taskId) {
+          send(res, 400, { error: "task_id_required", message: "taskId is required to inspect task-scoped model evidence." });
+          return;
+        }
+        send(res, 200, modelCentre.listTaskEvidence({
+          taskId,
+          limit: Number(url.searchParams.get("limit") ?? 100),
+          maxAgeDays: Number(url.searchParams.get("maxAgeDays") ?? 30),
+        }));
+        return;
+      }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/recommend") { send(res, 200, modelCentre.recommendModels(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }

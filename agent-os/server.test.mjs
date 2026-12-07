@@ -927,6 +927,50 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   assert.equal(result.costTelemetry.status, "not_measured");
   assert.equal(companion.core.listModelAssignments().find((item) => item.agentId === "commander").modelName, null);
 
+  const mission = core.createMission({ objective: "Test read-only task-scoped Model Centre evidence API." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    complexity: "routine",
+    objective: "Collect a bounded official-source research artifact.",
+  });
+  const claimed = core.claimNextTask("data-scout");
+  assert.equal(claimed.taskId, task.taskId);
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Completed." } });
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "qwen2.5:0.5b",
+    status: "succeeded",
+    outputHash: "d".repeat(64),
+    sourceRuntime: "node-agent-os",
+    sourceTaskId: task.taskId,
+    sourceStepId: "research-summary",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    durationMs: 180,
+    purpose: "agent_task",
+  });
+
+  const evidenceDenied = await fetch(base + "/models/task-evidence?taskId=" + encodeURIComponent(task.taskId));
+  assert.equal(evidenceDenied.status, 401);
+  const missingTaskId = await fetch(base + "/models/task-evidence", { headers });
+  assert.equal(missingTaskId.status, 400);
+  const evidenceResponse = await fetch(
+    base + "/models/task-evidence?taskId=" + encodeURIComponent(task.taskId),
+    { headers },
+  );
+  assert.equal(evidenceResponse.status, 200);
+  const taskEvidence = await evidenceResponse.json();
+  assert.equal(taskEvidence.sourceRuntime, "node-agent-os");
+  assert.equal(taskEvidence.taskStatus, "completed");
+  assert.equal(taskEvidence.complexity, "routine");
+  assert.equal(taskEvidence.recordCount, 1);
+  assert.equal(taskEvidence.eligibleRecordCount, 1);
+  assert.equal(taskEvidence.cohortStatus, "available");
+  assert.equal(taskEvidence.cohorts.length, 1);
+
   const deniedByRole = await fetch(base + "/models/recommend", {
     method: "POST", headers,
     body: JSON.stringify({ agentId: "commander", requestedByAgentId: "data-scout" }),
