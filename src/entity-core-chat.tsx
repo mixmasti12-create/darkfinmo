@@ -84,6 +84,7 @@ import {
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -455,6 +456,36 @@ function safePublicUrl(value: unknown): string | null {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
   } catch { return null; }
+}
+
+function normalizeFinanceNewsSources(sources: EntityChatSource[]): {
+  acceptedSources: EntityChatSource[];
+  rejectedReasons: string[];
+  reviewedSourceCount: number;
+} {
+  const seenUrls = new Set<string>();
+  const acceptedSources: EntityChatSource[] = [];
+  const rejectedReasons: string[] = [];
+  const reviewedSourceCount = Math.min(sources.length, MAX_RESEARCH_SOURCES);
+  for (const source of sources.slice(0, MAX_RESEARCH_SOURCES)) {
+    const normalizedUrl = safePublicUrl(source.url);
+    if (!normalizedUrl) {
+      rejectedReasons.push("non-HTTPS or malformed source URL");
+      continue;
+    }
+    if (!Number.isFinite(Date.parse(source.retrievedAt))) {
+      rejectedReasons.push("missing or invalid retrieval timestamp");
+      continue;
+    }
+    const canonicalUrl = new URL(normalizedUrl).href;
+    if (seenUrls.has(canonicalUrl)) {
+      rejectedReasons.push("duplicate source URL");
+      continue;
+    }
+    seenUrls.add(canonicalUrl);
+    acceptedSources.push({ ...source, url: canonicalUrl });
+  }
+  return { acceptedSources, rejectedReasons, reviewedSourceCount };
 }
 function titleFromQuery(query: string): string {
   const cleaned = query.replace(/\s+/g, " ").trim();
@@ -2810,6 +2841,8 @@ export function EntityCoreChat() {
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
       let financeResearchResult: ResearchResponse | null = null;
+      let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
+      let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let researchAuditResult: {
         summary: string;
@@ -2864,6 +2897,107 @@ export function EntityCoreChat() {
         activeState = taskState;
         capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
       };
+      const restoreFinanceNewsExecutionState = (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        if (taskCapability !== "finance-news.direct-research") return;
+        const scoutOutput = priorOutputs.find((item) =>
+          item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+        const quantOutput = priorOutputs.find((item) =>
+          item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
+        const sourceRiskOutput = priorOutputs.find((item) =>
+          item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+        const commanderDraft = priorOutputs.find((item) =>
+          item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+
+        if (!financeResearchResult) {
+          const publicSearch = getSavedCheckpoint("public-search");
+          const macroData = getSavedCheckpoint("macro-data");
+          const instrumentResearch = getSavedCheckpoint("instrument-research");
+          const savedReview = getSavedCheckpoint("risk-review");
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const publicSources = Array.isArray(publicSearch?.output?.sources)
+            ? publicSearch.output.sources as EntityChatSource[] : [];
+          const macroSources = Array.isArray(macroData?.output?.sources)
+            ? macroData.output.sources as EntityChatSource[] : [];
+          const instrumentSources = Array.isArray(instrumentResearch?.output?.sources)
+            ? instrumentResearch.output.sources as EntityChatSource[] : [];
+          const warnings = [
+            publicSearch?.output?.warning,
+            macroData?.output?.warning,
+            instrumentResearch?.output?.warning,
+          ].filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+          const savedAnalysis = [
+            instrumentResearch?.output?.analysis,
+            publicSearch?.output?.analysis,
+            macroData?.output?.analysis,
+          ].find((item): item is string => typeof item === "string" && Boolean(item.trim())) ?? null;
+          let restoredSources = [...instrumentSources, ...macroSources, ...publicSources].slice(0, MAX_RESEARCH_SOURCES);
+          const sourceRiskCompleted = Boolean(sourceRiskOutput)
+            || (savedReview?.status === "completed" && savedEvidence?.status === "completed");
+          if (sourceRiskCompleted) {
+            const normalized = normalizeFinanceNewsSources(restoredSources);
+            restoredSources = normalized.acceptedSources;
+            const rejectedCount = normalized.reviewedSourceCount - normalized.acceptedSources.length;
+            if (rejectedCount > 0) {
+              warnings.push("Risk Auditor excluded " + rejectedCount + " source lead(s) with invalid provenance metadata.");
+            }
+          }
+          financeResearchResult = {
+            sources: restoredSources,
+            warning: warnings.join(" ") || null,
+            analysis: savedAnalysis,
+            quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
+              ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
+              : null,
+            ...(scoutOutput?.output?.dataScoutSynthesis
+              ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
+              : {}),
+            ...(quantOutput?.output?.quantitativeSynthesis
+              ? { quantitativeSynthesis: quantOutput.output.quantitativeSynthesis as EntityCapabilityCheckpointQuantitativeSynthesis }
+              : {}),
+          };
+        }
+        if (quantOutput) financeQuantCompleted = true;
+
+        if (!researchAuditResult) {
+          const savedReview = getSavedCheckpoint("risk-review");
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const savedAudit = (savedReview?.output?.audit ?? savedEvidence?.output?.audit) as Record<string, unknown> | undefined;
+          const evidenceMemoryIds = Array.isArray(savedEvidence?.evidenceMemoryIds)
+            ? savedEvidence.evidenceMemoryIds.filter((item): item is string => typeof item === "string")
+            : Array.isArray(sourceRiskOutput?.output?.evidenceRefs)
+              ? sourceRiskOutput.output.evidenceRefs.filter((item): item is string => typeof item === "string")
+              : [];
+          if (sourceRiskOutput || (savedReview?.status === "completed" && savedEvidence?.status === "completed")) {
+            researchAuditResult = {
+              summary: typeof sourceRiskOutput?.output?.summary === "string"
+                ? sourceRiskOutput.output.summary
+                : "Risk Auditor resumed its persisted Finance & News provenance review.",
+              reviewedSourceCount: Number.isSafeInteger(savedAudit?.reviewedSourceCount) ? Number(savedAudit?.reviewedSourceCount) : 0,
+              acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : evidenceMemoryIds.length,
+              rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
+              evidenceMemoryIds,
+            };
+          }
+        }
+
+        if (!financeSynthesisResult) {
+          const report = commanderDraft?.output?.commanderReport;
+          if (report && typeof report === "object" && !Array.isArray(report)) {
+            const value = report as Record<string, unknown>;
+            if (typeof value.reportText === "string" && value.reportText.length > 0 && value.reportText.length <= 10_000) {
+              financeSynthesisResult = {
+                answer: value.reportText,
+                evidenceMemoryIds: Array.isArray(value.evidenceRefs)
+                  ? value.evidenceRefs.filter((item): item is string => typeof item === "string")
+                  : [],
+              };
+            }
+          }
+        }
+      };
+
       const recordCapabilityProgress = async (
         stepId: string,
         agentId: EntityCoreAgentId,
@@ -3501,6 +3635,7 @@ export function EntityCoreChat() {
 
       const executeFinanceNewsQuantCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !isInstrumentResearchQuery(userText)) {
@@ -3584,36 +3719,18 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeFinanceNewsRiskAuditCapability = async () => {
+      const executeFinanceNewsRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
         beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult) {
             throw new Error("Risk Auditor received no completed Finance & News evidence collection.");
           }
 
-          const seenUrls = new Set<string>();
-          const acceptedSources: EntityChatSource[] = [];
-          const rejectedReasons: string[] = [];
-          for (const source of financeResearchResult.sources.slice(0, MAX_RESEARCH_SOURCES)) {
-            const normalizedUrl = safePublicUrl(source.url);
-            if (!normalizedUrl) {
-              rejectedReasons.push("non-HTTPS or malformed source URL");
-              continue;
-            }
-            if (!Number.isFinite(Date.parse(source.retrievedAt))) {
-              rejectedReasons.push("missing or invalid retrieval timestamp");
-              continue;
-            }
-            const canonicalUrl = new URL(normalizedUrl).href;
-            if (seenUrls.has(canonicalUrl)) {
-              rejectedReasons.push("duplicate source URL");
-              continue;
-            }
-            seenUrls.add(canonicalUrl);
-            acceptedSources.push({ ...source, url: canonicalUrl });
-          }
-
-          const reviewedSourceCount = Math.min(financeResearchResult.sources.length, MAX_RESEARCH_SOURCES);
+          const { acceptedSources, rejectedReasons, reviewedSourceCount } =
+            normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
           const auditSummary = [
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
@@ -3695,6 +3812,7 @@ export function EntityCoreChat() {
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult || !researchAuditResult) {
             throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
@@ -3785,38 +3903,15 @@ export function EntityCoreChat() {
             && typeof riskOutput.output.summary === "string"
             ? riskOutput.output.summary : null;
           const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: answer.slice(0, 500),
-              evidenceMemoryIds: researchEvidence.memoryIds,
-            },
-          ));
+          financeSynthesisResult = {
+            answer,
+            evidenceMemoryIds: [...researchEvidence.memoryIds],
+          };
           await recordCapabilityProgress(
             "finance-synthesis",
             "commander",
             "finance-report-builder",
-            "Finance & News report was completed and is ready for the originating conversation.",
-            researchEvidence.memoryIds,
-            "completed",
-          );
-          const message = createEntityChatMessage({
-            role: "assistant",
-            content: answer,
-            taskId: activeTask.taskId,
-            taskStatus: "completed",
-            status: "complete",
-            sources: research.sources,
-          });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
-          await recordCapabilityProgress(
-            "chat-result-saved",
-            "commander",
-            "entity-chat-store",
-            "Finance & News report was saved to the originating conversation.",
+            "Commander prepared the Finance & News draft. It remains unpublished until Risk Auditor verifies the exact report against accepted task evidence.",
             researchEvidence.memoryIds,
             "completed",
           );
@@ -3824,6 +3919,165 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsCommanderRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
+            throw new Error("Risk Auditor received no completed Commander Finance & News draft or accepted evidence ledger.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const sourceRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          const quantitativeReviewSummary = sourceRiskOutput?.output?.quantitativeReviewStatus === "passed"
+            && typeof sourceRiskOutput.output.summary === "string"
+            ? sourceRiskOutput.output.summary : null;
+          const expectedReportText = buildFinanceResearchAnswer(
+            userText,
+            financeResearchResult,
+            quantitativeReviewSummary,
+          );
+          const acceptedSourceUrls = financeResearchResult.sources
+            .map((source) => safePublicUrl(source.url))
+            .filter((url): url is string => Boolean(url && expectedReportText.includes(url)));
+          financeCommanderReviewResult = verifyEntityCoreFinanceReport({
+            commanderReport: commanderDraft?.output?.commanderReport ?? null,
+            expectedReportText,
+            expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
+            acceptedSourceUrls,
+          });
+          await recordCapabilityProgress(
+            "commander-report-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            financeCommanderReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            financeCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeFinanceNewsPublishCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeSynthesisResult || !researchAuditResult) {
+            throw new Error("Commander cannot publish because the Finance & News draft or accepted evidence ledger is missing.");
+          }
+          const riskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+            const candidate = value as Record<string, unknown>;
+            return typeof candidate.invocationId === "string"
+              && typeof candidate.outputHash === "string"
+              ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash }
+              : null;
+          };
+          const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
+            ? activeState.executionToolInvocations : [];
+          const findPersistedReceipt = (
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            toolId: string,
+          ): { invocationId: string; outputHash: string } | null => {
+            const record = [...persistedToolRows].reverse().find((item) =>
+              item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+              && item.status === "succeeded"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+            return record ? { invocationId: record.invocationId, outputHash: record.outputHash! } : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("synthesize-finance-report", "commander", "entity-core-finance-news-synthesis");
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit");
+          const verification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "commander"
+            && item.reviewedStepId === "synthesize-finance-report"
+            && item.reviewerStepId === "audit-finance-report"
+            && item.reviewScope === "commander-output-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length === 5
+            && item.reviewChecks.every((check) => check.status === "passed"));
+          const verificationMatchesReceipts = verification
+            && draftReceipt && riskReceipt
+            && verification.reviewedToolInvocationId === draftReceipt.invocationId
+            && verification.reviewedToolOutputHash === draftReceipt.outputHash
+            && verification.reviewerToolInvocationId === riskReceipt.invocationId
+            && verification.reviewerToolOutputHash === riskReceipt.outputHash;
+          if (!verificationMatchesReceipts) {
+            throw new Error("Commander publication requires a persisted passing Risk Auditor review bound to the exact draft and reviewer tool receipts.");
+          }
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: financeSynthesisResult.answer.slice(0, 500),
+              evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+            },
+          ));
+          await recordCapabilityProgress(
+            "finance-report-published",
+            "commander",
+            "finance-report-publisher",
+            "Commander published the Finance & News report after the exact Risk Auditor verification was persisted.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: financeSynthesisResult.answer,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+            status: "complete",
+            sources: financeResearchResult?.sources ?? [],
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "chat-result-saved",
+            "commander",
+            "entity-chat-store",
+            "Risk-approved Finance & News report was saved to the originating conversation.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeGeneralAssistanceCapability = async () => {
         beginCapabilityExecution();
         try {
@@ -4903,11 +5157,19 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsRiskAuditCapability();
+              return executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
             "entity-core-finance-news-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
+            },
+            "entity-core-finance-news-commander-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsCommanderRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-finance-news-publish": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsPublishCapability(input.priorOutputs);
             },
             "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
@@ -5011,6 +5273,25 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
+                return {
+                  status: "completed",
+                  summary: "Commander prepared a draft Finance & News report for independent Risk review.",
+                  evidenceMemoryIds: financeSynthesisResult.evidenceMemoryIds,
+                  commanderReport: {
+                    reportText: financeSynthesisResult.answer,
+                    evidenceRefs: financeSynthesisResult.evidenceMemoryIds,
+                  },
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-commander-risk-audit" && financeCommanderReviewResult) {
+                return {
+                  status: "completed",
+                  summary: financeCommanderReviewResult.summary,
+                  evidenceMemoryIds: financeSynthesisResult?.evidenceMemoryIds ?? [],
+                  commanderReportReview: { checks: financeCommanderReviewResult.checks },
                 };
               }
             }

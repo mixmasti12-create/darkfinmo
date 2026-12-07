@@ -756,14 +756,26 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       taskId: task.taskId,
       traceId: task.traceId,
       executionRunId: task.executionRunId ?? null,
+      canonicalAccountId: task.canonicalAccountId ?? null,
       verificationRecords: (state?.executionVerifications ?? [])
         .filter((item) => item.taskId === task.taskId)
         .map((item) => ({
           executionRunId: item.executionRunId,
+          accountId: item.accountId ?? null,
+          reviewerAgentId: item.reviewerAgentId,
+          reviewedAgentId: item.reviewedAgentId,
           reviewedStepId: item.reviewedStepId,
+          reviewerStepId: item.reviewerStepId ?? null,
           reviewScope: item.reviewScope,
           verificationStatus: item.verificationStatus,
-          reviewSummary: item.reviewSummary,
+          reviewSummary: item.reviewSummary ?? null,
+          reviewedOutputHash: item.reviewedOutputHash ?? null,
+          reviewOutputHash: item.reviewOutputHash ?? null,
+          reviewedToolInvocationId: item.reviewedToolInvocationId ?? null,
+          reviewedToolOutputHash: item.reviewedToolOutputHash ?? null,
+          reviewerToolInvocationId: item.reviewerToolInvocationId ?? null,
+          reviewerToolOutputHash: item.reviewerToolOutputHash ?? null,
+          claimsIndependentlyVerified: item.claimsIndependentlyVerified,
           reviewChecks: item.reviewChecks ?? [],
         })),
       conversationId: task.conversationId,
@@ -926,12 +938,44 @@ async function submitFinanceChat(page, prompt) {
     event.eventType === "step_started" && event.agentId === "data-scout"
       && event.toolId === "entity-core-finance-news"),
   "The originating task trace must identify the dedicated Finance & News Data Scout executor.");
-  assert.ok(task.traceEvents.some((event) =>
-    event.stepId === "finance-synthesis"
+  const riskReviewEventIndex = task.traceEvents.findIndex((event) =>
+    event.stepId === "commander-report-risk-review"
+      && event.agentId === "risk-auditor");
+  const publishEventIndex = task.traceEvents.findIndex((event) =>
+    event.stepId === "finance-report-published"
       && event.agentId === "commander"
-      && event.toolId === "finance-report-builder"
-      && event.summary.includes("Finance & News report was completed and is ready")),
-  "The originating task must persist the completed Finance report disposition before the response is shown.");
+      && event.toolId === "finance-report-publisher"
+      && event.summary.includes("after the exact Risk Auditor verification was persisted"));
+  assert.ok(riskReviewEventIndex >= 0,
+    "The originating task trace must record the post-synthesis Risk Auditor review.");
+  assert.ok(publishEventIndex > riskReviewEventIndex,
+    "Commander must publish the Finance & News report only after the exact Risk Auditor review.");
+
+  const commanderReview = task.verificationRecords.find((item) =>
+    item.reviewScope === "commander-output-integrity");
+  assert.ok(commanderReview, "The task must persist an independent Risk Auditor review of the exact Commander report.");
+  assert.equal(commanderReview.executionRunId, task.executionRunId);
+  assert.equal(commanderReview.accountId, task.canonicalAccountId);
+  assert.equal(commanderReview.reviewerAgentId, "risk-auditor");
+  assert.equal(commanderReview.reviewedAgentId, "commander");
+  assert.equal(commanderReview.reviewedStepId, "synthesize-finance-report");
+  assert.equal(commanderReview.reviewerStepId, "audit-finance-report");
+  assert.equal(commanderReview.verificationStatus, "passed");
+  assert.equal(commanderReview.claimsIndependentlyVerified, false);
+  assert.equal(commanderReview.reviewChecks.length, 5);
+  assert.ok(commanderReview.reviewChecks.every((check) => check.status === "passed"));
+  for (const receipt of [
+    commanderReview.reviewedToolInvocationId,
+    commanderReview.reviewedToolOutputHash,
+    commanderReview.reviewerToolInvocationId,
+    commanderReview.reviewerToolOutputHash,
+    commanderReview.reviewedOutputHash,
+    commanderReview.reviewOutputHash,
+  ]) assert.equal(typeof receipt, "string", "The persisted Risk review must retain exact invocation and output receipts.");
+  assert.match(commanderReview.reviewedToolOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(commanderReview.reviewerToolOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(commanderReview.reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(commanderReview.reviewOutputHash, /^sha256:[a-f0-9]{64}$/);
 
   const calls = financeRequests.slice(priorRequestCount);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));

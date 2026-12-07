@@ -4,6 +4,13 @@ import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-r
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
+const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "evidence_references_match_accepted_ledger",
+  "accepted_source_urls_present",
+  "limitations_and_no_trade_boundary_preserved",
+]);
 
 function requireText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -296,6 +303,66 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             experienceReviewStatus: "passed",
           };
         }
+      }
+
+      const commanderReportExpected = binding.executorId === "entity-core-finance-news-commander-risk-audit"
+        && bindings.has("synthesize-finance-report");
+      if (agentId === "risk-auditor" && commanderReportExpected) {
+        const reviewedCommander = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-finance-report"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
+          ? output.commanderReportReview.checks : [];
+        const validChecksById = new Map(rawChecks
+          .filter((item) => item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.checkId === "string"
+            && COMMANDER_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
+            && ["passed", "failed", "not_applicable"].includes(item.status))
+          .map((item) => [item.checkId, item]));
+        const reviewChecks = Array.from(COMMANDER_REPORT_REVIEW_CHECK_IDS, (checkId) => ({
+          checkId,
+          status: reviewedCommander && validChecksById.get(checkId)?.status === "passed" ? "passed" : "failed",
+        }));
+        const checksPassed = reviewChecks.every((item) => item.status === "passed");
+        const commanderVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedCommander?.output?.commanderReport)
+          && checksPassed;
+        const reviewSummary = commanderVerified
+          ? (typeof output.summary === "string" ? output.summary : "Risk Auditor verified the Commander report.")
+          : "Commander-output integrity review failed: the report, accepted-evidence references, deterministic rebuild or required limitations did not pass.";
+        const evidenceRefs = Array.isArray(reviewedCommander?.output?.evidenceRefs)
+          ? reviewedCommander.output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "commander",
+          reviewedStepId: "synthesize-finance-report",
+          reviewScope: "commander-output-integrity",
+          reviewedOutput: reviewedCommander?.output ?? {
+            summary: "Commander did not return a Finance & News report.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs,
+          verificationStatus: commanderVerified ? "passed" : "failed",
+        });
+        finalOutput = commanderVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Underlying market and publisher claims remain unverified.",
+              commanderReportIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked publication because the Commander Finance & News report failed deterministic integrity verification.",
+              error: reviewSummary,
+              commanderReportIntegrityStatus: "failed",
+            };
       }
 
       let finishedInvocation = null;
