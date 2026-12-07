@@ -5126,6 +5126,8 @@ export function EntityCoreChat() {
           }
           await executeConversationCompletionPipeline();
           if (!publicResearchCommanderDraft) {
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === activeTask.taskId);
+            if (currentTask?.status === "waiting-for-input") return;
             throw new Error("Commander did not save a public-research draft for independent Risk review.");
           }
         } finally {
