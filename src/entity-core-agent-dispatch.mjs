@@ -12,11 +12,11 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "limitations_and_no_trade_boundary_preserved",
 ]);
 const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
-  "commander_report_present",
-  "report_matches_deterministic_rebuild",
-  "evidence_references_match_accepted_ledger",
-  "accepted_source_urls_present",
-  "limitations_and_uncertainty_preserved",
+  "public_research_report_present",
+  "public_report_matches_deterministic_rebuild",
+  "public_evidence_refs_match_accepted_ledger",
+  "public_accepted_source_urls_present",
+  "public_source_truth_limits_preserved",
 ]);
 const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
   "commander_report_present",
@@ -418,7 +418,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewerAgentId: "risk-auditor",
           reviewedAgentId: "commander",
           reviewedStepId: "synthesize-public-evidence",
-          reviewScope: "commander-output-integrity",
+          reviewScope: "public-research-output-integrity",
           reviewedOutput: reviewedCommander?.output ?? {
             summary: "Commander did not return a public-research report.",
             evidenceRefs: [],
