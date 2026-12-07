@@ -220,26 +220,40 @@ export class BrowserCoordinationBusCore {
   }
 
   private async expireDueMessages(): Promise<number> {
-    const now = nowIso();
-    const messages = await this.getAll<CoordinationMessage>("messages");
-    const due = messages.filter((item) =>
-      (item.status === "pending" || item.status === "read")
-      && typeof item.expiresAtUtc === "string"
-      && Number.isFinite(Date.parse(item.expiresAtUtc))
-      && Date.parse(item.expiresAtUtc) <= Date.parse(now)
-    );
-    if (!due.length) return 0;
-    const expired = due.map((item) => ({
-      ...item,
-      status: "expired" as const,
-      decisionRecordedAtUtc: new Date(Date.parse(item.expiresAtUtc!)).toISOString(),
-      updatedAt: now,
-    }));
-    await this.write(["messages"], (transaction) => {
-      const store = transaction.objectStore("messages");
-      for (const item of expired) store.put(item);
-    }, "messages-expired", expired[0].messageId);
-    return expired.length;
+    const db = await this.database();
+    let transaction: IDBTransaction;
+    try {
+      transaction = db.transaction(["messages"], "readwrite", { durability: "strict" });
+    } catch {
+      transaction = db.transaction(["messages"], "readwrite");
+    }
+    const done = transactionDone(transaction);
+    const store = transaction.objectStore("messages");
+    const request = store.getAll();
+    const expiredIds: string[] = [];
+    request.onsuccess = () => {
+      // Evaluate and write against the same serialized read/write transaction.
+      // A delayed expiry sweep can therefore never overwrite a concurrently
+      // recorded Commander acceptance or rejection.
+      const now = nowIso();
+      for (const raw of request.result as CoordinationMessage[]) {
+        if ((raw.status !== "pending" && raw.status !== "read")
+          || typeof raw.expiresAtUtc !== "string"
+          || !Number.isFinite(Date.parse(raw.expiresAtUtc))
+          || Date.parse(raw.expiresAtUtc) > Date.parse(now)) continue;
+        const expired: CoordinationMessage = {
+          ...raw,
+          status: "expired",
+          decisionRecordedAtUtc: new Date(Date.parse(raw.expiresAtUtc)).toISOString(),
+          updatedAt: now,
+        };
+        store.put(expired);
+        expiredIds.push(expired.messageId);
+      }
+    };
+    await done;
+    if (expiredIds.length) this.notify("messages-expired", expiredIds[0]);
+    return expiredIds.length;
   }
 
   async listMessages(systemInput: string, limitInput?: number): Promise<CoordinationMessage[]> {
@@ -286,7 +300,6 @@ export class BrowserCoordinationBusCore {
   }
 
   async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    await this.expireDueMessages();
     const messageId = typeof input.messageId === "string" ? input.messageId.trim() : "";
     const status = input.status;
     if (!messageId) throw new Error("Message ID is required.");
@@ -294,67 +307,118 @@ export class BrowserCoordinationBusCore {
       throw new Error("Message status must be read, accepted, completed or rejected.");
     }
     const actor = normalizeActor(input.actorSystem, input.actorId);
-    const existing = await this.getOne<CoordinationMessage>("messages", messageId);
-    if (!existing) throw new Error("Coordination message was not found.");
-    if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
-      throw new Error("Only the addressed recipient may update this message.");
+    const db = await this.database();
+    let transaction: IDBTransaction;
+    try {
+      transaction = db.transaction(["messages"], "readwrite", { durability: "strict" });
+    } catch {
+      transaction = db.transaction(["messages"], "readwrite");
     }
-    if ((existing.status === "completed" || existing.status === "rejected" || existing.status === "expired") && status !== existing.status) {
-      throw new Error("A terminal coordination message cannot change status.");
-    }
-    const isCommanderFinanceHandoff = existing.senderSystem === "entity-core"
-      && existing.senderId === "entity-core"
-      && existing.recipientSystem === "agent-os"
-      && existing.recipientId === "commander"
-      && existing.messageType === "handoff"
-      && Boolean(existing.entityTaskRef);
-    if (existing.status === "accepted" && status !== "accepted" && status !== "completed") {
-      throw new Error("An accepted handoff decision can only be completed with its linked mission.");
-    }
-    if (status === "accepted") {
-      if (!isCommanderFinanceHandoff || !["pending", "read", "accepted"].includes(existing.status)
-        || Object.prototype.hasOwnProperty.call(input, "missionRef")) {
-        throw new Error("Only the addressed Commander can persist an accepted handoff decision before mission creation.");
+    const done = transactionDone(transaction);
+    const store = transaction.objectStore("messages");
+    const request = store.get(messageId);
+    let result: Record<string, unknown> | null = null;
+    let changed = false;
+    let deferredError: Error | null = null;
+    request.onsuccess = () => {
+      try {
+        const existing = request.result as CoordinationMessage | undefined;
+        if (!existing) throw new Error("Coordination message was not found.");
+        if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
+          throw new Error("Only the addressed recipient may update this message.");
+        }
+        const now = nowIso();
+        const nowMs = Date.parse(now);
+        if ((existing.status === "pending" || existing.status === "read")
+          && typeof existing.expiresAtUtc === "string"
+          && Number.isFinite(Date.parse(existing.expiresAtUtc))
+          && Date.parse(existing.expiresAtUtc) <= nowMs) {
+          const expired: CoordinationMessage = {
+            ...existing,
+            status: "expired",
+            decisionRecordedAtUtc: new Date(Date.parse(existing.expiresAtUtc)).toISOString(),
+            updatedAt: now,
+          };
+          store.put(expired);
+          changed = true;
+          result = { messageId, status: "expired", updatedAt: expired.updatedAt };
+          deferredError = new Error("The Commander approval window expired. No mission was created.");
+          return;
+        }
+        if (existing.status === "completed" || existing.status === "rejected" || existing.status === "expired") {
+          if (status !== existing.status) throw new Error("A terminal coordination message cannot change status.");
+          if (status === "completed" && Object.prototype.hasOwnProperty.call(input, "missionRef")
+            && input.missionRef !== existing.missionRef) {
+            throw new Error("A completed handoff cannot be relinked to a different Finance & News mission.");
+          }
+          result = { messageId, status: existing.status, updatedAt: existing.updatedAt };
+          return;
+        }
+        if (existing.status === "accepted" && status === "accepted") {
+          result = { messageId, status: existing.status, updatedAt: existing.updatedAt };
+          return;
+        }
+        if (existing.status === "accepted" && status !== "completed") {
+          throw new Error("An accepted handoff decision can only be completed with its linked mission.");
+        }
+        const isCommanderFinanceHandoff = existing.senderSystem === "entity-core"
+          && existing.senderId === "entity-core"
+          && existing.recipientSystem === "agent-os"
+          && existing.recipientId === "commander"
+          && existing.messageType === "handoff"
+          && Boolean(existing.entityTaskRef);
+        if (status === "accepted") {
+          if (!isCommanderFinanceHandoff || (existing.status !== "pending" && existing.status !== "read")
+            || Object.prototype.hasOwnProperty.call(input, "missionRef")) {
+            throw new Error("Only the addressed Commander can persist an accepted handoff decision before mission creation.");
+          }
+        }
+        if (status === "completed" && isCommanderFinanceHandoff && existing.status !== "accepted") {
+          throw new Error("A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked.");
+        }
+        const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
+        if (status === "completed" && isCommanderFinanceHandoff && !includesMissionRef) {
+          throw new Error("An accepted Finance & News handoff requires its linked mission reference before completion.");
+        }
+        if (includesMissionRef) {
+          if (status !== "completed" || !isCommanderFinanceHandoff) {
+            throw new Error("Only Commander can link a Finance & News mission to an Entity Core handoff.");
+          }
+        }
+        const missionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
+        if (includesMissionRef && (!missionRef || missionRef.length > 120)) {
+          throw new Error("A linked mission reference must contain 1 to 120 characters.");
+        }
+        const updatedAt = now;
+        const updated: CoordinationMessage = {
+          ...existing,
+          status,
+          ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
+          ...((status === "accepted" || status === "rejected") && !existing.decisionRecordedAtUtc
+            ? { decisionRecordedAtUtc: updatedAt } : {}),
+          updatedAt,
+        };
+        store.put(updated);
+        changed = true;
+        result = { messageId, status, updatedAt };
+      } catch (error) {
+        deferredError = error instanceof Error ? error : new Error("Coordination message update was rejected.");
+        try { transaction.abort(); } catch { /* The transaction may already be inactive. */ }
       }
-    }
-    if (status === "completed" && isCommanderFinanceHandoff && existing.status !== "accepted") {
-      throw new Error("A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked.");
-    }
-    const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
-    if (status === "completed" && isCommanderFinanceHandoff && !includesMissionRef) {
-      throw new Error("An accepted Finance & News handoff requires its linked mission reference before completion.");
-    }
-    if (includesMissionRef) {
-      if (status !== "completed"
-        || existing.senderSystem !== "entity-core"
-        || existing.senderId !== "entity-core"
-        || existing.recipientSystem !== "agent-os"
-        || existing.recipientId !== "commander"
-        || existing.messageType !== "handoff"
-        || !existing.entityTaskRef) {
-        throw new Error("Only Commander can link a Finance & News mission to an Entity Core handoff.");
-      }
-    }
-    const missionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
-    if (includesMissionRef && (!missionRef || missionRef.length > 120)) {
-      throw new Error("A linked mission reference must contain 1 to 120 characters.");
-    }
-    if (existing.status === "completed" && missionRef !== undefined && existing.missionRef !== missionRef) {
-      throw new Error("A completed handoff cannot be relinked to a different Finance & News mission.");
-    }
-    const updatedAt = nowIso();
-    const updated: CoordinationMessage = {
-      ...existing,
-      status,
-      ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
-      ...((status === "accepted" || status === "rejected") && !existing.decisionRecordedAtUtc
-        ? { decisionRecordedAtUtc: updatedAt } : {}),
-      updatedAt,
     };
-    await this.write(["messages"], (transaction) => {
-      transaction.objectStore("messages").put(updated);
-    }, "message-updated", messageId);
-    return { messageId, status, updatedAt: updated.updatedAt };
+    request.onerror = () => {
+      deferredError = request.error instanceof Error ? request.error : new Error("Coordination message lookup failed.");
+      try { transaction.abort(); } catch { /* The transaction may already be inactive. */ }
+    };
+    try {
+      await done;
+    } catch (error) {
+      throw deferredError ?? error;
+    }
+    if (deferredError) throw deferredError;
+    if (!result) throw new Error("Coordination message update produced no result.");
+    if (changed) this.notify("message-updated", messageId);
+    return result;
   }
 
   async listKnowledge(includeWithdrawn = false, limitInput?: number): Promise<CoordinationKnowledge[]> {
