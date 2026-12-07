@@ -1498,6 +1498,18 @@ test("Node Agent OS keeps Entity Core and learning-review invocations outside it
     durationMs: 205,
     purpose: "agent_task",
   });
+  core.recordModelInvocation({
+    agentId: "evolution-agent",
+    modelName: "model-b",
+    status: "succeeded",
+    outputHash: "c".repeat(64),
+    sourceRuntime: "node-agent-os",
+    sourceTaskId: task.taskId,
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    durationMs: 210,
+    purpose: "learning.review",
+  });
 
   const evidence = core.listTaskModelEvidence({ taskId: task.taskId, now: "2026-12-07T13:00:00.000Z" });
   assert.equal(evidence.recordCount, 1);
