@@ -13,6 +13,7 @@ const profiles = new Map();
 const watchlists = new Map();
 const canonicalTasksByUser = new Map();
 const canonicalTaskIdempotency = new Map();
+const canonicalTaskClaimsByUser = new Map();
 const privateExportRows = new Map();
 const privateExportTables = new Set([
   "agent_os_cloud_snapshots", "agent_os_job_events", "agent_os_job_queue",
@@ -248,6 +249,17 @@ async function handleDataApi(route) {
   if (url.pathname.includes("/rpc/") && method === "POST") {
     const body = requestJson(request);
     const userTasks = canonicalTasksByUser.get(currentUser.id) || [];
+    const userClaims = canonicalTaskClaimsByUser.get(currentUser.id) || new Map();
+    const ownedTask = (taskId) => userTasks.find((item) => item.task_id === taskId) ?? null;
+    const persistTask = (task) => {
+      canonicalTasksByUser.set(currentUser.id, userTasks.map((item) => item.task_id === task.task_id ? task : item));
+      return task;
+    };
+    const claimMatches = (taskId, claimantId, generation) => {
+      const claim = userClaims.get(taskId);
+      return Boolean(claim && claim.claimantId === claimantId && claim.generation === generation);
+    };
+
     if (table === "list_entity_core_tasks") {
       await jsonReply(route, 200, userTasks.slice(0, Math.max(1, Math.min(100, Number(body.p_limit) || 30))));
       return;
@@ -274,6 +286,7 @@ async function handleDataApi(route) {
           status: "planned",
           version: 1,
           event_sequence: 1,
+          checkpoint_sequence: 0,
           execution_policy: String(body.p_execution_policy || "foreground_user_initiated"),
           complexity: String(body.p_complexity || "unclassified"),
           assigned_agent_ids: Array.isArray(body.p_assigned_agent_ids) ? body.p_assigned_agent_ids : [],
@@ -295,10 +308,111 @@ async function handleDataApi(route) {
       return;
     }
     if (table === "get_entity_core_task") {
-      const task = userTasks.find((item) => item.task_id === body.p_task_id);
+      const task = ownedTask(body.p_task_id);
       await jsonReply(route, task ? 200 : 404, task ? [task] : {
         message: "Canonical task not found for this account.",
         code: "NOT_FOUND",
+      });
+      return;
+    }
+    if (table === "claim_entity_core_task_execution") {
+      const task = ownedTask(body.p_task_id);
+      if (!task) {
+        await jsonReply(route, 200, { acquired: false, reason: "not_runnable", taskId: body.p_task_id, status: "missing", version: 0 });
+        return;
+      }
+      const claimantId = String(body.p_claimant_id || "");
+      const existing = userClaims.get(task.task_id);
+      if (existing && existing.claimantId !== claimantId) {
+        await jsonReply(route, 200, { acquired: false, reason: "already_claimed", taskId: task.task_id, status: task.status, version: task.version });
+        return;
+      }
+      const generation = existing?.generation ?? 1;
+      const leaseExpiresAt = new Date(Date.now() + Math.max(30, Math.min(180, Number(body.p_lease_seconds) || 90)) * 1000).toISOString();
+      userClaims.set(task.task_id, { claimantId, generation, leaseExpiresAt });
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      const claimedTask = persistTask({ ...task, status: "running", version: task.version + 1, updated_at: new Date().toISOString() });
+      await jsonReply(route, 200, {
+        acquired: true,
+        taskId: claimedTask.task_id,
+        claimantId,
+        generation,
+        leaseExpiresAt,
+        status: claimedTask.status,
+        version: claimedTask.version,
+      });
+      return;
+    }
+    if (table === "record_entity_core_task_event") {
+      const task = ownedTask(body.p_task_id);
+      if (!task || !claimMatches(body.p_task_id, body.p_claimant_id, body.p_claim_generation)) {
+        await jsonReply(route, 409, { message: "Canonical task event claim mismatch.", code: "CLAIM_MISMATCH" });
+        return;
+      }
+      const updated = persistTask({
+        ...task,
+        status: body.p_status || task.status,
+        version: task.version + 1,
+        event_sequence: task.event_sequence + 1,
+        summary: body.p_summary == null ? task.summary : String(body.p_summary).slice(0, 500),
+        updated_at: new Date().toISOString(),
+      });
+      await jsonReply(route, 200, {
+        taskId: updated.task_id,
+        version: updated.version,
+        sequence: updated.event_sequence,
+        status: updated.status,
+        duplicate: false,
+      });
+      return;
+    }
+    if (table === "save_entity_core_task_checkpoint") {
+      const task = ownedTask(body.p_task_id);
+      if (!task || !claimMatches(body.p_task_id, body.p_claimant_id, body.p_claim_generation)) {
+        await jsonReply(route, 409, { message: "Canonical task checkpoint claim mismatch.", code: "CLAIM_MISMATCH" });
+        return;
+      }
+      const updated = persistTask({
+        ...task,
+        version: task.version + 1,
+        checkpoint_sequence: (task.checkpoint_sequence || 0) + 1,
+        updated_at: new Date().toISOString(),
+      });
+      await jsonReply(route, 200, {
+        taskId: updated.task_id,
+        version: updated.version,
+        sequence: updated.checkpoint_sequence,
+        eventSequence: updated.event_sequence,
+        duplicate: false,
+      });
+      return;
+    }
+    if (table === "renew_entity_core_task_execution_claim") {
+      const task = ownedTask(body.p_task_id);
+      const claim = userClaims.get(body.p_task_id);
+      const renewed = Boolean(task && claimMatches(body.p_task_id, body.p_claimant_id, body.p_generation));
+      const leaseExpiresAt = renewed
+        ? new Date(Date.now() + Math.max(30, Math.min(180, Number(body.p_lease_seconds) || 90)) * 1000).toISOString()
+        : null;
+      if (renewed) userClaims.set(body.p_task_id, { ...claim, leaseExpiresAt });
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      await jsonReply(route, 200, {
+        taskId: body.p_task_id,
+        generation: body.p_generation,
+        renewed,
+        leaseExpiresAt,
+      });
+      return;
+    }
+    if (table === "release_entity_core_task_execution_claim") {
+      const task = ownedTask(body.p_task_id);
+      const released = Boolean(task && claimMatches(body.p_task_id, body.p_claimant_id, body.p_generation));
+      if (released) userClaims.delete(body.p_task_id);
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      await jsonReply(route, 200, {
+        taskId: body.p_task_id,
+        generation: body.p_generation,
+        released,
       });
       return;
     }
