@@ -56,7 +56,7 @@ function mission(overrides = {}) {
   return {
     missionId: "browser-mission-01",
     scope: "finance_only",
-    status: "completed",
+    status: "running",
     sourceEntityTaskId: "entity-task-01",
     sourceCoordinationMessageId: "coord-message-01",
     tasks: [{
@@ -207,14 +207,14 @@ test("reconciliation rejects source message, source task, receipt and mission mi
   );
 });
 
-test("complete task receipts cannot close a mission whose own state is still running", async () => {
+test("complete task receipts cannot close a mission explicitly blocked by Browser Agent OS", async () => {
   const result = await reconcileEntityCoreMissionTerminalReceipt(input({
-    mission: mission({ status: "running" }),
+    mission: mission({ status: "blocked" }),
   }));
   assert.equal(result.receiptSummary.receiptCoverage, "complete");
   assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
-  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("target_mission_not_completed"));
-  assert.equal(result.missionStatus, "running");
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("target_mission_not_closeout_eligible"));
+  assert.equal(result.missionStatus, "blocked");
   assert.equal(result.terminalReceipt, null);
 });
 
@@ -234,7 +234,7 @@ test("a persisted terminal receipt cannot be followed by an incomplete mission s
   const first = await reconcileEntityCoreMissionTerminalReceipt(input());
   await assert.rejects(
     reconcileEntityCoreMissionTerminalReceipt(input({
-      mission: mission({ status: "running" }),
+      mission: mission({ status: "blocked" }),
       sourceTask: {
         ...first.sourceTask,
         linkedMissionProgress: { terminalReceipt: first.terminalReceipt },
