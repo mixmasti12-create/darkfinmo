@@ -4,7 +4,8 @@ import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
   createInitialEntityModelUsage, isAllowedEntityUserQuery,
-  runAutonomousEntityCycle, setEntityStatus, saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
+  runAutonomousEntityCycle, setEntityStatus, saveEntityTaskBrief, summarizeEntityLearning,
+  transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
@@ -17,6 +18,7 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "./entity-core-doc
 import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import type { EntityCoreMissionTerminalReconciliationResult } from "./entity-core-mission-terminal-reconciliation.mjs";
 import "./autonomous-entity-console.css";
 
 // Give phone GPUs time to cool down between on-device inference cycles.
@@ -244,6 +246,38 @@ export function AutonomousEntityConsole() {
     }
   }, []);
 
+  const persistMissionReceipt = useCallback(async (reconciliation: EntityCoreMissionTerminalReconciliationResult) => {
+    let current = await loadEntityState() ?? stateRef.current;
+    if (!current) throw new Error("Entity Core memory is unavailable; the mission receipt was not persisted.");
+    const sourceTask = (current.tasks ?? []).find((task) => task.taskId === reconciliation.sourceTask.taskId);
+    if (!sourceTask) throw new Error("The originating Entity Core task is no longer present in local state.");
+
+    if (sourceTask.status === "waiting-for-approval") {
+      current = transitionEntityTaskRecord(current, sourceTask.taskId, "delegated", {
+        summary: "Commander accepted the exact Finance & News handoff. Specialist execution is reconciled separately.",
+        coordinationMessageId: reconciliation.sourceTask.coordinationMessageId,
+        linkedMissionId: reconciliation.missionId,
+      });
+    } else if (sourceTask.status !== "delegated"
+      || sourceTask.coordinationMessageId !== reconciliation.sourceTask.coordinationMessageId
+      || sourceTask.linkedMissionId !== reconciliation.missionId) {
+      throw new Error("The local source task no longer matches the accepted coordination message and target mission.");
+    }
+
+    const next = updateEntityTaskMissionProgress(current, sourceTask.taskId, reconciliation.missionId, {
+      missionStatus: reconciliation.missionStatus,
+      totalTasks: reconciliation.totalTasks,
+      completedTasks: reconciliation.completedTasks,
+      failedTasks: reconciliation.failedTasks,
+      activeTasks: reconciliation.activeTasks,
+      latestSummary: reconciliation.latestSummary,
+      updatedAt: reconciliation.updatedAt,
+      receiptSummary: reconciliation.receiptSummary,
+      ...(reconciliation.terminalReceipt ? { terminalReceipt: reconciliation.terminalReceipt } : {}),
+    });
+    await persist(next);
+  }, [persist]);
+
   const submitEntityTask = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const query = taskQuery.trim();
@@ -287,16 +321,16 @@ export function AutonomousEntityConsole() {
       await persist(running);
 
       if (domain === "finance-news") {
-        await getBrowserCoordinationBusClient().request("/messages", "POST", {
+        const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
           senderSystem: "entity-core",
           senderId: "entity-core",
           recipientSystem: "agent-os",
           recipientId: "commander",
           messageType: "handoff",
+          entityTaskRef: created.task.taskId,
           subject: "Finance & News research request",
           body: [
-            "Request from Universal Entity Core.",
-            "User question: " + query,
+            "User request: " + query,
             "Review and, where suitable, create a supervised read-only Finance & News mission.",
             "Preserve original source URLs, publication/event times, retrieval timestamps, assumptions and uncertainty.",
             "This inbox handoff is not an agent dispatch or completed research run.",
@@ -305,9 +339,13 @@ export function AutonomousEntityConsole() {
           ].join("\n"),
           missionRef: null,
         });
+        if (!handoffMessage || typeof handoffMessage.messageId !== "string" || !handoffMessage.messageId.trim()) {
+          throw new Error("The Coordination Bus did not return the durable source message ID.");
+        }
         const latest = stateRef.current ?? running;
         await persist(transitionEntityTaskRecord(latest, activeTaskId, "waiting-for-approval", {
-          summary: "Saved to the Finance & News Commander inbox. No specialist dispatch or research execution occurred.",
+          summary: "Saved to the Finance & News Commander inbox. The exact source message ID is retained for later accepted-mission reconciliation.",
+          coordinationMessageId: handoffMessage.messageId,
         }));
         setTaskHandoffPending(true);
         setTaskNotice("Saved to the Finance & News Commander inbox. The specialist team has not started the task; open Mission Control to review and dispatch it.");
@@ -1433,6 +1471,10 @@ export function AutonomousEntityConsole() {
         </li>;
       })}</ul> : <p className="entity-muted">No hypotheses yet. A connected local model can propose source-cited hypotheses during evidence reflection.</p>}
     </div>
-    <CoordinationPanel system="entity-core" />
+    <CoordinationPanel
+      system="entity-core"
+      entityTasks={state.tasks ?? []}
+      onTerminalReceiptReconciled={persistMissionReceipt}
+    />
   </section>;
 }
