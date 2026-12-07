@@ -112,6 +112,40 @@ Progression is a release decision backed by measured acceptance criteria, not an
 - **UX Intelligence — product experience:** evaluates first-party UX evidence, accessibility, task clarity, error recovery and financial-news communication quality.
 - **Evolution Agent — organizational learning:** reviews completed and failed mission evidence, identifies repeated failure patterns, proposes bounded operational improvements and preserves private learning notes. It cannot execute ordinary tasks, acquire tools, change permissions, edit code, deploy, access credentials or trade.
 
+## Business Capability Layer
+
+The Business Capability Layer turns the six canonical employee roles into governed business workflows. It defines what DarkFinMo can deliver; it does not add new agent identities or replace Entity Core, the Universal Agent Runtime, the six specialist roles or Model Centre. Capabilities are composed across employees according to task ownership, specialist permissions and independent review.
+
+### Capability domains and rollout order
+
+| Capability domain | Intended work | Current implementation position |
+|---|---|---|
+| Research and intelligence | Market, issuer, company, industry and finance-news research with source provenance, publication/event dates and retrieval timestamps | Partial: Data Scout has public-research and Finance & News collection paths; claim-level factual corroboration and qualifying real-task cohorts remain open |
+| Software development | Inspect repositories, explain code, prepare scoped changes, run tests and prepare reviewed deployments | Partial: repository/service integrations and coding assistance exist; unrestricted repository writes, production changes and autonomous deployments are not enabled |
+| Data management | Import, profile, validate, transform, retain and trace datasets and documents | Partial: bounded browser-local file/document analysis and finance data workflows exist; broader governed data lifecycle automation remains open |
+| Financial analysis | Fundamentals and market analysis, deterministic calculations, risk/reward, scenarios and uncertainty-aware forecasts | Finance-first: selected analysis paths exist; deterministic calculations remain authoritative and no trade execution or broker-order capability is enabled |
+| Workflow automation | Decompose objectives, route tasks, coordinate handoffs, run approved bounded workflows and recover from interruption | Partial: typed handoffs and owner-opt-in site-open browser execution exist; hosted always-on workers and recurring schedules remain uncommissioned |
+| Compliance and verification | Review evidence, provenance, calculation integrity, policy boundaries and deliverable quality | Partial: Risk Auditor independently reviews selected Data Scout, Quant Strategist and UX outputs, and Commander Finance & News report integrity before publication; coverage is not universal and deterministic report integrity is not proof of underlying claim truth |
+| Customer operations | Triage customer requests, prepare support research and draft owner-reviewed responses | Planned: no broad customer-record access or autonomous external customer communication is enabled |
+| Monitoring and reporting | Monitor permitted services/workflows, detect exceptions, measure completion/reliability and publish operational reports | Partial: task traces, receipts, checkpoints and selected dashboards exist; unattended cross-service monitoring and alerting remain open |
+
+Finance & News Intelligence remains the first specialist department and the primary product identity. Other capability domains may be introduced incrementally as reusable, permissioned workflows; they must not turn DarkFinMo into an unrestricted general-purpose operations agent.
+
+### Mandatory capability contract
+
+Every capability must declare and pass review for:
+
+1. **Purpose and ownership:** named business outcome, accountable role, task type, scope, success criteria and acceptance owner.
+2. **Inputs and data rights:** permitted sources, source terms, provenance, timestamps, sensitivity, retention and privacy boundary.
+3. **Tools and authority:** allowlisted tool/skill IDs, executor, input/output contracts, required permissions and execution location. A registry entry alone grants no authority.
+4. **Side-effect policy:** read/write separation, explicit owner approval for external communications, repository writes, production changes, credential or permission changes and other high-impact actions.
+5. **Verification:** deterministic checks and, where material, independent Risk Auditor review bound to the exact task, run, step, invocation and output hash.
+6. **Deliverable and evidence:** source-linked output, limitations, exceptions, execution receipts and a clear completed/partial/blocked disposition.
+7. **Outcome measurement:** task success, first-pass verification, evidence completeness, error/rework rate, latency, resource use, recovery success and policy violations.
+8. **Operational controls:** cancellation, quotas, bounded retries, idempotency, checkpoint/resume, monitoring, escalation, rollback and a tested stop control.
+
+A department is not considered operational because it has agents assigned or a workflow configured. Its capability contracts must be satisfied by real permitted execution and evidence-backed outcomes. Synthetic tests validate code paths but do not substitute for qualifying real business-task evidence.
+
 ## Shared Core architecture
 
 1. **Entity Core:** one chat-first user interface for requests, files, research, coding, tasks, approvals, status and final results.
@@ -608,11 +642,41 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 
 **Not proven:** claim-level publisher truth, live public-source quality, a qualifying real five-task Model Centre cohort, all-six-role/all-runtime execution, physical Android acceptance, hosted-worker commissioning, always-on operation or L3/L4 autonomy. No production worker, schedule, trigger, secret/permission change, model reassignment, paid infrastructure or trading capability is enabled by this slice.
 
+## Phase 3A.10b.14 — Entity Core Commander Finance & News publication gate [MERGED — EXACT PR-HEAD AND POST-MERGE CHECKS PASSED]
+
+**PR #322:** [Gate Commander Finance & News publication on independent Risk verification](https://github.com/mixmasti12-create/darkfinmo/pull/322)  
+**Validated PR head:** `d33eb4d0aab4dbeb033dc7685cb8660842a24858`  
+**Merge commit:** `6a715124c64c0296b4ed751407e6b06a682af9d7`
+
+- The Finance & News workflow now follows Data Scout collection → source-provenance Risk review → Commander unpublished draft → post-synthesis Risk Auditor review → Commander publication. The draft is not exposed as a completed deliverable before the final Risk gate.
+- The deterministic Commander report verifier reconstructs the expected report from the accepted task evidence and checks exact report text, the accepted evidence-reference set, inclusion of accepted source URLs and required evidence/limitations language. It explicitly does not claim to prove issuer, publisher or market-data truth.
+- The separate `commander-output-integrity` record is bound to the exact task, trace, execution run, canonical account, reviewed Commander step, Risk reviewer step, target/reviewer tool invocation IDs and separate output digests. The record retains `claimsIndependentlyVerified: false`.
+- Commander publication requires the persisted passing review and exact target/Risk invocation receipts. The complete unique five-check suite must pass. Missing, failed, blocked, stale or mismatched evidence prevents publication and task closeout.
+- Acceptance covers deterministic tampering, pass/blocked orchestration paths, interruption after the draft followed by resume, publication-order tracing and authenticated account/run/invocation/hash receipt assertions.
+- **Exact PR-head checks [PASSED]:** GitHub repository CI [47935720429](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47935720429), browser/product/auth/account-isolation [47935720638](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47935720638), and CircleCI [workflow/job](https://app.circleci.com/workflow/8819ae7c-8073-4148-9f69-18bd4482159e/job/a66e86da-aa99-4f0f-a6f1-56e4ee8e71c1) passed on the exact validated PR head.
+- **Post-merge checks [PASSED]:** main repository CI [47936191302](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191302), browser/product/auth/account-isolation [47936191274](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936191274) and CircleCI [workflow/job](https://app.circleci.com/workflow/efc6b5f3-f8fc-4bdb-a5e3-68999704f8cf/job/790cae32-a415-4bff-a68b-9dafb216fab7) all passed on merge commit `6a715124c64c0296b4ed751407e6b06a682af9d7`.
+- **Boundary:** this proves deterministic reconstruction, evidence linkage, account/run lineage and preservation of limitations. It does not verify the factual truth of publisher/issuer/market claims, live-source quality or other Commander output types. It does not establish a real five-task Model Centre cohort, always-on execution or L3/L4 autonomy. No trading, worker, schedule, trigger, permission or production-deployment capability is enabled by this slice.
+
+## Phase 3A.10b.15 — retire trading terminology from Finance & News [MERGED — PR #324; EXACT PR-HEAD CHECKS PASSED]
+
+**PR #324:** [Remove retired trading terminology from Finance & News workflows](https://github.com/mixmasti12-create/darkfinmo/pull/324)  
+**Validated PR head:** `0fbb365b02fee2e01bad2d61e50f10bc4f884765`  
+**Merge commit:** `d51354514c109e7118993594a6e7650b7d380e79`
+
+- Removes the retired paper-trading phrasing from the Finance & News prompt, skill data boundary, report-verification helper, and associated deterministic/browser acceptance expectations.
+- The active copy now states that no trade, broker order or external financial transaction is performed. This is a wording and test-consistency change only; no trading integration or execution capability is introduced.
+- Changed seven files: Entity Core Finance & News prompt and report boundary, skill boundary, deterministic verifier, orchestration/runtime/browser tests and authenticated browser acceptance.
+- A direct scan of all seven PR-head files confirmed no remaining paper-trading wording.
+- **Exact PR-head checks [PASSED]:** GitHub repository CI [47936543525](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936543525), authenticated browser/product/account-isolation [47936543468](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47936543468), and CircleCI [workflow/job](https://app.circleci.com/workflow/c86e8b37-7a42-4726-a186-a7253f498aa4/job/7f8bc4c3-0b78-4219-aa5c-66c9f4bd2a06) passed.
+- **Post-merge checks:** main CI [47937087658](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47937087658), browser/product/auth/account-isolation [47937087851](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47937087851) and CircleCI were still running or pending at this documentation checkpoint.
+
+**Boundary:** finance analysis remains read-only. The merge does not activate any order placement, trading, worker, schedule, trigger, secret, permission or production deployment action.
+
 ## Next implementation gate — broaden independent review and real task evidence [OPEN]
 
 The next gate is to widen operational acceptance with evidence, not to increase autonomy:
 
-1. Add explicit post-synthesis Risk Auditor steps for Commander outputs in public research, Finance & News and local-document analysis, and invocation-bound review for eligible Data Scout GitHub, Render and connected-app read-only deliverables. Existing public/finance graphs review specialist evidence before Commander synthesis; they do not yet independently review the final Commander report. Local-document and connector paths currently have no Risk step. Validate exact task/trace/run/step/tool receipt/output digest/account/reviewer lineage and keep claim truth outside this integrity boundary.
+1. Extend post-synthesis Risk Auditor coverage beyond the merged Finance & News Commander path to general public-research and local-document Commander deliverables, and add invocation-bound review for eligible Data Scout GitHub, Render and connected-app read-only outputs. Finance & News now blocks publication until the exact Commander report passes a persisted account/run/step/invocation-bound review. The other public-research, local-document and connector paths still need their own review logic and receipts. Validate exact task/trace/run/step/tool receipt/output digest/account/reviewer lineage and keep claim truth outside this integrity boundary.
 2. Establish at least five distinct, recent, real settled Data Scout tasks in the exact account/runtime/role/capability/complexity/provider/model cohort before allowing a routine Model Centre v4 recommendation. Synthetic acceptance fixtures must remain ineligible.
 3. Apply exact invocation attribution and independent review to Quant Strategist and other eligible roles through their actual execution handlers.
 4. Complete all-six-role acceptance across Node Agent OS, Browser Agent OS and Entity Core with permitted tools, source-owned receipts and explicit failure/recovery paths.
