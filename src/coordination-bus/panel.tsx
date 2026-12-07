@@ -367,7 +367,12 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                     <strong>{actorName(item.senderSystem, item.senderId)} → {actorName(item.recipientSystem, item.recipientId)}</strong>
                     <h4>{item.subject}</h4>
                     <p>{item.body}</p>
-                    <small>{item.entityTaskRef ? "Entity task: " + item.entityTaskRef + " · " : ""}{item.missionRef ? "Mission: " + item.missionRef + " · " : ""}{readableDate(item.createdAt)}</small>
+                    <small>
+                      {item.entityTaskRef ? "Entity task: " + item.entityTaskRef + " · " : ""}
+                      {item.missionRef ? "Mission: " + item.missionRef + " · " : ""}
+                      {item.expiresAtUtc ? "Approval deadline: " + readableDate(item.expiresAtUtc) + " · " : ""}
+                      {readableDate(item.createdAt)}
+                    </small>
                     {system === "agent-os" && agentIdentity === "commander" && incoming
                       && item.senderSystem === "entity-core" && item.recipientId === "commander"
                       && item.messageType === "handoff" && item.entityTaskRef
