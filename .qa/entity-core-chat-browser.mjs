@@ -360,8 +360,10 @@ try {
   // The assistant wait message is persisted before the submit handler releases its execution lock.
   // Do not replace the ledger state with a simulated crash until the original request has fully exited.
   await page.waitForFunction(() => {
+    const composer = document.querySelector('textarea[aria-label="Message Entity Core"]');
     const button = document.querySelector(".entity-chat-send");
-    return button instanceof HTMLButtonElement && !button.disabled && button.textContent?.trim() === "Send ↑";
+    return composer instanceof HTMLTextAreaElement && !composer.disabled
+      && button instanceof HTMLButtonElement && button.textContent?.trim() === "Send ↑";
   }, null, { timeout: 30_000 });
   const localFileMessage = page.locator(".entity-chat-message.is-user").filter({ hasText: "meeting-notes.txt" });
   await localFileMessage.waitFor({ state: "visible" });
