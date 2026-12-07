@@ -9,7 +9,7 @@ import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { recommendLocalModels, type ModelSelectionRecommendation, type ModelSelectionTaskProfile } from "../agent-os/model-selection-policy.mjs";
+import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
@@ -18,21 +18,13 @@ import "./mission-control.css";
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 type TaskAgentId = Exclude<AgentId, "evolution-agent">;
-const MODEL_RECOMMENDATION_TASKS: Record<TaskAgentId, ReadonlyArray<{ value: string; label: string }>> = {
-  commander: [{ value: "mission_planning", label: "Mission planning" }],
-  "data-scout": [
-    { value: "finance_research", label: "Financial research" },
-    { value: "news_research", label: "News research" },
-    { value: "company_research", label: "Company research" },
-  ],
-  "quant-strategist": [
-    { value: "finance_calculation", label: "Financial calculation" },
-    { value: "scenario_analysis", label: "Scenario analysis" },
-  ],
+type ModelRecommendationAgentId = Exclude<TaskAgentId, "commander">;
+const MODEL_RECOMMENDATION_TASKS: Record<ModelRecommendationAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+  "data-scout": [{ value: "finance_research", label: "Financial research" }],
+  "quant-strategist": [{ value: "finance_calculation", label: "Financial calculation" }],
   "risk-auditor": [{ value: "risk_review", label: "Independent risk review" }],
   "ux-intelligence": [
-    { value: "news_research", label: "News source triage" },
-    { value: "news_source_triage", label: "Source triage" },
+    { value: "news_research", label: "News research" },
     { value: "ux_audit", label: "UX audit" },
   ],
 };
@@ -418,13 +410,13 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
-  const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<TaskAgentId>("data-scout");
+  const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<ModelRecommendationAgentId>("data-scout");
   const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
   const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
   const [modelRecommendationMaxLatency, setModelRecommendationMaxLatency] = useState("");
   const [modelRecommendationMaxStorage, setModelRecommendationMaxStorage] = useState("");
   const [modelRecommendationBusy, setModelRecommendationBusy] = useState(false);
-  const [modelRecommendationResult, setModelRecommendationResult] = useState<ModelSelectionRecommendation | null>(null);
+  const [modelRecommendationResult, setModelRecommendationResult] = useState<ModelSelectionTaskEvidenceRecommendationV4 | null>(null);
   const [modelRecommendationError, setModelRecommendationError] = useState("");
   const [agentSpeakingArtifactId, setAgentSpeakingArtifactId] = useState<string | null>(null);
   const [agentSpeechNotice, setAgentSpeechNotice] = useState("");
@@ -462,49 +454,28 @@ export function MissionControl() {
     setModelRecommendationError("");
     setModelRecommendationResult(null);
     try {
-      const agentId = modelRecommendationAgentId;
-      const encodedAgentId = encodeURIComponent(agentId);
-      const [modelResponse, benchmarkResponse, invocationResponse] = await Promise.all([
-        api<{ models: LocalModel[] }>("/models"),
-        api<{ benchmarks: JsonObject[] }>("/models/benchmarks?limit=30"),
-        api<{ invocations: JsonObject[] }>("/models/invocations?agentId=" + encodedAgentId + "&limit=100"),
-      ]);
-      const installedModels = asArray<LocalModel>(modelResponse.models)
-        .filter((item) => item.installed === true);
-      const benchmarkHistory = asArray<JsonObject>(benchmarkResponse.benchmarks);
-      const invocationRows = asArray<JsonObject>(invocationResponse.invocations);
-      const benchmarksByModel = Object.fromEntries(installedModels.map((model) => [
-        model.modelName,
-        benchmarkHistory.filter((record) => record.modelName === model.modelName),
-      ]));
-      const invocations = invocationRows.map((record) => ({
-        ...record,
-        modelName: typeof record.modelId === "string" ? record.modelId : record.modelName,
-      }));
-      const taskProfile: ModelSelectionTaskProfile = {
+      const taskProfile: Record<string, unknown> = {
         taskType: modelRecommendationTaskType,
         complexity: modelRecommendationComplexity,
       };
       if (modelRecommendationMaxLatency.trim()) {
         const value = Number(modelRecommendationMaxLatency);
-        if (!Number.isInteger(value)) throw new Error("Maximum median latency must be a whole number of milliseconds.");
+        if (!Number.isInteger(value) || value < 1 || value > 120_000) {
+          throw new Error("Maximum median latency must be a whole number from 1 to 120000 milliseconds.");
+        }
         taskProfile.maxMedianLatencyMs = value;
       }
-      if (modelRecommendationMaxStorage.trim()) {
-        const value = Number(modelRecommendationMaxStorage);
-        if (!Number.isInteger(value)) throw new Error("Maximum model storage must be a whole number of bytes.");
-        taskProfile.maxModelStorageBytes = value;
-      }
-      const recommendation = recommendLocalModels({
-        agentId,
-        taskProfile,
-        models: installedModels.map((item) => ({ ...item })),
-        benchmarksByModel,
-        invocations,
-        now: new Date(),
-      });
+      const recommendation = await api<ModelSelectionTaskEvidenceRecommendationV4>(
+        "/models/recommend/v4",
+        "POST",
+        {
+          requestedByAgentId: "commander",
+          agentId: modelRecommendationAgentId,
+          taskProfile,
+        },
+      );
       setModelRecommendationResult(recommendation);
-      setNotice("Browser-local model recommendation evaluated from this browser's benchmark and invocation records. No model assignment was changed.");
+      setNotice("Browser Agent OS v4 evaluated only its own verified task history. Recommendations remain advisory; no assignment or inference was changed.");
     } catch (caught) {
       setModelRecommendationError(errorMessage(caught));
     } finally {
@@ -516,7 +487,6 @@ export function MissionControl() {
     modelRecommendationBusy,
     modelRecommendationComplexity,
     modelRecommendationMaxLatency,
-    modelRecommendationMaxStorage,
     modelRecommendationTaskType,
   ]);
 
@@ -1677,13 +1647,13 @@ export function MissionControl() {
               </section>
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Task-aware model recommendation</h2><p className="tiny muted">Uses the shared seven-case readiness suite and this role's recent browser-local invocation records. Recommendations are advisory only; they never assign a model, load a model, start inference or enable provider fallback.</p></div>
-                  <span className="mc-pill is-neutral">Policy v3</span>
+                  <div><h2>Task-aware model recommendation</h2><p className="tiny muted">Uses this runtime's role readiness receipt and exact task-evidence cohort. Routine recommendations require at least five distinct settled tasks; unclassified, standard and complex work remains blocked pending classification or a reviewed task benchmark. Recommendations never assign models, load models, start inference or enable provider fallback.</p></div>
+                  <span className="mc-pill is-neutral">Policy v4</span>
                 </div>
                 <div className="mc-model-runtime">
                   <label className="mc-field">Employee role
                     <select value={modelRecommendationAgentId} onChange={(event) => {
-                      const nextAgent = event.target.value as TaskAgentId;
+                      const nextAgent = event.target.value as ModelRecommendationAgentId;
                       setModelRecommendationAgentId(nextAgent);
                       setModelRecommendationTaskType(MODEL_RECOMMENDATION_TASKS[nextAgent][0]?.value ?? "");
                       setModelRecommendationResult(null);
@@ -1729,11 +1699,11 @@ export function MissionControl() {
                         <div className="mc-model-row" key={candidate.modelName}>
                           <div><strong>{candidate.modelName}</strong><small>{candidate.status.replaceAll("_", " ")} · {candidate.reason}</small></div>
                           <span>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"}</span>
-                          <small>{candidate.reliabilitySampleCount} recent role-level samples</small>
+                          <small>{candidate.distinctTaskCount} distinct tasks · {candidate.invocationCount} invocations</small>
                         </div>
                       ))}</div>
                     )}
-                    <p className="tiny muted">Cost telemetry: not measured · latency history: agent-wide, not task-specific · automatic assignment: not performed · cloud fallback: disabled.</p>
+                    <p className="tiny muted">Task-level evidence is runtime/role/task/complexity/provider/model scoped · minimum five distinct tasks · automatic assignment: not performed · inference started: false · cloud fallback: disabled · monetary cost: not measured.</p>
                   </div>
                 )}
               </section>
