@@ -1745,6 +1745,7 @@ export function EntityCoreChat() {
           entityTaskRef?: string | null;
           missionRef?: string | null;
           expiresAtUtc?: string | null;
+          decisionRecordedAtUtc?: string | null;
           createdAt: string;
           updatedAt: string;
         }> }>("/messages?system=entity-core&limit=150"),
