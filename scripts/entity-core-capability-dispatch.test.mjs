@@ -133,6 +133,21 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["audit-local-document-analysis", "risk-auditor", "entity-core-local-documents-commander-risk-audit", ["synthesize-local-document-analysis"]],
         ["publish-local-document-analysis", "commander", "entity-core-local-documents-publish", ["audit-local-document-analysis"]],
       ]);
+    } else if (capabilityId === "general.github-readonly" || capabilityId === "general.render-readonly") {
+      const provider = capabilityId === "general.github-readonly" ? "github" : "render";
+      const readExecutor = "entity-core-" + provider + "-readonly";
+      const synthesisExecutor = "entity-core-" + provider + "-synthesis";
+      const auditExecutor = "entity-core-" + provider + "-commander-risk-audit";
+      const publishExecutor = "entity-core-" + provider + "-publish";
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["read-selected-resource", "data-scout", readExecutor, []],
+        ["synthesize-selected-resource-report", "commander", synthesisExecutor, ["read-selected-resource"]],
+        ["refresh-selected-resource-for-risk", "data-scout", readExecutor, ["synthesize-selected-resource-report"]],
+        ["audit-selected-resource-report", "risk-auditor", auditExecutor, ["refresh-selected-resource-for-risk"]],
+        ["publish-selected-resource-report", "commander", publishExecutor, ["audit-selected-resource-report"]],
+      ]);
+      assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+
     } else if (capabilityId === "general.first-party-experience-review") {
       assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
         ["review-first-party-experience", "ux-intelligence", "entity-core-ux-review", []],
@@ -240,13 +255,19 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 13);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 19);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-github-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-github-commander-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-github-publish"], "function");
+  assert.equal(typeof registry["entity-core-render-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-render-commander-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-render-publish"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-finance-news-quant"], "function");
   assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");

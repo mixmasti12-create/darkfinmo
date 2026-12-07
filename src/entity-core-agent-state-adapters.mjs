@@ -33,6 +33,15 @@ const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_local_manifest",
   "privacy_and_untrusted_input_limits_preserved",
 ]);
+const CONNECTOR_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "connector_provider_matches_selected_scope",
+  "data_scout_manifest_matches_fresh_read",
+  "connector_context_digest_matches_fresh_read",
+  "accepted_source_links_match_fresh_read",
+  "read_only_and_unverified_claims_boundary_preserved",
+]);
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -296,11 +305,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           throw new Error("Entity Core experience-report-integrity records require a UX Intelligence output.");
         }
         if ((reviewScope === "commander-output-integrity" || reviewScope === "public-research-output-integrity") && reviewedAgentId !== "commander") {
-          throw new Error("Entity Core Commander report-integrity records require a Commander deliverable.");
-        }
-        if (reviewScope === "public-research-output-integrity"
-          && (reviewedStepId !== "synthesize-public-evidence" || reviewerStepId !== "audit-public-research-report")) {
-          throw new Error("Public-research-output-integrity verification requires the exact Commander synthesis and Risk Auditor review steps.");
+          throw new Error("Entity Core commander-output-integrity records require a Commander deliverable.");
         }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
@@ -348,12 +353,20 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "experience-report-integrity" && !reviewChecks.length) {
           throw new Error("Experience-report-integrity verification requires deterministic review checks.");
         }
+        if (reviewScope === "public-research-output-integrity"
+          && (reviewedStepId !== "synthesize-public-evidence" || reviewerStepId !== "audit-public-research-report")) {
+          throw new Error("Public-research-output-integrity verification requires the exact Commander synthesis and Risk Auditor review steps.");
+        }
         if (reviewScope === "commander-output-integrity") {
           const expectedCommanderCheckIds = reviewedStepId === "synthesize-finance-report"
             ? COMMANDER_REPORT_REVIEW_CHECK_IDS
-            : reviewedStepId === "synthesize-local-document-analysis"
-              ? LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS
-              : null;
+            : reviewedStepId === "synthesize-public-evidence"
+              ? PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS
+              : reviewedStepId === "synthesize-local-document-analysis"
+                ? LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS
+                : reviewedStepId === "synthesize-selected-resource-report"
+                  ? CONNECTOR_REPORT_REVIEW_CHECK_IDS
+                  : null;
           const commanderCheckIds = reviewChecks.map((item) => item.checkId);
           if (!expectedCommanderCheckIds
             || commanderCheckIds.length !== expectedCommanderCheckIds.size
