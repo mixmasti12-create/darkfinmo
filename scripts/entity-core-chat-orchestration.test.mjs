@@ -654,6 +654,7 @@ test("Entity Core closes an accepted linked Finance mission only after creating 
   assert.match(receiptCorrelation, /async function createEntityCoreMissionTerminalReceipt/);
   assert.match(sync, /receiptSummary\?\.closeoutAssessment\.ready === true/);
   assert.match(sync, /await createEntityCoreMissionTerminalReceipt\(/);
+  assert.match(sync, /terminalReceipt\?\.recordedAtUtc\s*\?\?\s*new Date\(\)\.toISOString\(\)/);
   assert.match(sync, /terminalReceipt/);
   assert.match(sync, /updateEntityTaskMissionProgress\(/);
   assert.match(sync, /transitionEntityTaskRecord\(next, entityTask\.taskId, "completed"/);
