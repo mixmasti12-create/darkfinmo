@@ -386,3 +386,52 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 - The isolated Agent OS Function bundle and standalone entry-point check passed and was published to the dedicated build-artifact branch. No Neon Function, Render service, worker or scheduler was deployed or activated.
 
 **Operating rule:** an agent is accepted as operational only for a demonstrated task path where it executes authorised work, verifies the result and emits a durable, correctly correlated receipt. Identity, registered skills, prompts and UI presence alone do not qualify.
+
+
+## Phase 3A.10b.7 — execution receipts, UX employee capability and commissioning / workforce observability [MERGED — PR-HEAD VALIDATED]
+
+### PR #252 — Entity Core terminal execution receipt correlation
+
+**Merge commit:** `8f80c76e3890349587de4787954bc5639a30a43a`  
+**Validated PR head:** `9669c72d60b01f0c06320953c34f9fdf97ae17d5`
+
+- Corrects the incomplete-receipt regression fixture without weakening the shared receipt envelope. A completed receipt remains contract-valid by carrying a deliverable reference when a SHA-256 result hash is intentionally absent; a pending Risk verification remains pending rather than pretending to be a passed independent review.
+- Entity Core closeout continues to require its stronger terminal evidence: a target result hash and independently passed Risk Auditor verification with reviewer identity, verification reference and timestamp.
+- Exact PR-head GitHub CI [47788950691](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47788950691) and CircleCI passed; the browser smoke suite also passed.
+- Post-merge main CI [47789493450](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47789493450) and browser smoke [47789493554](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47789493554) passed.
+
+### PR #255 — bounded employee execution-outcome report
+
+**Merge commit:** `877f88adf97b81b576c102d958a95318395c0af1`  
+**Validated PR head:** `2194d187527033b7c620b5e61f568a8443c3ce4b`
+
+- Adds authenticated read-only `GET /performance` and optional per-agent filtering. It summarizes actual Node Agent OS task states, independent-verification coverage/pass ratio, run counts/durations and tool-invocation outcomes.
+- Explicitly uses a bounded recent sample (100 missions, up to 500 sampled tasks per agent, 200 runs and 200 tool invocations per agent); it does not label these as all-time totals. Ratios are null when their denominator is zero.
+- The response excludes mission objectives, task inputs/outputs, private memory, prompts and raw tool payloads. Operational indicators are not employee-equivalent evaluations, model-quality measures or financial-performance claims.
+- Exact PR-head GitHub CI [47790262025](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790262025), Android Companion [47790262157](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790262157) and CircleCI passed before merge.
+- The first post-merge CI attempt [47790868455](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790868455) was cancelled during subsequent main-branch activity; the post-merge Android run [47790868325](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790868325) passed. The later main-head validation after PR #253 is the remaining consolidated post-merge gate.
+
+### PR #254 — Model Centre Digital Workforce readiness benchmark
+
+**Merge commit:** `b77414cda489c32a8eec6df4c2e7440bf5236d4f`  
+**Validated PR head:** `57eb51f1e7ed11cdd04d4f2ce02e94bb847e44f3`
+
+- Extends the local Model Centre's structured commissioning suite with a forecast-restraint case (request source-backed inputs or abstain; no invented current market data/probabilities) and a separation-of-duties case (Data Scout cannot self-verify; Risk Auditor is the independent reviewer).
+- The five-case synthetic suite is named `darkfinmo-digital-workforce-readiness-v1`. Passing is narrow instruction/contract compliance only; it does not establish factual accuracy, market-data verification, forecast calibration, profitability, live tool execution or suitability for every role.
+- Exact PR-head GitHub CI [47789645948](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47789645948) and CircleCI passed. Post-merge main CI [47790913665](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790913665) also passed.
+
+### PR #253 — UX Intelligence evidence-backed first-party UX observation review
+
+**Merge commit:** `e08efcc790a760ba23485a5c265514c07a419020`  
+**Validated PR head:** `374e078f3668131d74ea3d791e119d971b2f4cb5`
+
+- Registers `ux.observation.review` with a dedicated `ux.observations.readonly` permission, bounded observations and a fixed first-party finance-product checklist covering task clarity, accessibility, mobile layout, error recovery, privacy, evidence disclosure, performance and navigation.
+- Binds it only to UX Intelligence. It accepts owner-supplied observations, persists timestamped `user_feedback` evidence and labels findings `needs_reproduction`; it does not inspect live DOM/pages, telemetry or customer records and does not claim independent verification.
+- Retains the legacy UX telemetry and feedback tools as disabled. Runtime prompt construction scopes UX tools/contracts to the assigned task family (news research vs UX audit), keeping model context bounded without raising the Model Centre input limit.
+- Exact PR-head GitHub CI [47790728693](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47790728693) and CircleCI passed. The full integration test now exercises both existing news triage and the new UX observation tool within the four-specialist local mission.
+
+### Consolidated main-head validation and boundaries
+
+The latest main commit at this checkpoint is `e08efcc790a760ba23485a5c265514c07a419020`. Post-merge GitHub Actions for this exact main head had not yet been reported when this note was written; treat consolidated post-merge CI, build, built-server smoke, full browser regression and any Android workflow as **pending**, not passed. PR-head validation is recorded separately above.
+
+No production deployment, Render/Neon migration, background worker or scheduler activation, secret/credential change, permission escalation, paid model API, live real-money trading or paper-trading path was introduced by these four changes.
