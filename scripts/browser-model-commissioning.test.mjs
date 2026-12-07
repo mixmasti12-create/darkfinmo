@@ -44,7 +44,7 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(mission, /automatic assignment: not performed/);
   assert.match(mission, /type TaskAgentId = Exclude<AgentId, "evolution-agent">/);
   assert.match(mission, /type ModelRecommendationAgentId = AgentId/);
-  assert.match(mission, /"evolution-agent": \\[\\{ value: "learning_review"/);
+  assert.ok(mission.includes('"evolution-agent": [{ value: "learning_review"'));
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
   assert.match(mission, /Run browser model commissioning/);
