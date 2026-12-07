@@ -836,6 +836,6 @@ test("Entity Core opens the conversation with a resumable interrupted task after
   assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
   assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
   assert.ok(selectConversationIndex > selectRecoveryIndex, "the initial conversation must be selected from resumable task lineage");
-  assert.match(chat, /task\\.status === "interrupted"/);
+  assert.match(chat, /task\.status === "interrupted"/);
   assert.ok(chat.includes("row.conversationId === task.conversationId"));
 });
