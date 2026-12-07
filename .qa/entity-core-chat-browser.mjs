@@ -418,7 +418,56 @@ try {
     return state?.tasks?.some((task) => task.taskId === taskId && task.status === "interrupted") ?? false;
   }, interruptedDocument.taskId, { timeout: 30_000 });
   const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
-  await documentRecovery.waitFor({ state: "visible", timeout: 15_000 });
+  try {
+    await documentRecovery.waitFor({ state: "visible", timeout: 15_000 });
+  } catch {
+    const recoveryDiagnostics = await page.evaluate(async (taskId) => {
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("darkfinmo-entity-memory", 3);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const state = await new Promise((resolve, reject) => {
+        const request = database.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      database.close();
+      const task = (state?.tasks ?? []).find((item) => item.taskId === taskId);
+      const conversations = await new Promise((resolve, reject) => {
+        const opening = indexedDB.open("darkfinmo-conversations", 1);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const request = db.transaction("conversations", "readonly").objectStore("conversations").getAll();
+          request.onsuccess = () => { resolve(request.result ?? []); db.close(); };
+          request.onerror = () => { reject(request.error); db.close(); };
+        };
+        opening.onerror = () => reject(opening.error);
+      });
+      return {
+        task: task ? {
+          status: task.status,
+          conversationId: task.conversationId ?? null,
+          hasExecutionPlan: Boolean(task.executionPlan),
+          capabilityId: task.capabilityId,
+          resumeAttempts: task.resumeAttempts ?? 0,
+          linkedMissionId: task.linkedMissionId ?? null,
+          coordinationMessageId: task.coordinationMessageId ?? null,
+        } : null,
+        conversations: conversations.map((item) => ({
+          conversationId: item.conversationId,
+          messageTaskIds: (item.messages ?? []).map((message) => message.taskId).filter(Boolean),
+        })),
+        activeConversation: document.querySelector(".entity-chat-history-item.is-active strong")?.textContent ?? null,
+        recoveryPanelCount: document.querySelectorAll('[aria-label="Interrupted task recovery"]').length,
+        pageText: document.querySelector(".entity-chat")?.innerText?.slice(-1400) ?? "",
+      };
+    }, interruptedDocument.taskId);
+    throw new Error("Interrupted task recovery panel did not render after reload: " + JSON.stringify({
+      ...recoveryDiagnostics,
+      pageErrors,
+    }));
+  }
   const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
     .filter({ hasText: "Summarize the attached meeting notes" });
   await documentRecoveryItem.waitFor({ state: "visible" });
