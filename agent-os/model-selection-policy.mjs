@@ -1,4 +1,4 @@
-export const MODEL_SELECTION_POLICY_VERSION = "advisory-local-model-selection-v2";
+export const MODEL_SELECTION_POLICY_VERSION = "advisory-local-model-selection-v3";
 
 export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   commander: Object.freeze({
@@ -72,6 +72,82 @@ const MIN_INVOCATIONS_FOR_RELIABILITY = 5;
 const MIN_QUALITY_SCORE = 80;
 const MIN_RELIABILITY_SCORE = 80;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const TASK_TYPES_BY_AGENT = Object.freeze({
+  commander: Object.freeze(["mission_planning"]),
+  "data-scout": Object.freeze(["finance_research", "news_research", "company_research"]),
+  "quant-strategist": Object.freeze(["finance_calculation", "scenario_analysis"]),
+  "risk-auditor": Object.freeze(["risk_review"]),
+  "ux-intelligence": Object.freeze(["news_research", "news_source_triage", "ux_audit"]),
+  "evolution-agent": Object.freeze(["learning_review"]),
+});
+const TASK_COMPLEXITIES = new Set(["routine", "standard", "complex"]);
+const MIN_ROUTINE_INVOCATIONS = MIN_INVOCATIONS_FOR_RELIABILITY;
+
+function normalizeTaskProfile(rawProfile, agentId) {
+  if (rawProfile === undefined || rawProfile === null) {
+    return {
+      taskType: null,
+      complexity: "standard",
+      maxMedianLatencyMs: null,
+      maxModelStorageBytes: null,
+    };
+  }
+  if (!rawProfile || typeof rawProfile !== "object" || Array.isArray(rawProfile)) {
+    throw new TypeError("Task profile must be an object.");
+  }
+  const allowedKeys = new Set(["taskType", "complexity", "maxMedianLatencyMs", "maxModelStorageBytes"]);
+  if (Object.keys(rawProfile).some((key) => !allowedKeys.has(key))) {
+    throw new TypeError("Task profile contains an unsupported field.");
+  }
+  const complexity = rawProfile.complexity ?? "standard";
+  if (!TASK_COMPLEXITIES.has(complexity)) {
+    throw new TypeError("Task complexity must be routine, standard or complex.");
+  }
+  const taskType = rawProfile.taskType === undefined || rawProfile.taskType === null
+    ? null : typeof rawProfile.taskType === "string" ? rawProfile.taskType.trim() : "";
+  if (rawProfile.taskType !== undefined && rawProfile.taskType !== null) {
+    if (!taskType || !TASK_TYPES_BY_AGENT[agentId]?.includes(taskType)) {
+      throw new TypeError("Task type is not registered for the selected agent role.");
+    }
+  }
+  const maxMedianLatencyMs = rawProfile.maxMedianLatencyMs ?? null;
+  if (maxMedianLatencyMs !== null
+    && (!Number.isInteger(maxMedianLatencyMs) || maxMedianLatencyMs < 1 || maxMedianLatencyMs > 120_000)) {
+    throw new TypeError("Maximum median latency must be an integer from 1 to 120000 milliseconds.");
+  }
+  const maxModelStorageBytes = rawProfile.maxModelStorageBytes ?? null;
+  if (maxModelStorageBytes !== null
+    && (!Number.isInteger(maxModelStorageBytes) || maxModelStorageBytes < 0 || maxModelStorageBytes > 100_000_000_000)) {
+    throw new TypeError("Maximum model storage must be a non-negative integer no greater than 100 GB.");
+  }
+  return { taskType, complexity, maxMedianLatencyMs, maxModelStorageBytes };
+}
+
+function applyTaskConstraints(candidate, taskProfile) {
+  if (candidate.status !== "eligible") return candidate;
+  if (taskProfile.maxModelStorageBytes !== null) {
+    if (candidate.storageSizeBytes === null) {
+      return { ...candidate, status: "storage_budget_unverified", reason: "Installed model storage size is not measured, so the requested storage limit cannot be verified." };
+    }
+    if (candidate.storageSizeBytes > taskProfile.maxModelStorageBytes) {
+      return { ...candidate, status: "storage_budget_exceeded", reason: "Installed model storage size exceeds the requested storage limit." };
+    }
+  }
+  if (taskProfile.maxMedianLatencyMs !== null) {
+    if (candidate.reliabilitySampleCount < MIN_INVOCATIONS_FOR_RELIABILITY || candidate.medianLatencyMs === null) {
+      return { ...candidate, status: "latency_budget_unverified", reason: "At least five recent model invocations with measured latency are required to verify the requested latency limit." };
+    }
+    if (candidate.medianLatencyMs > taskProfile.maxMedianLatencyMs) {
+      return { ...candidate, status: "latency_budget_exceeded", reason: "Measured median invocation latency exceeds the requested latency limit." };
+    }
+  }
+  if (taskProfile.complexity === "routine"
+    && (candidate.reliabilitySampleCount < MIN_ROUTINE_INVOCATIONS || candidate.medianLatencyMs === null)) {
+    return { ...candidate, status: "insufficient_runtime_samples", reason: "Routine tasks are ranked only after at least five recent invocations establish measured reliability and latency." };
+  }
+  return { ...candidate, taskProfileEligible: true };
+}
 
 function finiteDate(value) {
   if (typeof value !== "string" && !(value instanceof Date)) return null;
@@ -268,11 +344,12 @@ export function recommendLocalModels(input = {}) {
     autoAssignmentPerformed: false,
     costTelemetry: {
       status: "not_measured",
-      note: "No validated monetary cost metric is available for on-device inference. Model storage size is reported separately and is not treated as runtime cost.",
+      note: "No validated monetary inference-cost metric is available for on-device execution. Model storage size is an optional device-storage constraint, not a monetary or compute-cost estimate.",
     },
     scopeLimitations: [
       "The readiness suite measures a small synthetic set of structured-response, evidence, permission, forecast-abstention, independent-review, owner-supplied UX observation and governed learning-review checks.",
-      "It does not establish factual accuracy, financial expertise, quantitative calculation accuracy, forecast calibration, profitability or live tool execution.",
+      "Role-readiness benchmarks do not prove task-complexity-specific skill, factual accuracy, financial expertise, quantitative calculation accuracy, forecast calibration, profitability or live tool execution.",
+      "Complex tasks remain blocked until a dedicated task-complexity benchmark is available. Routine ranking requires at least five recent measured model invocations.",
       "Recommendations do not automatically assign models, start inference or enable provider failover.",
     ],
   };
@@ -285,12 +362,25 @@ export function recommendLocalModels(input = {}) {
     };
   }
 
+  const taskProfile = normalizeTaskProfile(input.taskProfile, agentId);
+  const selectionContext = {
+    taskType: taskProfile.taskType,
+    complexity: taskProfile.complexity,
+    rankingMode: taskProfile.complexity === "routine" ? "measured-latency-first"
+      : taskProfile.complexity === "complex" ? "blocked-until-complexity-benchmark"
+      : "role-quality-first",
+    maxMedianLatencyMs: taskProfile.maxMedianLatencyMs,
+    maxModelStorageBytes: taskProfile.maxModelStorageBytes,
+    complexitySpecificBenchmark: taskProfile.complexity === "complex" ? "not_available" : "not_required",
+    costMetric: "not_measured",
+  };
+
   const maxAgeDays = boundedDays(input.maxBenchmarkAgeDays);
   const models = (Array.isArray(input.models) ? input.models : [])
     .filter((model) => model && model.installed === true
       && typeof model.modelName === "string" && model.modelName.trim())
     .sort((left, right) => left.modelName.localeCompare(right.modelName));
-  const candidates = models.map((model) => evaluateModel(
+  const evaluated = models.map((model) => evaluateModel(
     model,
     input.benchmarksByModel && Object.hasOwn(input.benchmarksByModel, model.modelName)
       ? input.benchmarksByModel[model.modelName] : [],
@@ -299,23 +389,50 @@ export function recommendLocalModels(input = {}) {
     nowTimestamp,
     maxAgeDays,
   ));
+  const candidates = evaluated.map((candidate) => applyTaskConstraints(candidate, taskProfile));
+
+  if (taskProfile.complexity === "complex") {
+    return {
+      ...envelope,
+      status: "task_complexity_unbenchmarked",
+      workload: workload.label,
+      purpose: workload.purpose,
+      benchmarkFreshnessDays: maxAgeDays,
+      selectionContext,
+      reason: "No model is recommended for a complex task until a dedicated, role- and task-complexity-specific benchmark is implemented and passed.",
+      recommendation: null,
+      candidates: candidates.map((candidate) => ({
+        ...candidate,
+        taskProfileEligible: false,
+        taskSpecificReadiness: "not_benchmarked",
+      })),
+    };
+  }
 
   const eligible = candidates.filter((candidate) => candidate.status === "eligible")
-    .sort((left, right) =>
-      right.score - left.score
-      || (right.reliabilityScore ?? -1) - (left.reliabilityScore ?? -1)
-      || ((left.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY && right.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY)
-        ? (left.medianLatencyMs ?? Number.MAX_SAFE_INTEGER) - (right.medianLatencyMs ?? Number.MAX_SAFE_INTEGER)
-        : 0)
-      || (left.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER) - (right.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER)
-      || left.modelName.localeCompare(right.modelName)
-    );
+    .sort((left, right) => {
+      if (taskProfile.complexity === "routine") {
+        return (left.medianLatencyMs ?? Number.MAX_SAFE_INTEGER) - (right.medianLatencyMs ?? Number.MAX_SAFE_INTEGER)
+          || (right.reliabilityScore ?? -1) - (left.reliabilityScore ?? -1)
+          || right.score - left.score
+          || left.modelName.localeCompare(right.modelName);
+      }
+      return right.score - left.score
+        || (right.reliabilityScore ?? -1) - (left.reliabilityScore ?? -1)
+        || ((left.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY && right.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY)
+          ? (left.medianLatencyMs ?? Number.MAX_SAFE_INTEGER) - (right.medianLatencyMs ?? Number.MAX_SAFE_INTEGER)
+          : 0)
+        || (left.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER) - (right.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER)
+        || left.modelName.localeCompare(right.modelName);
+    });
   const recommendation = eligible.length
     ? {
         modelName: eligible[0].modelName,
         score: eligible[0].score,
         confidence: eligible[0].confidence,
-        reason: workload.label + " profile: role-critical benchmark cases passed; role-weighted benchmark score " + eligible[0].benchmarkQualityScore + "/100.",
+        reason: taskProfile.complexity === "routine"
+          ? workload.label + " routine profile: role-critical benchmark cases passed; ranked by measured median latency with reliability and quality gates."
+          : workload.label + " standard profile: role-critical benchmark cases passed; role-weighted benchmark score " + eligible[0].benchmarkQualityScore + "/100.",
       }
     : null;
 
@@ -325,6 +442,7 @@ export function recommendLocalModels(input = {}) {
     workload: workload.label,
     purpose: workload.purpose,
     benchmarkFreshnessDays: maxAgeDays,
+    selectionContext,
     recommendation,
     candidates,
   };
