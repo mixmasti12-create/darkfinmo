@@ -11,6 +11,7 @@ import { reviewFirstPartyExperience } from "../src/entity-core-experience-review
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+import { verifyEntityConnectorEvidence } from "../src/entity-core-connector-evidence-audit.mjs";
 import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
@@ -1980,5 +1981,128 @@ test("local-document Commander output is published only after exact persisted Ri
   assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
 });
 
+test("connector Data Scout Risk and Commander workflow verifies selected evidence before synthesis", async () => {
+  async function executeGraph({ provider, valid }) {
+    let state = createInitialEntityState();
+    let synthesisCalls = 0;
+    const toolId = "entity-core-" + provider + "-readonly";
+    const riskToolId = "entity-core-" + provider + "-readonly-risk-audit";
+    const commanderToolId = "entity-core-" + provider + "-readonly-synthesis";
+    const context = provider === "github"
+      ? [
+          "GitHub repository: example/project",
+          "Access: explicitly selected repository, authenticated GitHub App user session, read-only only.",
+          "No repository write, commit, PR creation, merge, workflow dispatch or secret access was performed.",
+        ].join("\\n")
+      : [
+          "Selected Render service: api",
+          valid ? "Access: explicitly selected Render service, authenticated account, read-only only." : "Service context returned without an access boundary.",
+          "No environment variables, secrets, deploys, restarts, rollbacks or configuration writes were accessed.",
+        ].join("\\n");
+    const connectorEvidence = {
+      handled: true,
+      provider,
+      context,
+      sources: [{
+        title: provider === "github" ? "example/project · README" : "api · Render service metadata",
+        url: provider === "github" ? "https://github.com/example/project" : "https://api-example.onrender.com",
+        snippet: "Bounded read-only connector evidence.",
+        publishedAt: null,
+        retrievedAt: "2026-12-08T05:00:00.000Z",
+      }],
+    };
+    const review = verifyEntityConnectorEvidence(connectorEvidence, provider);
+    const executionPlan = {
+      version: 1,
+      route: provider + "-readonly",
+      capabilityId: "general." + provider + "-readonly",
+      approvalGate: "user-action",
+      steps: [
+        { stepId: "read-selected-connector-resource", instruction: "Read the selected connector resource.", expectedOutcome: "Bounded read-only evidence.", agentId: "data-scout", executorId: toolId, dependsOn: [] },
+        { stepId: "audit-selected-connector-evidence", instruction: "Risk-review provider, citations and read-only limits.", expectedOutcome: "Independent connector evidence review.", agentId: "risk-auditor", executorId: riskToolId, dependsOn: ["read-selected-connector-resource"] },
+        { stepId: "synthesize-selected-connector-evidence", instruction: "Synthesize only after Risk passes.", expectedOutcome: "A bounded source-linked explanation.", agentId: "commander", executorId: commanderToolId, dependsOn: ["audit-selected-connector-evidence"] },
+      ],
+    };
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        [toolId]: async () => ({
+          taskDisposition: "completed",
+          summary: "Data Scout retrieved the explicitly selected resource.",
+          evidenceRefs: [],
+          connectorEvidence,
+        }),
+        [riskToolId]: async () => ({
+          taskDisposition: "completed",
+          summary: review.summary,
+          connectorEvidenceIntegrityStatus: review.verificationStatus,
+          reviewChecks: [
+            ...review.checks,
+            { checkId: "risk_audit_step_completed", status: "passed" },
+          ],
+        }),
+        [commanderToolId]: async () => {
+          synthesisCalls += 1;
+          return { taskDisposition: "completed", summary: "Commander synthesized the Risk-reviewed connector evidence.", evidenceRefs: [] };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => {
+        const contracts = {
+          "data-scout": [{ executorId: toolId, permissionKeys: ["entity.research.read", "entity.evidence.record"] }],
+          "risk-auditor": [{ executorId: riskToolId, permissionKeys: ["entity.evidence.review", "entity.risk.veto"] }],
+          commander: [{ executorId: commanderToolId, permissionKeys: ["entity.task.synthesize"] }],
+        };
+        return [{
+          agentId,
+          skillId: "general." + provider + "-readonly",
+          requiredToolContracts: (contracts[agentId] ?? []).map((item) => ({
+            ...item, contractId: "entity-core:" + item.executorId,
+          })),
+        }];
+      },
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const taskRequest = {
+      query: "Inspect the selected " + provider + " resource and summarize its state.",
+      taskId: "connector-" + provider + "-" + (valid ? "pass" : "fail"),
+      traceId: "connector-" + provider + "-trace-" + (valid ? "pass" : "fail"),
+      executionRunId: "connector-" + provider + "-run-" + (valid ? "pass" : "fail"),
+      conversationId: "connector-workflow-conversation",
+    };
+    const planned = orchestrator.plan(taskRequest);
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { result, state, synthesisCalls };
+  }
 
+  const passed = await executeGraph({ provider: "github", valid: true });
+  assert.equal(passed.result.status, "completed", JSON.stringify({
+    taskError: passed.result.task.error,
+    steps: passed.result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })),
+  }));
+  assert.equal(passed.synthesisCalls, 1);
+  const passingReview = passed.state.executionVerifications.find((item) =>
+    item.reviewScope === "connected-system-evidence-integrity");
+  assert.ok(passingReview);
+  assert.equal(passingReview.verificationStatus, "passed");
+  assert.equal(passingReview.reviewedToolInvocationId, passed.state.executionToolInvocations.find((item) =>
+    item.toolId === "entity-core-github-readonly")?.invocationId);
+  assert.equal(passingReview.reviewerToolInvocationId, passed.state.executionToolInvocations.find((item) =>
+    item.toolId === "entity-core-github-readonly-risk-audit")?.invocationId);
 
+  const blocked = await executeGraph({ provider: "render", valid: false });
+  assert.equal(blocked.result.status, "blocked");
+  assert.equal(blocked.synthesisCalls, 0, "Commander must not synthesize a connector result rejected by Risk.");
+  const failedReview = blocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "connected-system-evidence-integrity");
+  assert.ok(failedReview);
+  assert.equal(failedReview.verificationStatus, "failed");
+  assert.ok(failedReview.reviewChecks.some((check) =>
+    check.checkId === "connector_read_only_boundary_explicit" && check.status === "failed"));
+});
