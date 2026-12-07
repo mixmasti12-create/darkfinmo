@@ -389,7 +389,7 @@ async function handleDataApi(route) {
     return;
   }
 
-  unexpectedDataRequests.push(method + " " + table);
+  unexpectedDataRequests.push(method + " " + table + " " + url.pathname + url.search);
   await jsonReply(route, 404, { message: "Unexpected mock Data API table", code: "NOT_FOUND" });
 }
 
@@ -844,7 +844,11 @@ async function submitPublicResearchChat(page, prompt) {
     const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts().catch(() => []);
     const userMessages = await page.locator(".entity-chat-message.is-user").allInnerTexts().catch(() => []);
     console.error("Public research chat did not reach the expected local-model wait state.", JSON.stringify({
-      assistantMessages, userMessages,
+      assistantMessages,
+      userMessages,
+      unexpectedDataRequests: [...unexpectedDataRequests],
+      recentDataRequests: dataRequests.slice(-40),
+      unexpectedAuthRequests: [...unexpectedAuthRequests],
     }));
     throw error;
   }
