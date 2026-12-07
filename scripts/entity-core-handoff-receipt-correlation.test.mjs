@@ -413,7 +413,7 @@ test("creates a deterministic source-owned mission terminal receipt only from a 
   assert.equal(first.targetMissionRef.id, "browser-mission-01");
   assert.equal(first.receiptCount, 1);
   assert.equal(first.openCriticalVetoCount, 0);
-  assert.throws(() => createEntityCoreMissionTerminalReceipt({
+  await assert.rejects(() => createEntityCoreMissionTerminalReceipt({
     ...input,
     sourceTaskId: "different-source-task",
   }), /complete, source-linked, Risk-verified mission closeout/);
