@@ -239,6 +239,7 @@ test("Browser Agent OS projects task and evidence records without copying privat
     ["listStored", "toolInvocations", { limit: 1600 }],
     ["listStored", "verifications", { limit: 400 }],
     ["listStored", "trace", { limit: 2400 }],
+    ["listStored", "riskVetoes", { limit: 400 }],
   ]);
   assert.equal(result.summary.tasks.projected, 1);
   assert.equal(result.summary.evidence.projected, 1);
@@ -461,6 +462,7 @@ test("Browser Agent OS projection is bounded and reports rows omitted by task an
     ["listStored", "toolInvocations", { limit: 1600 }],
     ["listStored", "verifications", { limit: 400 }],
     ["listStored", "trace", { limit: 2400 }],
+    ["listStored", "riskVetoes", { limit: 400 }],
   ]);
   assert.equal(result.tasks.length, 1);
   assert.equal(result.summary.tasks.omittedByLimit, 1);
