@@ -189,7 +189,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Resolve an instrument, search public sources, retrieve enabled permitted market data and return one source-linked report directly in Entity Core. Experimental scenario distributions are not represented as validated predictions.",
     capabilityId: "finance-news.direct-research",
     handlerId: "submitEntityTask",
-    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis"],
+    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis","entity-core-finance-news-commander-risk-audit","entity-core-finance-news-publish"],
     approvalGate: "user-action",
     dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no broker orders, paper trading, raw-data redistribution or automatic specialist dispatch.",
   },
@@ -228,6 +228,8 @@ export const ENTITY_CORE_APPLICATION_EXECUTOR_IDS: readonly string[] = Object.fr
   "entity-core-finance-news-quant",
   "entity-core-finance-news-risk-audit",
   "entity-core-finance-news-synthesis",
+  "entity-core-finance-news-commander-risk-audit",
+  "entity-core-finance-news-publish",
 ]);
 
 /**

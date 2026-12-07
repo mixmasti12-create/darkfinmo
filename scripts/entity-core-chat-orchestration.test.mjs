@@ -236,7 +236,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes('"entity-core-finance-news-quant": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsQuantCapability(input);"));
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability();"));
+  assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability(input.priorOutputs);"));
   assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability(input.priorOutputs);"));
   assert.ok(chat.includes("query: userText"));
@@ -263,13 +263,19 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
 
   for (const item of [
-    "safePublicUrl(source.url)",
-    "Date.parse(source.retrievedAt)",
-    "seenUrls.has(canonicalUrl)",
+    "normalizeFinanceNewsSources(financeResearchResult.sources)",
     "sourceClaimsIndependentlyVerified: false",
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
   ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
+  const sourceNormalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
+  const sourceNormalizerEnd = chat.indexOf("\nfunction titleFromQuery", sourceNormalizerStart);
+  const sourceNormalizer = chat.slice(sourceNormalizerStart, sourceNormalizerEnd);
+  for (const item of [
+    "safePublicUrl(source.url)",
+    "Date.parse(source.retrievedAt)",
+    "seenUrls.has(canonicalUrl)",
+  ]) assert.ok(sourceNormalizer.includes(item), "Shared source normalizer must own " + item);
 
   for (const item of [
     "researchAuditResult",
@@ -368,13 +374,20 @@ test("UX review and local task history use dedicated capability implementations 
 
   const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist mission execution has not started.");
   const handoffReply = finance.indexOf('content: "This request belongs with Finance & News.');
-  const reportComplete = finance.indexOf("Finance & News report was completed and is ready for the originating conversation.");
-  const reportReply = finance.indexOf("const message = createEntityChatMessage", reportComplete);
-  const reportPersisted = finance.indexOf("Finance & News report was saved to the originating conversation.", reportReply);
+  const draftStage = finance.indexOf("Commander prepared the Finance & News draft. It remains unpublished until Risk Auditor verifies the exact report against accepted task evidence.");
+  const reportRiskReview = finance.indexOf("const executeFinanceNewsCommanderRiskAuditCapability = async");
+  const publishStage = finance.indexOf("const executeFinanceNewsPublishCapability = async");
+  const verificationReceiptGate = finance.indexOf("const verificationMatchesReceipts", publishStage);
+  const reportPublished = finance.indexOf("Commander published the Finance & News report after the exact Risk Auditor verification was persisted.", publishStage);
+  const reportReply = finance.indexOf("const message = createEntityChatMessage", publishStage);
+  const reportPersisted = finance.indexOf("Risk-approved Finance & News report was saved to the originating conversation.", reportReply);
   assert.ok(handoffStage >= 0 && handoffReply > handoffStage,
     "Finance Commander handoff disposition must be persisted before the chat response.");
-  assert.ok(reportComplete >= 0 && reportReply > reportComplete,
-    "Finance report completion must be persisted before the report response.");
+  assert.ok(draftStage >= 0 && reportRiskReview > draftStage && publishStage > reportRiskReview,
+    "Commander must prepare an unpublished draft before the independent Risk report review and publish stage.");
+  assert.ok(verificationReceiptGate > publishStage && reportPublished > verificationReceiptGate
+    && reportReply > reportPublished,
+    "Finance report publication and its chat response must remain behind the exact persisted Risk receipt gate.");
   assert.ok(reportPersisted > finance.indexOf("await persist(working);", reportReply),
     "The separate chat-result-saved event must confirm the report after its conversation message is persisted.");
 });

@@ -408,7 +408,7 @@ export interface EntityCoreExecutionVerification {
   reviewerToolInvocationId?: string;
   reviewerToolOutputHash?: string;
   accountId?: string | null;
-  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity";
+  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
