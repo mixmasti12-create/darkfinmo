@@ -262,7 +262,7 @@ try {
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
-  assert.equal(firstPass.messageCount, 2, "The legacy message and one idempotent handoff must remain.");
+  assert.equal(firstPass.messageCount, 4, "The legacy message, accepted handoff and two expired handoffs must remain.");
   assert.equal(firstPass.expiredPendingStatus, "expired", "A due pending handoff must persist an expired terminal status.");
   assert.equal(firstPass.expiredReadStatus, "expired", "A due read handoff must also expire.");
   assert.equal(firstPass.expiredDecisionMutationRejected, true, "An expired handoff cannot later create an accepted mission.");
@@ -298,7 +298,7 @@ try {
     };
   });
 
-  assert.equal(afterReload.messageCount, 2);
+  assert.equal(afterReload.messageCount, 4);
   assert.equal(afterReload.messageId, firstPass.firstMessageId);
   assert.equal(afterReload.status, "completed");
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
