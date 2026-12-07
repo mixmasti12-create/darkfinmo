@@ -307,7 +307,7 @@ try {
     .fill("Review the UX of this product flow: A user opens the dashboard, selects a data source, grants read-only access, waits for a long-running research task, and returns to the same chat. Assess clarity, consent, accessibility, error recovery, loading states, and mobile navigation.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const uxTrace = page.locator('[aria-label="Task execution trace"]');
-  await uxTrace.getByText(/UX coverage review is ready for the originating conversation/i).waitFor({ state: "visible" });
+  await uxTrace.getByText(/UX Intelligence prepared the six-dimension observation index/i).waitFor({ state: "visible" });
   const uxAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /First-party experience review/i });
   await uxAssistantMessage.waitFor({ state: "visible" });
