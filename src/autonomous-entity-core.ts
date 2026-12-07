@@ -476,6 +476,7 @@ export interface EntityModelInvocationRecord {
   executionLocation: "browser";
   taskId?: string | null;
   stepId?: string | null;
+  executionRunId?: string | null;
   promptTemplateId: string;
   promptHash: string;
   inputContractId: string;

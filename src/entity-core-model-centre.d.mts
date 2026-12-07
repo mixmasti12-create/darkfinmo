@@ -26,6 +26,7 @@ export type EntityCoreModelGenerateOptions = {
   sourceRuntime?: "entity-core";
   sourceTaskId?: string;
   sourceStepId?: string;
+  sourceExecutionRunId?: string;
   promptTemplateId?: string;
   inputContractId?: string;
   outputContractId?: string;

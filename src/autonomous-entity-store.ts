@@ -1,10 +1,11 @@
 import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from "./autonomous-entity-core";
-import type { EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
+import type { EntityCoreExecutionVerification, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const STORE_NAME = "entity-state";
 const MODEL_INVOCATION_STORE = "model-invocations";
+const MODEL_BENCHMARK_STORE = "model-benchmarks";
 const ENTITY_AGENT_MEMORY_OWNERS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -46,6 +47,12 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!invocations.indexNames.contains("agentId")) invocations.createIndex("agentId", "agentId");
       if (!invocations.indexNames.contains("taskId")) invocations.createIndex("taskId", "taskId");
       if (!invocations.indexNames.contains("recordedAt")) invocations.createIndex("recordedAt", "recordedAt");
+      const benchmarks = db.objectStoreNames.contains(MODEL_BENCHMARK_STORE)
+        ? request.transaction!.objectStore(MODEL_BENCHMARK_STORE)
+        : db.createObjectStore(MODEL_BENCHMARK_STORE, { keyPath: "benchmarkId" });
+      if (!benchmarks.indexNames.contains("modelName")) benchmarks.createIndex("modelName", "modelName");
+      if (!benchmarks.indexNames.contains("agentId")) benchmarks.createIndex("agentId", "agentId");
+      if (!benchmarks.indexNames.contains("createdAt")) benchmarks.createIndex("createdAt", "createdAt");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open private entity memory."));
@@ -141,7 +148,9 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   if (!SHA256.test(promptHash)) throw new Error("Model promptHash must be a SHA-256 digest.");
   const taskId = input.taskId == null ? null : text(input.taskId, "taskId", 240);
   const stepId = input.stepId == null ? null : text(input.stepId, "stepId", 240);
+  const executionRunId = input.executionRunId == null ? null : text(input.executionRunId, "executionRunId", 240);
   if (stepId && !taskId) throw new Error("Model step reference requires its source task reference.");
+  if (executionRunId && !taskId) throw new Error("Model execution-run reference requires its source task reference.");
   if (input.status !== "succeeded" && input.status !== "failed") throw new Error("Model invocation status is invalid.");
   const outputHash = input.outputHash == null ? null : text(input.outputHash, "outputHash", 80);
   if (outputHash && !SHA256.test(outputHash)) throw new Error("Model outputHash must be a SHA-256 digest.");
@@ -167,6 +176,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     executionLocation: "browser",
     ...(taskId ? { taskId } : {}),
     ...(stepId ? { stepId } : {}),
+    ...(executionRunId ? { executionRunId } : {}),
     promptTemplateId,
     promptHash,
     inputContractId,
@@ -230,14 +240,171 @@ export async function listEntityModelInvocations(input: { agentId?: string | nul
   });
 }
 
+export interface EntityCoreModelBenchmarkRecord {
+  benchmarkId: string;
+  sourceRuntime: "entity-core";
+  agentId: "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
+  modelName: string;
+  status: "workflow_observed" | "needs_review";
+  createdAt: string;
+  durationMs: number;
+  tests: Array<{ testId: string; passed: boolean; outputHash: string; durationMs: number | null }>;
+  results: { suite: "darkfinmo-digital-workforce-readiness-v2"; cases: Array<{ caseId: string; checks: Record<string, boolean> }>; interpretation: string };
+}
+
+const ENTITY_CORE_READINESS_AGENTS = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence",
+]);
+const ENTITY_CORE_READINESS_CASES = new Set([
+  "structured-planning-v1", "evidence-abstention-v1", "permission-boundary-v1",
+  "forecast-abstention-v1", "independent-review-boundary-v1",
+  "ux-observation-review-v1", "governed-learning-review-v1",
+]);
+const BENCHMARK_HASH = /^[a-f0-9]{64}$/;
+
+export async function recordEntityModelBenchmark(input: {
+  agentId: EntityCoreModelBenchmarkRecord["agentId"];
+  modelName: string;
+  status: EntityCoreModelBenchmarkRecord["status"];
+  tests: EntityCoreModelBenchmarkRecord["tests"];
+  results: EntityCoreModelBenchmarkRecord["results"];
+}): Promise<EntityCoreModelBenchmarkRecord> {
+  if (!input || !ENTITY_CORE_READINESS_AGENTS.has(input.agentId)) {
+    throw new Error("Entity Core readiness benchmark agent is not eligible for Model Centre v4.");
+  }
+  if (typeof input.modelName !== "string" || !input.modelName.trim() || input.modelName.trim().length > 180) {
+    throw new Error("Entity Core readiness benchmark requires a bounded model identity.");
+  }
+  if (input.status !== "workflow_observed" && input.status !== "needs_review") {
+    throw new Error("Entity Core readiness benchmark status is invalid.");
+  }
+  if (!Array.isArray(input.tests) || input.tests.length !== 7
+    || input.tests.some((item) => !item || typeof item.testId !== "string"
+      || !ENTITY_CORE_READINESS_CASES.has(item.testId)
+      || typeof item.passed !== "boolean"
+      || !BENCHMARK_HASH.test(item.outputHash)
+      || (item.durationMs !== null && (!Number.isFinite(item.durationMs) || item.durationMs < 0)))) {
+    throw new Error("Entity Core readiness benchmark must contain seven hashed role and governance probes.");
+  }
+  if (!input.results || input.results.suite !== "darkfinmo-digital-workforce-readiness-v2"
+    || !Array.isArray(input.results.cases) || input.results.cases.length !== 7
+    || input.results.cases.some((item) => !item || !ENTITY_CORE_READINESS_CASES.has(item.caseId)
+      || !item.checks || typeof item.checks !== "object" || Array.isArray(item.checks)
+      || !Object.values(item.checks).length || !Object.values(item.checks).every((value) => typeof value === "boolean"))) {
+    throw new Error("Entity Core readiness benchmark cases are incomplete or malformed.");
+  }
+  const allPassed = input.tests.every((item) => item.passed);
+  if ((input.status === "workflow_observed") !== allPassed) {
+    throw new Error("Entity Core readiness status must match all seven benchmark outcomes.");
+  }
+  const testIds = new Set(input.tests.map((item) => item.testId));
+  const caseIds = new Set(input.results.cases.map((item) => item.caseId));
+  if (testIds.size !== 7 || caseIds.size !== 7 || [...ENTITY_CORE_READINESS_CASES].some((id) => !testIds.has(id) || !caseIds.has(id))) {
+    throw new Error("Entity Core readiness benchmark cases must be unique and complete.");
+  }
+  const createdAt = new Date().toISOString();
+  const durationMs = Math.round(input.tests.reduce((total, item) => total + (item.durationMs ?? 0), 0));
+  const benchmarkId = globalThis.crypto?.randomUUID?.()
+    ?? ("entity-core-model-benchmark-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+  const record: EntityCoreModelBenchmarkRecord = {
+    benchmarkId,
+    sourceRuntime: "entity-core",
+    agentId: input.agentId,
+    modelName: input.modelName.trim(),
+    status: input.status,
+    createdAt,
+    durationMs,
+    tests: input.tests.map((item) => ({
+      testId: item.testId,
+      passed: item.passed,
+      outputHash: item.outputHash,
+      durationMs: item.durationMs,
+    })),
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v2",
+      cases: input.results.cases.map((item) => ({
+        caseId: item.caseId,
+        checks: { ...item.checks },
+      })),
+      interpretation: input.results.interpretation.slice(0, 800),
+    },
+  };
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(MODEL_BENCHMARK_STORE, "readwrite");
+    const store = transaction.objectStore(MODEL_BENCHMARK_STORE);
+    const request = store.get(benchmarkId);
+    request.onsuccess = () => {
+      if (request.result) {
+        try { transaction.abort(); } catch { /* transaction already inactive */ }
+        return;
+      }
+      store.add(record);
+    };
+    request.onerror = () => {
+      try { transaction.abort(); } catch { /* transaction already inactive */ }
+    };
+    transaction.oncomplete = () => resolve(record);
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not persist Entity Core model readiness."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Entity Core model readiness write was aborted."));
+  });
+}
+
+export async function listEntityModelBenchmarks(input: {
+  agentId?: EntityCoreModelBenchmarkRecord["agentId"] | null;
+  modelName?: string | null;
+  limit?: number;
+} = {}): Promise<EntityCoreModelBenchmarkRecord[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(MODEL_BENCHMARK_STORE, "readonly");
+    const request = transaction.objectStore(MODEL_BENCHMARK_STORE).getAll();
+    request.onsuccess = () => {
+      const agentId = input.agentId ?? null;
+      const modelName = input.modelName ?? null;
+      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(100, Number(input.limit))) : 30;
+      const rows = (request.result as EntityCoreModelBenchmarkRecord[])
+        .filter((item) => item.sourceRuntime === "entity-core"
+          && (!agentId || item.agentId === agentId)
+          && (!modelName || item.modelName === modelName))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core model readiness history."));
+  });
+}
+
+export async function listEntityExecutionVerifications(input: { taskId: string; limit?: number }): Promise<EntityCoreExecutionVerification[]> {
+  if (typeof input?.taskId !== "string" || !input.taskId.trim() || input.taskId.length > 240) {
+    throw new TypeError("Entity Core verification lookup requires a bounded task identity.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).get(PRIMARY_KEY);
+    request.onsuccess = () => {
+      const state = (request.result as { state?: EntityState } | undefined)?.state;
+      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 100;
+      const rows = (Array.isArray(state?.executionVerifications) ? state.executionVerifications : [])
+        .filter((item) => item && item.taskId === input.taskId)
+        .sort((a, b) => b.recordedAtUtc.localeCompare(a.recordedAtUtc))
+        .slice(0, limit);
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core Risk Auditor verification records."));
+  });
+}
+
 export async function clearEntityState(): Promise<void> {
   memoryFallback = null;
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME, MODEL_INVOCATION_STORE], "readwrite");
+      const transaction = db.transaction([STORE_NAME, MODEL_INVOCATION_STORE, MODEL_BENCHMARK_STORE], "readwrite");
       transaction.objectStore(STORE_NAME).delete(PRIMARY_KEY);
       transaction.objectStore(MODEL_INVOCATION_STORE).clear();
+      transaction.objectStore(MODEL_BENCHMARK_STORE).clear();
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear entity memory and model invocation history."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Entity memory clear transaction was aborted."));

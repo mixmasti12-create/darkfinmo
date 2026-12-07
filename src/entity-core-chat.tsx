@@ -11,9 +11,10 @@ import {
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
-  listEntityModelInvocations,
+  listEntityModelBenchmarks,
+  recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
-import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
@@ -34,10 +35,12 @@ import {
 } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import {
-  recommendLocalModels,
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
+import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
+import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
+import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
@@ -58,6 +61,7 @@ import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
   listCanonicalEntityCoreTasks,
+  listCanonicalEntityCoreTaskModelEvidenceCohort,
   recordCanonicalEntityCoreTaskEvent,
   saveCanonicalEntityCoreTaskCheckpoint,
   claimCanonicalEntityCoreTaskExecution,
@@ -84,7 +88,8 @@ import "./entity-core-chat.css";
 
 type EntityCoreModelRecommendationState =
   | ModelSelectionRecommendation
-  | EntityCoreModelRecommendationPayload;
+  | EntityCoreModelRecommendationPayload
+  | ModelSelectionTaskEvidenceRecommendationV4;
 
 const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   commander: [{ value: "mission_planning", label: "Mission planning" }],
@@ -104,6 +109,33 @@ const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: 
     { value: "ux_audit", label: "UX audit" },
   ],
   "evolution-agent": [{ value: "learning_review", label: "Governed learning review" }],
+};
+
+const ENTITY_CORE_MODEL_CAPABILITIES: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+  commander: [
+    { value: "general.conversation-assistance", label: "Conversation command" },
+    { value: "general.coding-assistance", label: "Coding assistance" },
+    { value: "general.local-evidence-memory", label: "Task history" },
+  ],
+  "data-scout": [
+    { value: "general.public-web-research", label: "Public research" },
+    { value: "general.local-document-analysis", label: "Document analysis" },
+    { value: "general.github-readonly", label: "GitHub intelligence" },
+    { value: "general.render-readonly", label: "Service operations intelligence" },
+    { value: "general.connected-app-review", label: "Connected-app review" },
+    { value: "finance-news.direct-research", label: "Finance and news research" },
+  ],
+  "quant-strategist": [
+    { value: "finance-news.direct-research", label: "Financial analysis" },
+  ],
+  "risk-auditor": [
+    { value: "general.public-web-research", label: "Source-provenance review" },
+    { value: "finance-news.direct-research", label: "Financial integrity review" },
+  ],
+  "ux-intelligence": [
+    { value: "general.first-party-experience-review", label: "Product experience review" },
+  ],
+  "evolution-agent": [],
 };
 
 const ENTITY_CORE_CHAT_RESPONSE_SCHEMA = Object.freeze({
@@ -986,7 +1018,10 @@ export function EntityCoreChat() {
   const [activeModelCentreStatus, setActiveModelCentreStatus] = useState<EntityCoreModelStatus | null>(null);
   const [entityModelRecommendationAgentId, setEntityModelRecommendationAgentId] = useState<EntityCoreAgentId>("data-scout");
   const [entityModelRecommendationTaskType, setEntityModelRecommendationTaskType] = useState("finance_research");
+  const [entityModelRecommendationCapabilityId, setEntityModelRecommendationCapabilityId] = useState("general.public-web-research");
   const [entityModelRecommendationComplexity, setEntityModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
+  const [entityModelCommissioningBusy, setEntityModelCommissioningBusy] = useState(false);
+  const [entityModelCommissioningNotice, setEntityModelCommissioningNotice] = useState("");
   const [entityModelRecommendationMaxLatency, setEntityModelRecommendationMaxLatency] = useState("");
   const [entityModelRecommendationMaxStorage, setEntityModelRecommendationMaxStorage] = useState("");
   const [entityModelRecommendationBusy, setEntityModelRecommendationBusy] = useState(false);
@@ -3482,8 +3517,9 @@ export function EntityCoreChat() {
             system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
-            sourceTaskId: activeTask.taskId,
+            sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
             sourceStepId: "chat-response",
+            sourceExecutionRunId: activeTask.executionRunId ?? undefined,
             promptTemplateId: "entity-core.chat-response.v1",
             inputContractId: "entity-core.chat-response.input.v1",
             outputContractId: "entity-core.chat-response.output.v1",
@@ -3721,8 +3757,9 @@ export function EntityCoreChat() {
             system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
-            sourceTaskId: activeTask.taskId,
+            sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
             sourceStepId: "code-assistance-response",
+            sourceExecutionRunId: activeTask.executionRunId ?? undefined,
             promptTemplateId: "entity-core.code-assistance.v1",
             inputContractId: "entity-core.code-assistance.input.v1",
             outputContractId: "entity-core.code-assistance.output.v1",
@@ -3961,8 +3998,9 @@ export function EntityCoreChat() {
         system: "entity-core",
         agentId: "commander",
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
-        sourceTaskId: activeTask.taskId,
+        sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
         sourceStepId: codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        sourceExecutionRunId: activeTask.executionRunId ?? undefined,
         promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
         inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
         outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
@@ -4877,36 +4915,79 @@ export function EntityCoreChat() {
       if (selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID) {
         throw new Error("Select either the browser-local WebGPU provider or the explicitly paired local Agent OS provider before requesting a recommendation.");
       }
+      if (entityModelRecommendationAgentId === "evolution-agent") {
+        throw new Error("Evolution Agent remains governed and review-only; automatic model recommendations are not enabled for this role.");
+      }
+      if (!entityModelRecommendationCapabilityId) {
+        throw new Error("Select a registered Entity Core capability for this employee role.");
+      }
+      if (entityModelRecommendationMaxStorage.trim()) {
+        throw new Error("The Entity Core v4 policy does not use storage size as a cost estimate; clear the storage ceiling or use the paired local Agent OS v3 path.");
+      }
 
-      const browserAgentOS = getBrowserAgentOSClient();
-      const [modelResponse, benchmarkResponse, invocations] = await Promise.all([
-        browserAgentOS.request<{ models: Array<Record<string, unknown>> }>("/models"),
-        browserAgentOS.request<{ benchmarks: Array<Record<string, unknown>> }>("/models/benchmarks?limit=30"),
-        listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 }),
+      const runtimeStatus = getBrowserModelKernelStatus();
+      if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
+        throw new Error("Load an approved browser-local model in Model Centre before requesting an Entity Core v4 recommendation.");
+      }
+      const [readinessRows, taskEvidence] = await Promise.all([
+        listEntityModelBenchmarks({
+          agentId: entityModelRecommendationAgentId,
+          modelName: runtimeStatus.modelId,
+          limit: 30,
+        }),
+        listCanonicalEntityCoreTaskModelEvidenceCohort({
+          agentId: entityModelRecommendationAgentId,
+          capabilityId: entityModelRecommendationCapabilityId,
+          complexity: entityModelRecommendationComplexity,
+          providerId: BROWSER_WEBLLM_PROVIDER_ID,
+          providerKind: "browser_webllm",
+          requestedByAgentId: "commander",
+          maxAgeDays: 30,
+          taskLimit: 100,
+          now: new Date(),
+        }),
       ]);
-      const models = (Array.isArray(modelResponse.models) ? modelResponse.models : [])
-        .filter((model) => model && model.installed === true
-          && typeof model.modelName === "string" && model.modelName.trim().length > 0);
-      const benchmarkRows = Array.isArray(benchmarkResponse.benchmarks) ? benchmarkResponse.benchmarks : [];
-      const benchmarksByModel = Object.fromEntries(models.map((model) => {
-        const modelName = String(model.modelName);
-        return [modelName, benchmarkRows.filter((item) => item && item.modelName === modelName)];
-      }));
-      const measuredInvocations = invocations.map((item) => ({
-        modelName: item.modelId,
-        status: item.status,
-        durationMs: item.durationMs,
-        createdAt: item.recordedAt,
-      }));
-      const recommendation = recommendLocalModels({
+      if (taskEvidence.status !== "evidence") {
+        throw new Error("Entity Core's signed-in canonical task ledger is unavailable: " + taskEvidence.reason + ".");
+      }
+      const modelCatalog = getBrowserModelCatalogEntry(runtimeStatus.modelId);
+      const models = [{
+        modelName: runtimeStatus.modelId,
+        installed: true,
+        sizeBytes: null,
+        family: modelCatalog?.family ?? null,
+        parameterSize: modelCatalog?.parameterSize ?? null,
+        quantizationLevel: modelCatalog?.quantizationLevel ?? null,
+      }];
+      const taskProfileV4 = {
+        sourceRuntime: "entity-core" as const,
+        capabilityId: entityModelRecommendationCapabilityId,
+        complexity: entityModelRecommendationComplexity,
+        providerId: BROWSER_WEBLLM_PROVIDER_ID,
+        providerKind: "browser_webllm",
+        ...(taskProfile.maxMedianLatencyMs !== undefined
+          ? { maxMedianLatencyMs: taskProfile.maxMedianLatencyMs } : {}),
+      };
+      const recommendation = recommendTaskModelsV4({
         agentId: entityModelRecommendationAgentId,
-        taskProfile,
+        taskProfile: taskProfileV4,
         models,
-        benchmarksByModel,
-        invocations: measuredInvocations,
+        benchmarksByModel: {
+          [runtimeStatus.modelId]: readinessRows[0]?.status === "workflow_observed"
+            ? [{ ...readinessRows[0] }] : [],
+        },
+        taskEvidenceRecords: taskEvidence.records.map((record) => ({ ...record })),
         now: new Date(),
+        maxEvidenceAgeDays: 30,
       });
-      setEntityModelRecommendation(recommendation);
+      setEntityModelRecommendation({
+        ...recommendation,
+        scopeLimitations: [
+          ...recommendation.scopeLimitations,
+          "Entity Core readiness and invocation evidence is stored locally in this browser profile; it is not shared with Node Agent OS or Browser Agent OS.",
+          "A task counts only after a same-run Risk Auditor review of the same employee's output. This is not proof that the model caused the task outcome.",
+        ],
+      });
     } catch (caught) {
       setEntityModelRecommendationError(caught instanceof Error
         ? caught.message
@@ -4918,10 +4999,85 @@ export function EntityCoreChat() {
     activeModelCentreStatus,
     entityModelRecommendationAgentId,
     entityModelRecommendationBusy,
+    entityModelRecommendationCapabilityId,
     entityModelRecommendationComplexity,
     entityModelRecommendationMaxLatency,
     entityModelRecommendationMaxStorage,
     entityModelRecommendationTaskType,
+  ]);
+
+  const commissionEntityCoreModelReadiness = useCallback(async () => {
+    if (entityModelCommissioningBusy) return;
+    setEntityModelCommissioningBusy(true);
+    setEntityModelRecommendationError("");
+    setEntityModelCommissioningNotice("");
+    try {
+      if (activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID) {
+        throw new Error("Entity Core readiness commissioning runs only against its browser-local WebGPU model, not the paired Agent OS runtime.");
+      }
+      if (entityModelRecommendationAgentId === "evolution-agent") {
+        throw new Error("Evolution Agent is review-only and is not commissioned for model recommendation.");
+      }
+      const runtimeStatus = getBrowserModelKernelStatus();
+      if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
+        throw new Error("Load an approved browser-local model in Model Centre before commissioning it.");
+      }
+      const kernel = await loadEntityBrowserModelKernel();
+      const browserCapability = await inspectBrowserRuntime();
+      const localCommissioningApi = async <T = unknown>(
+        route: string,
+        method: "GET" | "POST" = "GET",
+        body?: unknown,
+      ): Promise<T> => {
+        if (route === "/models/benchmarks" && method === "POST") {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("The readiness runner returned an invalid benchmark payload.");
+          }
+          const payload = body as {
+            modelName: string;
+            tests: Array<{ testId: string; passed: boolean; outputHash: string; durationMs: number | null }>;
+            results: { suite: "darkfinmo-digital-workforce-readiness-v2"; cases: Array<{ caseId: string; checks: Record<string, boolean> }>; interpretation: string };
+          };
+          if (payload.modelName !== runtimeStatus.modelId) {
+            throw new Error("The readiness result model identity does not match the currently loaded Entity Core model.");
+          }
+          const saved = await recordEntityModelBenchmark({
+            agentId: entityModelRecommendationAgentId as Exclude<EntityCoreAgentId, "evolution-agent">,
+            modelName: payload.modelName,
+            status: payload.tests.length === 7 && payload.tests.every((item) => item.passed)
+              ? "workflow_observed" : "needs_review",
+            tests: payload.tests,
+            results: payload.results,
+          });
+          return saved as T;
+        }
+        if (route === "/commissioning/reports" && method === "POST") {
+          // The Entity Core-owned store retains only bounded checks and hashes,
+          // not raw model responses or the Browser Agent OS report history.
+          return body as T;
+        }
+        throw new Error("Entity Core readiness commissioning rejected an unsupported route.");
+      };
+      const result = await runBrowserModelCommissioning(
+        localCommissioningApi,
+        kernel,
+        { ...browserCapability },
+      );
+      setEntityModelCommissioningNotice(
+        "Saved Entity Core-only " + result.status.replaceAll("_", " ")
+        + " readiness receipt for " + result.modelName + " and " + entityModelRecommendationAgentId + ".",
+      );
+    } catch (caught) {
+      setEntityModelRecommendationError(caught instanceof Error
+        ? caught.message
+        : "Entity Core model readiness commissioning failed.");
+    } finally {
+      setEntityModelCommissioningBusy(false);
+    }
+  }, [
+    activeModelCentreStatus,
+    entityModelCommissioningBusy,
+    entityModelRecommendationAgentId,
   ]);
 
   return (
@@ -5099,10 +5255,10 @@ export function EntityCoreChat() {
               <div>
                 <strong>Task-aware Model Centre</strong>
                 <p>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
-                  ? "Advisory only. Uses the paired local Agent OS's own installed inventory, readiness receipts and invocation history. Entity Core does not copy or merge those records."
-                  : "Advisory only. Uses shared seven-case readiness receipts and Entity Core's own private browser invocation history. The two ledgers remain separate."} It never changes an assignment or starts inference.</p>
+                  ? "Advisory only. Uses the paired local Agent OS's own v3 inventory, readiness and invocation history. Entity Core does not copy or merge those records."
+                  : "Advisory only. Uses Entity Core's own private readiness receipts, signed-in account task records and Risk-reviewed local invocations. No evidence is imported from Node or Browser Agent OS."} It never changes an assignment or starts inference.</p>
               </div>
-              <span>Policy v3</span>
+              <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "Policy v3 · paired runtime" : "Policy v4 · Entity Core"}</span>
             </div>
             <div className="entity-model-recommendation-fields">
               <label>Employee role
@@ -5110,6 +5266,7 @@ export function EntityCoreChat() {
                   const nextAgent = event.target.value as EntityCoreAgentId;
                   setEntityModelRecommendationAgentId(nextAgent);
                   setEntityModelRecommendationTaskType(ENTITY_CORE_MODEL_TASKS[nextAgent][0]?.value ?? "");
+                  setEntityModelRecommendationCapabilityId(ENTITY_CORE_MODEL_CAPABILITIES[nextAgent][0]?.value ?? "");
                   setEntityModelRecommendation(null);
                 }}>
                   {Object.keys(ENTITY_CORE_MODEL_TASKS).map((agentId) => (
@@ -5117,16 +5274,29 @@ export function EntityCoreChat() {
                   ))}
                 </select>
               </label>
-              <label>Task type
-                <select value={entityModelRecommendationTaskType} onChange={(event) => {
-                  setEntityModelRecommendationTaskType(event.target.value);
-                  setEntityModelRecommendation(null);
-                }}>
-                  {ENTITY_CORE_MODEL_TASKS[entityModelRecommendationAgentId].map((item) => (
-                    <option key={item.value} value={item.value}>{item.label}</option>
-                  ))}
-                </select>
-              </label>
+              {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID ? (
+                <label>Entity Core capability
+                  <select value={entityModelRecommendationCapabilityId} onChange={(event) => {
+                    setEntityModelRecommendationCapabilityId(event.target.value);
+                    setEntityModelRecommendation(null);
+                  }} disabled={!ENTITY_CORE_MODEL_CAPABILITIES[entityModelRecommendationAgentId].length}>
+                    {ENTITY_CORE_MODEL_CAPABILITIES[entityModelRecommendationAgentId].map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label>Paired Agent OS task type
+                  <select value={entityModelRecommendationTaskType} onChange={(event) => {
+                    setEntityModelRecommendationTaskType(event.target.value);
+                    setEntityModelRecommendation(null);
+                  }}>
+                    {ENTITY_CORE_MODEL_TASKS[entityModelRecommendationAgentId].map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>Complexity
                 <select value={entityModelRecommendationComplexity} onChange={(event) => {
                   setEntityModelRecommendationComplexity(event.target.value as "routine" | "standard" | "complex");
@@ -5141,19 +5311,28 @@ export function EntityCoreChat() {
                 <input type="number" min="1" max="120000" step="1" value={entityModelRecommendationMaxLatency}
                   onChange={(event) => setEntityModelRecommendationMaxLatency(event.target.value)} placeholder="No latency ceiling"/>
               </label>
-              <label>Maximum model storage (bytes, optional)
-                <input type="number" min="0" max="100000000000" step="1" value={entityModelRecommendationMaxStorage}
-                  onChange={(event) => setEntityModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
-              </label>
+              {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID && (
+                <label>Maximum model storage (bytes, optional)
+                  <input type="number" min="0" max="100000000000" step="1" value={entityModelRecommendationMaxStorage}
+                    onChange={(event) => setEntityModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
+                </label>
+              )}
             </div>
             <div className="entity-model-recommendation-actions">
               <button type="button" onClick={() => void calculateEntityCoreModelRecommendation()} disabled={entityModelRecommendationBusy}>
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
+              {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
+                <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
+                  disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
+                  {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
+                </button>
+              )}
               <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
-                ? "Reads the paired local Agent OS's own model inventory, benchmark and invocation records."
-                : "Reads shared browser-local readiness receipts and Entity Core's separate IndexedDB invocation ledger."}</span>
+                ? "Reads the paired local Agent OS's own v3 inventory, benchmarks and task-independent invocation history."
+                : "Uses only this Entity Core profile's private IndexedDB readiness and same-run Risk-reviewed task evidence."}</span>
             </div>
+            {entityModelCommissioningNotice && <p className="entity-model-recommendation-note">{entityModelCommissioningNotice}</p>}
             {entityModelRecommendationError && <p className="entity-model-recommendation-error">{entityModelRecommendationError}</p>}
             {entityModelRecommendation && (
               <div className="entity-model-recommendation-result" aria-live="polite">
@@ -5164,14 +5343,28 @@ export function EntityCoreChat() {
                     <p>{entityModelRecommendation.recommendation.reason}</p>
                   </>
                 ) : <p>{entityModelRecommendation.reason ?? "No eligible local model has sufficient evidence for this task."}</p>}
-                {entityModelRecommendation.candidates.map((candidate) => (
-                  <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
-                    <span>{candidate.modelName}</span>
-                    <span>{candidate.status.replaceAll("_", " ")}</span>
-                    <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {candidate.reliabilitySampleCount} recent {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "local Agent OS" : "Entity Core"} role-wide samples</small>
-                  </div>
-                ))}
-                <small>Monetary cost: not measured · latency history is role-wide, not task-specific · automatic assignment: disabled · inference and cloud fallback: disabled.</small>
+                {entityModelRecommendation.candidates.map((candidate) => {
+                  const evidenceCandidate = candidate as typeof candidate & {
+                    distinctTaskCount?: number;
+                    invocationCount?: number;
+                    reliabilitySampleCount?: number;
+                  };
+                  const evidenceCount = evidenceCandidate.distinctTaskCount
+                    ?? evidenceCandidate.reliabilitySampleCount
+                    ?? evidenceCandidate.invocationCount
+                    ?? 0;
+                  const evidenceScope = activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
+                    ? "role-wide invocation samples"
+                    : "same-run Risk-reviewed tasks";
+                  return (
+                    <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
+                      <span>{candidate.modelName}</span>
+                      <span>{candidate.status.replaceAll("_", " ")}</span>
+                      <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {evidenceCount} {evidenceScope}</small>
+                    </div>
+                  );
+                })}
+                <small>Monetary cost: not measured · {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "paired runtime v3 evidence is role-wide" : "Entity Core v4 routine evidence is task-specific and Risk-reviewed"} · automatic assignment: disabled · inference and cloud fallback: disabled.</small>
               </div>
             )}
           </section>
