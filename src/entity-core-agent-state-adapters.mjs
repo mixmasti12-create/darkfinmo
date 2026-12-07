@@ -346,7 +346,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewScope,
           verificationStatus,
           reviewedOutputHash,
-          reviewOutputHash,
+          reviewOutputHash: reviewOutputBaseHash,
           ...(reviewedModelInvocation ? {
             reviewedInvocationId: reviewedModelInvocation.invocationId,
             reviewedModelOutputHash: reviewedModelInvocation.outputHash,
