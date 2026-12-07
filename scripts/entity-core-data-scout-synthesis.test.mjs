@@ -47,7 +47,8 @@ test("Data Scout model prompt is bounded, source-indexed and forbids external fa
 
 test("Data Scout synthesis accepts only findings grounded in the supplied source reference set", () => {
   const result = normalizeDataScoutSynthesis({
-    summary: "The supplied exchange filing contains a quarterly revenue disclosure.",
+    summary: "The supplied records include an issuer disclosure and a board announcement.",
+    summarySourceRefs: ["S1", "S2"],
     findings: [
       { claim: "An issuer quarterly revenue figure appears in the supplied filing excerpt.", sourceRefs: ["S1"] },
       { claim: "A board meeting was announced.", sourceRefs: ["S2"] },
@@ -55,7 +56,9 @@ test("Data Scout synthesis accepts only findings grounded in the supplied source
     gaps: ["The records do not establish whether the disclosed figures were independently audited."],
   }, ["S1", "S2"]);
   assert.equal(result.findings.length, 2);
+  assert.deepEqual(result.summarySourceRefs, ["S1", "S2"]);
   assert.match(result.reportText, /source claims remain unverified/);
+  assert.match(result.reportText, /\[S1, S2\]/);
   assert.match(result.reportText, /\[S1\]/);
   assert.match(result.reportText, /Evidence gaps/);
 });
@@ -63,16 +66,25 @@ test("Data Scout synthesis accepts only findings grounded in the supplied source
 test("Data Scout synthesis rejects unsupported and malformed source citations", () => {
   assert.throws(() => normalizeDataScoutSynthesis({
     summary: "A finding with an invented reference.",
+    summarySourceRefs: ["S1"],
     findings: [{ claim: "Claim.", sourceRefs: ["S3"] }],
     gaps: [],
   }, ["S1", "S2"]), /outside the retrieved evidence set/);
   assert.throws(() => normalizeDataScoutSynthesis({
+    summary: "A finding without a summary citation.",
+    summarySourceRefs: ["S9"],
+    findings: [],
+    gaps: [],
+  }, ["S1"]), /summary cites a source outside the retrieved evidence set/);
+  assert.throws(() => normalizeDataScoutSynthesis({
     summary: "A finding without a reference.",
+    summarySourceRefs: ["S1"],
     findings: [{ claim: "Claim.", sourceRefs: [] }],
     gaps: [],
   }, ["S1"]), /must cite one to three source references/);
   assert.throws(() => normalizeDataScoutSynthesis({
     summary: "A finding.",
+    summarySourceRefs: ["S1"],
     findings: [{ claim: "Claim.", sourceRefs: ["S1"] }],
     gaps: [],
     rawPrompt: "must not pass",
