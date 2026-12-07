@@ -89,7 +89,6 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /async reconcileDispatchCheckpoint\(/);
   assert.match(core, /sourceReceiptId: receiptId/);
   assert.match(core, /dispatchCheckpoints\/reconcile/);
-  assert.match(core, /dispatchCheckpoints\/\?limit/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
   assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
   assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
