@@ -378,6 +378,8 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || verifiedSpecialistTaskCount !== specialistTaskCount
     || specialistTaskCount !== assessment.specialistTaskCount
     || riskReviewTaskCount !== assessment.riskReviewTaskCount
+    || assessment.completedRiskReviewTaskCount !== riskReviewTaskCount
+    || unsupportedRiskAuditorTaskCount > 0
     || receipts.some((row) => row.outcome !== "completed"
       || (row.agentId !== "risk-auditor" && (row.verificationStatus !== "passed"
         || row.reviewerAgentId !== "risk-auditor" || !row.verificationRefId)))) {
