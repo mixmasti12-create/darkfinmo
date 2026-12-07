@@ -5253,10 +5253,10 @@ export function EntityCoreChat() {
               <div>
                 <strong>Task-aware Model Centre</strong>
                 <p>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
-                  ? "Advisory only. Uses the paired local Agent OS's own installed inventory, readiness receipts and invocation history. Entity Core does not copy or merge those records."
-                  : "Advisory only. Uses shared seven-case readiness receipts and Entity Core's own private browser invocation history. The two ledgers remain separate."} It never changes an assignment or starts inference.</p>
+                  ? "Advisory only. Uses the paired local Agent OS's own v3 inventory, readiness and invocation history. Entity Core does not copy or merge those records."
+                  : "Advisory only. Uses Entity Core's own private readiness receipts, signed-in account task records and Risk-reviewed local invocations. No evidence is imported from Node or Browser Agent OS."} It never changes an assignment or starts inference.</p>
               </div>
-              <span>Policy v3</span>
+              <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "Policy v3 · paired runtime" : "Policy v4 · Entity Core"}</span>
             </div>
             <div className="entity-model-recommendation-fields">
               <label>Employee role
@@ -5264,6 +5264,7 @@ export function EntityCoreChat() {
                   const nextAgent = event.target.value as EntityCoreAgentId;
                   setEntityModelRecommendationAgentId(nextAgent);
                   setEntityModelRecommendationTaskType(ENTITY_CORE_MODEL_TASKS[nextAgent][0]?.value ?? "");
+                  setEntityModelRecommendationCapabilityId(ENTITY_CORE_MODEL_CAPABILITIES[nextAgent][0]?.value ?? "");
                   setEntityModelRecommendation(null);
                 }}>
                   {Object.keys(ENTITY_CORE_MODEL_TASKS).map((agentId) => (
@@ -5271,16 +5272,29 @@ export function EntityCoreChat() {
                   ))}
                 </select>
               </label>
-              <label>Task type
-                <select value={entityModelRecommendationTaskType} onChange={(event) => {
-                  setEntityModelRecommendationTaskType(event.target.value);
-                  setEntityModelRecommendation(null);
-                }}>
-                  {ENTITY_CORE_MODEL_TASKS[entityModelRecommendationAgentId].map((item) => (
-                    <option key={item.value} value={item.value}>{item.label}</option>
-                  ))}
-                </select>
-              </label>
+              {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID ? (
+                <label>Entity Core capability
+                  <select value={entityModelRecommendationCapabilityId} onChange={(event) => {
+                    setEntityModelRecommendationCapabilityId(event.target.value);
+                    setEntityModelRecommendation(null);
+                  }} disabled={!ENTITY_CORE_MODEL_CAPABILITIES[entityModelRecommendationAgentId].length}>
+                    {ENTITY_CORE_MODEL_CAPABILITIES[entityModelRecommendationAgentId].map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label>Paired Agent OS task type
+                  <select value={entityModelRecommendationTaskType} onChange={(event) => {
+                    setEntityModelRecommendationTaskType(event.target.value);
+                    setEntityModelRecommendation(null);
+                  }}>
+                    {ENTITY_CORE_MODEL_TASKS[entityModelRecommendationAgentId].map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>Complexity
                 <select value={entityModelRecommendationComplexity} onChange={(event) => {
                   setEntityModelRecommendationComplexity(event.target.value as "routine" | "standard" | "complex");
@@ -5295,19 +5309,28 @@ export function EntityCoreChat() {
                 <input type="number" min="1" max="120000" step="1" value={entityModelRecommendationMaxLatency}
                   onChange={(event) => setEntityModelRecommendationMaxLatency(event.target.value)} placeholder="No latency ceiling"/>
               </label>
-              <label>Maximum model storage (bytes, optional)
-                <input type="number" min="0" max="100000000000" step="1" value={entityModelRecommendationMaxStorage}
-                  onChange={(event) => setEntityModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
-              </label>
+              {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID && (
+                <label>Maximum model storage (bytes, optional)
+                  <input type="number" min="0" max="100000000000" step="1" value={entityModelRecommendationMaxStorage}
+                    onChange={(event) => setEntityModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
+                </label>
+              )}
             </div>
             <div className="entity-model-recommendation-actions">
               <button type="button" onClick={() => void calculateEntityCoreModelRecommendation()} disabled={entityModelRecommendationBusy}>
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
+              {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
+                <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
+                  disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
+                  {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
+                </button>
+              )}
               <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
-                ? "Reads the paired local Agent OS's own model inventory, benchmark and invocation records."
-                : "Reads shared browser-local readiness receipts and Entity Core's separate IndexedDB invocation ledger."}</span>
+                ? "Reads the paired local Agent OS's own v3 inventory, benchmarks and task-independent invocation history."
+                : "Uses only this Entity Core profile's private IndexedDB readiness and same-run Risk-reviewed task evidence."}</span>
             </div>
+            {entityModelCommissioningNotice && <p className="entity-model-recommendation-note">{entityModelCommissioningNotice}</p>}
             {entityModelRecommendationError && <p className="entity-model-recommendation-error">{entityModelRecommendationError}</p>}
             {entityModelRecommendation && (
               <div className="entity-model-recommendation-result" aria-live="polite">
@@ -5318,14 +5341,28 @@ export function EntityCoreChat() {
                     <p>{entityModelRecommendation.recommendation.reason}</p>
                   </>
                 ) : <p>{entityModelRecommendation.reason ?? "No eligible local model has sufficient evidence for this task."}</p>}
-                {entityModelRecommendation.candidates.map((candidate) => (
-                  <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
-                    <span>{candidate.modelName}</span>
-                    <span>{candidate.status.replaceAll("_", " ")}</span>
-                    <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {candidate.reliabilitySampleCount} recent {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "local Agent OS" : "Entity Core"} role-wide samples</small>
-                  </div>
-                ))}
-                <small>Monetary cost: not measured · latency history is role-wide, not task-specific · automatic assignment: disabled · inference and cloud fallback: disabled.</small>
+                {entityModelRecommendation.candidates.map((candidate) => {
+                  const evidenceCandidate = candidate as typeof candidate & {
+                    distinctTaskCount?: number;
+                    invocationCount?: number;
+                    reliabilitySampleCount?: number;
+                  };
+                  const evidenceCount = evidenceCandidate.distinctTaskCount
+                    ?? evidenceCandidate.reliabilitySampleCount
+                    ?? evidenceCandidate.invocationCount
+                    ?? 0;
+                  const evidenceScope = activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
+                    ? "role-wide invocation samples"
+                    : "same-run Risk-reviewed tasks";
+                  return (
+                    <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
+                      <span>{candidate.modelName}</span>
+                      <span>{candidate.status.replaceAll("_", " ")}</span>
+                      <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {evidenceCount} {evidenceScope}</small>
+                    </div>
+                  );
+                })}
+                <small>Monetary cost: not measured · {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "paired runtime v3 evidence is role-wide" : "Entity Core v4 routine evidence is task-specific and Risk-reviewed"} · automatic assignment: disabled · inference and cloud fallback: disabled.</small>
               </div>
             )}
           </section>
