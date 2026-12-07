@@ -815,7 +815,7 @@ test("Entity Core exposes paired Agent OS recommendation wiring without merging 
   assert.ok(chat.includes("listEntityModelBenchmarks("));
   assert.ok(chat.includes("recordEntityModelBenchmark("));
   assert.ok(chat.includes("recommendTaskModelsV4("));
-  assert.ok(chat.includes("Paired local Agent OS"));
+  assert.ok(chat.includes("paired local Agent OS's own v3"));
   assert.ok(chat.includes("No evidence is imported from Node or Browser Agent OS"));
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
