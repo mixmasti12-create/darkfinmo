@@ -823,3 +823,19 @@ test("Entity Core exposes paired Agent OS recommendation wiring without merging 
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
 });
+
+test("Entity Core opens the conversation with a resumable interrupted task after startup recovery", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const readyIndex = chat.indexOf("const entityStateReady = new Promise<void>");
+  const signalIndex = chat.indexOf("markEntityStateReady();", readyIndex);
+  const awaitIndex = chat.indexOf("await entityStateReady;", readyIndex);
+  const selectRecoveryIndex = chat.indexOf("const resumableTasks =", awaitIndex);
+  const selectConversationIndex = chat.indexOf("const initialConversation =", selectRecoveryIndex);
+  assert.ok(readyIndex >= 0, "startup must expose a task-recovery readiness barrier");
+  assert.ok(signalIndex > readyIndex, "the readiness barrier must resolve after task recovery and lock release");
+  assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
+  assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
+  assert.ok(selectConversationIndex > selectRecoveryIndex, "the initial conversation must be selected from resumable task lineage");
+  assert.match(chat, /task\.status === "interrupted"/);
+  assert.ok(chat.includes("row.conversationId === task.conversationId"));
+});
