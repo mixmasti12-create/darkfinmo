@@ -225,6 +225,21 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
   assert.equal(entity.status, "recommendation_available");
   assert.equal(entity.taskProfileId, "entity-core-capability:general.public-web-research");
 
+  const legacySafeIdentifier = recommendTaskModelsV4({
+    agentId: "commander",
+    taskProfile: {
+      sourceRuntime: "entity-core",
+      capabilityId: "finance.company_analysis_v1",
+      complexity: "unclassified",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+    },
+    models,
+    now: NOW,
+  });
+  assert.equal(legacySafeIdentifier.status, "unclassified_complexity");
+  assert.equal(legacySafeIdentifier.taskProfileId, "entity-core-capability:finance.company_analysis_v1");
+
   const browser = recommendTaskModelsV4({
     agentId: "data-scout",
     taskProfile: {

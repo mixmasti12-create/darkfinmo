@@ -69,6 +69,7 @@ function normalizeProfile(input) {
   }
   const providerId = safeText(profile.providerId, "providerId", 100);
   const providerKind = safeText(profile.providerKind, "providerKind", 40);
+  if (!/^[a-z][a-z0-9.-]*[a-z0-9]$/i.test(providerId)) throw new TypeError("Provider ID contains unsupported characters.");
   if (!PROVIDER_KINDS[sourceRuntime].has(providerKind)) {
     throw new TypeError("Provider kind is not supported by the selected source runtime.");
   }
@@ -93,7 +94,7 @@ function normalizeProfile(input) {
       throw new TypeError("Entity Core task profiles must use capabilityId, not an Agent OS task type.");
     }
     const capabilityId = safeText(profile.capabilityId, "capabilityId", 120);
-    if (!/^[a-z][a-z0-9]*([.-][a-z0-9]+)+$/.test(capabilityId)) {
+    if (!/^[a-z0-9][a-z0-9._:-]*$/i.test(capabilityId)) {
       throw new TypeError("Entity Core capabilityId is invalid.");
     }
     if (!["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId)) {
