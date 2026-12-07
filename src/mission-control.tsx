@@ -9,6 +9,7 @@ import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
+import { recommendLocalModels, type ModelSelectionRecommendation, type ModelSelectionTaskProfile } from "../agent-os/model-selection-policy.mjs";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
@@ -17,6 +18,24 @@ import "./mission-control.css";
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 type TaskAgentId = Exclude<AgentId, "evolution-agent">;
+const MODEL_RECOMMENDATION_TASKS: Record<TaskAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+  commander: [{ value: "mission_planning", label: "Mission planning" }],
+  "data-scout": [
+    { value: "finance_research", label: "Financial research" },
+    { value: "news_research", label: "News research" },
+    { value: "company_research", label: "Company research" },
+  ],
+  "quant-strategist": [
+    { value: "finance_calculation", label: "Financial calculation" },
+    { value: "scenario_analysis", label: "Scenario analysis" },
+  ],
+  "risk-auditor": [{ value: "risk_review", label: "Independent risk review" }],
+  "ux-intelligence": [
+    { value: "news_research", label: "News source triage" },
+    { value: "news_source_triage", label: "Source triage" },
+    { value: "ux_audit", label: "UX audit" },
+  ],
+};
 type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
@@ -399,6 +418,14 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+  const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<TaskAgentId>("data-scout");
+  const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
+  const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
+  const [modelRecommendationMaxLatency, setModelRecommendationMaxLatency] = useState("");
+  const [modelRecommendationMaxStorage, setModelRecommendationMaxStorage] = useState("");
+  const [modelRecommendationBusy, setModelRecommendationBusy] = useState(false);
+  const [modelRecommendationResult, setModelRecommendationResult] = useState<ModelSelectionRecommendation | null>(null);
+  const [modelRecommendationError, setModelRecommendationError] = useState("");
   const [agentSpeakingArtifactId, setAgentSpeakingArtifactId] = useState<string | null>(null);
   const [agentSpeechNotice, setAgentSpeechNotice] = useState("");
   const agentSpeechGenerationRef = useRef(0);
@@ -428,6 +455,70 @@ export function MissionControl() {
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
     return browserClient.request<T>(path, method, isObject(body) ? body : {});
   }, [browserClient]);
+
+  const calculateBrowserModelRecommendation = useCallback(async () => {
+    if (modelRecommendationBusy) return;
+    setModelRecommendationBusy(true);
+    setModelRecommendationError("");
+    setModelRecommendationResult(null);
+    try {
+      const agentId = modelRecommendationAgentId;
+      const encodedAgentId = encodeURIComponent(agentId);
+      const [modelResponse, benchmarkResponse, invocationResponse] = await Promise.all([
+        api<{ models: LocalModel[] }>("/models"),
+        api<{ benchmarks: JsonObject[] }>("/models/benchmarks?limit=30"),
+        api<{ invocations: JsonObject[] }>("/models/invocations?agentId=" + encodedAgentId + "&limit=100"),
+      ]);
+      const installedModels = asArray<LocalModel>(modelResponse.models)
+        .filter((item) => item.installed === true);
+      const benchmarkHistory = asArray<JsonObject>(benchmarkResponse.benchmarks);
+      const invocationRows = asArray<JsonObject>(invocationResponse.invocations);
+      const benchmarksByModel = Object.fromEntries(installedModels.map((model) => [
+        model.modelName,
+        benchmarkHistory.filter((record) => record.modelName === model.modelName),
+      ]));
+      const invocations = invocationRows.map((record) => ({
+        ...record,
+        modelName: typeof record.modelId === "string" ? record.modelId : record.modelName,
+      }));
+      const taskProfile: ModelSelectionTaskProfile = {
+        taskType: modelRecommendationTaskType,
+        complexity: modelRecommendationComplexity,
+      };
+      if (modelRecommendationMaxLatency.trim()) {
+        const value = Number(modelRecommendationMaxLatency);
+        if (!Number.isInteger(value)) throw new Error("Maximum median latency must be a whole number of milliseconds.");
+        taskProfile.maxMedianLatencyMs = value;
+      }
+      if (modelRecommendationMaxStorage.trim()) {
+        const value = Number(modelRecommendationMaxStorage);
+        if (!Number.isInteger(value)) throw new Error("Maximum model storage must be a whole number of bytes.");
+        taskProfile.maxModelStorageBytes = value;
+      }
+      const recommendation = recommendLocalModels({
+        agentId,
+        taskProfile,
+        models: installedModels.map((item) => ({ ...item })),
+        benchmarksByModel,
+        invocations,
+        now: new Date(),
+      });
+      setModelRecommendationResult(recommendation);
+      setNotice("Browser-local model recommendation evaluated from this browser's benchmark and invocation records. No model assignment was changed.");
+    } catch (caught) {
+      setModelRecommendationError(errorMessage(caught));
+    } finally {
+      setModelRecommendationBusy(false);
+    }
+  }, [
+    api,
+    modelRecommendationAgentId,
+    modelRecommendationBusy,
+    modelRecommendationComplexity,
+    modelRecommendationMaxLatency,
+    modelRecommendationMaxStorage,
+    modelRecommendationTaskType,
+  ]);
 
   const stopAgentSpeech = useCallback(() => {
     agentSpeechGenerationRef.current += 1;
@@ -1583,6 +1674,68 @@ export function MissionControl() {
                 </div>
                 {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
                 {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
+              </section>
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Task-aware model recommendation</h2><p className="tiny muted">Uses the shared seven-case readiness suite and this role's recent browser-local invocation records. Recommendations are advisory only; they never assign a model, load a model, start inference or enable provider fallback.</p></div>
+                  <span className="mc-pill is-neutral">Policy v3</span>
+                </div>
+                <div className="mc-model-runtime">
+                  <label className="mc-field">Employee role
+                    <select value={modelRecommendationAgentId} onChange={(event) => {
+                      const nextAgent = event.target.value as TaskAgentId;
+                      setModelRecommendationAgentId(nextAgent);
+                      setModelRecommendationTaskType(MODEL_RECOMMENDATION_TASKS[nextAgent][0]?.value ?? "");
+                      setModelRecommendationResult(null);
+                    }}>
+                      {Object.entries(MODEL_RECOMMENDATION_TASKS).map(([agentId]) => <option key={agentId} value={agentId}>{agentId.replaceAll("-", " ")}</option>)}
+                    </select>
+                  </label>
+                  <label className="mc-field">Task type
+                    <select value={modelRecommendationTaskType} onChange={(event) => { setModelRecommendationTaskType(event.target.value); setModelRecommendationResult(null); }}>
+                      {MODEL_RECOMMENDATION_TASKS[modelRecommendationAgentId].map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="mc-field">Task complexity
+                    <select value={modelRecommendationComplexity} onChange={(event) => { setModelRecommendationComplexity(event.target.value as "routine" | "standard" | "complex"); setModelRecommendationResult(null); }}>
+                      <option value="routine">Routine</option>
+                      <option value="standard">Standard</option>
+                      <option value="complex">Complex</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="mc-model-runtime">
+                  <label className="mc-field">Maximum median latency (ms, optional)
+                    <input type="number" min="1" max="120000" step="1" value={modelRecommendationMaxLatency} onChange={(event) => setModelRecommendationMaxLatency(event.target.value)} placeholder="No latency ceiling"/>
+                  </label>
+                  <label className="mc-field">Maximum model storage (bytes, optional)
+                    <input type="number" min="0" max="100000000000" step="1" value={modelRecommendationMaxStorage} onChange={(event) => setModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
+                  </label>
+                </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={modelRecommendationBusy} onClick={() => void calculateBrowserModelRecommendation()}>{modelRecommendationBusy ? "Evaluating readiness…" : "Generate advisory recommendation"}</button>
+                  <span className="tiny muted">Reads current browser IndexedDB records only.</span>
+                </div>
+                {modelRecommendationError && <p className="mc-error">{modelRecommendationError}</p>}
+                {modelRecommendationResult && (
+                  <div className="mc-model-test-result" aria-live="polite">
+                    <p><strong>{modelRecommendationResult.status.replaceAll("_", " ")}</strong></p>
+                    {modelRecommendationResult.recommendation
+                      ? <p>Recommended local model: <strong>{modelRecommendationResult.recommendation.modelName}</strong> · confidence: {modelRecommendationResult.recommendation.confidence} · score: {modelRecommendationResult.recommendation.score}/100</p>
+                      : <p>{modelRecommendationResult.reason ?? "No eligible model is available from the current browser-local evidence."}</p>}
+                    {modelRecommendationResult.recommendation && <p className="tiny muted">{modelRecommendationResult.recommendation.reason}</p>}
+                    {modelRecommendationResult.candidates.length > 0 && (
+                      <div className="mc-model-list">{modelRecommendationResult.candidates.map((candidate) => (
+                        <div className="mc-model-row" key={candidate.modelName}>
+                          <div><strong>{candidate.modelName}</strong><small>{candidate.status.replaceAll("_", " ")} · {candidate.reason}</small></div>
+                          <span>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"}</span>
+                          <small>{candidate.reliabilitySampleCount} recent role-level samples</small>
+                        </div>
+                      ))}</div>
+                    )}
+                    <p className="tiny muted">Cost telemetry: not measured · latency history: agent-wide, not task-specific · automatic assignment: not performed · cloud fallback: disabled.</p>
+                  </div>
+                )}
               </section>
               <section className="card">
                 <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Models are downloaded only after your click and run locally. Llama 3.2 1B is the stronger compact option; SmolLM2 360M is the lower-memory fallback. VRAM figures are estimates, not guaranteed device requirements.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
