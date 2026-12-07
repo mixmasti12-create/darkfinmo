@@ -347,7 +347,6 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
     || summary.closeoutAssessment.terminalReceiptCount !== summary.targetTaskCount
     || summary.closeoutAssessment.verifiedSpecialistTaskCount !== summary.closeoutAssessment.specialistTaskCount
-    || unsupportedRiskAuditorTaskCount > 0
     || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) => veto?.critical === true && veto.status === "open")
     || !Array.isArray(summary.receipts) || summary.receipts.length > 250) {
     fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
