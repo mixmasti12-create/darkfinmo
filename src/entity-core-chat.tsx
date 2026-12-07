@@ -2923,14 +2923,14 @@ export function EntityCoreChat() {
           const instrumentSources = Array.isArray(instrumentResearch?.output?.sources)
             ? instrumentResearch.output.sources as EntityChatSource[] : [];
           const warnings = [
-            instrumentResearch?.output?.warning,
-            macroData?.output?.warning,
             publicSearch?.output?.warning,
+            macroData?.output?.warning,
+            instrumentResearch?.output?.warning,
           ].filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
           const savedAnalysis = [
             instrumentResearch?.output?.analysis,
-            macroData?.output?.analysis,
             publicSearch?.output?.analysis,
+            macroData?.output?.analysis,
           ].find((item): item is string => typeof item === "string" && Boolean(item.trim())) ?? null;
           let restoredSources = [...instrumentSources, ...macroSources, ...publicSources].slice(0, MAX_RESEARCH_SOURCES);
           const sourceRiskCompleted = Boolean(sourceRiskOutput)
