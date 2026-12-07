@@ -278,6 +278,7 @@ test("Coordination terminal receipts are unique, immutable, expiry-gated and ide
   assert.match(core, /only after its recorded expiry time/i);
   assert.match(core, /dispatch_receipt_/);
   assert.match(core, /sourceMessageId: messageId/);
+  assert.match(core, /async getDispatchReceipt\(/);
   assert.match(core, /async listDispatchReceipts/);
   assert.match(browserAcceptance, /acceptedReceiptOutcome/);
   assert.match(browserAcceptance, /rejectedReceiptOutcome/);
