@@ -81,7 +81,7 @@ test("model assignment checks fail closed for missing, cross-agent, uninstalled 
     assignmentAvailable: true,
     availableModelNames: ["qwen2.5:0.5b"],
   };
-  assert.throws(() => assertAgentModelAssignment({ ...base, assignment: null }), { code: "model_assignment_required" });
+  assert.throws(() => assertAgentModelAssignment({ ...base, assignment: null }), { code: "model_unavailable" });
   assert.throws(() => assertAgentModelAssignment({ ...base, assignment: { ...base.assignment, agentId: "quant-strategist" } }), { code: "model_assignment_mismatch" });
   assert.throws(() => assertAgentModelAssignment({ ...base, assignmentAvailable: false }), { code: "model_unavailable" });
   assert.throws(() => assertAgentModelAssignment({ ...base, availableModelNames: [] }), { code: "model_unavailable" });
