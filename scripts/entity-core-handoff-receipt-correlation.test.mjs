@@ -434,3 +434,67 @@ test("creates a deterministic source-owned mission terminal receipt only from a 
   }), /complete, source-linked, Risk-verified mission closeout/);
 });
 
+
+test("a completed Risk Auditor review task is counted separately from verified specialist deliverables", () => {
+  const result = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" },
+      { taskId: "browser-task-02", agentId: "risk-auditor", taskType: "risk_review", status: "completed" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", {
+          assignedAgentIds: ["risk-auditor"],
+          taskType: "risk_review",
+        }),
+      ],
+      executionReceipts: [
+        receipt("run-specialist", "browser-task-01"),
+        receipt("run-risk-review", "browser-task-02", {
+          agentId: "risk-auditor",
+          verificationStatus: "not_recorded",
+          reviewerAgentId: null,
+          verificationRef: null,
+          verificationAtUtc: null,
+        }),
+      ],
+    }),
+  });
+  assert.equal(result.closeoutAssessment.ready, true);
+  assert.equal(result.closeoutAssessment.specialistTaskCount, 1);
+  assert.equal(result.closeoutAssessment.verifiedSpecialistTaskCount, 1);
+  assert.equal(result.closeoutAssessment.riskReviewTaskCount, 1);
+  assert.equal(result.closeoutAssessment.completedRiskReviewTaskCount, 1);
+});
+
+test("an executable Risk Auditor task that is not a risk_review blocks terminal closeout", () => {
+  const result = correlate({
+    mission: mission({ tasks: [
+      { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed" },
+      { taskId: "browser-task-02", agentId: "risk-auditor", taskType: "general_review", status: "completed" },
+    ] }),
+    handoffProjection: projection({
+      tasks: [
+        taskHandoff("browser-task-01"),
+        taskHandoff("browser-task-02", {
+          assignedAgentIds: ["risk-auditor"],
+          taskType: "general_review",
+        }),
+      ],
+      executionReceipts: [
+        receipt("run-specialist", "browser-task-01"),
+        receipt("run-risk-misc", "browser-task-02", {
+          agentId: "risk-auditor",
+          taskType: "general_review",
+          verificationStatus: "not_recorded",
+          reviewerAgentId: null,
+          verificationRef: null,
+          verificationAtUtc: null,
+        }),
+      ],
+    }),
+  });
+  assert.equal(result.closeoutAssessment.ready, false);
+  assert.ok(result.closeoutAssessment.reasons.includes("unsupported_risk_auditor_task_type"));
+});
