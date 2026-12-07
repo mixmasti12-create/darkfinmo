@@ -711,6 +711,7 @@ test("Entity Core v4 rejects mismatched target, reviewer and account lineage plu
       agentId: "data-scout",
       accountId: userId,
       status: "succeeded",
+      resultDisposition: "completed",
       outputHash: "sha256:" + "e".repeat(64),
     },
     {
@@ -722,6 +723,7 @@ test("Entity Core v4 rejects mismatched target, reviewer and account lineage plu
       agentId: "risk-auditor",
       accountId: userId,
       status: "succeeded",
+      resultDisposition: "completed",
       outputHash: "sha256:" + "f".repeat(64),
     },
   ]);
