@@ -325,6 +325,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
     receiptCount: receipts.length,
     receipts: Object.freeze(receipts),
     riskVetoes: Object.freeze(riskVetoes),
+    riskVetoCoverage: riskVetoProjectionPartial ? "partial" : "complete",
     closeoutAssessment,
     projectedAt,
   });
@@ -342,6 +343,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || !isPlainObject(summary.closeoutAssessment) || summary.closeoutAssessment.ready !== true
     || summary.closeoutAssessment.outcome !== "completed"
     || summary.closeoutAssessment.openCriticalVetoCount !== 0
+    || summary.riskVetoCoverage !== "complete"
     || summary.closeoutAssessment.reasons?.length !== 0
     || summary.closeoutAssessment.completedTargetTaskCount !== summary.targetTaskCount
     || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
