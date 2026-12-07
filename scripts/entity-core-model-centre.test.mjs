@@ -578,17 +578,21 @@ test("Entity Core recommendation wiring keeps benchmark evidence and private inv
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
   ]);
-  assert.ok(chat.includes("getBrowserAgentOSClient()"));
-  assert.ok(chat.includes('"/models/benchmarks?limit=30"'));
-  assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
-  assert.ok(chat.includes("modelName: item.modelId,"));
-  assert.ok(chat.includes("createdAt: item.recordedAt,"));
+  assert.ok(chat.includes("listEntityModelBenchmarks("));
+  assert.ok(chat.includes("recordEntityModelBenchmark("));
+  assert.ok(chat.includes("listCanonicalEntityCoreTaskModelEvidenceCohort("));
+  assert.ok(chat.includes("recommendTaskModelsV4("));
+  assert.ok(chat.includes("runBrowserModelCommissioning("));
+  assert.ok(chat.includes("sourceExecutionRunId: activeTask.executionRunId ?? undefined"));
+  assert.ok(!chat.includes('"/models/benchmarks?limit=30"'), "Entity Core must not consume Browser Agent OS readiness history.");
   assert.ok(chat.includes("selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID"));
   assert.ok(chat.includes("selectedProviderId === LOCAL_AGENT_OS_PROVIDER_ID"));
   assert.ok(chat.includes("automatic assignment: disabled"));
-  assert.ok(store.includes("item.agentId === agentId"));
-  assert.ok(store.includes("item.taskId === taskId"));
-  assert.ok(store.includes("sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))"));
+  assert.ok(store.includes('const MODEL_BENCHMARK_STORE = "model-benchmarks";'));
+  assert.ok(store.includes('sourceRuntime: "entity-core"'));
+  assert.ok(store.includes("executionRunId"));
+  assert.ok(store.includes("listEntityExecutionVerifications"));
+  assert.ok(store.includes("sort((a, b) => b.createdAt.localeCompare(a.createdAt))"));
 });
 
 test("Entity Core complex tasks remain unassigned pending a dedicated complexity benchmark", () => {
