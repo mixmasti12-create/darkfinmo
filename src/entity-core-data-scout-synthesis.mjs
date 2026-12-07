@@ -67,6 +67,12 @@ export function createDataScoutSynthesisRequest(input = {}) {
     type: "object",
     properties: {
       summary: { type: "string" },
+      summarySourceRefs: {
+        type: "array",
+        minItems: 1,
+        maxItems: 3,
+        items: { type: "string", enum: allowedRefs },
+      },
       findings: {
         type: "array",
         maxItems: 5,
@@ -87,7 +93,7 @@ export function createDataScoutSynthesisRequest(input = {}) {
       },
       gaps: { type: "array", maxItems: 5, items: { type: "string" } },
     },
-    required: ["summary", "findings", "gaps"],
+    required: ["summary", "summarySourceRefs", "findings", "gaps"],
     additionalProperties: false,
   };
   const messages = [
@@ -122,10 +128,20 @@ export function normalizeDataScoutSynthesis(value, allowedSourceRefs) {
     : []);
   if (!allowed.size) throw new Error("Data Scout output validation requires source references.");
   const keys = Object.keys(value);
-  if (keys.some((key) => !["summary", "findings", "gaps"].includes(key))) {
+  if (keys.some((key) => !["summary", "summarySourceRefs", "findings", "gaps"].includes(key))) {
     throw new Error("Data Scout model output contains unsupported fields.");
   }
   const summary = cleanText(value.summary, "Data Scout summary", 900);
+  if (!Array.isArray(value.summarySourceRefs)
+    || value.summarySourceRefs.length < 1 || value.summarySourceRefs.length > 3) {
+    throw new Error("Every Data Scout summary must cite one to three supplied source references.");
+  }
+  const summarySourceRefs = [...new Set(value.summarySourceRefs.map((ref) => {
+    if (typeof ref !== "string" || !allowed.has(ref)) {
+      throw new Error("Data Scout summary cites a source outside the retrieved evidence set.");
+    }
+    return ref;
+  }))];
   if (!Array.isArray(value.findings) || value.findings.length > 5
     || !Array.isArray(value.gaps) || value.gaps.length > 5) {
     throw new Error("Data Scout findings or gaps exceed their bounded limits.");
@@ -151,7 +167,7 @@ export function normalizeDataScoutSynthesis(value, allowedSourceRefs) {
   const reportText = [
     "Data Scout local-model synthesis — source claims remain unverified",
     "",
-    summary,
+    summary + " [" + summarySourceRefs.join(", ") + "]",
     ...(findings.length ? ["", "Source-linked findings", ...findings.map((item) =>
       "- " + item.claim + " [" + item.sourceRefs.join(", ") + "]")] : []),
     ...(gaps.length ? ["", "Evidence gaps", ...gaps.map((item) => "- " + item)] : []),
@@ -160,6 +176,7 @@ export function normalizeDataScoutSynthesis(value, allowedSourceRefs) {
   ].join("\n");
   return Object.freeze({
     summary,
+    summarySourceRefs: Object.freeze(summarySourceRefs),
     findings: findings.map((item) => Object.freeze({
       claim: item.claim,
       sourceRefs: Object.freeze(item.sourceRefs),
