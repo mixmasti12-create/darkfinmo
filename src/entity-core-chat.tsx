@@ -12,6 +12,8 @@ import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
   listEntityModelInvocations,
+  listEntityModelBenchmarks,
+  recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
@@ -38,6 +40,9 @@ import {
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
+import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
+import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
+import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
@@ -58,6 +63,7 @@ import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
   listCanonicalEntityCoreTasks,
+  listCanonicalEntityCoreTaskModelEvidenceCohort,
   recordCanonicalEntityCoreTaskEvent,
   saveCanonicalEntityCoreTaskCheckpoint,
   claimCanonicalEntityCoreTaskExecution,
@@ -84,7 +90,8 @@ import "./entity-core-chat.css";
 
 type EntityCoreModelRecommendationState =
   | ModelSelectionRecommendation
-  | EntityCoreModelRecommendationPayload;
+  | EntityCoreModelRecommendationPayload
+  | ModelSelectionTaskEvidenceRecommendationV4;
 
 const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   commander: [{ value: "mission_planning", label: "Mission planning" }],
@@ -104,6 +111,33 @@ const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: 
     { value: "ux_audit", label: "UX audit" },
   ],
   "evolution-agent": [{ value: "learning_review", label: "Governed learning review" }],
+};
+
+const ENTITY_CORE_MODEL_CAPABILITIES: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+  commander: [
+    { value: "general.conversation-assistance", label: "Conversation command" },
+    { value: "general.coding-assistance", label: "Coding assistance" },
+    { value: "general.local-evidence-memory", label: "Task history" },
+  ],
+  "data-scout": [
+    { value: "general.public-web-research", label: "Public research" },
+    { value: "general.local-document-analysis", label: "Document analysis" },
+    { value: "general.github-readonly", label: "GitHub intelligence" },
+    { value: "general.render-readonly", label: "Service operations intelligence" },
+    { value: "general.connected-app-review", label: "Connected-app review" },
+    { value: "finance-news.direct-research", label: "Finance and news research" },
+  ],
+  "quant-strategist": [
+    { value: "finance-news.direct-research", label: "Financial analysis" },
+  ],
+  "risk-auditor": [
+    { value: "general.public-web-research", label: "Source-provenance review" },
+    { value: "finance-news.direct-research", label: "Financial integrity review" },
+  ],
+  "ux-intelligence": [
+    { value: "general.first-party-experience-review", label: "Product experience review" },
+  ],
+  "evolution-agent": [],
 };
 
 const ENTITY_CORE_CHAT_RESPONSE_SCHEMA = Object.freeze({
@@ -986,7 +1020,10 @@ export function EntityCoreChat() {
   const [activeModelCentreStatus, setActiveModelCentreStatus] = useState<EntityCoreModelStatus | null>(null);
   const [entityModelRecommendationAgentId, setEntityModelRecommendationAgentId] = useState<EntityCoreAgentId>("data-scout");
   const [entityModelRecommendationTaskType, setEntityModelRecommendationTaskType] = useState("finance_research");
+  const [entityModelRecommendationCapabilityId, setEntityModelRecommendationCapabilityId] = useState("general.public-web-research");
   const [entityModelRecommendationComplexity, setEntityModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
+  const [entityModelCommissioningBusy, setEntityModelCommissioningBusy] = useState(false);
+  const [entityModelCommissioningNotice, setEntityModelCommissioningNotice] = useState("");
   const [entityModelRecommendationMaxLatency, setEntityModelRecommendationMaxLatency] = useState("");
   const [entityModelRecommendationMaxStorage, setEntityModelRecommendationMaxStorage] = useState("");
   const [entityModelRecommendationBusy, setEntityModelRecommendationBusy] = useState(false);
@@ -3484,6 +3521,7 @@ export function EntityCoreChat() {
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.taskId,
             sourceStepId: "chat-response",
+            sourceExecutionRunId: activeTask.executionRunId ?? undefined,
             promptTemplateId: "entity-core.chat-response.v1",
             inputContractId: "entity-core.chat-response.input.v1",
             outputContractId: "entity-core.chat-response.output.v1",
@@ -3723,6 +3761,7 @@ export function EntityCoreChat() {
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.taskId,
             sourceStepId: "code-assistance-response",
+            sourceExecutionRunId: activeTask.executionRunId ?? undefined,
             promptTemplateId: "entity-core.code-assistance.v1",
             inputContractId: "entity-core.code-assistance.input.v1",
             outputContractId: "entity-core.code-assistance.output.v1",
