@@ -11,6 +11,8 @@ const dataApiPath = "/mock-rest/v1";
 const users = new Map();
 const profiles = new Map();
 const watchlists = new Map();
+const canonicalTasksByUser = new Map();
+const canonicalTaskIdempotency = new Map();
 const privateExportRows = new Map();
 const privateExportTables = new Set([
   "agent_os_cloud_snapshots", "agent_os_job_events", "agent_os_job_queue",
@@ -241,6 +243,65 @@ async function handleDataApi(route) {
       hint: null,
     });
     return;
+  }
+
+  if (url.pathname.includes("/rpc/") && method === "POST") {
+    const body = requestJson(request);
+    const userTasks = canonicalTasksByUser.get(currentUser.id) || [];
+    if (table === "list_entity_core_tasks") {
+      await jsonReply(route, 200, userTasks.slice(0, Math.max(1, Math.min(100, Number(body.p_limit) || 30))));
+      return;
+    }
+    if (table === "create_entity_core_task") {
+      const idempotencyKey = String(body.p_idempotency_key || "");
+      if (!idempotencyKey) {
+        await jsonReply(route, 400, { message: "An idempotency key is required.", code: "BAD_REQUEST" });
+        return;
+      }
+      const scopedKey = currentUser.id + ":" + idempotencyKey;
+      let task = canonicalTaskIdempotency.get(scopedKey);
+      const duplicate = Boolean(task);
+      if (!task) {
+        const createdAt = new Date().toISOString();
+        task = {
+          task_id: randomUUID(),
+          client_task_id: String(body.p_client_task_id || ""),
+          trace_id: String(body.p_trace_id || ""),
+          conversation_id: body.p_conversation_id == null ? null : String(body.p_conversation_id),
+          source_surface: String(body.p_source_surface || "entity_core_web"),
+          capability_id: String(body.p_capability_id || ""),
+          objective: String(body.p_objective || ""),
+          status: "planned",
+          version: 1,
+          event_sequence: 1,
+          execution_policy: String(body.p_execution_policy || "foreground_user_initiated"),
+          complexity: String(body.p_complexity || "unclassified"),
+          assigned_agent_ids: Array.isArray(body.p_assigned_agent_ids) ? body.p_assigned_agent_ids : [],
+          summary: null,
+          created_at: createdAt,
+          updated_at: createdAt,
+        };
+        canonicalTaskIdempotency.set(scopedKey, task);
+        canonicalTasksByUser.set(currentUser.id, [...userTasks, task]);
+      }
+      await jsonReply(route, 200, {
+        taskId: task.task_id,
+        version: task.version,
+        eventSequence: task.event_sequence,
+        status: task.status,
+        createdAt: task.created_at,
+        duplicate,
+      });
+      return;
+    }
+    if (table === "get_entity_core_task") {
+      const task = userTasks.find((item) => item.task_id === body.p_task_id);
+      await jsonReply(route, task ? 200 : 404, task ? [task] : {
+        message: "Canonical task not found for this account.",
+        code: "NOT_FOUND",
+      });
+      return;
+    }
   }
 
   if (table === "user_profiles" && method === "GET") {
