@@ -1174,7 +1174,12 @@ test("linked Finance mission progress is mirrored without completing the Entity 
     projectedAt: "2026-12-04T12:05:00.000Z",
   };
   const withReceipts = updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
-    ...progress, receiptSummary,
+    ...progress,
+    totalTasks: 1,
+    completedTasks: 1,
+    failedTasks: 0,
+    activeTasks: 0,
+    receiptSummary,
   });
   assert.deepEqual(withReceipts.tasks[0].linkedMissionProgress.receiptSummary, receiptSummary);
   assert.equal(withReceipts.tasks[0].status, "delegated",
