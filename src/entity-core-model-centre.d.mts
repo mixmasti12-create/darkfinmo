@@ -38,6 +38,9 @@ export type EntityCoreModelGenerateOptions = {
 };
 export type EntityCoreModelResult = Record<string, unknown> & {
   content: string;
+  invocationRecorded?: boolean;
+  invocationId?: string;
+  invocationOutputHash?: string;
   promptTokens: number | null;
   generatedTokens: number | null;
   inferenceTimeMs: number | null;

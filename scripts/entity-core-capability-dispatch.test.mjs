@@ -379,6 +379,63 @@ test("capability executors do not convert failures, interruption or missing task
   assert.equal((await missing(invocation("general.local-evidence-memory", "entity-core-task-history"))).taskDisposition, "blocked");
 });
 
+test("Data Scout specialist output preserves only validated synthesis and exact invocation references", async () => {
+  const invocationRef = {
+    invocationId: "entity-model-call-1",
+    outputHash: "sha256:" + "a".repeat(64),
+  };
+  const synthesis = {
+    status: "completed",
+    message: "Data Scout returned a source-linked synthesis.",
+    summary: "A concise source-backed summary.",
+    summarySourceRefs: ["S1"],
+    findings: [{ claim: "A disclosed issuer statement appears in the source.", sourceRefs: ["S1"] }],
+    gaps: ["The provided source does not establish audited status."],
+    reportText: "Data Scout synthesis.",
+    modelId: "local-model-1",
+    modelInvocation: invocationRef,
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-public-research",
+    capabilityId: "general.public-web-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout collected public source leads.",
+      dataScoutSynthesis: synthesis,
+      modelInvocation: invocationRef,
+    }),
+  });
+  const result = await executor(invocation("general.public-web-research", "entity-core-public-research"));
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.dataScoutSynthesis, synthesis);
+  assert.deepEqual(result.modelInvocation, invocationRef);
+});
+
+test("Data Scout capability output blocks a completed synthesis without persisted invocation evidence", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Source retrieval completed.",
+      dataScoutSynthesis: {
+        status: "completed",
+        message: "A local model claimed to finish without an invocation receipt.",
+        summary: "Unreceipted synthesis.",
+        findings: [{ claim: "Claim.", sourceRefs: ["S1"] }],
+        gaps: [],
+        reportText: "Should be rejected.",
+      },
+    }),
+  });
+  const result = await executor(invocation("finance-news.direct-research", "entity-core-finance-news"));
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /no valid persisted invocation reference/);
+  assert.equal(Object.hasOwn(result, "dataScoutSynthesis"), false);
+});
+
 test("capability executor surfaces handler exceptions to the universal orchestrator", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-public-research",

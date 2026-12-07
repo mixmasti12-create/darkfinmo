@@ -95,6 +95,9 @@ test("browser-local Model Centre persists only invocation hashes and bounded met
     safetyDisposition: "requires_review",
   });
   assert.equal(result.invocationRecorded, true);
+  assert.equal(result.invocationId, records[0].invocationId);
+  assert.equal(result.invocationOutputHash, records[0].outputHash);
+  assert.match(result.invocationOutputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(records.length, 1);
   const record = records[0];
   assert.equal(record.agentId, "commander");

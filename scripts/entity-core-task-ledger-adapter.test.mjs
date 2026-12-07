@@ -549,6 +549,8 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "data-scout",
     reviewedStepId: "collect-public-evidence",
+    reviewedInvocationId: "entity-invocation-" + index,
+    reviewedModelOutputHash: "sha256:" + "b".repeat(64),
     reviewScope: "source-provenance",
     verificationStatus: "passed",
     claimsIndependentlyVerified: false,
@@ -598,6 +600,100 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
   assert.equal(result.records.every((item) => typeof item.sourceRunId === "string"), true);
   assert.equal(JSON.stringify(result).includes("Private objective"), false);
   assert.ok(sessionReads.count > 10, "owner session should be rechecked across canonical and local evidence reads");
+});
+
+test("Entity Core v4 rejects same-run Risk reviews bound to a different step or model invocation output", async () => {
+  const tasks = Array.from({ length: 6 }, (_, index) => ({
+    task_id: uuid(200 + index),
+    client_task_id: "entity-client-bound-" + index,
+    trace_id: "entity-trace-bound-" + index,
+    conversation_id: "conversation_bound_" + index,
+    source_surface: "entity_core_web",
+    capability_id: "general.public-web-research",
+    objective: "Private objective " + index,
+    complexity: "routine",
+    status: "completed",
+    version: 4,
+    event_sequence: 8,
+    execution_policy: "foreground_user_initiated",
+    assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+    summary: "Completed.",
+    created_at: "2026-12-07T10:00:00.000Z",
+    updated_at: "2026-12-07T12:00:00.000Z",
+  }));
+  const invocations = tasks.map((task, index) => ({
+    invocationId: "bound-invocation-" + index,
+    agentId: "data-scout",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    executionLocation: "browser",
+    taskId: task.client_task_id,
+    stepId: "collect-public-evidence",
+    executionRunId: "bound-run-" + index,
+    promptTemplateId: "entity-core.data-scout-synthesis.v1",
+    promptHash: "sha256:" + "a".repeat(64),
+    inputContractId: "entity-core.data-scout-synthesis.input.v1",
+    status: "succeeded",
+    outputHash: "sha256:" + String(index).repeat(64),
+    durationMs: 300 + index,
+    usage: {},
+    safetyDisposition: "requires_review",
+    recordedAt: "2026-12-07T11:00:00.000Z",
+  }));
+  const validVerifications = tasks.slice(0, 5).map((task, index) => ({
+    verificationId: "bound-verification-" + index,
+    taskId: task.client_task_id,
+    traceId: task.trace_id,
+    executionRunId: "bound-run-" + index,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-public-evidence",
+    reviewedInvocationId: "bound-invocation-" + index,
+    reviewedModelOutputHash: "sha256:" + String(index).repeat(64),
+    reviewScope: "source-provenance",
+    verificationStatus: "passed",
+    claimsIndependentlyVerified: false,
+    reviewedOutputHash: "sha256:" + "c".repeat(64),
+    reviewOutputHash: "sha256:" + "d".repeat(64),
+    evidenceRefs: ["source-" + index],
+    recordedAtUtc: "2026-12-07T11:30:00.000Z",
+  }));
+  const verifications = validVerifications.map((item, index) => index === 0
+    ? { ...item, reviewedStepId: "different-step" }
+    : index === 1
+      ? { ...item, reviewedModelOutputHash: "sha256:" + "f".repeat(64) }
+      : item);
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      if (name === "list_entity_core_tasks") {
+        assert.equal(args.p_limit, 100);
+        return { data: tasks };
+      }
+      if (name === "get_entity_core_task") {
+        const task = tasks.find((item) => item.task_id === args.p_task_id);
+        assert.ok(task);
+        return { data: [task] };
+      }
+      throw new Error("Unexpected RPC " + name);
+    },
+    listModelInvocations: async ({ taskId }) => invocations.filter((item) => item.taskId === taskId),
+    listTaskVerifications: async ({ taskId }) => verifications.filter((item) => item.taskId === taskId),
+  });
+  const result = await adapter.listTaskModelEvidenceCohort({
+    agentId: "data-scout",
+    capabilityId: "general.public-web-research",
+    complexity: "routine",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(result.verifiedInvocationCount, 3);
+  assert.equal(result.distinctTaskCount, 3);
+  assert.equal(result.verificationRejectedCount, 3);
+  assert.equal(result.records.some((item) => item.invocationId === "bound-invocation-0"), false);
+  assert.equal(result.records.some((item) => item.invocationId === "bound-invocation-1"), false);
 });
 
 test("Entity Core v4 evidence fails closed when the account changes during cohort collection", async () => {

@@ -383,11 +383,87 @@ function capabilityOutput(outcome) {
       try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
     })()
     ? rawReviewMaterial : null;
+  const rawModelInvocation = outcome.modelInvocation;
+  const modelInvocation = rawModelInvocation && typeof rawModelInvocation === "object"
+    && !Array.isArray(rawModelInvocation)
+    && typeof rawModelInvocation.invocationId === "string"
+    && rawModelInvocation.invocationId.trim().length > 0
+    && rawModelInvocation.invocationId.length <= 180
+    && typeof rawModelInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawModelInvocation.outputHash)
+    ? {
+        invocationId: rawModelInvocation.invocationId.trim(),
+        outputHash: rawModelInvocation.outputHash,
+      }
+    : null;
+  const rawDataScoutSynthesis = outcome.dataScoutSynthesis;
+  let dataScoutSynthesis = null;
+  if (rawDataScoutSynthesis && typeof rawDataScoutSynthesis === "object"
+    && !Array.isArray(rawDataScoutSynthesis)
+    && ["completed", "not_available", "failed", "no_sources"].includes(rawDataScoutSynthesis.status)
+    && typeof rawDataScoutSynthesis.message === "string"
+    && rawDataScoutSynthesis.message.trim().length <= 500) {
+    const summarySourceRefs = Array.isArray(rawDataScoutSynthesis.summarySourceRefs)
+      && rawDataScoutSynthesis.summarySourceRefs.length >= 1
+      && rawDataScoutSynthesis.summarySourceRefs.length <= 3
+      && rawDataScoutSynthesis.summarySourceRefs.every((ref) => typeof ref === "string" && /^S[1-6]$/.test(ref))
+      ? [...new Set(rawDataScoutSynthesis.summarySourceRefs)] : [];
+    const findings = Array.isArray(rawDataScoutSynthesis.findings)
+      ? rawDataScoutSynthesis.findings.slice(0, 5).flatMap((item) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)
+            || typeof item.claim !== "string" || !item.claim.trim() || item.claim.length > 360
+            || !Array.isArray(item.sourceRefs) || item.sourceRefs.length < 1 || item.sourceRefs.length > 3
+            || item.sourceRefs.some((ref) => typeof ref !== "string" || !/^S[1-6]$/.test(ref))) return [];
+          return [{
+            claim: item.claim.trim(),
+            sourceRefs: [...new Set(item.sourceRefs)],
+          }];
+        })
+      : [];
+    const gaps = Array.isArray(rawDataScoutSynthesis.gaps)
+      ? rawDataScoutSynthesis.gaps.slice(0, 5).filter((item) =>
+          typeof item === "string" && item.trim() && item.length <= 220).map((item) => item.trim())
+      : [];
+    const synthesisInvocation = rawDataScoutSynthesis.modelInvocation
+      && typeof rawDataScoutSynthesis.modelInvocation === "object"
+      && !Array.isArray(rawDataScoutSynthesis.modelInvocation)
+      && typeof rawDataScoutSynthesis.modelInvocation.invocationId === "string"
+      && rawDataScoutSynthesis.modelInvocation.invocationId.trim().length > 0
+      && rawDataScoutSynthesis.modelInvocation.invocationId.length <= 180
+      && typeof rawDataScoutSynthesis.modelInvocation.outputHash === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(rawDataScoutSynthesis.modelInvocation.outputHash)
+      ? {
+          invocationId: rawDataScoutSynthesis.modelInvocation.invocationId.trim(),
+          outputHash: rawDataScoutSynthesis.modelInvocation.outputHash,
+        }
+      : null;
+    if (rawDataScoutSynthesis.status !== "completed" || (synthesisInvocation && summarySourceRefs.length)) {
+      dataScoutSynthesis = {
+        status: rawDataScoutSynthesis.status,
+        message: rawDataScoutSynthesis.message.trim(),
+        ...(typeof rawDataScoutSynthesis.summary === "string" && rawDataScoutSynthesis.summary.trim().length <= 900
+          ? { summary: rawDataScoutSynthesis.summary.trim() } : {}),
+        ...(summarySourceRefs.length ? { summarySourceRefs } : {}),
+        ...(findings.length ? { findings } : {}),
+        ...(gaps.length ? { gaps } : {}),
+        ...(typeof rawDataScoutSynthesis.reportText === "string" && rawDataScoutSynthesis.reportText.length <= 3_000
+          ? { reportText: rawDataScoutSynthesis.reportText } : {}),
+        ...(typeof rawDataScoutSynthesis.modelId === "string" && rawDataScoutSynthesis.modelId.trim().length <= 180
+          ? { modelId: rawDataScoutSynthesis.modelId.trim() } : {}),
+        ...(synthesisInvocation ? { modelInvocation: synthesisInvocation } : {}),
+      };
+    }
+  }
   const output = {
-    taskDisposition: "completed",
-    summary,
+    taskDisposition: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
+      ? "blocked" : "completed",
+    summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
+      ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
+      : summary,
     evidenceRefs,
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
+    ...(modelInvocation ? { modelInvocation } : {}),
+    ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };

@@ -1726,6 +1726,21 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
       warning: null,
       analysis: null,
       evidenceMemoryIds: ['evidence-public-1', 'evidence-public-1'],
+      dataScoutSynthesis: {
+        status: 'completed',
+        message: 'A source-linked local synthesis was saved.',
+        summary: 'Two source records support the bounded summary.',
+        summarySourceRefs: ['S1', 'S2'],
+        findings: [{ claim: 'The exchange filing includes a quarterly disclosure.', sourceRefs: ['S1'] }],
+        gaps: ['The supplied source does not establish audited status.'],
+        reportText: 'Data Scout synthesis. [S1]',
+        modelId: 'local-model-1',
+        modelInvocation: {
+          invocationId: 'model-invocation-checkpoint-1',
+          outputHash: 'sha256:' + 'a'.repeat(64),
+        },
+        rawPrompt: 'must not be saved',
+      },
       audit: {
         reviewedSourceCount: 2,
         acceptedSourceCount: 1,
@@ -1744,6 +1759,11 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.equal(completed.output.sources[0].url, 'https://example.org/research');
   assert.deepEqual(completed.output.evidenceMemoryIds, ['evidence-public-1'],
     'evidence references are deduplicated and bounded in the checkpoint output');
+  assert.equal(completed.output.dataScoutSynthesis.status, 'completed');
+  assert.deepEqual(completed.output.dataScoutSynthesis.summarySourceRefs, ['S1', 'S2']);
+  assert.equal(completed.output.dataScoutSynthesis.modelInvocation.invocationId, 'model-invocation-checkpoint-1');
+  assert.equal(completed.output.dataScoutSynthesis.modelInvocation.outputHash, 'sha256:' + 'a'.repeat(64));
+  assert.equal(completed.output.dataScoutSynthesis.rawPrompt, undefined);
   assert.deepEqual(completed.output.audit, {
     reviewedSourceCount: 2,
     acceptedSourceCount: 1,

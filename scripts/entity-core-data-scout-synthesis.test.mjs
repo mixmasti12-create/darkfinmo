@@ -1,0 +1,107 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createDataScoutSynthesisRequest,
+  normalizeDataScoutSynthesis,
+} from "../src/entity-core-data-scout-synthesis.mjs";
+
+const sources = [
+  {
+    title: "Exchange filing",
+    url: "https://exchange.example/filing",
+    snippet: "Issuer reported revenue for the quarter.",
+    pageExcerpt: "The filing states revenue of 100 units.",
+    publishedAt: "2026-12-05T00:00:00.000Z",
+    retrievedAt: "2026-12-07T10:00:00.000Z",
+    pageStatus: "retrieved-unverified",
+  },
+  {
+    title: "Company announcement",
+    url: "https://issuer.example/news",
+    snippet: "Board meeting announcement.",
+    publishedAt: null,
+    retrievedAt: "2026-12-07T10:01:00.000Z",
+    pageStatus: "search-snippet-only",
+  },
+];
+
+test("Data Scout model prompt is bounded, source-indexed and forbids external facts or investment advice", () => {
+  const request = createDataScoutSynthesisRequest({
+    query: "Review issuer disclosures.",
+    sources,
+  });
+  assert.deepEqual(request.sourceRefs, ["S1", "S2"]);
+  assert.match(request.messages[0].content, /Do not browse, fetch URLs, use outside knowledge/);
+  assert.match(request.messages[0].content, /Do not issue buy, sell or hold advice/);
+  const user = JSON.parse(request.messages[1].content);
+  assert.equal(user.sources[0].sourceRef, "S1");
+  assert.equal(user.sources[0].publishedAt, "2026-12-05T00:00:00.000Z");
+  assert.equal(user.sources[0].retrievedAt, "2026-12-07T10:00:00.000Z");
+  assert.equal(user.sources[1].publishedAt, null);
+  assert.equal(request.responseSchema.additionalProperties, false);
+  assert.deepEqual(
+    request.responseSchema.properties.findings.items.properties.sourceRefs.items.enum,
+    ["S1", "S2"],
+  );
+});
+
+test("Data Scout synthesis accepts only findings grounded in the supplied source reference set", () => {
+  const result = normalizeDataScoutSynthesis({
+    summary: "The supplied records include an issuer disclosure and a board announcement.",
+    summarySourceRefs: ["S1", "S2"],
+    findings: [
+      { claim: "An issuer quarterly revenue figure appears in the supplied filing excerpt.", sourceRefs: ["S1"] },
+      { claim: "A board meeting was announced.", sourceRefs: ["S2"] },
+    ],
+    gaps: ["The records do not establish whether the disclosed figures were independently audited."],
+  }, ["S1", "S2"]);
+  assert.equal(result.findings.length, 2);
+  assert.deepEqual(result.summarySourceRefs, ["S1", "S2"]);
+  assert.match(result.reportText, /source claims remain unverified/);
+  assert.match(result.reportText, /\[S1, S2\]/);
+  assert.match(result.reportText, /\[S1\]/);
+  assert.match(result.reportText, /Evidence gaps/);
+});
+
+test("Data Scout synthesis rejects unsupported and malformed source citations", () => {
+  assert.throws(() => normalizeDataScoutSynthesis({
+    summary: "A finding with an invented reference.",
+    summarySourceRefs: ["S1"],
+    findings: [{ claim: "Claim.", sourceRefs: ["S3"] }],
+    gaps: [],
+  }, ["S1", "S2"]), /outside the retrieved evidence set/);
+  assert.throws(() => normalizeDataScoutSynthesis({
+    summary: "A finding without a summary citation.",
+    summarySourceRefs: ["S9"],
+    findings: [],
+    gaps: [],
+  }, ["S1"]), /summary cites a source outside the retrieved evidence set/);
+  assert.throws(() => normalizeDataScoutSynthesis({
+    summary: "A finding without a reference.",
+    summarySourceRefs: ["S1"],
+    findings: [{ claim: "Claim.", sourceRefs: [] }],
+    gaps: [],
+  }, ["S1"]), /must cite one to three source references/);
+  assert.throws(() => normalizeDataScoutSynthesis({
+    summary: "A finding.",
+    summarySourceRefs: ["S1"],
+    findings: [{ claim: "Claim.", sourceRefs: ["S1"] }],
+    gaps: [],
+    rawPrompt: "must not pass",
+  }, ["S1"]), /unsupported fields/);
+});
+
+test("Data Scout prompt rejects invalid URLs, timestamps and unbounded source collections", () => {
+  assert.throws(() => createDataScoutSynthesisRequest({
+    query: "Research this.",
+    sources: [{ ...sources[0], url: "http://issuer.example/filing" }],
+  }), /HTTPS public source URLs only/);
+  assert.throws(() => createDataScoutSynthesisRequest({
+    query: "Research this.",
+    sources: [{ ...sources[0], retrievedAt: "not-a-date" }],
+  }), /explicit valid timestamp/);
+  assert.throws(() => createDataScoutSynthesisRequest({
+    query: "Research this.",
+    sources: [],
+  }), /one to six already-retrieved/);
+});

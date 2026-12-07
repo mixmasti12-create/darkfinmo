@@ -317,6 +317,17 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       if (evidence.status !== "evidence" || evidence.accountId !== listed.accountId) continue;
       const verificationTaskIds = [...new Set([task.taskId, task.clientTaskId])];
       const verifications = [];
+      const invocationRows = [];
+      for (const verificationTaskId of verificationTaskIds) {
+        const rows = await listModelInvocations({ taskId: verificationTaskId, limit: 500 });
+        if (Array.isArray(rows)) invocationRows.push(...rows);
+      }
+      const invocationsById = new Map(evidence.records.map((item) => [item.invocationId, null]));
+      for (const row of invocationRows) {
+        if (row && typeof row.invocationId === "string" && invocationsById.has(row.invocationId)) {
+          invocationsById.set(row.invocationId, row);
+        }
+      }
       for (const verificationTaskId of verificationTaskIds) {
         const rows = await listTaskVerifications({ taskId: verificationTaskId, limit: 500 });
         if (Array.isArray(rows)) verifications.push(...rows);
@@ -329,6 +340,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       for (const record of evidence.records) {
         const sourceRunId = record.sourceRunId;
         const sourceStepId = record.sourceStepId;
+        const sourceInvocation = invocationsById.get(record.invocationId);
         const matchingReview = verifications.find((review) => {
           if (!review || review.reviewerAgentId !== "risk-auditor"
             || review.reviewedAgentId !== agentId
@@ -336,7 +348,9 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || review.claimsIndependentlyVerified !== false
             || review.executionRunId !== sourceRunId
             || review.traceId !== task.traceId
-            || typeof review.reviewedStepId !== "string" || !review.reviewedStepId
+            || !sourceStepId || review.reviewedStepId !== sourceStepId
+            || review.reviewedInvocationId !== record.invocationId
+            || !sourceInvocation || review.reviewedModelOutputHash !== sourceInvocation.outputHash
             || !/^sha256:[a-f0-9]{64}$/.test(review.reviewedOutputHash ?? "")
             || !/^sha256:[a-f0-9]{64}$/.test(review.reviewOutputHash ?? "")
             || typeof review.recordedAtUtc !== "string"
@@ -349,7 +363,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
           if (review.reviewScope === "quantitative-output-integrity") return agentId === "quant-strategist";
           return false;
         });
-        if (!sourceRunId || !matchingReview) {
+        if (!sourceRunId || !sourceStepId || !sourceInvocation?.outputHash || !matchingReview) {
           verificationRejectedCount += 1;
           continue;
         }
