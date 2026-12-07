@@ -232,7 +232,7 @@ export interface EntityCapabilityCheckpointFileManifestEntry {
 
 export interface EntityCapabilityCheckpointOutput {
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
-  fileManifest?: EntityCapabilityCheckpointFileManifestEntry[];
+  fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
