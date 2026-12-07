@@ -1171,6 +1171,7 @@ test("linked Finance mission progress is mirrored without completing the Entity 
       resultArtifactId: "artifact-1",
     }],
     riskVetoes: [],
+    riskVetoCoverage: "complete",
     projectedAt: "2026-12-04T12:05:00.000Z",
   };
   const withReceipts = updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
@@ -1261,6 +1262,10 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   assert.equal(closed.tasks[0].status, "completed");
   assert.equal(closed.tasks[0].linkedMissionProgress.terminalReceipt.resultHash, terminalReceipt.resultHash);
 
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
+    receiptSummary: { ...verifiedSummary, riskVetoCoverage: "partial" },
+  }), /ready mission closeout assessment must match every latest receipt/);
   assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
     ...completedProgress,
     receiptSummary: { ...verifiedSummary, closeoutAssessment: { ...closeoutAssessment, ready: false, outcome: "not_ready" } },
