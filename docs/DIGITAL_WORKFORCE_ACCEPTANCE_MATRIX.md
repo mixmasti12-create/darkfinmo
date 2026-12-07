@@ -356,17 +356,33 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or appears in a UI. Acceptance requires evidence that it executed permitted work, verified the result and produced a source-owned receipt.
 
-## Phase 3A.10b.6 — idempotent dispatch outcomes and durable recovery [IN REVIEW — NOT ACCEPTED]
+## Phase 3A.10b.6 — idempotent dispatch outcomes and durable recovery [MERGED — ACCEPTED]
 
-**PR:** [#251 — persist durable cross-runtime dispatch outcomes and recovery](https://github.com/mixmasti12-create/darkfinmo/pull/251)  
-**Branch:** `feat/durable-dispatch-outcomes-recovery`
+**PR #251 [MERGED]:** [Durable cross-runtime dispatch outcomes and recovery](https://github.com/mixmasti12-create/darkfinmo/pull/251)  
+**Merge commit:** `23c640d5081a7961221d58f558897c561e7a3685`  
+**Validated PR head:** `ec9eb27f60e344c405aafc8c478b56acbbd21c8c`
 
-- Coordination Bus schema v3 adds a source-owned terminal dispatch receipt keyed to the exact source message. Entity Core → Commander finance handoffs persist a seven-day expiry timestamp. Commander-triggered accepted, rejected and expired decisions are immutable and return the same receipt on retry.
-- Browser Agent OS schema v7 adds a unique source-message dispatch checkpoint. Creating an Entity Core-origin mission and its first `target_mission_committed` checkpoint happens in one target-ledger transaction.
-- Target reconciliation checks the exact source task, source message, deterministic receipt ID, Commander review permission and target mission. Accepted checkpoints require the already committed target mission; rejected/expired checkpoints require that no target mission exists. Terminal checkpoints are immutable.
-- The Commander coordination panel exposes acceptance recovery, explicit rejection, expiry after the recorded deadline and receipt-to-checkpoint reconciliation. The source and target databases remain separate and are joined by an idempotent, retryable saga rather than a claimed shared transaction.
-- Chromium coverage is extended for receipt idempotency, accepted/rejected/expired outcomes, duplicate target missions and conflicting outcomes. The Browser Agent OS IndexedDB acceptance now runs the actual Coordination Bus core and Browser Agent OS Worker against their separate production IndexedDB ledgers in one Chromium context. A recovery fixture creates the source handoff and target mission/checkpoint, reloads before source acknowledgement, commits the source accepted receipt, reloads again before target reconciliation, and recovers the target checkpoint from that durable receipt. It asserts exact task/message/mission/receipt lineage, one mission, one receipt, one checkpoint, idempotent repeated recovery and the two-stage checkpoint history. A second owner-approved acceptance mission enters through a source handoff, commits its accepted receipt and target checkpoint, then executes Data Scout, Quant Strategist and UX Intelligence plus three distinct Risk Auditor reviews; all six target tasks must retain the exact source task/message pair. The browser model remains a deterministic test stub and the source capture is synthetic/unverified. The acceptance does not yet exercise the Mission Control click path, live public-source retrieval, factual publisher verification or production WebLLM weights.
-- **Not yet accepted:** PR #251 is open; exact-head CI, TypeScript, the complete Playwright regression and CircleCI must pass before this phase is marked merged. The single real user journey from Entity Core approval through six-role specialist execution, Risk Auditor review and source-owned terminal execution receipt remains a later acceptance gate.
-- **Boundary:** all handoff decisions are Commander-triggered and foreground/manual. Expiry is not a scheduled background job. No autonomous worker, scheduler, canonical-store merge, private-memory transfer, real/paper trading, production deployment or production database migration is introduced.
+- Coordination Bus schema v3 now writes one source-owned terminal dispatch receipt for an Entity Core → Commander finance handoff. Accepted, rejected and expired outcomes are immutable and idempotent, and the receipt is linked to the exact source task, source message and target mission (when accepted).
+- Entity Core → Commander handoffs receive a seven-day expiry timestamp. Expiry is explicitly recorded by Commander after the deadline; it is not a scheduled background job.
+- Browser Agent OS schema v7 adds a unique target-owned dispatch checkpoint. A target mission and its initial `target_mission_committed` checkpoint commit in the same Browser Agent OS IndexedDB transaction.
+- Before target checkpoint reconciliation, Browser Agent OS independently reads the receipt from the separate source Coordination Bus ledger and verifies the exact source task, source message, source/target runtime, Commander recipient, outcome and target mission. A fabricated receipt-shaped caller payload without a source-owned receipt fails closed.
+- Terminal target checkpoints cannot be rewritten. Duplicate same-outcome reconciliation is idempotent. The recovery path covers mission commit before source acknowledgement and source receipt commit before target checkpoint reconciliation without claiming a cross-database atomic transaction.
+- The Mission Control coordination panel exposes acceptance recovery, explicit rejection, expiry after the deadline and receipt-to-checkpoint synchronization. Entity Core closes rejected and expired source approval tasks instead of leaving them in `waiting-for-approval`.
+- Chromium acceptance uses the production Coordination Bus core and Browser Agent OS Worker against separate IndexedDB ledgers. It reloads between saga stages, checks accepted/rejected/expired receipts, rejects a fabricated source receipt, and verifies exact source task/message/mission/receipt lineage, duplicate prevention and recovery history.
+- A second source-origin finance mission exercises Data Scout, Quant Strategist, UX Intelligence and three distinct Risk Auditor reviews. All six target tasks must retain the exact source task/message pair.
+- **Acceptance boundary:** the browser source capture and model output remain synthetic/unverified; the model kernel is deterministic test infrastructure. This proves governed dispatch, receipt correlation, recovery and bounded execution mechanics—not live public-source research, factual publisher verification, production WebLLM quality, forecast accuracy, or the Mission Control click path as one complete user journey.
+- **Governance boundary:** Entity Core and Browser Agent OS retain separate authoritative stores. Work remains foreground/manual and human-approved. No autonomous worker, recurring scheduler, private-memory transfer, real/paper trading, production deployment, production database migration, credential change or permission expansion was introduced.
+
+**Exact PR-head validation [PASSED]:**
+- Full GitHub CI push [47725407212](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725407212) and PR [47725412570](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725412570) passed TypeScript, **1,371/1,371 tests**, production build, built-server/API smoke and full Playwright/Chromium regression.
+- Extended browser/auth/account-isolation [47725412629](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725412629) passed.
+- CircleCI `ci/circleci: verify` passed on the exact head.
+- The isolated Agent OS Function bundle and standalone entry-point check passed. It was published as a build artifact only, not deployed or activated.
+
+**Post-merge validation on `main` [PASSED]:**
+- Main CI [47725760487](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725760487) passed TypeScript, **1,371/1,371 tests**, production build, built-server/API smoke and the complete Playwright/Chromium regression.
+- Post-merge extended browser/auth/account-isolation [47725760481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725760481) passed.
+- Post-merge CircleCI `ci/circleci: verify` passed.
+- The isolated Agent OS Function bundle and standalone entry-point check passed and was published to the dedicated build-artifact branch. No Neon Function, Render service, worker or scheduler was deployed or activated.
 
 **Operating rule:** an agent is accepted as operational only for a demonstrated task path where it executes authorised work, verifies the result and emits a durable, correctly correlated receipt. Identity, registered skills, prompts and UI presence alone do not qualify.

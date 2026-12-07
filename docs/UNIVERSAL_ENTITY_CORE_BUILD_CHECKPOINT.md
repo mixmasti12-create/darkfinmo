@@ -1093,3 +1093,49 @@ Complete a single auditable handoff-to-deliverable journey with the exact same s
 - A second source-origin finance mission uses an accepted Coordination Bus handoff and target checkpoint before specialist dispatch. The same source task/message pair must remain on Data Scout, Quant Strategist, UX Intelligence and three separate Risk Auditor tasks. Dispatch approval is supplied through the explicit test reader seam; target tasks still execute through the production Browser Agent OS Worker/IndexedDB path.
 - **Still synthetic:** the source task and research content are acceptance fixtures; model generation is deterministic test infrastructure. This is not live market research, factual publisher verification, physical-device WebGPU/model acceptance or proof of the Mission Control click path.
 - The full CI, build, Chromium regression and CircleCI must pass on the final PR head before PR #251 can be merged or the phase accepted.
+
+---
+
+## Current continuation update — 2026-12-07 — PR #251 merged
+
+This is the latest authoritative status and supersedes earlier PR #251 “in review”, current-main and Phase 3A.10b.6 next-task statements above. Historical phase entries remain for auditability.
+
+### Current repository state
+
+- **GitHub main:** `23c640d5081a7961221d58f558897c561e7a3685`.
+- **Merged PR:** [#251 — durable cross-runtime dispatch outcomes and recovery](https://github.com/mixmasti12-create/darkfinmo/pull/251).
+- **Validated PR head:** `ec9eb27f60e344c405aafc8c478b56acbbd21c8c`.
+- **Current branch:** no follow-on implementation branch is open.
+
+### Phase 3A.10b.6 — completed and accepted
+
+- Coordination Bus schema v3 stores immutable, idempotent accepted/rejected/expired source receipts.
+- Browser Agent OS schema v7 persists target dispatch checkpoints and commits a new target mission plus its initial checkpoint in one target-ledger transaction.
+- The target runtime reads the authoritative receipt from the separate source Coordination Bus ledger and verifies source/target identity, exact task/message/mission lineage, recipient and outcome before reconciliation. Fabricated receipt references fail closed.
+- Commander has foreground recovery, rejection, expiry and checkpoint-sync actions. Entity Core closes rejected and expired approval tasks with explicit reasons.
+- Real Chromium acceptance covers two-reload recovery between the two ledgers, receipt idempotency and terminal immutability, fabricated-receipt rejection, and six source-linked specialist/reviewer task records (Data Scout, Quant Strategist, UX Intelligence and three distinct Risk Auditor reviews).
+- **PR-head validation:** GitHub full CI runs [47725407212](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725407212) and [47725412570](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725412570) passed 1,371/1,371 tests, TypeScript, build, server smoke and full Playwright; extended browser/auth [47725412629](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725412629) and CircleCI passed.
+- **Post-merge validation:** main CI [47725760487](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725760487), extended browser/auth [47725760481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47725760481) and CircleCI passed. The optional isolated Agent OS Function package/standalone-entry artifact check passed and was published as a build artifact only.
+- No Render service, Neon Function, production database, worker, scheduler, credential, permission or trading configuration was changed. The human owner remains the authority; autonomous real-money trading remains prohibited.
+
+### Remaining operational limitations
+
+- The two-ledger recovery test proves the source receipt and target checkpoint mechanics, but the Mission Control click path is not yet exercised as one complete end-to-end user journey.
+- The specialist acceptance uses a deterministic model stub and synthetic source content. Live public-source retrieval, publisher-claim truth, production WebLLM weights/quality and forecast accuracy remain unaccepted.
+- Browser IndexedDB durability is browser-profile-local. Cross-device/cloud canonical recovery and physical Android/WebGPU/model acceptance remain open.
+- The six-role source-linked Browser Agent OS acceptance covers Data Scout, Quant Strategist, UX Intelligence and three Risk Auditor review tasks; it does not constitute full operational acceptance of Commander and Evolution Agent across Node, Browser Agent OS and Entity Core.
+- No unattended department, always-on worker, recurring scheduler or L3/L4 autonomous organization has been enabled.
+
+### Exact next resume pointer — Phase 3A.10b.7
+
+Complete one user-facing, auditable owner-approved journey using the actual Mission Control and Entity Core interfaces:
+
+1. An owner-approved Entity Core finance task enters the Commander handoff queue with its exact source task/message identities.
+2. Commander accepts through the UI, creates one finance-only mission and records the source-owned accepted receipt plus target recovery checkpoint.
+3. Commander plans and dispatches permitted specialist work through the normal foreground runtime; task/tool/model permissions are revalidated at execution.
+4. Data Scout produces source-linked evidence, Quant Strategist produces reproducible calculations/scenarios, UX Intelligence performs its bounded review, and Risk Auditor independently verifies the relevant deliverables.
+5. Only after required specialist tasks and independent reviews finish does Entity Core receive a **terminal execution receipt** with exact source and target references, result/evidence hashes and verification metadata. The dispatch-acceptance receipt from Phase 3A.10b.6 is not itself a terminal execution receipt.
+6. Entity Core reconciles that terminal receipt and closes the original delegated task with a truthful completed/failed/interrupted state; duplicate delivery must be idempotent.
+
+Add interruption tests before mission commit, after mission commit, after source dispatch receipt commit, before target checkpoint reconciliation, during specialist execution, and after Risk Auditor review but before terminal execution receipt persistence. Verify recovery after reload and competing-tab behaviour. Keep canonical source/target stores and private memories separate; exchange only approved inputs and bounded references/hashes. Keep execution foreground/manual and finance-only.
+
