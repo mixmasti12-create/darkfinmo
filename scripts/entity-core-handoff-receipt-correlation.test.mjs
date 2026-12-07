@@ -351,12 +351,12 @@ test("latest terminal receipt wins when a target task has an earlier failed exec
   const earlierFailure = receipt("run-old", "browser-task-01", {
     outcome: "failed",
     verificationStatus: "not_recorded",
-    reviewerAgentId: undefined,
-    verificationRef: undefined,
-    verificationAtUtc: undefined,
+    reviewerAgentId: null,
+    verificationRef: null,
+    verificationAtUtc: null,
     recordedAtUtc: "2026-12-07T10:04:00.000Z",
     endedAtUtc: "2026-12-07T10:03:00.000Z",
-    resultHash: undefined,
+    resultHash: null,
   });
   const latestSuccess = receipt("run-new", "browser-task-01", {
     recordedAtUtc: "2026-12-07T10:09:00.000Z",
