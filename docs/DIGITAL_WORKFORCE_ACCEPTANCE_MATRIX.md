@@ -24,7 +24,7 @@ A missing stage is a capability gap, not a successful simulation. Runtime-local 
 
 ## Current implementation checkpoint — 7 December 2026
 
-- The current GitHub `main` head is `5c48d1ce767ae4426a247340d63c0c72db510f22`; the latest runtime implementation merge is PR #257 at `f4a94b9caff35f6bd6a5d40ec576a3c1b7f90284`.
+- The GitHub `main` baseline for this follow-on work is `59a1dc3b8c1858dc28d4c5fe394fb83d9a5801f6`, after runtime reliability PR #259 (merge `e5497dc31e1b57e7955600cca26b65d7db75b759`) and workforce-governance PR #260 (merge `59a1dc3b8c1858dc28d4c5fe394fb83d9a5801f6`). PR #257 remains the latest broad cross-runtime terminal-receipt bridge.
 - PR #257 adds source-owned terminal reconciliation for an accepted Entity Core → Commander → Browser Agent OS mission. Closeout requires exact task/message/mission lineage, terminal target tasks, SHA-256-backed execution receipts, independent Risk Auditor verification for the latest specialist receipts, completed required Risk work and no open critical veto. Reconciliation is explicit and repeat-safe; it does not merge the runtime ledgers or claim a cross-store atomic transaction.
 - The PR-head and post-merge records report passing full repository CI, TypeScript, production build, built-server/API smoke, browser regression, browser/auth/account-isolation, Android Companion and CircleCI checks. The latest follow-on `main` commit is documentation-only.
 - The six identities, role-bound tools, private runtime-local memory, model invocation records, browser IndexedDB recovery, dispatch receipts and bounded performance reporting are substantially present. The remaining release blockers are complete six-role cross-runtime task-to-receipt acceptance, unified model-routing policy, cross-device durability, physical Android acceptance and separately approved worker/scheduler deployment.
@@ -151,7 +151,8 @@ High-impact financial actions, transactions, security/permission changes, extern
 - [x] Node Agent OS revalidates an agent's installed model assignment after acquiring its per-model inference lock; a queued request whose assignment changed fails before sending inference.
 - [x] Browser Agent OS rechecks the specialist's assignment after local tool/checkpoint work and immediately before model inference; Commander planning also refreshes its assignment and loaded model before planning inference.
 - [x] Entity Core's explicitly paired local companion inherits the Node Model Gateway assignment recheck.
-- [ ] A unified cross-runtime routing policy covers model eligibility, capability, provider selection/fallback, health, cost and reliability across all supported agent/runtime combinations.
+- [x] Shared fail-closed routing contract validates registered local provider identity/kind/execution location and explicit no-cloud-fallback across Node Agent OS, Browser Agent OS and Entity Core provider routes; Node and Browser Agent OS validate the assigned model against installed/approved inventory at inference boundaries.
+- [ ] A unified model-selection optimizer routes by task complexity, provider health, model capability, cost and reliability across all supported agent/runtime combinations; no automatic cross-runtime failover is enabled.
 - [ ] Memory/workspace reads and writes remain agent-scoped, permissions are rechecked, and private records do not leak through handoffs.
 - [ ] Every supported tool execution, checkpoint, evidence item and result is linked to the correct task/run/agent; unsupported references remain absent.
 - [ ] A supplied executionRunId never resumes from another run's checkpoint; unknown/blank explicit run IDs fail closed, while legacy no-run-ID callers remain compatible.
