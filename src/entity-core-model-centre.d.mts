@@ -1,4 +1,5 @@
 import type { EntityModelInvocationRecord } from "./autonomous-entity-core";
+import type { ModelSelectionRecommendation, ModelSelectionTaskProfile } from "../agent-os/model-selection-policy.mjs";
 
 export type EntityCoreModelKind = "browser-local" | "local-companion";
 export type EntityCoreModelExecutionLocation = "browser" | "paired-local-device";
@@ -41,6 +42,24 @@ export type EntityCoreModelResult = Record<string, unknown> & {
   inferenceTimeMs: number | null;
   usage?: Record<string, unknown>;
 };
+export type EntityCoreModelRecommendationRequest = {
+  agentId: string;
+  taskProfile: ModelSelectionTaskProfile & {
+    taskType: string;
+    complexity: "routine" | "standard" | "complex";
+  };
+};
+export type EntityCoreModelRecommendationPayload =
+  Omit<ModelSelectionRecommendation, "status" | "scopeLimitations"> & {
+    status: ModelSelectionRecommendation["status"] | "runtime_not_connected";
+    scopeLimitations?: string[];
+  };
+export type EntityCoreModelRecommendationResult = EntityCoreModelRecommendationPayload & {
+  providerId: string;
+  providerKind: EntityCoreModelKind;
+  executionLocation: EntityCoreModelExecutionLocation;
+  cloudFallbackEnabled: false;
+};
 export type EntityCoreModelProvider = {
   providerId: string;
   kind: EntityCoreModelKind;
@@ -55,6 +74,9 @@ export type EntityCoreModelProvider = {
     options: EntityCoreModelGenerateOptions,
     onPartialText: (partial: string) => void,
   ) => Promise<EntityCoreModelResult>;
+  recommendModels?: (
+    input: EntityCoreModelRecommendationRequest,
+  ) => Promise<EntityCoreModelRecommendationPayload>;
 };
 
 export const BROWSER_WEBLLM_PROVIDER_ID: "browser-webgpu";
@@ -71,6 +93,10 @@ export function createEntityCoreModelCentre(options: {
   listProviders: () => Promise<EntityCoreModelStatus[]>;
   getStatus: () => Promise<EntityCoreModelStatus>;
   getProviderStatus: (providerId: string) => Promise<EntityCoreModelStatus>;
+  recommendModels: (
+    providerId: string,
+    input: EntityCoreModelRecommendationRequest,
+  ) => Promise<EntityCoreModelRecommendationResult>;
   generate: (
     messages: EntityCoreModelMessage[],
     options?: Partial<EntityCoreModelGenerateOptions>,

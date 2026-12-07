@@ -77,9 +77,14 @@ import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
   type EntityCoreModelStatus,
+  type EntityCoreModelRecommendationPayload,
 } from "./entity-core-model-centre.mjs";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
+
+type EntityCoreModelRecommendationState =
+  | ModelSelectionRecommendation
+  | EntityCoreModelRecommendationPayload;
 
 const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   commander: [{ value: "mission_planning", label: "Mission planning" }],
@@ -302,16 +307,14 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         }
       },
       api: async (path, method = "GET", body) => {
-        if (path !== "/models/inspect" && path !== "/models/assignments" && path !== "/models/chat") {
+        const allowedPaths = new Set([
+          "/models/inspect", "/models/assignments", "/models/recommend", "/models/chat",
+        ]);
+        if (!allowedPaths.has(path)) {
           throw new Error("The selected local Agent OS route is not allowed.");
         }
-        const allowedPath = path === "/models/inspect"
-          ? "/models/inspect"
-          : path === "/models/assignments"
-            ? "/models/assignments"
-            : "/models/chat";
         return requestNativeLocalAgentOS(
-          allowedPath,
+          path,
           method as "GET" | "POST",
           body,
         );
@@ -987,7 +990,7 @@ export function EntityCoreChat() {
   const [entityModelRecommendationMaxLatency, setEntityModelRecommendationMaxLatency] = useState("");
   const [entityModelRecommendationMaxStorage, setEntityModelRecommendationMaxStorage] = useState("");
   const [entityModelRecommendationBusy, setEntityModelRecommendationBusy] = useState(false);
-  const [entityModelRecommendation, setEntityModelRecommendation] = useState<ModelSelectionRecommendation | null>(null);
+  const [entityModelRecommendation, setEntityModelRecommendation] = useState<EntityCoreModelRecommendationState | null>(null);
   const [entityModelRecommendationError, setEntityModelRecommendationError] = useState("");
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
@@ -4842,9 +4845,34 @@ export function EntityCoreChat() {
     setEntityModelRecommendationError("");
     setEntityModelRecommendation(null);
     try {
-      if (activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID) {
-        throw new Error("Task-aware recommendations in Entity Core currently cover the browser-local WebGPU provider. Termux keeps its own explicit per-agent assignments.");
+      const taskProfile: ModelSelectionTaskProfile = {
+        taskType: entityModelRecommendationTaskType,
+        complexity: entityModelRecommendationComplexity,
+      };
+      if (entityModelRecommendationMaxLatency.trim()) {
+        const value = Number(entityModelRecommendationMaxLatency);
+        if (!Number.isInteger(value)) throw new Error("Maximum median latency must be a whole number of milliseconds.");
+        taskProfile.maxMedianLatencyMs = value;
       }
+      if (entityModelRecommendationMaxStorage.trim()) {
+        const value = Number(entityModelRecommendationMaxStorage);
+        if (!Number.isInteger(value)) throw new Error("Maximum model storage must be a whole number of bytes.");
+        taskProfile.maxModelStorageBytes = value;
+      }
+
+      const selectedProviderId = activeModelCentreStatus?.providerId;
+      if (selectedProviderId === LOCAL_AGENT_OS_PROVIDER_ID) {
+        const recommendation = await sharedEntityCoreModelCentre.recommendModels(
+          LOCAL_AGENT_OS_PROVIDER_ID,
+          { agentId: entityModelRecommendationAgentId, taskProfile },
+        );
+        setEntityModelRecommendation(recommendation);
+        return;
+      }
+      if (selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID) {
+        throw new Error("Select either the browser-local WebGPU provider or the explicitly paired local Agent OS provider before requesting a recommendation.");
+      }
+
       const browserAgentOS = getBrowserAgentOSClient();
       const [modelResponse, benchmarkResponse, invocations] = await Promise.all([
         browserAgentOS.request<{ models: Array<Record<string, unknown>> }>("/models"),
@@ -4865,20 +4893,6 @@ export function EntityCoreChat() {
         durationMs: item.durationMs,
         createdAt: item.recordedAt,
       }));
-      const taskProfile: ModelSelectionTaskProfile = {
-        taskType: entityModelRecommendationTaskType,
-        complexity: entityModelRecommendationComplexity,
-      };
-      if (entityModelRecommendationMaxLatency.trim()) {
-        const value = Number(entityModelRecommendationMaxLatency);
-        if (!Number.isInteger(value)) throw new Error("Maximum median latency must be a whole number of milliseconds.");
-        taskProfile.maxMedianLatencyMs = value;
-      }
-      if (entityModelRecommendationMaxStorage.trim()) {
-        const value = Number(entityModelRecommendationMaxStorage);
-        if (!Number.isInteger(value)) throw new Error("Maximum model storage must be a whole number of bytes.");
-        taskProfile.maxModelStorageBytes = value;
-      }
       const recommendation = recommendLocalModels({
         agentId: entityModelRecommendationAgentId,
         taskProfile,
@@ -4891,7 +4905,7 @@ export function EntityCoreChat() {
     } catch (caught) {
       setEntityModelRecommendationError(caught instanceof Error
         ? caught.message
-        : "Could not evaluate the Entity Core browser-local model recommendation.");
+        : "Could not evaluate the Entity Core task-aware model recommendation.");
     } finally {
       setEntityModelRecommendationBusy(false);
     }
@@ -5074,12 +5088,14 @@ export function EntityCoreChat() {
           </div>
         </header>
 
-        {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
+        {[BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID].includes(activeModelCentreStatus?.providerId ?? "") && (
           <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">
             <div className="entity-model-recommendation-head">
               <div>
                 <strong>Task-aware Model Centre</strong>
-                <p>Advisory only. Uses shared seven-case model readiness receipts and Entity Core's own private invocation history. It never changes an assignment or starts inference.</p>
+                <p>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
+                  ? "Advisory only. Uses the paired local Agent OS's own installed inventory, readiness receipts and invocation history. Entity Core does not copy or merge those records."
+                  : "Advisory only. Uses shared seven-case readiness receipts and Entity Core's own private browser invocation history. The two ledgers remain separate."} It never changes an assignment or starts inference.</p>
               </div>
               <span>Policy v3</span>
             </div>
@@ -5129,7 +5145,9 @@ export function EntityCoreChat() {
               <button type="button" onClick={() => void calculateEntityCoreModelRecommendation()} disabled={entityModelRecommendationBusy}>
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
-              <span>Reads browser-local model benchmarks and Entity Core's separate IndexedDB invocation ledger.</span>
+              <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
+                ? "Reads the paired local Agent OS's own SQLite model, benchmark and invocation records."
+                : "Reads shared browser-local readiness receipts and Entity Core's separate IndexedDB invocation ledger."}</span>
             </div>
             {entityModelRecommendationError && <p className="entity-model-recommendation-error">{entityModelRecommendationError}</p>}
             {entityModelRecommendation && (
@@ -5145,10 +5163,10 @@ export function EntityCoreChat() {
                   <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
                     <span>{candidate.modelName}</span>
                     <span>{candidate.status.replaceAll("_", " ")}</span>
-                    <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {candidate.reliabilitySampleCount} recent Entity Core samples</small>
+                    <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {candidate.reliabilitySampleCount} recent {activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID ? "local Agent OS" : "Entity Core"} role-wide samples</small>
                   </div>
                 ))}
-                <small>Monetary cost: not measured · samples: Entity Core role-wide, not task-specific · automatic assignment: disabled · cloud fallback: disabled.</small>
+                <small>Monetary cost: not measured · latency history is role-wide, not task-specific · automatic assignment: disabled · inference and cloud fallback: disabled.</small>
               </div>
             )}
           </section>
