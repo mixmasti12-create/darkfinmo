@@ -377,7 +377,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             throw new Error("Risk verification must reference the exact successful, account-bound Risk Auditor tool invocation.");
           }
           if (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed") {
-            throw new Error("A passing Risk verification requires a completed Risk Auditor tool disposition.");
+            throw new Error("A passing Risk verification requires a completed disposition for the Risk Auditor tool invocation.");
           }
           if (reviewerToolInvocationId === reviewedToolInvocationId) {
             throw new Error("Risk Auditor cannot review its own tool invocation.");
@@ -399,7 +399,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               throw new Error("Risk verification does not match the exact successful target tool invocation, task, run, step, output hash, or account.");
             }
             if (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed") {
-              throw new Error("A passing Risk verification requires a completed target tool disposition.");
+              throw new Error("A passing Risk verification requires a completed disposition for the reviewed target tool invocation.");
             }
           } else if (verificationStatus === "passed") {
             throw new Error("A passing Risk verification requires the exact successful target tool invocation.");
