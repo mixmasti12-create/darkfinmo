@@ -299,8 +299,12 @@ test("Finance handoff acceptance links the original message to one idempotent mi
 test("Only a Commander can attach a Finance mission to a correlated Entity Core handoff", async () => {
   const core = await readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8");
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
-  assert.match(core, /existing\.senderSystem !== "entity-core"/);
-  assert.match(core, /existing\.recipientId !== "commander"/);
-  assert.match(core, /!existing\.entityTaskRef/);
+  assert.match(core, /existing\.senderSystem === "entity-core"/);
+  assert.match(core, /existing\.senderId === "entity-core"/);
+  assert.match(core, /existing\.recipientSystem === "agent-os"/);
+  assert.match(core, /existing\.recipientId === "commander"/);
+  assert.match(core, /Boolean\(existing\.entityTaskRef\)/);
+  assert.match(core, /const actor = normalizeActor\(input\.actorSystem, input\.actorId\)/);
+  assert.match(core, /canRecipientUpdateMessage\(existing, actor\.system, actor\.id\)/);
   assert.match(core, /A completed handoff cannot be relinked to a different Finance & News mission/);
 });
