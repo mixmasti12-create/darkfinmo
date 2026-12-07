@@ -1118,7 +1118,15 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   const linkedDecisionReceipt = createEntityHandoffDecisionReceipt(checkpointedTask, acceptedMessage);
   assert.deepEqual(linkedDecisionReceipt, acceptedReceipt,
     "Linking the mission must not mutate or replace the original decision receipt.");
-  const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, linkedDecisionReceipt);
+  const targetMission = {
+    missionId: acceptedMessage.missionRef,
+    scope: "finance_only",
+    sourceEntityTaskId: acceptedWaiting.taskId,
+    sourceCoordinationMessageId: acceptedMessage.messageId,
+  };
+  const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(
+    checkpointedTask, acceptedMessage, targetMission, linkedDecisionReceipt,
+  );
   assert.deepEqual(missionLinkReceipt, {
     version: 1,
     receiptId: "handoff-mission-link:coord-accepted-01",
@@ -1223,11 +1231,19 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   assert.equal(createEntityHandoffDecisionReceipt({ ...acceptedWaiting, status: "delegated" }, acceptedMessage), null);
   assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, {
     ...acceptedMessage, entityTaskRef: "other-source-task",
-  }, acceptedReceipt), null, "A mission link cannot be recorded for another source task.");
-  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, {
-    ...acceptedMessage, missionRef: "different-mission",
-  }, acceptedReceipt)?.missionId, "different-mission",
-  "The mission-link helper binds the exact current message reference.");
+  }, targetMission, acceptedReceipt), null, "A mission link cannot be recorded for another source task.");
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, {
+    ...targetMission, sourceEntityTaskId: "other-source-task",
+  }, acceptedReceipt), null, "A target mission must point to the exact source task.");
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, {
+    ...targetMission, sourceCoordinationMessageId: "other-coordination-message",
+  }, acceptedReceipt), null, "A target mission must point to the exact handoff message.");
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, {
+    ...targetMission, missionId: "different-mission",
+  }, acceptedReceipt), null, "The target mission ID must match the final Coordination Bus link.");
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, {
+    ...targetMission, scope: "unrestricted",
+  }, acceptedReceipt), null, "Only finance-only missions can be source-linked.");
   assert.throws(() => transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: rejectedReceipt,
