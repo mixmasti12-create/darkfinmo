@@ -115,13 +115,23 @@ export function correlateBrowserAgentMissionReceipts(input) {
   const riskVetoes = projection.riskVetoes.map((row) => {
     if (!isPlainObject(row)) fail("invalid_risk_veto_projection", "A projected Risk Auditor veto record is malformed.");
     const status = requiredText(row.status, "Risk veto status", 40);
+    const issuedByAgentId = requiredText(row.issuedByAgentId, "Risk veto issuer", 80);
+    if (issuedByAgentId !== "risk-auditor") {
+      fail("invalid_risk_veto_projection", "A projected risk veto must be issued by the Risk Auditor.");
+    }
+    const taskId = row.taskId === null || row.taskId === undefined
+      ? null : requiredText(row.taskId, "Risk veto task ID");
+    if (taskId !== null && !missionTaskIds.has(taskId)) {
+      fail("risk_veto_task_mismatch", "A task-scoped Risk Auditor veto must identify a task in this exact finance mission.");
+    }
     if (!["open", "resolved", "closed", "dismissed"].includes(status)) {
       fail("invalid_risk_veto_projection", "A projected Risk Auditor veto has an unsupported status.");
     }
     if (typeof row.critical !== "boolean") fail("invalid_risk_veto_projection", "A projected Risk Auditor veto must identify whether it is critical.");
     return Object.freeze({
       vetoId: requiredText(row.vetoId, "Risk veto ID"),
-      taskId: row.taskId === null || row.taskId === undefined ? null : requiredText(row.taskId, "Risk veto task ID"),
+      taskId,
+      issuedByAgentId,
       critical: row.critical,
       status,
     });
@@ -270,7 +280,8 @@ export function correlateBrowserAgentMissionReceipts(input) {
     return Boolean(receipt && receipt.outcome === "completed"
       && receipt.verificationStatus === "passed"
       && receipt.reviewerAgentId === "risk-auditor"
-      && receipt.verificationRefId);
+      && receipt.verificationRefId
+      && receipt.verificationAtUtc);
   }).length;
   const completedRiskReviewTaskCount = riskReviewTasks.filter(([taskId, task]) => {
     const receipt = latestReceiptByTask.get(taskId);
@@ -288,6 +299,9 @@ export function correlateBrowserAgentMissionReceipts(input) {
   if (latestReceipts.length !== tasksById.size
     || latestReceipts.some((receipt) => receipt.outcome !== "completed")) {
     closeoutReasons.push("one_or_more_target_tasks_did_not_complete");
+  }
+  if (latestReceipts.some((receipt) => !receipt.resultHash)) {
+    closeoutReasons.push("target_execution_result_hash_missing");
   }
   if (specialistTasks.length === 0) closeoutReasons.push("no_specialist_tasks_to_verify");
   if (verifiedSpecialistTaskCount !== specialistTasks.length) {
@@ -349,7 +363,8 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
     || summary.closeoutAssessment.terminalReceiptCount !== summary.targetTaskCount
     || summary.closeoutAssessment.verifiedSpecialistTaskCount !== summary.closeoutAssessment.specialistTaskCount
-    || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) => veto?.critical === true && veto.status === "open")
+    || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) =>
+      veto?.issuedByAgentId !== "risk-auditor" || (veto.critical === true && veto.status === "open"))
     || !Array.isArray(summary.receipts) || summary.receipts.length > 250) {
     fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
   }
@@ -368,7 +383,8 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
   const assessment = summary.closeoutAssessment;
   const verifiedSpecialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor"
     && row.outcome === "completed" && row.verificationStatus === "passed"
-    && row.reviewerAgentId === "risk-auditor" && Boolean(row.verificationRefId)).length;
+    && row.reviewerAgentId === "risk-auditor" && Boolean(row.verificationRefId)
+    && Boolean(row.verificationAtUtc)).length;
   const specialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor").length;
   const riskReviewTaskCount = receipts.filter((row) => row.agentId === "risk-auditor"
     && row.taskType === "risk_review").length;
@@ -382,8 +398,10 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || assessment.completedRiskReviewTaskCount !== riskReviewTaskCount
     || unsupportedRiskAuditorTaskCount > 0
     || receipts.some((row) => row.outcome !== "completed"
+      || !/^sha256:[a-f0-9]{64}$/i.test(row.resultHash ?? "")
       || (row.agentId !== "risk-auditor" && (row.verificationStatus !== "passed"
-        || row.reviewerAgentId !== "risk-auditor" || !row.verificationRefId)))) {
+        || row.reviewerAgentId !== "risk-auditor" || !row.verificationRefId || !row.verificationAtUtc))
+      || (row.agentId === "risk-auditor" && row.taskType !== "risk_review"))) {
     fail("terminal_receipt_not_ready", "Every mission task needs a terminal completed receipt and every specialist deliverable needs a passed Risk Auditor verification.");
   }
 
