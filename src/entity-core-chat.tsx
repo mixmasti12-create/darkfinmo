@@ -3860,8 +3860,16 @@ export function EntityCoreChat() {
             item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
-          const draftReceipt = commanderDraft?.output?.entityCoreToolInvocation;
-          const riskReceipt = riskOutput?.output?.entityCoreToolInvocation;
+          const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+            const candidate = value as Record<string, unknown>;
+            return typeof candidate.invocationId === "string"
+              && typeof candidate.outputHash === "string"
+              ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash }
+              : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation);
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation);
           const verification = (activeState.executionVerifications ?? []).find((item) =>
             item.taskId === activeTask.taskId
             && item.traceId === activeTask.traceId
