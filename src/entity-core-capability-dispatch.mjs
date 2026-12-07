@@ -581,6 +581,27 @@ function capabilityOutput(outcome) {
         ? { needs: rawCommanderReport.needs } : {}),
       ...(typeof rawCommanderReport.modelId === "string" && rawCommanderReport.modelId.length <= 180
         ? { modelId: rawCommanderReport.modelId } : {}),
+      ...(Array.isArray(rawCommanderReport.localDocumentManifest)
+        && rawCommanderReport.localDocumentManifest.length >= 1
+        && rawCommanderReport.localDocumentManifest.length <= 3
+        && rawCommanderReport.localDocumentManifest.every((item) => item && typeof item === "object"
+          && !Array.isArray(item)
+          && typeof item.fileName === "string" && item.fileName.length > 0 && item.fileName.length <= 120
+          && ["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"].includes(item.kind)
+          && Number.isSafeInteger(item.fileSize) && item.fileSize > 0 && item.fileSize <= 5 * 1024 * 1024
+          && Number.isSafeInteger(item.extractedCharacters) && item.extractedCharacters > 0 && item.extractedCharacters <= 8_400
+          && Number.isSafeInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 8
+          && Number.isSafeInteger(item.parserWarningCount) && item.parserWarningCount >= 0 && item.parserWarningCount <= 20
+          && typeof item.extractedTextSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.extractedTextSha256))
+        ? { localDocumentManifest: rawCommanderReport.localDocumentManifest.map((item) => ({
+            fileName: item.fileName,
+            kind: item.kind,
+            fileSize: item.fileSize,
+            extractedCharacters: item.extractedCharacters,
+            chunkCount: item.chunkCount,
+            parserWarningCount: item.parserWarningCount,
+            extractedTextSha256: item.extractedTextSha256,
+          })) } : {}),
     };
   }
   const rawCommanderReportReview = outcome.commanderReportReview;
