@@ -173,7 +173,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewedOutput: reviewed.output,
           reviewSummary: output.summary,
           evidenceRefs,
-          verificationStatus: evidenceRefs.length ? "passed" : "failed",
+          verificationStatus: output?.taskDisposition === "completed" && evidenceRefs.length ? "passed" : "failed",
         });
       }
 
