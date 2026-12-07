@@ -122,6 +122,8 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-public-evidence", "data-scout", "entity-core-public-research", []],
         ["audit-public-evidence", "risk-auditor", "entity-core-public-research-risk-audit", ["collect-public-evidence"]],
         ["synthesize-public-evidence", "commander", "entity-core-public-research-synthesis", ["audit-public-evidence"]],
+        ["audit-public-research-report", "risk-auditor", "entity-core-public-research-commander-risk-audit", ["synthesize-public-evidence"]],
+        ["publish-public-research-report", "commander", "entity-core-public-research-publish", ["audit-public-research-report"]],
       ]);
       assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
     } else if (capabilityId === "general.local-document-analysis") {

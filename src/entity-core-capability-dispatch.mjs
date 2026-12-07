@@ -119,6 +119,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "model-synthesis",
   },
   {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.local-document-analysis",
     executorId: "entity-core-local-documents-synthesis",
     agentId: "commander",
@@ -299,6 +311,22 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
           agentId: "commander",
           executorId: "entity-core-public-research-synthesis",
           dependsOn: ["audit-public-evidence"],
+        },
+        {
+          stepId: "audit-public-research-report",
+          instruction: "Risk Auditor independently rebuilds the Commander report envelope from the exact draft, accepted source links and evidence references before publication.",
+          expectedOutcome: "A task/run/step/invocation-bound Commander output-integrity verification; block publication when any check fails.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-public-research-commander-risk-audit",
+          dependsOn: ["synthesize-public-evidence"],
+        },
+        {
+          stepId: "publish-public-research-report",
+          instruction: "Commander publishes and closes the public-research task only after the persisted Risk Auditor report-integrity verification passes.",
+          expectedOutcome: "A source-linked public-research report with a persisted passing independent review.",
+          agentId: "commander",
+          executorId: "entity-core-public-research-publish",
+          dependsOn: ["audit-public-research-report"],
         },
       ]
     : isLocalDocumentAnalysis
@@ -518,6 +546,13 @@ function capabilityOutput(outcome) {
     commanderReport = {
       reportText: rawCommanderReport.reportText,
       evidenceRefs: [...new Set(rawCommanderReport.evidenceRefs.map((item) => item.trim()))],
+      ...(typeof rawCommanderReport.draftAnswer === "string" && rawCommanderReport.draftAnswer.length <= 7_000
+        ? { draftAnswer: rawCommanderReport.draftAnswer } : {}),
+      ...(Array.isArray(rawCommanderReport.needs) && rawCommanderReport.needs.length <= 12
+        && rawCommanderReport.needs.every((item) => typeof item === "string" && item.length <= 500)
+        ? { needs: rawCommanderReport.needs } : {}),
+      ...(typeof rawCommanderReport.modelId === "string" && rawCommanderReport.modelId.length <= 180
+        ? { modelId: rawCommanderReport.modelId } : {}),
     };
   }
   const rawCommanderReportReview = outcome.commanderReportReview;

@@ -11,6 +11,10 @@ import { reviewFirstPartyExperience } from "../src/entity-core-experience-review
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+import {
+  buildEntityCorePublicResearchReportText,
+  verifyEntityCorePublicResearchReport,
+} from "../src/entity-core-public-research-report-audit.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -1572,6 +1576,159 @@ test("Commander Finance & News report is published only after a persisted exact 
   assert.equal(blocked.publishCalls, 0, "Commander must not publish a failed report.");
   const failedReview = blocked.state.executionVerifications.find((item) =>
     item.reviewScope === "commander-output-integrity");
+  assert.equal(failedReview.verificationStatus, "failed");
+  assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
+});
+
+test("public-research report integrity binds its exact draft, accepted URLs and evidence references", () => {
+  const sources = [{
+    title: "Issuer investor update",
+    url: "https://example.com/investors/update",
+    publishedAt: "2026-12-08",
+    retrievedAt: "2026-12-08T01:00:00.000Z",
+  }];
+  const draftAnswer = "The issuer published an operational update.";
+  const reportText = buildEntityCorePublicResearchReportText(draftAnswer, sources);
+  const valid = verifyEntityCorePublicResearchReport({
+    commanderReport: { reportText, draftAnswer, evidenceRefs: ["memory-public-1"] },
+    expectedEvidenceRefs: ["memory-public-1"],
+    acceptedSources: sources,
+    acceptedSourceUrls: [sources[0].url],
+  });
+  assert.equal(valid.verificationStatus, "passed");
+  assert.ok(valid.checks.every((item) => item.status === "passed"));
+  const tampered = verifyEntityCorePublicResearchReport({
+    commanderReport: {
+      reportText: reportText.replace(sources[0].url, "https://example.org/unapproved"),
+      draftAnswer,
+      evidenceRefs: ["foreign-memory"],
+    },
+    expectedEvidenceRefs: ["memory-public-1"],
+    acceptedSources: sources,
+    acceptedSourceUrls: [sources[0].url],
+  });
+  assert.equal(tampered.verificationStatus, "failed");
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
+  assert.throws(() => buildEntityCorePublicResearchReportText(draftAnswer, [{
+    ...sources[0], url: "http://example.com/insecure",
+  }]), /HTTPS/);
+});
+
+
+test("public-research Commander output is withheld until its exact Risk verification is persisted", async () => {
+  async function executePublicGraph({ reviewPass }) {
+    let state = createInitialEntityState();
+    let publishCalls = 0;
+    const commanderReport = {
+      reportText: "Public research draft\\n\\nAccepted sources\\n\\nEvidence boundary",
+      draftAnswer: "Public research draft",
+      evidenceRefs: ["memory-public-1"],
+    };
+    const executionPlan = {
+      version: 1,
+      route: "public-web-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [
+        { stepId: "collect-public-evidence", instruction: "Collect source leads.", expectedOutcome: "A bounded source set.", agentId: "data-scout", executorId: "entity-core-public-research", dependsOn: [] },
+        { stepId: "audit-public-evidence", instruction: "Review source provenance.", expectedOutcome: "A source-provenance review.", agentId: "risk-auditor", executorId: "entity-core-public-research-risk-audit", dependsOn: ["collect-public-evidence"] },
+        { stepId: "synthesize-public-evidence", instruction: "Prepare an unpublished report.", expectedOutcome: "An evidence-linked draft.", agentId: "commander", executorId: "entity-core-public-research-synthesis", dependsOn: ["audit-public-evidence"] },
+        { stepId: "audit-public-research-report", instruction: "Review exact Commander output.", expectedOutcome: "A persisted output-integrity review.", agentId: "risk-auditor", executorId: "entity-core-public-research-commander-risk-audit", dependsOn: ["synthesize-public-evidence"] },
+        { stepId: "publish-public-research-report", instruction: "Publish only after a passing review.", expectedOutcome: "A Risk-approved report.", agentId: "commander", executorId: "entity-core-public-research-publish", dependsOn: ["audit-public-research-report"] },
+      ],
+    };
+    const reviewChecks = [
+      { checkId: "commander_report_present", status: "passed" },
+      { checkId: "report_matches_deterministic_rebuild", status: reviewPass ? "passed" : "failed" },
+      { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
+      { checkId: "accepted_source_urls_present", status: "passed" },
+      { checkId: "limitations_and_uncertainty_preserved", status: "passed" },
+    ];
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        "entity-core-public-research": async () => ({
+          taskDisposition: "completed", summary: "Data Scout collected one public source lead.", evidenceRefs: ["memory-public-1"],
+        }),
+        "entity-core-public-research-risk-audit": async () => ({
+          taskDisposition: "completed", summary: "Risk Auditor checked the HTTPS source and retrieval timestamp.", evidenceRefs: ["memory-public-1"],
+        }),
+        "entity-core-public-research-synthesis": async () => ({
+          taskDisposition: "completed", summary: "Commander prepared an unpublished public-research draft.",
+          evidenceRefs: ["memory-public-1"], commanderReport,
+        }),
+        "entity-core-public-research-commander-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: reviewPass ? "Commander report matched the deterministic rebuild and accepted evidence ledger." : "Commander report failed deterministic reconstruction.",
+          evidenceRefs: ["memory-public-1"], commanderReportReview: { checks: reviewChecks },
+        }),
+        "entity-core-public-research-publish": async () => {
+          publishCalls += 1;
+          const persisted = state.executionVerifications.find((item) => item.reviewedStepId === "synthesize-public-evidence");
+          assert.ok(persisted, "publication must observe a persisted Risk Auditor verification");
+          assert.equal(persisted.verificationStatus, "passed");
+          assert.ok(persisted.reviewedToolInvocationId);
+          assert.ok(persisted.reviewerToolInvocationId);
+          assert.ok(persisted.reviewedToolOutputHash);
+          assert.ok(persisted.reviewerToolOutputHash);
+          return { taskDisposition: "completed", summary: "Commander published the Risk-approved public-research report.", evidenceRefs: ["memory-public-1"] };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => {
+        const contracts = {
+          "data-scout": [
+            { executorId: "entity-core-public-research", permissionKeys: ["entity.research.read", "entity.evidence.record"] },
+          ],
+          "risk-auditor": [
+            { executorId: "entity-core-public-research-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+            { executorId: "entity-core-public-research-commander-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          commander: [
+            { executorId: "entity-core-public-research-synthesis", permissionKeys: ["entity.task.synthesize"] },
+            { executorId: "entity-core-public-research-publish", permissionKeys: ["entity.task.synthesize"] },
+          ],
+        };
+        return [{
+          agentId, skillId: "general.public-web-research",
+          requiredToolContracts: (contracts[agentId] ?? []).map((item) => ({ ...item, contractId: "entity-core:" + item.executorId })),
+        }];
+      },
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan, executors: bridge.executors, authorize: async () => true,
+    });
+    const taskRequest = {
+      query: "Research a public company and produce a source-linked report.",
+      taskId: reviewPass ? "public-commander-review-pass" : "public-commander-review-fail",
+      traceId: reviewPass ? "public-commander-trace-pass" : "public-commander-trace-fail",
+      executionRunId: reviewPass ? "public-commander-run-pass" : "public-commander-run-fail",
+      conversationId: "public-commander-conversation",
+    };
+    const planned = orchestrator.plan(taskRequest);
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { result, state, publishCalls };
+  }
+  const passed = await executePublicGraph({ reviewPass: true });
+  assert.equal(passed.result.status, "completed", JSON.stringify({
+    taskError: passed.result.task.error,
+    steps: passed.result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })),
+  }));
+  assert.equal(passed.publishCalls, 1);
+  const passedReview = passed.state.executionVerifications.find((item) => item.reviewedStepId === "synthesize-public-evidence");
+  assert.equal(passedReview.reviewedAgentId, "commander");
+  assert.equal(passedReview.reviewerStepId, "audit-public-research-report");
+  assert.equal(passedReview.reviewScope, "commander-output-integrity");
+  assert.equal(passedReview.verificationStatus, "passed");
+  assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
+  const blocked = await executePublicGraph({ reviewPass: false });
+  assert.equal(blocked.result.status, "blocked");
+  assert.equal(blocked.publishCalls, 0, "Commander must not publish a failed public-research report.");
+  const failedReview = blocked.state.executionVerifications.find((item) => item.reviewedStepId === "synthesize-public-evidence");
   assert.equal(failedReview.verificationStatus, "failed");
   assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
 });
