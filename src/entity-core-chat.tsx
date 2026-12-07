@@ -2095,6 +2095,10 @@ export function EntityCoreChat() {
           const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
           if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
         }
+        // Local task recovery must not wait for the optional cross-runtime
+        // coordination-bus read. Surface the durable browser snapshot first;
+        // then reconcile Commander handoffs and update the projection if needed.
+        applyEntityState(recovered);
         const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
         const current = synchronized ?? recovered;
         applyEntityState(current);
