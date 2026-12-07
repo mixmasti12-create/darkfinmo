@@ -605,3 +605,16 @@ The next gate is to widen operational acceptance with evidence, not to increase 
 7. Separately test the existing Neon serverless worker prototype on an isolated branch (authenticated trigger, queue lifecycle, leases, crash/restart and checkpoint resume) before any separate owner decision about production commissioning.
 
 Preserve explicit owner approval, private runtime ledgers, foreground execution and the prohibition on autonomous real-money trading. Do not change credentials/roles, enable hosted workers/schedules or deploy production as a side effect. L3/L4 autonomy and production worker release remain unreleased.
+
+## Historical validation record — UX Intelligence independent report verification (before PR #314 merge)
+
+**PR:** [#314 — Add independent Risk Auditor verification to UX review](https://github.com/mixmasti12-create/darkfinmo/pull/314)  
+**Validated code/test revision:** `3686cb10dd3479e9e809248a4729155c17b2a2a9` (CircleCI passed). The current PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contained documentation-only follow-up edits at that historical checkpoint.
+
+- UX Intelligence produces a bounded six-dimension index from explicitly supplied first-party observations; Risk Auditor independently recomputes that index from the same ephemeral task context.
+- A task/run/step-bound `experience-report-integrity` record carries deterministic checks and a hash of the reviewed output. The raw observation is not stored in the verification ledger.
+- The originating Entity Core task remains incomplete unless the independent verification record is persisted with a passing result.
+- The acceptance boundary is deliberately narrow: no live-site inspection, DOM/screenshots/telemetry, customer-account access, WCAG conformance result or usability-study claim.
+- CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. PR #314 subsequently merged at `874bb9bf4effab25658189a0105502d37f59ee62`; its merged state is recorded in the acceptance matrix above.
+
+**Next after that historical slice:** PR #318 has since accepted the visible-page Browser Agent OS lifecycle. The active next gate is broader independent Risk coverage and real settled task evidence, as listed above; hosted worker commissioning and L3/L4 autonomy remain separate release gates.
