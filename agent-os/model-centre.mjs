@@ -524,7 +524,7 @@ export function createModelCentre(options = {}) {
         generatedTokens: hasGeneratedTokens ? generatedTokens : null,
         results: {
           suite: "darkfinmo-digital-workforce-readiness-v2", cases: caseResults,
-          interpretation: "This benchmark measures structured response compliance, evidence abstention, forecast restraint and the separation-of-duties boundary on a small synthetic prompt set. It does not establish factual accuracy, market-data verification, financial skill, forecast calibration, profitability, live tool execution or full-job operational suitability for every employee role and runtime.",
+          interpretation: "This benchmark measures structured response compliance, evidence abstention, forecast restraint, independent review, owner-supplied UX observation privacy and governed learning-review boundaries on a small synthetic prompt set. It does not establish factual accuracy, market-data verification, financial skill, forecast calibration, profitability, live tool execution or full-job operational suitability for every employee role and runtime.",
         },
       });
       return recorded;
