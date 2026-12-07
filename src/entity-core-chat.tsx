@@ -5902,7 +5902,7 @@ export function EntityCoreChat() {
             if ((taskCapability === "general.github-readonly" || taskCapability === "general.render-readonly")
               && input.step.executorId === (taskCapability === "general.github-readonly"
                 ? "entity-core-github-readonly" : "entity-core-render-readonly")
-              && connectorReadResult?.handled) {
+              && connectorReadResult?.handled && !connectorReadResult.needsInput?.length) {
               return {
                 status: "completed",
                 summary: "Data Scout retrieved a bounded result from the explicitly selected " + connectorIntent + " resource.",
