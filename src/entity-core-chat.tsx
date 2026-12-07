@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createEntityHandoffDecisionReceipt, createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
@@ -200,6 +200,7 @@ function getEntityChatExecutionSessionId(): string {
 }
 
 const MAX_ATTACHMENTS = 3;
+const ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_RESEARCH_SOURCES = 6;
 const MAX_RESEARCH_PAGE_FETCHES = 2;
 const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
@@ -1743,6 +1744,9 @@ export function EntityCoreChat() {
           status: string;
           entityTaskRef?: string | null;
           missionRef?: string | null;
+          expiresAtUtc?: string | null;
+          createdAt: string;
+          updatedAt: string;
         }> }>("/messages?system=entity-core&limit=150"),
       ]);
       if (!loadedState) return null;
@@ -1756,19 +1760,31 @@ export function EntityCoreChat() {
           || !message.entityTaskRef) continue;
         const task = (next.tasks ?? []).find((item) => item.taskId === message.entityTaskRef);
         if (!task || task.status !== "waiting-for-approval") continue;
+        const decisionReceipt = createEntityHandoffDecisionReceipt(task, message);
+        if (!decisionReceipt) continue;
 
-        if (message.status === "completed" && message.missionRef) {
+        if (decisionReceipt.outcome === "accepted" && decisionReceipt.missionId) {
           next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
-            summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
+            summary: "Commander accepted this handoff as Finance & News mission " + decisionReceipt.missionId + ". The mission is created; specialist assignment and execution have not started.",
             evidenceMemoryIds: task.evidenceMemoryIds,
             coordinationMessageId: message.messageId,
-            linkedMissionId: message.missionRef,
+            handoffDecisionReceipt: decisionReceipt,
+            linkedMissionId: decisionReceipt.missionId,
           });
-        } else if (message.status === "rejected") {
+        } else if (decisionReceipt.outcome === "rejected") {
           next = transitionEntityTaskRecord(next, task.taskId, "failed", {
             summary: "Commander declined this Finance & News handoff. No Agent OS mission was created and no specialist work started.",
             evidenceMemoryIds: task.evidenceMemoryIds,
             coordinationMessageId: message.messageId,
+            handoffDecisionReceipt: decisionReceipt,
+            linkedMissionId: null,
+          });
+        } else if (decisionReceipt.outcome === "expired") {
+          next = transitionEntityTaskRecord(next, task.taskId, "failed", {
+            summary: "The seven-day Commander approval window expired. No Agent OS mission was created and no specialist work started.",
+            evidenceMemoryIds: task.evidenceMemoryIds,
+            coordinationMessageId: message.messageId,
+            handoffDecisionReceipt: decisionReceipt,
             linkedMissionId: null,
           });
         }
@@ -3220,6 +3236,7 @@ export function EntityCoreChat() {
               body: handoffBody.length <= 2400 ? handoffBody : handoffBody.slice(0, 2300) + "\n[Handoff excerpt shortened; full task context remains in Entity Core.]",
               missionRef: null,
               entityTaskRef: activeTask.taskId,
+              expiresAtUtc: new Date(Date.now() + ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS).toISOString(),
             });
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
@@ -4804,6 +4821,13 @@ export function EntityCoreChat() {
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
+                {task.handoffDecisionReceipt ? (
+                  <small className="entity-chat-receipt-summary">
+                    Handoff decision: {task.handoffDecisionReceipt.outcome}
+                    {" · "}{formatTime(task.handoffDecisionReceipt.recordedAtUtc)}
+                    {task.handoffDecisionReceipt.expiresAtUtc ? " · deadline " + formatTime(task.handoffDecisionReceipt.expiresAtUtc) : ""}
+                  </small>
+                ) : null}
                 {task.linkedMissionProgress?.receiptSummary ? (
                   <small className="entity-chat-receipt-summary">
                     {task.linkedMissionProgress.receiptSummary.receiptCount} terminal execution receipts
