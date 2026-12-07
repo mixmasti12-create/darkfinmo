@@ -1780,11 +1780,11 @@ export class BrowserAgentOSCore {
     if (providerId !== "browser-webgpu" || providerKind !== "browser_webllm") {
       throw new Error("Browser Agent OS evidence supports only the registered browser WebLLM provider.");
     }
-    const maxAgeDays = input.maxAgeDays ?? 30;
+    const maxAgeDays = input.maxAgeDays === undefined ? 30 : Number(input.maxAgeDays);
     if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 30) {
       throw new Error("Browser evidence freshness must be an integer from 1 to 30 days.");
     }
-    const taskLimit = input.taskLimit ?? 50;
+    const taskLimit = input.taskLimit === undefined ? 50 : Number(input.taskLimit);
     if (!Number.isInteger(taskLimit) || taskLimit < 1 || taskLimit > 50) {
       throw new Error("Browser evidence history is limited to 1 through 50 terminal tasks.");
     }
