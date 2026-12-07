@@ -146,6 +146,9 @@ try {
       wrongRecipientRejected = /addressed recipient/.test(String(error?.message ?? error));
     }
 
+    if (!first.expiresAt || Date.parse(first.expiresAt) <= Date.now()) {
+      throw new Error("A Commander handoff must persist a future expiry timestamp.");
+    }
     const accepted = await left.updateMessageStatus({
       messageId: first.messageId,
       status: "completed",
@@ -153,6 +156,70 @@ try {
       actorId: "commander",
       missionRef: "commander-approved-mission-42",
     });
+    const repeatedAccepted = await right.updateMessageStatus({
+      messageId: first.messageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: "commander-approved-mission-42",
+    });
+    const acceptedReceipt = accepted.dispatchReceipt;
+    const repeatedAcceptedReceipt = repeatedAccepted.dispatchReceipt;
+
+    const rejectedMessage = await left.sendMessage({
+      ...draft,
+      subject: "Reject Entity Core task 43",
+      entityTaskRef: "entity-task-idempotency-43",
+    });
+    const rejected = await left.updateMessageStatus({
+      messageId: rejectedMessage.messageId,
+      status: "rejected",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+
+    const expiredMessage = await left.sendMessage({
+      ...draft,
+      subject: "Expire Entity Core task 44",
+      entityTaskRef: "entity-task-idempotency-44",
+    });
+    let earlyExpiryRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: expiredMessage.messageId,
+        status: "expired",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+    } catch (error) {
+      earlyExpiryRejected = /only after its recorded expiry time/.test(String(error?.message ?? error));
+    }
+    const expiryDatabaseOpening = indexedDB.open("darkfinmo-coordination-bus", 3);
+    const expiryDatabase = await new Promise((resolve, reject) => {
+      expiryDatabaseOpening.onsuccess = () => resolve(expiryDatabaseOpening.result);
+      expiryDatabaseOpening.onerror = () => reject(expiryDatabaseOpening.error);
+    });
+    const expiryTransaction = expiryDatabase.transaction(["messages"], "readwrite");
+    const expiryStore = expiryTransaction.objectStore("messages");
+    const expiryRead = expiryStore.get(expiredMessage.messageId);
+    expiryRead.onsuccess = () => expiryStore.put({
+      ...expiryRead.result,
+      expiresAt: "2026-12-06T00:00:00.000Z",
+    });
+    await new Promise((resolve, reject) => {
+      expiryTransaction.oncomplete = resolve;
+      expiryTransaction.onerror = () => reject(expiryTransaction.error);
+      expiryTransaction.onabort = () => reject(expiryTransaction.error);
+    });
+    expiryDatabase.close();
+    const expired = await left.updateMessageStatus({
+      messageId: expiredMessage.messageId,
+      status: "expired",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    const dispatchReceipts = await left.listDispatchReceipts();
+    const repeatedAcceptedReceiptId = repeatedAcceptedReceipt?.receiptId;
     let terminalDecisionMutationRejected = false;
     try {
       await left.updateMessageStatus({
@@ -178,7 +245,16 @@ try {
       changedPayloadRejected,
       wrongRecipientRejected,
       terminalDecisionMutationRejected,
+      earlyExpiryRejected,
       acceptedStatus: accepted.status,
+      acceptedReceiptOutcome: acceptedReceipt?.outcome,
+      acceptedReceiptId: acceptedReceipt?.receiptId,
+      repeatedAcceptedReceiptId,
+      rejectedStatus: rejected.status,
+      rejectedReceiptOutcome: rejected.dispatchReceipt?.outcome,
+      expiredStatus: expired.status,
+      expiredReceiptOutcome: expired.dispatchReceipt?.outcome,
+      dispatchReceiptCount: dispatchReceipts.length,
       duplicateAfterAcceptanceMessageId: duplicateAfterAcceptance.messageId,
       persistedStatus: persisted?.status,
       persistedMissionRef: persisted?.missionRef,
@@ -186,7 +262,7 @@ try {
     };
   });
 
-  assert.equal(firstPass.databaseVersion, 2, "Coordination schema must upgrade to version two.");
+  assert.equal(firstPass.databaseVersion, 3, "Coordination schema must upgrade to version three.");
   assert.equal(firstPass.preservedLegacy, true, "The schema upgrade must preserve v1 messages.");
   assert.equal(firstPass.firstMessageId, firstPass.concurrentRetryMessageId, "Concurrent retries must resolve to one message.");
   assert.equal(firstPass.duplicateCount, 1, "Only one message may exist for a source task and recipient.");
@@ -194,11 +270,20 @@ try {
   assert.equal(firstPass.changedPayloadRejected, true, "The same key must not be reused for different content.");
   assert.equal(firstPass.wrongRecipientRejected, true, "Only the addressed Commander may accept this handoff.");
   assert.equal(firstPass.terminalDecisionMutationRejected, true, "A completed handoff decision must be immutable.");
+  assert.equal(firstPass.earlyExpiryRejected, true, "A handoff cannot expire before its recorded expiry time.");
   assert.equal(firstPass.acceptedStatus, "completed");
+  assert.equal(firstPass.acceptedReceiptOutcome, "accepted");
+  assert.equal(firstPass.acceptedReceiptId, firstPass.repeatedAcceptedReceiptId,
+    "Repeated acceptance must return the same idempotent receipt.");
+  assert.equal(firstPass.rejectedStatus, "rejected");
+  assert.equal(firstPass.rejectedReceiptOutcome, "rejected");
+  assert.equal(firstPass.expiredStatus, "expired");
+  assert.equal(firstPass.expiredReceiptOutcome, "expired");
+  assert.equal(firstPass.dispatchReceiptCount, 3, "Accepted, rejected and expired handoffs each need one durable receipt.");
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
-  assert.equal(firstPass.messageCount, 2, "The legacy message and one idempotent handoff must remain.");
+  assert.equal(firstPass.messageCount, 4, "The legacy message and three idempotent handoffs must remain.");
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
@@ -206,6 +291,7 @@ try {
     const Runtime = globalThis.__darkfinmoCoordinationBusAcceptance.BrowserCoordinationBusCore;
     const core = new Runtime();
     const messages = await core.listMessages("agent-os");
+    const receipts = await core.listDispatchReceipts();
     const message = messages.find((item) => item.entityTaskRef === "entity-task-idempotency-42");
     const duplicate = await core.sendMessage({
       senderSystem: "entity-core",
@@ -224,17 +310,24 @@ try {
       missionRef: message?.missionRef,
       retryMessageId: duplicate.messageId,
       retryStatus: duplicate.status,
+      receiptCount: receipts.length,
+      receiptOutcomes: receipts.map((item) => item.outcome).sort(),
+      acceptedReceiptPersisted: receipts.some((item) => item.sourceMessageId === message?.messageId
+        && item.outcome === "accepted" && item.targetMissionRef?.id === "commander-approved-mission-42"),
     };
   });
 
-  assert.equal(afterReload.messageCount, 2);
+  assert.equal(afterReload.messageCount, 4);
   assert.equal(afterReload.messageId, firstPass.firstMessageId);
   assert.equal(afterReload.status, "completed");
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
   assert.equal(afterReload.retryMessageId, firstPass.firstMessageId);
   assert.equal(afterReload.retryStatus, "completed");
-  assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
-  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, concurrent retry, Commander-only acceptance and reload persistence.");
+  assert.equal(afterReload.receiptCount, 3, "Terminal receipts must survive reload.");
+  assert.deepEqual(afterReload.receiptOutcomes, ["accepted", "expired", "rejected"]);
+  assert.equal(afterReload.acceptedReceiptPersisted, true);
+  assert.deepEqual(pageErrors, [], "Coordination dispatch receipt acceptance must not produce browser errors.");
+  console.log("PASS: coordination bus schema v1→v3 migration, concurrent idempotent handoffs, Commander-only accepted/rejected/expired outcomes, immutable receipts and reload persistence.");
   console.log(JSON.stringify({ firstPass, afterReload }));
 } finally {
   await context.close();
