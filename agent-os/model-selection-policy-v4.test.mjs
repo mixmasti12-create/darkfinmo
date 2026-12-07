@@ -356,3 +356,22 @@ test("v4 refuses unscoped or foreign-runtime role-readiness benchmarks", () => {
     "unbenchmarked",
   ]);
 });
+
+
+test("v4 applies the explicit task-profile latency budget without falling back to agent-wide latency", () => {
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: {
+      ...routineProfile(),
+      maxMedianLatencyMs: 1,
+    },
+    models: [models[0]],
+    benchmarksByModel: roleBenchmarks(),
+    taskEvidenceRecords: Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1)),
+    now: NOW,
+  });
+  assert.equal(result.status, "no_eligible_model");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.candidates[0].status, "latency_budget_exceeded");
+  assert.equal(result.candidates[0].maxMedianLatencyMs, 1);
+});

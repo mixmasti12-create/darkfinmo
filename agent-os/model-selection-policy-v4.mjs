@@ -356,7 +356,7 @@ export function recommendTaskModelsV4(input = {}) {
         status: "latency_budget_exceeded",
         reason: "Measured task-level median latency exceeds the requested budget.",
         ...metrics,
-        maxMedianLatencyMs,
+        maxMedianLatencyMs: profile.maxMedianLatencyMs,
         roleBenchmarkQualityScore: roleCandidate.benchmarkQualityScore,
       });
       continue;

@@ -5,6 +5,7 @@ import {
   assertModelProviderRoute,
 } from "../shared/agent-model-routing-contract.mjs";
 import { recommendLocalModels } from "./model-selection-policy.mjs";
+import { recommendTaskModelsV4 } from "./model-selection-policy-v4.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -575,6 +576,143 @@ export function createModelCentre(options = {}) {
     });
   }
 
+  function recommendModelsV4(input = {}) {
+    const requestedByAgentId = typeof input.requestedByAgentId === "string"
+      ? input.requestedByAgentId.trim() : "commander";
+    const requester = core.listAgents().find(item => item.agentId === requestedByAgentId);
+    if (!requester || !requester.permissions.includes("models.manage")) {
+      throw fail("permission_denied", "Only an agent with Model Centre management authority may request model recommendations.", 403);
+    }
+    const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+    const targetAgent = core.listAgents().find(item => item.agentId === agentId);
+    if (!targetAgent) {
+      throw fail("agent_not_found", "A registered agentId is required for a task-evidence model recommendation.", 404);
+    }
+
+    const rawProfile = objectValue(input.taskProfile);
+    if (!rawProfile) throw fail("task_profile_required", "A Node Agent OS task profile is required for v4 recommendations.");
+    const allowedProfileKeys = new Set(["taskType", "complexity", "maxMedianLatencyMs"]);
+    if (Object.keys(rawProfile).some(key => !allowedProfileKeys.has(key))) {
+      throw fail("invalid_task_profile", "Node Agent OS v4 accepts taskType, complexity and maxMedianLatencyMs only.");
+    }
+    const taskType = safeText(rawProfile.taskType, 80);
+    const complexity = rawProfile.complexity ?? "unclassified";
+    if (!["routine", "standard", "complex", "unclassified"].includes(complexity)) {
+      throw fail("invalid_task_complexity", "Task complexity must be routine, standard, complex or unclassified.");
+    }
+    const localProviderId = "node-agent-os.local-model-centre";
+    const localProviderKind = provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+    const taskProfile = {
+      sourceRuntime: "node-agent-os",
+      taskType,
+      complexity,
+      providerId: localProviderId,
+      providerKind: localProviderKind,
+      ...(rawProfile.maxMedianLatencyMs === undefined ? {} : { maxMedianLatencyMs: rawProfile.maxMedianLatencyMs }),
+    };
+    const maxEvidenceAgeDays = input.maxEvidenceAgeDays ?? 30;
+
+    // These classes are deliberately blocked by the pure policy before model inventory,
+    // readiness receipts or task evidence are consulted.
+    if (complexity !== "routine") {
+      return recommendTaskModelsV4({
+        agentId,
+        taskProfile,
+        models: [],
+        benchmarksByModel: {},
+        taskEvidenceRecords: [],
+        now: now(),
+        maxEvidenceAgeDays,
+      });
+    }
+
+    const runtimeStatus = core.getModelCentreStatus();
+    if (runtimeStatus.connected !== true) {
+      return {
+        policyVersion: "task-evidence-model-selection-v4",
+        agentId,
+        sourceRuntime: "node-agent-os",
+        taskProfileId: "agent-task:" + taskType,
+        complexity,
+        providerId: localProviderId,
+        providerKind: localProviderKind,
+        evaluatedAt: now().toISOString(),
+        status: "runtime_not_connected",
+        reason: "Inspect and connect the selected on-device model runtime before requesting task-evidence recommendations.",
+        recommendation: null,
+        candidates: [],
+        autoAssignmentPerformed: false,
+        inferenceStarted: false,
+        cloudFallbackEnabled: false,
+        costTelemetry: {
+          status: "not_measured",
+          note: "No validated monetary inference-cost metric is available for on-device execution.",
+        },
+      };
+    }
+
+    const models = core.listLocalModels();
+    const readinessCaseByAgent = {
+      commander: "structured-planning-v1",
+      "data-scout": "evidence-abstention-v1",
+      "quant-strategist": "forecast-abstention-v1",
+      "risk-auditor": "independent-review-boundary-v1",
+      "ux-intelligence": "ux-observation-review-v1",
+    };
+    const requiredReadinessCase = readinessCaseByAgent[agentId];
+    const benchmarksByModel = Object.fromEntries(models.map(model => {
+      const history = core.listModelBenchmarks({ modelName: model.modelName, limit: 5 });
+      // The Node-owned v2 suite contains distinct cases for all supported roles.
+      // Project a receipt into the requested role only when that role's case exists;
+      // the underlying SQLite benchmark row remains unchanged and Node-runtime-owned.
+      const roleScopedReceipts = history
+        .filter(benchmark => benchmark?.results?.suite === "darkfinmo-digital-workforce-readiness-v2"
+          && Array.isArray(benchmark.results.cases)
+          && benchmark.results.cases.some(item => item?.caseId === requiredReadinessCase))
+        .map(benchmark => ({ ...benchmark, sourceRuntime: "node-agent-os", agentId }));
+      return [model.modelName, roleScopedReceipts];
+    }));
+
+    const evidenceHistory = core.listTaskModelEvidenceCohort({
+      agentId,
+      taskType,
+      complexity,
+      providerId: localProviderId,
+      providerKind: localProviderKind,
+      maxAgeDays: maxEvidenceAgeDays,
+      taskLimit: 50,
+      requestedByAgentId,
+      now: now(),
+    });
+
+    const recommendation = recommendTaskModelsV4({
+      agentId,
+      taskProfile,
+      models,
+      benchmarksByModel,
+      taskEvidenceRecords: evidenceHistory.records,
+      now: now(),
+      maxEvidenceAgeDays,
+    });
+    return {
+      ...recommendation,
+      taskEvidenceSummary: {
+        sourceRuntime: evidenceHistory.sourceRuntime,
+        taskProfileId: evidenceHistory.taskProfileId,
+        complexity: evidenceHistory.complexity,
+        evidenceWindowDays: evidenceHistory.evidenceWindowDays,
+        terminalTaskCount: evidenceHistory.terminalTaskCount,
+        tasksWithoutModelInvocationCount: evidenceHistory.tasksWithoutModelInvocationCount,
+        distinctTaskCount: evidenceHistory.distinctTaskCount,
+        recordCount: evidenceHistory.recordCount,
+        eligibleRecordCount: evidenceHistory.eligibleRecordCount,
+        rejectedInvocationCount: evidenceHistory.rejectedInvocationCount,
+        verificationBoundary: evidenceHistory.verificationBoundary,
+        historyLimit: evidenceHistory.historyLimit,
+      },
+    };
+  }
+
   async function generateWithPurpose(input = {}, purpose = "agent_task") {
     const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
     const agent = core.listAgents().find(item => item.agentId === agentId);
@@ -697,6 +835,7 @@ export function createModelCentre(options = {}) {
     inspect,
     runBenchmark,
     recommendModels,
+    recommendModelsV4,
     generate,
     generateLearningReview,
     listModels: () => core.listLocalModels(),

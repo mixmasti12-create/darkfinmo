@@ -570,3 +570,174 @@ test("Model Centre recommendation fails closed when the local runtime is disconn
   assert.equal(unbenchmarked.recommendation, null);
   assert.equal(unbenchmarked.candidates[0].status, "unbenchmarked");
 });
+
+
+test("Node Agent OS Model Centre v4 recommends only from five independently verified exact-cohort tasks", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  const inspected = await centre.inspect();
+  assert.equal(inspected.connected, true);
+  centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b" });
+
+  const readinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: readinessCases.reduce((total, item) => total + Object.values(item.checks).filter(Boolean).length, 0),
+    checksTotal: readinessCases.reduce((total, item) => total + Object.keys(item.checks).length, 0),
+    durationMs: 900,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: readinessCases },
+  });
+
+  const mission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Collect verified task evidence for the Model Centre routine finance-research cohort.",
+  });
+  const completedTaskIds = [];
+  for (let index = 0; index < 6; index += 1) {
+    const task = core.enqueueTask({
+      requestedByAgentId: "commander",
+      missionId: mission.missionId,
+      agentId: "data-scout",
+      taskType: "finance_research",
+      complexity: "routine",
+      objective: "Research a public finance source for test case " + (index + 1) + ".",
+    });
+    const claimed = core.claimNextTask("data-scout");
+    assert.equal(claimed.taskId, task.taskId);
+
+    const inference = await centre.generate({
+      agentId: "data-scout",
+      sourceTaskId: task.taskId,
+      sourceStepId: "research-summary",
+      promptTemplateId: "node-agent-os.finance-research.v1",
+      inputContractId: "node-agent-os.finance-research.input.v1",
+      outputContractId: "node-agent-os.finance-research.output.v1",
+      safetyDisposition: "permitted",
+      messages: [
+        { role: "system", content: "Return only a structured evidence decision." },
+        { role: "user", content: "Request public source evidence for finance research." },
+      ],
+      format: {
+        type: "object",
+        properties: { decision: { type: "string" }, explanation: { type: "string" } },
+        required: ["decision", "explanation"],
+      },
+    });
+    assert.equal(inference.cloudFallbackUsed, false);
+    core.completeTask({
+      taskId: task.taskId,
+      agentId: "data-scout",
+      output: { resultHash: inference.outputHash, status: "structured_evidence_request" },
+    });
+    completedTaskIds.push(task.taskId);
+    // The sixth completed task is intentionally not Risk Auditor verified and
+    // must not contribute a terminal success sample to the recommender.
+    if (index < 5) {
+      core.verifyTask({
+        taskId: task.taskId,
+        reviewerAgentId: "risk-auditor",
+        passed: true,
+        reason: "The test task contains a bounded structured result and no fabricated source claim.",
+      });
+    }
+  }
+
+  // A paired Entity Core invocation with the same-valued task ID is explicitly
+  // foreign-runtime evidence and must never be counted in Node Agent OS history.
+  core.recordModelInvocation({
+    agentId: "data-scout",
+    modelName: "qwen2.5:0.5b",
+    status: "succeeded",
+    purpose: "agent_task",
+    sourceRuntime: "entity-core",
+    sourceTaskId: completedTaskIds[0],
+    sourceStepId: "entity-chat",
+    providerId: "local-agent-os-companion",
+    providerKind: "local_agent_os",
+    executionLocation: "paired-local-device",
+    durationMs: 5,
+    outputHash: "sha256:" + "a".repeat(64),
+    safetyDisposition: "permitted",
+    usage: {},
+  });
+
+  const assignmentsBefore = centre.listAssignments();
+  const v4 = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+  });
+  assert.equal(v4.policyVersion, "task-evidence-model-selection-v4");
+  assert.equal(v4.sourceRuntime, "node-agent-os");
+  assert.equal(v4.status, "recommendation_available");
+  assert.equal(v4.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(v4.recommendation.distinctTaskCount, 5);
+  assert.equal(v4.recommendation.confidence, "task_evidence_measured");
+  assert.equal(v4.candidates[0].invocationCount, 5);
+  assert.equal(v4.taskEvidenceSummary.terminalTaskCount, 5);
+  assert.equal(v4.taskEvidenceSummary.verificationBoundary, "completed_tasks_require_risk_auditor_pass");
+  assert.equal(v4.autoAssignmentPerformed, false);
+  assert.equal(v4.inferenceStarted, false);
+  assert.equal(v4.cloudFallbackEnabled, false);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 6);
+  assert.deepEqual(centre.listAssignments(), assignmentsBefore);
+
+  const standard = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  });
+  assert.equal(standard.status, "task_benchmark_required");
+  assert.equal(standard.recommendation, null);
+  const unclassified = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research" },
+  });
+  assert.equal(unclassified.status, "unclassified_complexity");
+  assert.equal(unclassified.recommendation, null);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 6);
+
+  assert.throws(
+    () => centre.recommendModelsV4({
+      agentId: "data-scout",
+      requestedByAgentId: "data-scout",
+      taskProfile: { taskType: "finance_research", complexity: "routine" },
+    }),
+    error => error.code === "permission_denied",
+  );
+  assert.throws(
+    () => centre.recommendModelsV4({
+      agentId: "data-scout",
+      taskProfile: { taskType: "risk_review", complexity: "routine" },
+    }),
+    /Task type is not registered for this role and runtime/,
+  );
+});
+
+test("Node Agent OS v4 returns an explicit no-cloud runtime status when the local model centre is disconnected", async (t) => {
+  const { core } = fixture(t);
+  const offline = fakeOllama({ offline: true });
+  const centre = createModelCentre({ core, fetcher: offline.fetcher });
+  await centre.inspect();
+  const result = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+  });
+  assert.equal(result.status, "runtime_not_connected");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferenceStarted, false);
+  assert.equal(result.cloudFallbackEnabled, false);
+  assert.equal(offline.calls.filter(call => call.url.endsWith("/api/chat")).length, 0);
+});
