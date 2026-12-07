@@ -649,6 +649,26 @@ function capabilityOutput(outcome) {
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
+    ...(Array.isArray(outcome.fileManifest)
+      && outcome.fileManifest.length >= 1
+      && outcome.fileManifest.length <= 3
+      && outcome.fileManifest.every((item) => item && typeof item === "object" && !Array.isArray(item)
+        && typeof item.fileName === "string" && item.fileName.length > 0 && item.fileName.length <= 120
+        && ["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"].includes(item.kind)
+        && Number.isSafeInteger(item.fileSize) && item.fileSize > 0 && item.fileSize <= 5 * 1024 * 1024
+        && Number.isSafeInteger(item.extractedCharacters) && item.extractedCharacters > 0 && item.extractedCharacters <= 8_400
+        && Number.isSafeInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 8
+        && Number.isSafeInteger(item.parserWarningCount) && item.parserWarningCount >= 0 && item.parserWarningCount <= 20
+        && typeof item.extractedTextSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.extractedTextSha256))
+      ? { fileManifest: outcome.fileManifest.map((item) => ({
+          fileName: item.fileName,
+          kind: item.kind,
+          fileSize: item.fileSize,
+          extractedCharacters: item.extractedCharacters,
+          chunkCount: item.chunkCount,
+          parserWarningCount: item.parserWarningCount,
+          extractedTextSha256: item.extractedTextSha256,
+        })) } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
