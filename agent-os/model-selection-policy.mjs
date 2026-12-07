@@ -373,6 +373,7 @@ export function recommendLocalModels(input = {}) {
     maxModelStorageBytes: taskProfile.maxModelStorageBytes,
     complexitySpecificBenchmark: taskProfile.complexity === "complex" ? "not_available" : "not_required",
     costMetric: "not_measured",
+    latencySampleScope: "agent_wide_recent_history",
   };
 
   const maxAgeDays = boundedDays(input.maxBenchmarkAgeDays);
