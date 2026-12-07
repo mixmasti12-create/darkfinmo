@@ -406,7 +406,7 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
     const modelInvocationLimit = boundedLimit(input.modelInvocationLimit, 200, MAX_MODEL_INVOCATIONS);
     const executionReceiptLimit = boundedLimit(input.executionReceiptLimit, 200, MAX_MODEL_INVOCATIONS);
 
-    const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows] = await Promise.all([
+    const [missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows] = await Promise.all([
       core.listMissions(missionLimit),
       core.listStored("evidence", { limit: evidenceLimit }),
       core.listModelInvocations({ limit: modelInvocationLimit }),
@@ -416,8 +416,9 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       core.listStored("toolInvocations", { limit: executionReceiptLimit * 8 }),
       core.listStored("verifications", { limit: executionReceiptLimit * 2 }),
       core.listStored("trace", { limit: executionReceiptLimit * 12 }),
+      core.listStored("riskVetoes", { limit: executionReceiptLimit * 2 }),
     ]);
-    if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows]
+    if ([missions, evidenceRows, invocationRows, runRows, artifactRows, checkpointRows, toolRows, verificationRows, traceRows, riskVetoRows]
       .some((rows) => !Array.isArray(rows))) {
       throw new Error("Browser Agent OS returned an invalid source read for execution receipt projection.");
     }
@@ -482,6 +483,16 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
       evidence: evidence.projected,
       modelInvocations: modelInvocations.projected,
       executionReceipts: executionReceipts.projected,
+      riskVetoes: riskVetoRows
+        .filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId)))
+        .map((row) => ({
+          vetoId: requiredText(row.vetoId, "risk veto ID"),
+          taskId: requiredText(row.taskId, "risk veto task ID"),
+          issuedByAgentId: requiredText(row.issuedByAgentId, "risk veto issuer"),
+          critical: row.critical === true,
+          status: requiredText(row.status, "risk veto status"),
+          createdAt: requiredText(row.createdAt, "risk veto timestamp"),
+        })),
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
@@ -519,6 +530,11 @@ export function createBrowserAgentOSHandoffProjection(options = {}) {
           projected: executionReceipts.projected.length,
           skipped: executionReceipts.skipped.length,
           omittedByLimit: Math.max(0, scopedRuns.length - executionReceiptLimit),
+        }),
+        riskVetoes: Object.freeze({
+          sourceRows: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
+          projected: riskVetoRows.filter((row) => isPlainObject(row) && missionIds.has(String(row.missionId))).length,
+          skipped: [],
         }),
       }),
       metadataCoverage: Object.freeze({
