@@ -1764,13 +1764,21 @@ export function EntityCoreChat() {
         const decisionReceipt = createEntityHandoffDecisionReceipt(task, message);
         if (!decisionReceipt) continue;
 
-        if (decisionReceipt.outcome === "accepted" && decisionReceipt.missionId) {
-          next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
-            summary: "Commander accepted this handoff as Finance & News mission " + decisionReceipt.missionId + ". The mission is created; specialist assignment and execution have not started.",
+        if (decisionReceipt.outcome === "accepted" && message.status === "accepted") {
+          next = transitionEntityTaskRecord(next, task.taskId, "waiting-for-approval", {
+            summary: "Commander approval is durably recorded. Mission creation has not yet been linked; resume the accepted handoff in Mission Control to complete setup. No specialist work has started.",
             evidenceMemoryIds: task.evidenceMemoryIds,
             coordinationMessageId: message.messageId,
             handoffDecisionReceipt: decisionReceipt,
-            linkedMissionId: decisionReceipt.missionId,
+            linkedMissionId: null,
+          });
+        } else if (decisionReceipt.outcome === "accepted" && message.status === "completed" && message.missionRef) {
+          next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
+            summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
+            evidenceMemoryIds: task.evidenceMemoryIds,
+            coordinationMessageId: message.messageId,
+            handoffDecisionReceipt: decisionReceipt,
+            linkedMissionId: message.missionRef,
           });
         } else if (decisionReceipt.outcome === "rejected") {
           next = transitionEntityTaskRecord(next, task.taskId, "failed", {
