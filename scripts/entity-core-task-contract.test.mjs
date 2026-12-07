@@ -181,3 +181,18 @@ test("task payloads enforce byte and nesting limits", () => {
     occurredAt: "2026-12-05T00:00:00.000Z",
   }), /byte limit/);
 });
+
+
+test("canonical task records preserve the account-owned assigned agent list", () => {
+  const row = normalizeEntityCoreTaskRecord({
+    task_id: uuid(21), client_task_id: "task_client_21", trace_id: "trace_21",
+    source_surface: "entity_core_web", capability_id: "finance.company-research",
+    objective: "Research public company evidence.", status: "completed", version: 4,
+    event_sequence: 7, execution_policy: "foreground_user_initiated",
+    assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+    created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T10:05:00.000Z",
+  });
+  assert.deepEqual(row.assignedAgentIds, ["commander", "data-scout", "risk-auditor"]);
+  assert.throws(() => normalizeEntityCoreTaskRecord({ ...row, assignedAgentIds: ["data-scout", "data-scout"] }), /assignedAgentIds/);
+  assert.throws(() => normalizeEntityCoreTaskRecord({ ...row, assigned_agent_ids: ["unknown-agent"] }), /assignedAgentIds/);
+});

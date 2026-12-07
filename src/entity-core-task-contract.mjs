@@ -177,8 +177,19 @@ export function normalizeEntityCoreTaskRecord(input) {
   if (!["foreground_user_initiated", "manual_only", "background_authorized"].includes(executionPolicy)) {
     fail("executionPolicy", "is not a registered execution policy.");
   }
+  const assignedInput = get("assignedAgentIds", "assigned_agent_ids");
+  const assignedAgentIds = assignedInput === undefined || assignedInput === null ? [] : assignedInput;
+  if (!Array.isArray(assignedAgentIds) || assignedAgentIds.length > 6) {
+    fail("assignedAgentIds", "must be an array containing no more than six registered agents.");
+  }
+  const normalizedAssignments = [...new Set(assignedAgentIds)];
+  if (normalizedAssignments.length !== assignedAgentIds.length
+    || normalizedAssignments.some((agentId) => typeof agentId !== "string" || !AGENTS.has(agentId))) {
+    fail("assignedAgentIds", "contains a duplicate or unregistered agent.");
+  }
   return Object.freeze({
     taskId,
+    assignedAgentIds: normalizedAssignments,
     clientTaskId: cleanText(get("clientTaskId", "client_task_id"), "clientTaskId", 120),
     traceId: cleanText(get("traceId", "trace_id"), "traceId", 120),
     conversationId: cleanText(get("conversationId", "conversation_id"), "conversationId", 120, true),

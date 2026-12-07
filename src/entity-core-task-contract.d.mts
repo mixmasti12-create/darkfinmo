@@ -51,6 +51,7 @@ export interface EntityCoreTaskCheckpoint {
 }
 export interface EntityCoreTaskRecord {
   taskId: string;
+  assignedAgentIds: string[];
   clientTaskId: string;
   traceId: string;
   conversationId: string | null;

@@ -113,6 +113,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       eventSequence: value.eventSequence,
       executionPolicy: draft.executionPolicy,
       summary: null,
+      assignedAgentIds: draft.assignedAgentIds,
       createdAt: value.createdAt,
       updatedAt: value.createdAt,
     });
