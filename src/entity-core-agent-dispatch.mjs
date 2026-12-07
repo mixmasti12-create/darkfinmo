@@ -1,6 +1,7 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
+import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 
@@ -218,6 +219,66 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the finance evidence review.")
               + " Quantitative-output integrity checks passed; underlying publisher and market claims were not independently verified.",
             quantitativeReviewStatus: "passed",
+          };
+        }
+      }
+
+      const uxReviewExpected = binding.executorId === "entity-core-ux-review-risk-audit"
+        && bindings.has("review-first-party-experience");
+      if (agentId === "risk-auditor" && uxReviewExpected) {
+        const reviewedUx = priorOutputs.find((item) =>
+          item?.stepId === "review-first-party-experience"
+          && item?.agentId === "ux-intelligence"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const observation = typeof userContext.entityCoreUxObservation === "string"
+          ? userContext.entityCoreUxObservation : "";
+        const review = verifyEntityCoreExperienceReview(
+          observation,
+          reviewedUx?.output?.experienceReviewMaterial ?? null,
+        );
+        const riskStepCompleted = output?.taskDisposition === "completed";
+        const reviewChecks = [
+          ...review.checks,
+          { checkId: "risk_audit_step_completed", status: riskStepCompleted ? "passed" : "failed" },
+          ...(!reviewedUx ? [{ checkId: "ux_step_output_present", status: "failed" }] : []),
+        ];
+        const uxVerified = riskStepCompleted
+          && Boolean(reviewedUx)
+          && review.verificationStatus === "passed";
+        await stateAdapters.verifications.record({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "ux-intelligence",
+          reviewedStepId: "review-first-party-experience",
+          reviewScope: "experience-report-integrity",
+          reviewedOutput: reviewedUx?.output ?? {
+            summary: "UX Intelligence did not return a review report.",
+            evidenceRefs: [],
+            experienceReviewMaterial: null,
+          },
+          reviewSummary: uxVerified
+            ? review.summary
+            : "Experience-report integrity verification failed. " + review.summary,
+          reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: uxVerified ? "passed" : "failed",
+        });
+        if (riskStepCompleted && !uxVerified) {
+          finalOutput = {
+            ...output,
+            taskDisposition: "blocked",
+            summary: "Risk Auditor blocked Entity Core completion because the UX Intelligence report failed independent integrity verification.",
+            error: "The first-party experience report was missing or inconsistent with the supplied observations.",
+            experienceReviewStatus: "failed",
+          };
+        } else if (uxVerified) {
+          finalOutput = {
+            ...output,
+            summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the experience-report review.")
+              + " Deterministic report integrity passed; live interface behavior, WCAG conformance and usability were not tested.",
+            experienceReviewStatus: "passed",
           };
         }
       }

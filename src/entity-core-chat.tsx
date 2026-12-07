@@ -2817,6 +2817,10 @@ export function EntityCoreChat() {
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
       } | null = null;
+      const uxReviewResultRef: {
+        current: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null;
+      } = { current: null };
+      let uxRiskAuditCompleted = false;
       let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
       let connectorReadResult: EntityConnectorReadResult | null = null;
       const flushOrchestrationEvents = async () => {
@@ -3308,31 +3312,15 @@ export function EntityCoreChat() {
           }
           try {
             const review = reviewFirstPartyExperience(observation);
-            const reviewLines = review.dimensions.map((dimension) =>
-              "- " + dimension.label + ": " + dimension.coverage
-                + (dimension.evidenceQuote ? " — “" + dimension.evidenceQuote + "”" : ""),
+            uxReviewResultRef.current = { observation, review };
+            await recordCapabilityProgress(
+              "ux-review",
+              "ux-intelligence",
+              "entity-core-ux-review",
+              "UX Intelligence prepared the six-dimension observation index; Risk Auditor verification is required before task completion.",
+              [],
+              "completed",
             );
-            const answer = [
-              "First-party experience review",
-              "",
-              ...reviewLines,
-              "",
-              "Limitations:",
-              ...review.caveats.map((caveat) => "- " + caveat),
-            ].join("\n");
-            activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-              activeState, activeTask.taskId, "completed",
-              { summary: "Indexed " + review.dimensions.length + " first-party experience dimensions from user-supplied observations." },
-            ));
-            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX coverage review is ready for the originating conversation.", [], "completed");
-            const message = createEntityChatMessage({
-              role: "assistant",
-              content: answer,
-              taskId: activeTask.taskId,
-              taskStatus: "completed",
-            });
-            working = { ...working, messages: [...working.messages, message].slice(-200) };
-            await persist(working);
           } catch (caught) {
             const reason = caught instanceof Error ? caught.message : "The supplied observations could not be reviewed.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
@@ -3354,6 +3342,27 @@ export function EntityCoreChat() {
         } finally {
           taskState = activeState;
         }
+      };
+      const executeUxReviewRiskAuditCapability = async () => {
+        beginCapabilityExecution();
+        uxRiskAuditCompleted = false;
+        await recordCapabilityProgress(
+          "ux-review-risk-audit",
+          "risk-auditor",
+          "entity-core-ux-review-risk-audit",
+          "Risk Auditor is independently checking the UX report against the ephemeral source observation.",
+          [],
+          "started",
+        );
+        uxRiskAuditCompleted = true;
+        await recordCapabilityProgress(
+          "ux-review-risk-audit",
+          "risk-auditor",
+          "entity-core-ux-review-risk-audit",
+          "Risk Auditor completed deterministic report-integrity checks; this is not a live accessibility or usability test.",
+          [],
+          "completed",
+        );
       };
       const executeFinanceNewsDataScoutCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
@@ -4897,6 +4906,10 @@ export function EntityCoreChat() {
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
+            "entity-core-ux-review-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeUxReviewRiskAuditCapability();
+            },
       };
       const capabilityExecutors = createEntityCoreCapabilityExecutors({
         executeCapability: () => executeConversationCompletionPipeline(),
@@ -4929,6 +4942,24 @@ export function EntityCoreChat() {
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                   }
                 : currentTask;
+            }
+            if (taskCapability === "general.first-party-experience-review") {
+              const completedUxReview = uxReviewResultRef.current;
+              if (input.step.executorId === "entity-core-ux-review" && completedUxReview) {
+                return {
+                  status: "completed",
+                  summary: "UX Intelligence indexed six supplied experience dimensions.",
+                  experienceReviewMaterial: completedUxReview.review,
+                  evidenceRefs: [],
+                };
+              }
+              if (input.step.executorId === "entity-core-ux-review-risk-audit" && uxRiskAuditCompleted) {
+                return {
+                  status: "completed",
+                  summary: "Risk Auditor completed the independent experience-report integrity review.",
+                  evidenceRefs: [],
+                };
+              }
             }
             if (taskCapability === "general.local-document-analysis"
               && input.step.executorId === "entity-core-local-documents") {
@@ -5116,10 +5147,59 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
-      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
+      const uxReviewForDispatch = uxReviewResultRef.current;
+      const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
+        userInitiated: true,
+        ...(taskCapability === "general.first-party-experience-review" && uxReviewForDispatch
+          ? { entityCoreUxObservation: uxReviewForDispatch.observation }
+          : {}),
+      });
       await flushOrchestrationEvents();
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
+      }
+      if (taskCapability === "general.first-party-experience-review") {
+        const completedUxReview = uxReviewResultRef.current;
+        const verification = (taskState?.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.reviewedStepId === "review-first-party-experience"
+          && item.reviewScope === "experience-report-integrity");
+        if (!completedUxReview || dispatchResult.status !== "completed" || !verification
+          || verification.verificationStatus !== "passed") {
+          throw new Error("Entity Core cannot complete the UX review without a persisted passing Risk Auditor verification.");
+        }
+        activeState = taskState ?? activeState;
+        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+          activeState,
+          trackedTask!.taskId,
+          "completed",
+          { summary: "UX Intelligence report passed independent Risk Auditor report-integrity verification." },
+        ));
+        taskState = activeState;
+        const review = completedUxReview.review;
+        const reviewLines = review.dimensions.map((dimension) =>
+          "- " + dimension.label + ": " + dimension.coverage
+            + (dimension.evidenceQuote ? " — “" + dimension.evidenceQuote + "”" : ""),
+        );
+        const answer = [
+          "First-party experience review",
+          "",
+          ...reviewLines,
+          "",
+          "Risk Auditor: report integrity passed. This verifies that the report matches the supplied observations; it does not test live interface behavior, WCAG conformance or usability.",
+          "",
+          "Limitations:",
+          ...review.caveats.map((caveat) => "- " + caveat),
+        ].join("\n");
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: trackedTask!.taskId,
+          taskStatus: "completed",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
       }
       setStreamingText("");
 
