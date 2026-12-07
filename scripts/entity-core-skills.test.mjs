@@ -57,6 +57,11 @@ test("multi-agent skills fail closed when one required specialist executor is mi
   const finance = skillIndex(getEntityCoreSkills(capabilities, withoutQuant));
   assert.equal(finance.get("finance-news.direct-research")?.registered, false);
 
+  const withoutUxRiskAudit = completeExecutors.filter((id) => id !== "entity-core-ux-review-risk-audit");
+  const uxReview = skillIndex(getEntityCoreSkills(capabilities, withoutUxRiskAudit));
+  assert.equal(uxReview.get("general.first-party-experience-review")?.registered, false,
+    "UX review is unavailable until independent Risk Auditor verification is registered.");
+
   const withoutDocumentSynthesis = completeExecutors.filter((id) => id !== "entity-core-local-documents-synthesis");
   const documents = skillIndex(getEntityCoreSkills(capabilities, withoutDocumentSynthesis));
   assert.equal(documents.get("general.local-document-analysis")?.registered, false);
