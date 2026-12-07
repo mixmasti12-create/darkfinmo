@@ -13,6 +13,7 @@ export interface DataScoutSynthesisFinding {
 }
 export interface DataScoutSynthesis {
   summary: string;
+  summarySourceRefs: readonly string[];
   findings: readonly DataScoutSynthesisFinding[];
   gaps: readonly string[];
   reportText: string;
