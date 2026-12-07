@@ -189,7 +189,14 @@ test("verification adapter stores distinct source-provenance and Quant integrity
     reviewedAgentId: "data-scout",
     reviewedStepId: "collect-finance-evidence",
     reviewScope: "source-provenance",
-    reviewedOutput: { summary: "Collected timestamped finance sources.", evidenceRefs: ["memory-1"] },
+    reviewedOutput: {
+      summary: "Collected timestamped finance sources.",
+      evidenceRefs: ["memory-1"],
+      modelInvocation: {
+        invocationId: "entity-model-invocation-1",
+        outputHash: "sha256:" + "e".repeat(64),
+      },
+    },
     reviewSummary: "HTTPS URL, retrieval timestamps and duplicates checked.",
     evidenceRefs: ["memory-1"],
     verificationStatus: "passed",
@@ -226,6 +233,8 @@ test("verification adapter stores distinct source-provenance and Quant integrity
 
   assert.equal(state.executionVerifications.length, 2, "an identical retry is idempotent");
   assert.equal(state.executionVerifications[0].reviewScope, "source-provenance");
+  assert.equal(state.executionVerifications[0].reviewedInvocationId, "entity-model-invocation-1");
+  assert.equal(state.executionVerifications[0].reviewedModelOutputHash, "sha256:" + "e".repeat(64));
   assert.equal(state.executionVerifications[1].reviewScope, "quantitative-output-integrity");
   assert.equal(state.executionVerifications[1].reviewedAgentId, "quant-strategist");
   assert.equal(state.executionVerifications[1].verificationStatus, "passed");
@@ -242,6 +251,35 @@ test("verification adapter stores distinct source-provenance and Quant integrity
     /conflicting independent-verification retry/,
   );
   assert.equal(state.executionVerifications.length, afterFirstQuant);
+});
+
+test("verification adapter rejects malformed reviewed model invocation references", async () => {
+  let state = createInitialEntityState();
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true }; },
+  });
+  await assert.rejects(
+    () => adapters.verifications.record({
+      taskId: "finance-task-4",
+      traceId: "finance-trace-4",
+      executionRunId: "finance-run-4",
+      reviewerAgentId: "risk-auditor",
+      reviewedAgentId: "data-scout",
+      reviewedStepId: "collect-finance-evidence",
+      reviewScope: "source-provenance",
+      reviewedOutput: {
+        summary: "Data Scout result.",
+        evidenceRefs: ["memory-4"],
+        modelInvocation: { invocationId: "bad-invocation", outputHash: "not-a-digest" },
+      },
+      reviewSummary: "Provenance checks complete.",
+      evidenceRefs: ["memory-4"],
+      verificationStatus: "passed",
+    }),
+    /Reviewed model invocation reference is malformed/,
+  );
+  assert.deepEqual(state.executionVerifications, []);
 });
 
 test("verification adapter rejects a Quant integrity record without deterministic review checks", async () => {
