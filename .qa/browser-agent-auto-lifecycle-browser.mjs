@@ -22,7 +22,7 @@ async function buildBrowserBundle(input, name) {
       target: "es2022",
       rollupOptions: {
         input: resolve(process.cwd(), input),
-        output: { format: "iife", name, inlineDynamicImports: true },
+        output: { format: name === "DarkFinMoAutoLifecycleRuntime" ? "es" : "iife", name },
       },
     },
   });
@@ -68,7 +68,7 @@ try {
   }));
   const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
-  await page.addScriptTag({ content: runtimeSource });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
 
   const firstPage = await page.evaluate(async ({ modelId }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
