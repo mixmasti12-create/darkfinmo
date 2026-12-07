@@ -196,6 +196,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
           task: {
             taskId: task.taskId,
             capabilityId: task.capabilityId,
+            assignedAgentIds: [...allowedAgents],
             status: task.status,
             complexity: task.complexity,
           },
