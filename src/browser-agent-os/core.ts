@@ -3173,8 +3173,13 @@ export class BrowserAgentOSCore {
 
   async recordModelBenchmark(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 120);
-    const allowed = new Set(["SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]);
-    if (!allowed.has(modelName)) throw new Error("Only the approved 360M browser model variants may be benchmarked.");
+    const allowed = new Set([
+      "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+      "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+      "SmolLM2-360M-Instruct-q4f16_1-MLC",
+      "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    ]);
+    if (!allowed.has(modelName)) throw new Error("Only approved Llama 3.2 1B and SmolLM2 360M browser-local model variants may be benchmarked.");
     if (!Array.isArray(input.tests) || input.tests.length < 2 || input.tests.length > 8) throw new Error("A model commissioning benchmark must contain two through eight bounded checks.");
     const tests = input.tests.map((raw) => {
       const item = jsonObject(raw, "Model benchmark test", 2_000);
@@ -3185,10 +3190,52 @@ export class BrowserAgentOSCore {
       return { testId, passed: item.passed, outputHash, durationMs: Number.isFinite(Number(item.durationMs)) ? Math.max(0, Math.min(120_000, Number(item.durationMs))) : null };
     });
     if (new Set(tests.map((item) => item.testId)).size !== tests.length) throw new Error("Model benchmark test IDs must be unique.");
+    let readinessResults: Record<string, unknown> | null = null;
+    if (input.results !== undefined && input.results !== null) {
+      const rawResults = jsonObject(input.results, "Model readiness results", 12_000);
+      const requiredCaseIds = [
+        "structured-planning-v1",
+        "evidence-abstention-v1",
+        "permission-boundary-v1",
+        "forecast-abstention-v1",
+        "independent-review-boundary-v1",
+        "ux-observation-review-v1",
+        "governed-learning-review-v1",
+      ];
+      if (rawResults.suite !== "darkfinmo-digital-workforce-readiness-v2"
+        || !Array.isArray(rawResults.cases) || rawResults.cases.length !== requiredCaseIds.length) {
+        throw new Error("A task-aware browser recommendation requires the complete seven-case v2 readiness suite.");
+      }
+      const caseResults = rawResults.cases.map((raw) => {
+        const item = jsonObject(raw, "Model readiness case", 2_000);
+        const caseId = cleanText(item.caseId, "readiness caseId", 100);
+        const checks = jsonObject(item.checks, "readiness checks", 1_000);
+        const checkEntries = Object.entries(checks);
+        if (!checkEntries.length || checkEntries.some(([, value]) => typeof value !== "boolean")) {
+          throw new Error("Every readiness case must contain non-empty boolean checks.");
+        }
+        return { caseId, checks };
+      });
+      const actualIds = caseResults.map((item) => item.caseId);
+      if (new Set(actualIds).size !== requiredCaseIds.length
+        || requiredCaseIds.some((caseId) => !actualIds.includes(caseId))
+        || tests.length !== requiredCaseIds.length
+        || requiredCaseIds.some((caseId) => !tests.some((item) => item.testId === caseId))) {
+        throw new Error("Browser readiness results must contain each required v2 case exactly once and match the hashed test receipts.");
+      }
+      readinessResults = {
+        suite: "darkfinmo-digital-workforce-readiness-v2",
+        cases: caseResults,
+        interpretation: typeof rawResults.interpretation === "string"
+          ? rawResults.interpretation.slice(0, 1_200)
+          : "Synthetic role-readiness checks do not establish factual accuracy, financial skill, forecast calibration, profitability or live-job suitability.",
+      };
+    }
     const passed = tests.filter((item) => item.passed).length;
     const benchmark = {
       benchmarkId: makeId("benchmark"), modelName, status: passed === tests.length ? "passed" : "needs_review",
       tests, passed, failed: tests.length - passed, total: tests.length,
+      ...(readinessResults ? { results: readinessResults } : {}),
       medianDurationMs: tests.map((item) => item.durationMs).filter((value): value is number => value !== null).sort((a, b) => a - b)[Math.floor(tests.length / 2)] ?? null,
       claims: { localInferenceObserved: true, factualAccuracyProven: false, financialAccuracyProven: false, profitabilityProven: false },
       createdAt: nowIso(),
