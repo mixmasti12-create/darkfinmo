@@ -1229,6 +1229,7 @@ test("linked Finance mission progress is mirrored without completing the Entity 
       verificationStatus: "passed",
       reviewerAgentId: "risk-auditor",
       verificationRef: { runtime: "browser-agent-os", kind: "verification", id: "verification-1" },
+      verificationAtUtc: "2026-12-04T12:05:00.000Z",
       resultHash: "sha256:" + "a".repeat(64),
       resultArtifactId: "artifact-1",
     }],
