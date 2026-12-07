@@ -208,12 +208,24 @@ export interface EntityCapabilityCheckpointDataScoutSynthesis {
   modelId?: string | null;
   modelInvocation?: { invocationId: string; outputHash: string };
 }
+export interface EntityCapabilityCheckpointQuantitativeSynthesis {
+  status: "completed" | "not_available" | "failed" | "not_applicable";
+  message: string;
+  summary?: string;
+  summaryRefs?: string[];
+  observations?: Array<{ text: string; refs: string[] }>;
+  gaps?: string[];
+  reportText?: string;
+  modelId?: string | null;
+  modelInvocation?: { invocationId: string; outputHash: string };
+}
 export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
+  quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   audit?: {
@@ -1214,6 +1226,72 @@ function sanitizeCapabilityCheckpointOutput(
     && (!dataScoutInvocation || !dataScoutSummarySourceRefs.length)) {
     throw new Error("Completed Data Scout model synthesis must retain its exact invocation and cited summary references.");
   }
+  const rawQuantSynthesis = value.quantitativeSynthesis && typeof value.quantitativeSynthesis === "object"
+    && !Array.isArray(value.quantitativeSynthesis) ? value.quantitativeSynthesis : null;
+  const validQuantSynthesisStatus = rawQuantSynthesis
+    && ["completed", "not_available", "failed", "not_applicable"].includes(rawQuantSynthesis.status);
+  const rawQuantInvocation = rawQuantSynthesis?.modelInvocation && typeof rawQuantSynthesis.modelInvocation === "object"
+    && !Array.isArray(rawQuantSynthesis.modelInvocation) ? rawQuantSynthesis.modelInvocation : null;
+  const quantInvocation = rawQuantInvocation
+    && typeof rawQuantInvocation.invocationId === "string"
+    && rawQuantInvocation.invocationId.trim().length > 0
+    && rawQuantInvocation.invocationId.length <= 180
+    && typeof rawQuantInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantInvocation.outputHash)
+    ? {
+        invocationId: rawQuantInvocation.invocationId.trim(),
+        outputHash: rawQuantInvocation.outputHash,
+      }
+    : null;
+  const validQuantRefs = (value: unknown): string[] => Array.isArray(value)
+    && value.length >= 1 && value.length <= 3
+    && value.every((ref) => typeof ref === "string" && /^(?:Q1|S[1-6])$/.test(ref))
+    ? [...new Set(value as string[])] : [];
+  const quantSummaryRefs = validQuantRefs(rawQuantSynthesis?.summaryRefs);
+  const validateQuantNarrative = (value: unknown, max: number): string | null => {
+    if (typeof value !== "string" || !value.trim() || value.length > max) return null;
+    const clean = cleanText(value, max);
+    const strippedRefs = clean.replace(/\b(?:Q1|S[1-6])\b/g, "");
+    if (/[0-9%$₹€£]/.test(strippedRefs)
+      || /\b(?:buy|sell|hold|bullish|bearish|outperform|underperform|price target|target price|trade|trading|order|upside|downside|price prediction|price forecast)\b/i.test(strippedRefs)) return null;
+    return clean;
+  };
+  const quantSummary = validateQuantNarrative(rawQuantSynthesis?.summary, 700);
+  const quantObservations = Array.isArray(rawQuantSynthesis?.observations)
+    ? rawQuantSynthesis.observations.slice(0, 4).flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const text = validateQuantNarrative(item.text, 260);
+        const refs = validQuantRefs(item.refs);
+        return text && refs.length ? [{ text, refs }] : [];
+      })
+    : [];
+  const quantGaps = Array.isArray(rawQuantSynthesis?.gaps)
+    ? rawQuantSynthesis.gaps.slice(0, 5).flatMap((item) => {
+        const text = validateQuantNarrative(item, 180);
+        return text ? [text] : [];
+      })
+    : [];
+  const quantReportText = validateQuantNarrative(rawQuantSynthesis?.reportText, 2_600);
+  const quantitativeSynthesis: EntityCapabilityCheckpointQuantitativeSynthesis | null = rawQuantSynthesis
+    && validQuantSynthesisStatus
+    && typeof rawQuantSynthesis.message === "string"
+    ? {
+        status: rawQuantSynthesis.status as EntityCapabilityCheckpointQuantitativeSynthesis["status"],
+        message: cleanText(rawQuantSynthesis.message, 500),
+        ...(quantSummary ? { summary: quantSummary } : {}),
+        ...(quantSummaryRefs.length ? { summaryRefs: quantSummaryRefs } : {}),
+        ...(quantObservations.length ? { observations: quantObservations } : {}),
+        ...(quantGaps.length ? { gaps: quantGaps } : {}),
+        ...(quantReportText ? { reportText: quantReportText } : {}),
+        ...(typeof rawQuantSynthesis.modelId === "string" && rawQuantSynthesis.modelId.trim()
+          ? { modelId: cleanText(rawQuantSynthesis.modelId, 180) } : {}),
+        ...(quantInvocation ? { modelInvocation: quantInvocation } : {}),
+      }
+    : null;
+  if (quantitativeSynthesis?.status === "completed"
+    && (!quantInvocation || !quantSummaryRefs.length || !quantSummary)) {
+    throw new Error("Completed Quant Strategist synthesis must retain its exact invocation and cited, non-directional summary.");
+  }
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1242,6 +1320,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
+    ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
     ...(audit ? { audit } : {}),
   };
 }
