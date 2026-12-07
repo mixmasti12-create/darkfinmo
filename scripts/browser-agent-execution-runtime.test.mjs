@@ -87,9 +87,9 @@ test("Agent task claims are scoped to the selected mission", async () => {
     read("src/mission-control.tsx"),
   ]);
   assert.match(runtime, /missionId: selectedMissionId/);
-  assert.match(core, /claimNextTask\\([\\s\\S]*claimOptions: \\{ taskId\\?: string \\| null; autoDispatchOnly\\?: boolean \\}/);
+  assert.match(core, /claimNextTask\([\s\S]*claimOptions: \{ taskId\?: string \| null; autoDispatchOnly\?: boolean \}/);
   assert.match(core, /String\\(item\\.taskId \\?\\? ""\\) === requestedTaskId/);
-  assert.match(core, /autoDispatchOnly[\\s\\S]*?autoDispatch === true/);
+  assert.match(core, /autoDispatchOnly[\s\S]*?autoDispatch === true/);
   assert.match(runtime, /taskId: requestedTaskId/);
   assert.match(runtime, /autoDispatchOnly: true/);
   assert.match(core, /An exact task claim requires a valid task ID/);
