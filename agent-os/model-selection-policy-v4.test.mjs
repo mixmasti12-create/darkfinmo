@@ -21,10 +21,12 @@ function caseResult(caseId, checks) {
   };
 }
 
-function readinessSuite(modelName) {
+function readinessSuite(modelName, sourceRuntime = "node-agent-os", agentId = "data-scout") {
   return {
     benchmarkId: "ready-" + modelName,
     modelName,
+    sourceRuntime,
+    agentId,
     status: "passed",
     createdAt: NOW,
     durationMs: 800,
@@ -74,10 +76,10 @@ function evidence(modelId, taskIndex, overrides = {}) {
   };
 }
 
-function roleBenchmarks() {
+function roleBenchmarks(sourceRuntime = "node-agent-os", agentId = "data-scout") {
   return {
-    "model-a": [readinessSuite("model-a")],
-    "model-b": [readinessSuite("model-b")],
+    "model-a": [readinessSuite("model-a", sourceRuntime, agentId)],
+    "model-b": [readinessSuite("model-b", sourceRuntime, agentId)],
   };
 }
 
@@ -213,7 +215,7 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
       providerKind: "browser_webllm",
     },
     models,
-    benchmarksByModel: roleBenchmarks(),
+    benchmarksByModel: roleBenchmarks("entity-core", "data-scout"),
     taskEvidenceRecords: Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1, {
       sourceRuntime: "entity-core",
       providerId: "browser-webgpu",
@@ -250,7 +252,7 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
       providerKind: "browser_webllm",
     },
     models,
-    benchmarksByModel: roleBenchmarks(),
+    benchmarksByModel: roleBenchmarks("browser-agent-os", "data-scout"),
     taskEvidenceRecords: Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1, {
       sourceRuntime: "browser-agent-os",
       providerId: "browser-webgpu",
@@ -324,4 +326,30 @@ test("v4 requires provider identity in every complexity state and bounds model/e
     models: [models[0]],
     now: NOW,
   }), /unsupported field/);
+});
+
+
+test("v4 refuses unscoped or foreign-runtime role-readiness benchmarks", () => {
+  const samples = Array.from({ length: 5 }, (_, index) => evidence("model-a", index + 1));
+  const result = recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: routineProfile(),
+    models: [models[0], models[1]],
+    benchmarksByModel: {
+      "model-a": [readinessSuite("model-a", "browser-agent-os", "data-scout")],
+      "model-b": [readinessSuite("model-b")],
+    },
+    taskEvidenceRecords: samples,
+    now: NOW,
+  });
+  assert.equal(result.status, "role_readiness_blocked");
+  assert.equal(result.recommendation, null);
+  assert.deepEqual(result.candidates.map((item) => item.status), [
+    "role_readiness_blocked",
+    "role_readiness_blocked",
+  ]);
+  assert.deepEqual(result.candidates.map((item) => item.roleReadinessStatus), [
+    "unbenchmarked",
+    "unbenchmarked",
+  ]);
 });
