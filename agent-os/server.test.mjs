@@ -1002,3 +1002,56 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   });
   assert.equal(deniedByRole.status, 403);
 });
+
+
+test("authenticated Node companion exposes v4 recommendations separately from legacy v3", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-v4-route-"));
+  let received = null;
+  const modelCentre = {
+    listAssignments: () => [],
+    async generate() { throw new Error("No inference is expected in the route delegation test."); },
+    async generateLearningReview() { throw new Error("No inference is expected in the route delegation test."); },
+    recommendModels() { throw new Error("The v3 recommendation route must not receive v4 requests."); },
+    recommendModelsV4(input) {
+      received = input;
+      return {
+        policyVersion: "task-evidence-model-selection-v4",
+        sourceRuntime: "node-agent-os",
+        status: "unclassified_complexity",
+        recommendation: null,
+        autoAssignmentPerformed: false,
+        inferenceStarted: false,
+        cloudFallbackEnabled: false,
+      };
+    },
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-v4-route-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const body = {
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "unclassified" },
+  };
+
+  const denied = await fetch(base + "/models/recommend/v4", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal(denied.status, 401);
+
+  const response = await fetch(base + "/models/recommend/v4", {
+    method: "POST", headers, body: JSON.stringify(body),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.policyVersion, "task-evidence-model-selection-v4");
+  assert.equal(result.status, "unclassified_complexity");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.deepEqual(received, body);
+});
