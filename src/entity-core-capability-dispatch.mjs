@@ -154,6 +154,30 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
   },
+  {
+    capabilityId: "general.github-readonly",
+    executorId: "entity-core-github-readonly-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.github-readonly",
+    executorId: "entity-core-github-readonly-synthesis",
+    agentId: "commander",
+    executionMode: "model-synthesis",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    executorId: "entity-core-render-readonly-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    executorId: "entity-core-render-readonly-synthesis",
+    agentId: "commander",
+    executionMode: "model-synthesis",
+  },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
@@ -285,9 +309,11 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isPublicResearch = capabilityId === "general.public-web-research";
   const isLocalDocumentAnalysis = capabilityId === "general.local-document-analysis";
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
+  const isGithubReadOnly = capabilityId === "general.github-readonly";
+  const isRenderReadOnly = capabilityId === "general.render-readonly";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
   const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isPublicResearch || isExperienceReview
+  const requiredAgentIds = isPublicResearch || isExperienceReview || isGithubReadOnly || isRenderReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
@@ -298,7 +324,35 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
     ...requiredAgentIds,
     ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
   ])];
-  const steps = isPublicResearch
+  const connectorProvider = isGithubReadOnly ? "github" : isRenderReadOnly ? "render" : null;
+  const steps = connectorProvider
+    ? [
+        {
+          stepId: "read-selected-connector-resource",
+          instruction: "Data Scout reads only the explicitly selected authenticated " + connectorProvider + " resource through its registered read-only adapter and records bounded source citations.",
+          expectedOutcome: "A provider-scoped, bounded resource context with HTTPS source links and retrieval timestamps, or an explicit waiting-for-input state.",
+          agentId: "data-scout",
+          executorId,
+          dependsOn: [],
+        },
+        {
+          stepId: "audit-selected-connector-evidence",
+          instruction: "Risk Auditor independently checks that the connector result belongs to the expected provider, remains within the selected-resource read-only boundary, and contains bounded, unique HTTPS source citations with valid retrieval timestamps.",
+          expectedOutcome: "A task/run/step/invocation-bound connected-system-evidence-integrity review; block Commander synthesis when any check fails. Resource contents remain unverified.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-" + connectorProvider + "-readonly-risk-audit",
+          dependsOn: ["read-selected-connector-resource"],
+        },
+        {
+          stepId: "synthesize-selected-connector-evidence",
+          instruction: "Commander synthesizes the selected connector evidence only after the exact Risk Auditor review has passed.",
+          expectedOutcome: "A bounded, source-linked explanation or an explicit local-model wait state; no repository or service changes.",
+          agentId: "commander",
+          executorId: "entity-core-" + connectorProvider + "-readonly-synthesis",
+          dependsOn: ["audit-selected-connector-evidence"],
+        },
+      ]
+    : isPublicResearch
     ? [
         {
           stepId: "collect-public-evidence",
@@ -617,6 +671,43 @@ function capabilityOutput(outcome) {
       checks: rawCommanderReportReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
     };
   }
+  const rawConnectorEvidence = outcome.connectorEvidence;
+  const connectorEvidence = rawConnectorEvidence && typeof rawConnectorEvidence === "object"
+    && !Array.isArray(rawConnectorEvidence)
+    && rawConnectorEvidence.handled === true
+    && ["github", "render"].includes(rawConnectorEvidence.provider)
+    && typeof rawConnectorEvidence.context === "string"
+    && rawConnectorEvidence.context.length <= 24_000
+    && Array.isArray(rawConnectorEvidence.sources)
+    && rawConnectorEvidence.sources.length <= 6
+    && rawConnectorEvidence.sources.every((source) => source && typeof source === "object"
+      && !Array.isArray(source)
+      && typeof source.title === "string" && source.title.length <= 220
+      && typeof source.url === "string" && source.url.length <= 2_048
+      && typeof source.snippet === "string" && source.snippet.length <= 850
+      && (source.publishedAt === null || (typeof source.publishedAt === "string" && source.publishedAt.length <= 80))
+      && typeof source.retrievedAt === "string" && source.retrievedAt.length <= 80)
+    ? {
+        handled: true,
+        provider: rawConnectorEvidence.provider,
+        context: rawConnectorEvidence.context,
+        sources: rawConnectorEvidence.sources.map((source) => ({
+          title: source.title,
+          url: source.url,
+          snippet: source.snippet,
+          publishedAt: source.publishedAt,
+          retrievedAt: source.retrievedAt,
+        })),
+      }
+    : null;
+  const connectorEvidenceIntegrityStatus = ["passed", "failed"].includes(outcome.connectorEvidenceIntegrityStatus)
+    ? outcome.connectorEvidenceIntegrityStatus : null;
+  const rawReviewChecks = outcome.reviewChecks;
+  const reviewChecks = Array.isArray(rawReviewChecks) && rawReviewChecks.length > 0 && rawReviewChecks.length <= 16
+    && rawReviewChecks.every((item) => item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status))
+    ? rawReviewChecks.map((item) => ({ checkId: item.checkId, status: item.status })) : null;
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -647,6 +738,9 @@ function capabilityOutput(outcome) {
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
+    ...(connectorEvidence ? { connectorEvidence } : {}),
+    ...(connectorEvidenceIntegrityStatus ? { connectorEvidenceIntegrityStatus } : {}),
+    ...(reviewChecks ? { reviewChecks } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
     ...(Array.isArray(outcome.fileManifest)
