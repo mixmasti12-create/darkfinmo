@@ -1149,6 +1149,7 @@ test("linked Finance mission progress is mirrored without completing the Entity 
     sourceTaskId: created.task.taskId,
     coordinationMessageId: "coord-message-1",
     missionId: "finance-mission-1",
+    targetTaskIds: ["browser-task-1"],
     targetTaskCount: 1,
     correlatedTaskCount: 1,
     taskCoverage: "complete",
