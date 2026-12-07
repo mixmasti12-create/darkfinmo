@@ -417,7 +417,33 @@ try {
       },
     };
 
-    const executionSourceTaskId = "entity-task-specialist-execution-fixture";
+    // Persist a real finance-handoff source task in Entity Core's own IndexedDB.
+    // This makes the cross-runtime acceptance start from the same source record
+    // that the production Entity Core console reconciles, rather than a string fixture.
+    await runtime.clearEntityState();
+    let entityState = runtime.createInitialEntityState();
+    const sourceTaskResult = runtime.createEntityTaskRecord(entityState, {
+      taskId: "entity-task-specialist-execution-fixture",
+      traceId: "entity-trace-specialist-execution-fixture",
+      conversationId: "qa-cross-runtime-terminal-receipt",
+      query: "Research the supplied issuer financial disclosure and independently review the source provenance and hypothetical calculation.",
+      domain: "finance-news",
+      capabilityId: "finance-news.commander-handoff",
+    }, new Date(), (prefix) => prefix + "-cross-runtime-qa");
+    const executionSourceTaskId = sourceTaskResult.task.taskId;
+    entityState = runtime.transitionEntityTaskRecord(
+      sourceTaskResult.state,
+      executionSourceTaskId,
+      "waiting-for-approval",
+      { summary: "Finance handoff awaits explicit Commander acceptance." },
+      new Date(),
+      (prefix) => prefix + "-cross-runtime-qa",
+    );
+    const initialEntityPersistence = await runtime.saveEntityState(entityState);
+    if (!initialEntityPersistence.supported || initialEntityPersistence.backend !== "indexeddb") {
+      throw new Error("The Entity Core source task must persist to its source-owned IndexedDB before handoff.");
+    }
+
     const executionSourceMessage = await coordination.sendMessage({
       senderSystem: "entity-core",
       senderId: "entity-core",
@@ -428,6 +454,17 @@ try {
       body: "This synthetic owner-approved task must remain finance-only and return verified specialist deliverables to Entity Core.",
       entityTaskRef: executionSourceTaskId,
     });
+    entityState = {
+      ...entityState,
+      tasks: entityState.tasks.map((task) => task.taskId === executionSourceTaskId
+        ? { ...task, coordinationMessageId: executionSourceMessage.messageId }
+        : task),
+    };
+    const sourceMessagePersistence = await runtime.saveEntityState(entityState);
+    if (!sourceMessagePersistence.supported || sourceMessagePersistence.backend !== "indexeddb") {
+      throw new Error("The exact Coordination Bus message ID must persist against the Entity Core source task.");
+    }
+
     const mission = await api("/missions", "POST", {
       objective: "Synthetic owner-approved finance workflow: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
       scope: "finance_only",
@@ -457,6 +494,22 @@ try {
     if (executionTargetCheckpoint.outcome !== "accepted"
       || executionTargetCheckpoint.sourceReceiptId !== executionSourceReceipt.receiptId) {
       throw new Error("The main specialist execution mission requires a reconciled target dispatch checkpoint.");
+    }
+    entityState = runtime.transitionEntityTaskRecord(
+      entityState,
+      executionSourceTaskId,
+      "delegated",
+      {
+        coordinationMessageId: executionSourceMessage.messageId,
+        linkedMissionId: mission.missionId,
+        summary: "Commander accepted the Finance & News handoff and created its target mission.",
+      },
+      new Date(),
+      (prefix) => prefix + "-cross-runtime-qa",
+    );
+    const delegatedEntityPersistence = await runtime.saveEntityState(entityState);
+    if (!delegatedEntityPersistence.supported || delegatedEntityPersistence.backend !== "indexeddb") {
+      throw new Error("The delegated Entity Core task and linked mission must persist to Entity Core IndexedDB.");
     }
     const readExecutionHandoff = async (messageId) => {
       if (messageId !== executionSourceMessage.messageId) return null;
