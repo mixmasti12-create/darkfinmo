@@ -196,6 +196,13 @@ test("verification adapter stores distinct source-provenance and Quant integrity
         invocationId: "entity-model-invocation-1",
         outputHash: "sha256:" + "e".repeat(64),
       },
+      dataScoutSynthesis: {
+        status: "completed",
+        summary: "Private Data Scout model finding must be hashed, not retained.",
+        findings: [{ claim: "PRIVATE DATA SCOUT CLAIM", sourceRefs: ["S1"] }],
+        gaps: [],
+        reportText: "PRIVATE DATA SCOUT REPORT",
+      },
     },
     reviewSummary: "HTTPS URL, retrieval timestamps and duplicates checked.",
     evidenceRefs: ["memory-1"],
@@ -235,6 +242,8 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   assert.equal(state.executionVerifications[0].reviewScope, "source-provenance");
   assert.equal(state.executionVerifications[0].reviewedInvocationId, "entity-model-invocation-1");
   assert.equal(state.executionVerifications[0].reviewedModelOutputHash, "sha256:" + "e".repeat(64));
+  assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE DATA SCOUT CLAIM"), false);
+  assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE DATA SCOUT REPORT"), false);
   assert.equal(state.executionVerifications[1].reviewScope, "quantitative-output-integrity");
   assert.equal(state.executionVerifications[1].reviewedAgentId, "quant-strategist");
   assert.equal(state.executionVerifications[1].verificationStatus, "passed");
