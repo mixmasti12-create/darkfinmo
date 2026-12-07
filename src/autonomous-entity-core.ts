@@ -251,6 +251,7 @@ export interface EntityTaskRecord {
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
+  complexity?: "routine" | "standard" | "complex" | "unclassified";
   status: EntityTaskStatus;
   summary: string | null;
   evidenceMemoryIds: string[];
@@ -285,6 +286,7 @@ export interface EntityTaskDraft {
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
+  complexity?: "routine" | "standard" | "complex" | "unclassified";
   executionPlan?: EntityExecutionPlan | null;
 }
 
@@ -891,6 +893,8 @@ export function createEntityTaskRecord(
   if (executionPlan?.steps.some((step) => step.agentId && !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(step.agentId))) {
     throw new Error("Entity Core execution plan contains an unknown agent assignment.");
   }
+  const complexity = draft.complexity ?? "unclassified";
+  if (!["routine", "standard", "complex", "unclassified"].includes(complexity)) throw new Error("Entity Core task complexity is invalid.");
   const task: EntityTaskRecord = {
     taskId,
     traceId,
@@ -898,6 +902,7 @@ export function createEntityTaskRecord(
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
+    complexity,
     status: "created",
     summary: null,
     evidenceMemoryIds: [],
