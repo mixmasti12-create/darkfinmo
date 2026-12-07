@@ -397,8 +397,8 @@ export function recommendTaskModelsV4(input = {}) {
   return {
     ...envelope,
     status: recommendation ? "recommendation_available"
-      : candidates.some((candidate) => candidate.status === "insufficient_task_samples") ? "insufficient_task_samples"
       : candidates.some((candidate) => candidate.status === "role_readiness_blocked") ? "role_readiness_blocked"
+      : candidates.some((candidate) => candidate.status === "insufficient_task_samples") ? "insufficient_task_samples"
       : candidates.some((candidate) => candidate.status === "low_task_reliability") ? "low_task_reliability"
       : "no_eligible_model",
     taskProfile: {
