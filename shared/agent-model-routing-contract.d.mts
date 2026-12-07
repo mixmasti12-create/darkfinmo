@@ -40,6 +40,7 @@ export interface ResolvedAgentModelAssignment {
 
 export class ModelRoutingError extends Error {
   code: string;
+  statusCode: number;
   constructor(code: string, message: string);
 }
 
