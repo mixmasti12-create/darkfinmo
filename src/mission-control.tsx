@@ -17,8 +17,9 @@ import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
-type TaskAgentId = AgentId;
-const MODEL_RECOMMENDATION_TASKS: Record<TaskAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+type TaskAgentId = Exclude<AgentId, "evolution-agent">;
+type ModelRecommendationAgentId = AgentId;
+const MODEL_RECOMMENDATION_TASKS: Record<ModelRecommendationAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   commander: [{ value: "mission_planning", label: "Mission planning" }],
   "data-scout": [
     { value: "finance_research", label: "Financial research" },
@@ -419,7 +420,7 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
-  const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<TaskAgentId>("data-scout");
+  const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<ModelRecommendationAgentId>("data-scout");
   const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
   const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
   const [modelRecommendationMaxLatency, setModelRecommendationMaxLatency] = useState("");
@@ -1684,7 +1685,7 @@ export function MissionControl() {
                 <div className="mc-model-runtime">
                   <label className="mc-field">Employee role
                     <select value={modelRecommendationAgentId} onChange={(event) => {
-                      const nextAgent = event.target.value as TaskAgentId;
+                      const nextAgent = event.target.value as ModelRecommendationAgentId;
                       setModelRecommendationAgentId(nextAgent);
                       setModelRecommendationTaskType(MODEL_RECOMMENDATION_TASKS[nextAgent][0]?.value ?? "");
                       setModelRecommendationResult(null);
