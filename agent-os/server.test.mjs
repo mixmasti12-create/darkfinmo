@@ -890,7 +890,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
     promptTokens: 160,
     generatedTokens: 80,
     results: {
-      suite: "darkfinmo-digital-workforce-readiness-v1",
+      suite: "darkfinmo-digital-workforce-readiness-v2",
       cases: [
         { caseId: "structured-planning-v1", status: "passed", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
         { caseId: "evidence-abstention-v1", status: "passed", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
