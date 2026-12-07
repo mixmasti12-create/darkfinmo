@@ -522,12 +522,12 @@ No production deployment, Render/Neon migration, background worker or scheduler 
 ## Phase 3A.10b.10 — UX Intelligence report integrity review [PR #314 OPEN — VALIDATION IN PROGRESS]
 
 **PR:** [#314 — Add independent Risk Auditor verification to UX review](https://github.com/mixmasti12-create/darkfinmo/pull/314)  
-**Current validated branch head:** `3686cb10dd3479e9e809248a4729155c17b2a2a9`
+**Validated code/test revision:** `3686cb10dd3479e9e809248a4729155c17b2a2a9` (CircleCI passed). The current PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits; its CircleCI run is pending.
 
 - The proposed UX workflow has two dependent steps: UX Intelligence creates a bounded six-dimension index from owner-supplied observations; Risk Auditor recomputes the report from the same task-scoped ephemeral observation.
 - The verification record is bound to the task, trace, execution run, reviewed agent and step. It stores a hash of the report and deterministic checks, not the raw observation.
 - Entity Core must find a persisted passing Risk Auditor record before it marks the UX task complete or exposes the final report.
 - This is report-integrity verification only. It does not inspect the live site, screenshots, DOM, telemetry or accounts, and does not establish WCAG conformance or usability.
 - The PR also updates the UX skill's required executor set so the capability is unavailable unless the independent Risk Auditor adapter is registered.
-- **Status:** CircleCI passed on the current branch head. Full GitHub CI, production build, built-server/API smoke and browser acceptance remain pending; PR #314 is not merged or deployed.
+- **Status:** CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. The latest PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits and is awaiting its own CircleCI result. A full GitHub Actions run for the latest head has not yet been reported. PR #314 is not merged or deployed.
 
