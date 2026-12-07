@@ -275,6 +275,7 @@ export function createEntityHandoffDecisionReceipt(
     missionId = cleanText(reference, 120);
     reasonCode = "commander_accepted";
   } else if (message.status === "rejected") {
+    if (expiresAtUtc && Date.parse(expiresAtUtc) <= updatedAt) return null;
     outcome = "rejected";
     reasonCode = "commander_rejected";
   } else if (message.status === "expired") {
@@ -1006,11 +1007,16 @@ export function transitionEntityTaskRecord(
       || handoffDecisionReceipt.coordinationMessageId !== (updates.coordinationMessageId ?? current.coordinationMessageId)
       || !Number.isFinite(Date.parse(handoffDecisionReceipt.recordedAtUtc))
       || (handoffDecisionReceipt.expiresAtUtc !== null && !Number.isFinite(Date.parse(handoffDecisionReceipt.expiresAtUtc)))
-      || !["accepted", "rejected", "expired"].includes(handoffDecisionReceipt.outcome)) {
+      || !["accepted", "rejected", "expired"].includes(handoffDecisionReceipt.outcome)
+      || (handoffDecisionReceipt.outcome === "accepted" && handoffDecisionReceipt.reasonCode !== "commander_accepted")
+      || (handoffDecisionReceipt.outcome === "rejected" && handoffDecisionReceipt.reasonCode !== "commander_rejected")
+      || (handoffDecisionReceipt.outcome === "expired" && handoffDecisionReceipt.reasonCode !== "approval_window_expired")) {
       throw new Error("Entity Core handoff decision receipt failed source-task and message correlation.");
     }
     if (handoffDecisionReceipt.outcome === "accepted"
-      ? !handoffDecisionReceipt.missionId || nextStatus !== "delegated"
+      ? (!handoffDecisionReceipt.missionId
+        || handoffDecisionReceipt.missionId !== (updates.linkedMissionId ?? current.linkedMissionId)
+        || nextStatus !== "delegated")
       : handoffDecisionReceipt.missionId !== null || nextStatus !== "failed") {
       throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
     }
