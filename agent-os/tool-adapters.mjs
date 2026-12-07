@@ -27,6 +27,17 @@ const FINANCIAL_NEWS_PUBLISHER_HOSTS = Object.freeze([
   "ft.com", "wsj.com", "nytimes.com", "theguardian.com", "aljazeera.com",
   "economictimes.indiatimes.com", "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
 ]);
+const UX_REVIEW_GUIDANCE = Object.freeze({
+  task_clarity: "Check that the primary action, next step, required inputs and completion state are explicit.",
+  accessibility: "Reproduce with keyboard and assistive technology; check accessible names, focus order, focus visibility and text contrast.",
+  mobile_layout: "Reproduce at the reported viewport; check clipping, horizontal scrolling, touch-target spacing and blocked primary actions.",
+  error_recovery: "Trigger the reported error; check that the message explains recovery, retry is safe and user input is preserved.",
+  privacy: "Verify the data collected, purpose, consent, retention and minimisation against the actual implementation.",
+  evidence_disclosure: "Check that source identity, publication/event/retrieval dates, freshness and uncertainty are visible where relevant.",
+  performance: "Measure performance through approved instrumentation; do not infer LCP, INP or latency from an observation alone.",
+  navigation: "Check route hierarchy, active state, back/forward behaviour and whether link labels identify their destination.",
+  other: "Request a reproducible case and route the observation to the product owner before treating it as a confirmed defect.",
+});
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -557,6 +568,74 @@ export function createTrustedToolExecutors(options = {}) {
           independentCorroborationPerformed: false,
         },
         evidenceFactIds: captured.map((item) => item.evidenceFactId),
+      };
+    },
+    "ux.observation.review": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") {
+        throw fail("ux_agent_only", "Only UX Intelligence can triage first-party financial-product UX observations.", 403);
+      }
+      if (!Array.isArray(input.observations) || input.observations.length < 1 || input.observations.length > 5) {
+        throw fail("invalid_ux_observations", "Provide between one and five owner-supplied UX observations.");
+      }
+      const seen = new Set();
+      const receivedAtUtc = now().toISOString();
+      const reviewed = [];
+      for (const [index, raw] of input.observations.entries()) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          throw fail("invalid_ux_observation", "UX observation " + (index + 1) + " must be an object.");
+        }
+        const observationId = record(raw.observationId, "observation_id", 80);
+        if (!/^[A-Za-z0-9_-]{1,80}$/.test(observationId)) {
+          throw fail("invalid_ux_observation_id", "UX observation IDs may contain only letters, digits, underscores and hyphens.");
+        }
+        if (seen.has(observationId)) throw fail("duplicate_ux_observation", "UX observation IDs must be unique within one review.");
+        seen.add(observationId);
+        const route = record(raw.route, "route", 180);
+        const area = record(raw.area, "ux_area", 32);
+        if (!Object.hasOwn(UX_REVIEW_GUIDANCE, area)) throw fail("invalid_ux_area", "The UX observation area is not supported.");
+        const description = record(raw.description, "ux_description", 600);
+        const severity = record(raw.severity, "reported_severity", 16);
+        if (!["low", "medium", "high", "critical"].includes(severity)) {
+          throw fail("invalid_ux_severity", "Reported severity must be low, medium, high or critical.");
+        }
+        const viewport = raw.viewport === undefined ? null : record(raw.viewport, "viewport", 32);
+        const reproductionSteps = raw.reproductionSteps === undefined
+          ? null : record(raw.reproductionSteps, "reproduction_steps", 600);
+        const evidence = core.recordEvidence({
+          agentId: context.agentId,
+          missionId: context.missionId,
+          domain: "user_feedback",
+          claim: "User-supplied UX observation (" + area + "): " + description,
+          sourceLocation: "user-supplied://ux-observation/" + observationId,
+          retrievedAtUtc: receivedAtUtc,
+          ttlSeconds: 2_592_000,
+          content: JSON.stringify({
+            observationId, route, area, description, reportedSeverity: severity,
+            viewport, reproductionSteps, receivedAtUtc,
+            evidenceBoundary: "owner_supplied_observation_not_independently_reproduced",
+          }),
+        });
+        reviewed.push({
+          observationId, route, area, description, reportedSeverity: severity,
+          viewport, reproductionSteps,
+          reviewGuidance: UX_REVIEW_GUIDANCE[area],
+          status: "needs_reproduction",
+          evidenceFactId: evidence.factId,
+        });
+      }
+      return {
+        summary: "Triaged " + reviewed.length + " owner-supplied UX observation(s) against the fixed first-party product checklist. No live page, DOM, telemetry or customer record was inspected; observations still require reproduction.",
+        result: {
+          status: "triaged",
+          observations: reviewed,
+          liveSiteInspected: false,
+          telemetryAccessed: false,
+          customerRecordsAccessed: false,
+          independentVerificationPerformed: false,
+          evidenceBoundary: "owner_supplied_observations_only",
+        },
+        evidenceFactIds: reviewed.map(item => item.evidenceFactId),
       };
     },
     "ux.telemetry.read": async (input, context) => {
