@@ -172,6 +172,7 @@ function evaluateModel(model, benchmarkHistory, invocations, workload, nowTimest
     benchmarkAgeDays: Math.floor((nowTimestamp - benchmarkTimestamp) / DAY_MS),
     benchmarkStatus: latest.status,
     benchmarkQualityScore: normalizedQualityScore,
+    benchmarkDurationMs: Number.isFinite(latest.durationMs) && latest.durationMs >= 0 ? Math.round(latest.durationMs) : null,
     reliabilitySampleCount: stats.completed,
     reliabilityScore: stats.reliabilityScore,
     medianLatencyMs: stats.medianLatencyMs,
@@ -264,7 +265,10 @@ export function recommendLocalModels(input = {}) {
     .sort((left, right) =>
       right.score - left.score
       || (right.reliabilityScore ?? -1) - (left.reliabilityScore ?? -1)
-      || (left.storageSizeBytes ?? Number.MAX_SAFE_INTEGER) - (right.storageSizeBytes ?? Number.MAX_SAFE_INTEGER)
+      || ((left.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY && right.reliabilitySampleCount >= MIN_INVOCATIONS_FOR_RELIABILITY)
+        ? (left.medianLatencyMs ?? Number.MAX_SAFE_INTEGER) - (right.medianLatencyMs ?? Number.MAX_SAFE_INTEGER)
+        : 0)
+      || (left.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER) - (right.benchmarkDurationMs ?? Number.MAX_SAFE_INTEGER)
       || left.modelName.localeCompare(right.modelName)
     );
   const recommendation = eligible.length
