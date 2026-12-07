@@ -1794,6 +1794,59 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
     sourceClaimsIndependentlyVerified: false,
   }, 'bounded provenance metadata survives checkpoint sanitization without overstating verification');
   assert.equal(completed.output.secret, undefined, 'unrecognised output properties are not persisted');
+
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-research-commander-draft',
+    stageIndex: 60,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'commander',
+    executorId: 'entity-core-public-research-synthesis',
+    summary: 'Commander report saved as an unpublished draft.',
+    evidenceMemoryIds: ['evidence-public-1'],
+    output: {
+      commanderReport: {
+        reportText: 'Public research report\\nAccepted sources\\nhttps://example.org/research',
+        draftAnswer: 'The filing describes a quarterly disclosure. [S1]',
+        evidenceRefs: ['evidence-public-1'],
+        acceptedSourceUrls: ['https://example.org/research', 'javascript:alert(1)'],
+      },
+    },
+  });
+  const persistedCommanderDraft = getEntityTaskCapabilityCheckpoint(
+    state, created.task.taskId, 'public-research-commander-draft', inputFingerprint,
+  );
+  assert.deepEqual(persistedCommanderDraft.output.commanderReport, {
+    reportText: 'Public research report\\nAccepted sources\\nhttps://example.org/research',
+    draftAnswer: 'The filing describes a quarterly disclosure. [S1]',
+    evidenceRefs: ['evidence-public-1'],
+    acceptedSourceUrls: ['https://example.org/research'],
+  }, 'the unpublished report, draft answer, exact evidence IDs and HTTPS-only source set survive a restart');
+
+  const publicReviewChecks = [
+    'public_research_report_present',
+    'public_report_matches_deterministic_rebuild',
+    'public_evidence_refs_match_accepted_ledger',
+    'public_accepted_source_urls_present',
+    'public_source_truth_limits_preserved',
+  ].map((checkId) => ({ checkId, status: 'passed' }));
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-research-commander-risk-review',
+    stageIndex: 70,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'risk-auditor',
+    executorId: 'entity-core-public-research-commander-risk-audit',
+    summary: 'Five deterministic report-integrity checks passed.',
+    evidenceMemoryIds: ['evidence-public-1'],
+    output: { commanderReportReview: { checks: publicReviewChecks } },
+  });
+  const persistedCommanderReview = getEntityTaskCapabilityCheckpoint(
+    state, created.task.taskId, 'public-research-commander-risk-review', inputFingerprint,
+  );
+  assert.deepEqual(persistedCommanderReview.output.commanderReportReview, {
+    checks: publicReviewChecks,
+  }, 'all five Risk checks survive checkpoint/resume with their exact dispositions');
   assert.equal(state.tasks[0].evidenceMemoryIds.includes('evidence-public-1'), true);
 
   state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
