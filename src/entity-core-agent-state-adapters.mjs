@@ -323,7 +323,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
         }
         const reviewedOutputHash = await sha256(stableJson(input.reviewedOutput ?? {}), "reviewed output");
-        const reviewOutputHash = await sha256(stableJson({
+        const reviewOutputBaseHash = await sha256(stableJson({
           summary: typeof input.reviewSummary === "string" ? input.reviewSummary : "",
           evidenceRefs,
           verificationStatus,
@@ -419,8 +419,13 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             }
           }
 
+          const reviewOutputHash = await sha256(stableJson({
+            reviewOutputBaseHash,
+            reviewerToolOutputHash: reviewerInvocation.outputHash,
+          }), "verified reviewer output");
           const record = {
             ...recordBase,
+            reviewOutputHash,
             reviewerToolOutputHash: reviewerInvocation.outputHash,
           };
           const current = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
