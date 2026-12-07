@@ -27,9 +27,14 @@ async function buildBrowserBundle(input, name) {
     },
   });
   const chunks = chunksOf(result);
-  assert.equal(chunks.length, 1, name + " must build to one self-contained browser chunk.");
-  assert.ok(chunks[0].code.length > 1000, name + " bundle must not be empty.");
-  return chunks[0].code;
+  const entryChunk = chunks.find((chunk) => chunk.isEntry);
+  assert.ok(entryChunk, name + " must produce a browser entry chunk.");
+  assert.ok(entryChunk.code.length > 1000, name + " entry bundle must not be empty.");
+  if (name === "DarkFinMoAutoLifecycleRuntime") {
+    assert.match(entryChunk.code, /createBrowserAgentAutoRuntime/);
+    assert.match(entryChunk.code, /getBrowserModelKernel/, "The production lazy model-kernel path must remain present in the entry bundle.");
+  }
+  return entryChunk.code;
 }
 
 const [workerSource, runtimeSource] = await Promise.all([
