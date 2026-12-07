@@ -317,6 +317,11 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       if (evidence.status !== "evidence" || evidence.accountId !== listed.accountId) continue;
       const verificationTaskIds = [...new Set([task.taskId, task.clientTaskId])];
       const verifications = [];
+      const invocationRows = [];
+      for (const verificationTaskId of verificationTaskIds) {
+        const rows = await listModelInvocations({ taskId: verificationTaskId, limit: 500 });
+        if (Array.isArray(rows)) invocationRows.push(...rows);
+      }
       const invocationsById = new Map(evidence.records.map((item) => [item.invocationId, null]));
       for (const row of invocationRows) {
         if (row && typeof row.invocationId === "string" && invocationsById.has(row.invocationId)) {
