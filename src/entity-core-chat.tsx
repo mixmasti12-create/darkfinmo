@@ -85,6 +85,7 @@ import {
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
+import { verifyEntityConnectorEvidence } from "./entity-core-connector-evidence-audit.mjs";
 import {
   buildEntityCoreLocalDocumentReportText,
   createEntityCoreLocalDocumentManifest,
@@ -2901,6 +2902,7 @@ export function EntityCoreChat() {
       let localDocumentCommanderReviewResult: ReturnType<typeof verifyEntityCoreLocalDocumentReport> | null = null;
       let localDocumentCommanderPublished = false;
       let connectorReadResult: EntityConnectorReadResult | null = null;
+      let connectorRiskAuditResult: ReturnType<typeof verifyEntityConnectorEvidence> | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
@@ -4511,7 +4513,8 @@ export function EntityCoreChat() {
             || (taskCapability === "general.local-document-analysis" && !localDocumentResult)
             || taskCapability === "finance-news.direct-research"
             || ((connectorIntent === "github" || connectorIntent === "render")
-              && (!connectorReadResult?.handled || connectorReadResult.needsInput?.length))) {
+              && (!connectorReadResult?.handled || connectorReadResult.needsInput?.length
+                || connectorRiskAuditResult?.verificationStatus !== "passed"))) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
           }
           if (!capabilityStarted) {
@@ -4672,6 +4675,7 @@ export function EntityCoreChat() {
           : "",
         research.warning ? "Research warning: " + research.warning : "",
         connectorContext ? "Selected-resource connector evidence (read-only, untrusted data):\n" + connectorContext : "",
+        connectorRiskAuditResult ? "Risk Auditor connector evidence review (provider scope, citation and read-only boundary only; resource contents remain unverified):\n" + connectorRiskAuditResult.summary : "",
       ].filter(Boolean).join("\n\n");
       const history = working.messages.slice(-10).map((message) => ({
         role: message.role,
@@ -4692,11 +4696,13 @@ export function EntityCoreChat() {
         agentId: "commander",
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
         sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
-        sourceStepId: taskCapability === "general.public-web-research"
-          ? "synthesize-public-evidence"
-          : taskCapability === "general.local-document-analysis"
-            ? "synthesize-local-document-analysis"
-            : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        sourceStepId: taskCapability === "general.github-readonly" || taskCapability === "general.render-readonly"
+          ? "synthesize-selected-connector-evidence"
+          : taskCapability === "general.public-web-research"
+            ? "synthesize-public-evidence"
+            : taskCapability === "general.local-document-analysis"
+              ? "synthesize-local-document-analysis"
+              : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
         promptTemplateId: taskCapability === "general.local-document-analysis"
           ? "entity-core.local-document-analysis.v1"
           : codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
@@ -5650,10 +5656,9 @@ export function EntityCoreChat() {
             [],
             "completed",
           );
-          // Preserve the selected-provider result before the shared synthesis
-          // pipeline reads its bounded context and source citations.
+          // The next planned step is the independent Risk Auditor review.
+          // Commander synthesis is dispatched only after that review passes.
           taskState = activeState;
-          await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
         }
@@ -5664,6 +5669,112 @@ export function EntityCoreChat() {
 
       const executeRenderReadOnlyCapability = async () =>
         executeSelectedConnectorCapability("render");
+
+      const restoreSelectedConnectorExecutionState = (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ): boolean => {
+        const provider = connectorIntent === "github" || connectorIntent === "render" ? connectorIntent : null;
+        if (!provider) return false;
+        const scout = priorOutputs.find((item) =>
+          item.stepId === "read-selected-connector-resource" && item.agentId === "data-scout");
+        const rawEvidence = scout?.output?.connectorEvidence;
+        if (!rawEvidence || typeof rawEvidence !== "object" || Array.isArray(rawEvidence)) return false;
+        const evidence = rawEvidence as { handled?: unknown; provider?: unknown; context?: unknown; sources?: unknown };
+        if (evidence.handled !== true || evidence.provider !== provider
+          || typeof evidence.context !== "string" || !Array.isArray(evidence.sources)) return false;
+        connectorReadResult = {
+          handled: true,
+          context: evidence.context,
+          sources: evidence.sources as EntityChatSource[],
+        };
+        const recomputed = verifyEntityConnectorEvidence(evidence, provider);
+        const risk = priorOutputs.find((item) =>
+          item.stepId === "audit-selected-connector-evidence" && item.agentId === "risk-auditor");
+        const rawChecks = Array.isArray(risk?.output?.reviewChecks)
+          ? risk.output.reviewChecks as Array<{ checkId?: unknown; status?: unknown }> : [];
+        const expectedChecks = [
+          ...recomputed.checks,
+          { checkId: "risk_audit_step_completed", status: "passed" as const },
+        ];
+        const checksMatch = rawChecks.length === expectedChecks.length
+          && expectedChecks.every((check, index) =>
+            rawChecks[index]?.checkId === check.checkId && rawChecks[index]?.status === check.status);
+        connectorRiskAuditResult = risk?.output?.taskDisposition === "completed"
+          && risk.output.connectorEvidenceIntegrityStatus === "passed"
+          && checksMatch && recomputed.verificationStatus === "passed"
+          ? recomputed
+          : Object.freeze({
+              ...recomputed,
+              verificationStatus: "failed" as const,
+              summary: "Risk Auditor's connector review receipt did not match the recomputed provider-scoped evidence checks.",
+            });
+        return true;
+      };
+
+      const executeSelectedConnectorRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          const provider = connectorIntent === "github" || connectorIntent === "render" ? connectorIntent : null;
+          if (!provider || !restoreSelectedConnectorExecutionState([
+            ...priorOutputs,
+            ...(connectorReadResult ? [{
+              stepId: "read-selected-connector-resource",
+              agentId: "data-scout" as EntityCoreAgentId,
+              output: {
+                connectorEvidence: {
+                  handled: connectorReadResult.handled,
+                  provider,
+                  context: connectorReadResult.context,
+                  sources: connectorReadResult.sources,
+                },
+              },
+            }] : []),
+          ]) || !connectorReadResult?.handled) {
+            throw new Error("Risk Auditor received no matching selected-provider connector result.");
+          }
+          connectorRiskAuditResult = verifyEntityConnectorEvidence({
+            handled: true,
+            provider,
+            context: connectorReadResult.context,
+            sources: connectorReadResult.sources,
+          }, provider);
+          const reviewChecks = [
+            ...connectorRiskAuditResult.checks,
+            { checkId: "risk_audit_step_completed", status: "passed" as const },
+          ];
+          await recordCapabilityProgress(
+            "selected-connector-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            connectorRiskAuditResult.summary,
+            [],
+            "completed",
+            {
+              connectorEvidenceIntegrityStatus: connectorRiskAuditResult.verificationStatus,
+              reviewChecks,
+            },
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeSelectedConnectorSynthesisCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (!restoreSelectedConnectorExecutionState(priorOutputs)
+            || connectorRiskAuditResult?.verificationStatus !== "passed") {
+            throw new Error("Commander cannot synthesize connector evidence without the exact passing Risk Auditor review.");
+          }
+          await executeConversationCompletionPipeline();
+        } finally {
+          taskState = activeState;
+        }
+      };
 
       // Each route has an explicit executor identity and lead role.
       // UX review, task history, public research, local documents, general and coding
@@ -5752,8 +5863,30 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsPublishCapability(input.priorOutputs);
             },
-            "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
-            "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
+            "entity-core-github-readonly": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeGithubReadOnlyCapability();
+            },
+            "entity-core-render-readonly": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeRenderReadOnlyCapability();
+            },
+            "entity-core-github-readonly-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeSelectedConnectorRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-render-readonly-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeSelectedConnectorRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-github-readonly-synthesis": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeSelectedConnectorSynthesisCapability(input.priorOutputs);
+            },
+            "entity-core-render-readonly-synthesis": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeSelectedConnectorSynthesisCapability(input.priorOutputs);
+            },
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
             "entity-core-ux-review-risk-audit": (input) => {
@@ -5766,6 +5899,35 @@ export function EntityCoreChat() {
         handlers: capabilityHandlerImplementations,
         readOutcome: (input) => {
             const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            if ((taskCapability === "general.github-readonly" || taskCapability === "general.render-readonly")
+              && input.step.executorId === (taskCapability === "general.github-readonly"
+                ? "entity-core-github-readonly" : "entity-core-render-readonly")
+              && connectorReadResult?.handled) {
+              return {
+                status: "completed",
+                summary: "Data Scout retrieved a bounded result from the explicitly selected " + connectorIntent + " resource.",
+                connectorEvidence: {
+                  handled: true,
+                  provider: connectorIntent,
+                  context: connectorReadResult.context,
+                  sources: connectorReadResult.sources,
+                },
+              };
+            }
+            if ((taskCapability === "general.github-readonly" || taskCapability === "general.render-readonly")
+              && (input.step.executorId === "entity-core-github-readonly-risk-audit"
+                || input.step.executorId === "entity-core-render-readonly-risk-audit")
+              && connectorRiskAuditResult) {
+              return {
+                status: "completed",
+                summary: connectorRiskAuditResult.summary,
+                connectorEvidenceIntegrityStatus: connectorRiskAuditResult.verificationStatus,
+                reviewChecks: [
+                  ...connectorRiskAuditResult.checks,
+                  { checkId: "risk_audit_step_completed", status: "passed" },
+                ],
+              };
+            }
             if (taskCapability === "general.public-web-research"
               && input.step.executorId === "entity-core-public-research") {
               return publicResearchResult
