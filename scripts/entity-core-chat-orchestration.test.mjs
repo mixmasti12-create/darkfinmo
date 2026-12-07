@@ -745,7 +745,7 @@ test("public research Commander output remains unpublished until exact Risk Audi
   const handlersStart = chat.indexOf("const restorePublicResearchExecutionState", publicStart);
   const finalRiskStart = chat.indexOf("const executePublicResearchCommanderRiskAuditCapability = async", handlersStart);
   const publishStart = chat.indexOf("const executePublicResearchPublishCapability = async", finalRiskStart);
-  const handlersEnd = chat.indexOf("const executeTaskHistoryCapability = async", publishStart);
+  const handlersEnd = chat.indexOf("const executeSelectedConnectorCapability = async", publishStart);
   assert.ok(pipelineStart >= 0 && publicStart > pipelineStart && handlersStart > publicStart
     && finalRiskStart > handlersStart && publishStart > finalRiskStart && handlersEnd > publishStart);
   const pipeline = chat.slice(pipelineStart, publicStart);
