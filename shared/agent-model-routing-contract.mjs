@@ -160,6 +160,7 @@ export class ModelRoutingError extends Error {
     super(message);
     this.name = "ModelRoutingError";
     this.code = code;
+    this.statusCode = code === "invalid_model_route" ? 400 : 409;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
