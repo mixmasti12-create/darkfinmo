@@ -192,6 +192,23 @@ test("Model Centre requires unique, known providers and never silently reroutes 
   assert.deepEqual(calls, {});
 });
 
+test("Entity Core provider registration rejects model routes outside the shared local route policy", () => {
+  const unregistered = {
+    providerId: "hosted-model-api",
+    kind: "local-companion",
+    executionLocation: "paired-local-device",
+    getStatus: async () => ({ connected: true, available: true, cloudFallbackEnabled: false }),
+    generate: async () => ({ content: JSON.stringify({ summary: "must not run" }), cloudFallbackUsed: false }),
+  };
+  assert.throws(
+    () => createEntityCoreModelCentre({
+      providers: [unregistered],
+      defaultProviderId: "hosted-model-api",
+    }),
+    /registered DarkFinMo local route/,
+  );
+});
+
 test("an unpaired local companion reports pairing_required and is never contacted", async () => {
   const calls = [];
   const companion = createLocalAgentOSModelProvider({

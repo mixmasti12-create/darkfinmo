@@ -1,5 +1,9 @@
 import os from "node:os";
 import { createHash } from "node:crypto";
+import {
+  assertAgentModelAssignment,
+  assertModelProviderRoute,
+} from "../shared/agent-model-routing-contract.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -450,10 +454,26 @@ export function createModelCentre(options = {}) {
     } else {
       throw fail("invalid_model_invocation_purpose", "Model invocation purpose must be agent_task or learning.review.");
     }
+    const sourceRuntime = input.sourceRuntime ?? "node-agent-os";
+    const providerId = sourceRuntime === "entity-core" ? "local-agent-os-companion" : "node-agent-os.local-model-centre";
+    const providerKind = sourceRuntime === "entity-core"
+      ? "local_agent_os"
+      : provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+    const executionLocation = sourceRuntime === "entity-core" ? "paired-local-device" : "node-local";
+    assertModelProviderRoute({
+      sourceRuntime, providerId, providerKind, executionLocation,
+      cloudFallbackEnabled: false,
+    });
     const assignment = core.listModelAssignments().find(item => item.agentId === agentId);
-    if (!assignment?.modelName || !assignment.modelAvailable) {
-      throw fail("model_unavailable", "No installed local model is assigned to this agent. Inspect the phone runtime and assign an installed model in the Model Centre.", 409);
-    }
+    const availableModelNames = core.listLocalModels()
+      .filter(item => item.installed === true)
+      .map(item => item.modelName);
+    assertAgentModelAssignment({
+      agentId,
+      assignment,
+      assignmentAvailable: assignment?.modelAvailable === true,
+      availableModelNames,
+    });
     if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 12) {
       throw fail("invalid_model_messages", "Provide between one and twelve structured model messages.");
     }
@@ -466,14 +486,8 @@ export function createModelCentre(options = {}) {
     const format = input.format;
     const encoded = JSON.stringify(format);
     if (Buffer.byteLength(encoded, "utf8") > 16_000 || format.type !== "object") throw fail("invalid_output_schema", "Model output schema must be a JSON object under 16 KiB.");
-    const sourceRuntime = input.sourceRuntime ?? "node-agent-os";
     const sourceTaskId = input.sourceTaskId ?? null;
     const sourceStepId = input.sourceStepId ?? null;
-    const providerId = sourceRuntime === "entity-core" ? "local-agent-os-companion" : "node-agent-os.local-model-centre";
-    const providerKind = sourceRuntime === "entity-core"
-      ? "local_agent_os"
-      : provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
-    const executionLocation = sourceRuntime === "entity-core" ? "paired-local-device" : "node-local";
     const promptHash = "sha256:" + createHash("sha256").update(JSON.stringify(messages)).digest("hex");
     const promptTemplateId = input.promptTemplateId ?? (purpose === "learning.review"
       ? "node-agent-os.evolution-review.v1" : "node-agent-os.agent-task.v1");
@@ -485,9 +499,15 @@ export function createModelCentre(options = {}) {
       // this agent's assignment. Revalidate after acquiring the model lock so
       // a queued request cannot invoke a model that is no longer assigned.
       const currentAssignment = core.listModelAssignments().find(item => item.agentId === agentId);
-      if (!currentAssignment?.modelName || !currentAssignment.modelAvailable) {
-        throw fail("model_unavailable", "The agent no longer has an available assigned model; no inference request was sent.", 409);
-      }
+      const currentAvailableModelNames = core.listLocalModels()
+        .filter(item => item.installed === true)
+        .map(item => item.modelName);
+      assertAgentModelAssignment({
+        agentId,
+        assignment: currentAssignment,
+        assignmentAvailable: currentAssignment?.modelAvailable === true,
+        availableModelNames: currentAvailableModelNames,
+      });
       if (currentAssignment.modelName !== assignment.modelName) {
         throw fail("model_assignment_changed", "The agent's model assignment changed while the request was queued; no inference request was sent.", 409);
       }

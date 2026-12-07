@@ -15,7 +15,9 @@ test("Page runtime uses the injected shared Model Centre and does not create ano
   assert.match(runtime, /modelKernel\.generate/);
   assert.doesNotMatch(runtime, /CreateWebWorkerMLCEngine|new Worker|WebLLMEngine/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|XMLHttpRequest|WebSocket/);
-  assert.match(runtime, /modelAssignment\.modelName !== status\.modelId/);
+  assert.match(runtime, /assertAgentModelAssignment/);
+  assert.match(runtime, /assertModelProviderRoute/);
+  assert.match(runtime, /BROWSER_MODEL_IDS/);
 });
 
 test("Each specialist uses only its fixed task tool and explicit local inputs", async () => {
@@ -216,8 +218,8 @@ test("all specialist ledger writes are atomically fenced by the exact active run
 
 
 test("specialist model assignment is refreshed after local tool work and before browser inference", async () => {
-  const initialModel = "browser-model-a";
-  const replacementModel = "browser-model-b";
+  const initialModel = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const replacementModel = "SmolLM2-360M-Instruct-q4f32_1-MLC";
   const assignmentReads = [];
   const apiCalls = [];
   let generateCalls = 0;
@@ -344,14 +346,14 @@ test("specialist model assignment is refreshed after local tool work and before 
 });
 
 test("Commander refreshes its model assignment immediately before mission-planning inference", async () => {
-  const initialModel = "browser-model-a";
+  const initialModel = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
   const assignmentReads = [];
   let generateCalls = 0;
   const apiCalls = [];
   const api = async (path) => {
     apiCalls.push(path);
     if (path === "/models/assignments") {
-      const modelName = assignmentReads.length === 0 ? initialModel : "browser-model-b";
+      const modelName = assignmentReads.length === 0 ? initialModel : "SmolLM2-360M-Instruct-q4f32_1-MLC";
       assignmentReads.push(modelName);
       return { assignments: [{ agentId: "commander", modelName }] };
     }
@@ -377,7 +379,7 @@ test("Commander refreshes its model assignment immediately before mission-planni
     () => planMissionWithCommander(api, modelKernel, "mission-commander-race"),
     /assignment or loaded model changed before planning inference/,
   );
-  assert.deepEqual(assignmentReads, [initialModel, "browser-model-b"]);
+  assert.deepEqual(assignmentReads, [initialModel, "SmolLM2-360M-Instruct-q4f32_1-MLC"]);
   assert.equal(generateCalls, 0);
   assert.equal(apiCalls.some((path) => path === "/runtime/model-invocations"), false);
 });
@@ -399,7 +401,7 @@ test("source-linked specialist dispatch requires the exact completed Entity Core
       sourceCoordinationMessageId: "coord-message-origin",
     }],
   };
-  const modelKernel = { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) };
+  const modelKernel = { getStatus: () => ({ loaded: true, modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }) };
   const acceptedMessage = {
     messageId: "coord-message-origin",
     senderSystem: "entity-core",
@@ -415,7 +417,7 @@ test("source-linked specialist dispatch requires the exact completed Entity Core
   const api = async (path) => {
     calls.push(path);
     if (path === "/models/assignments") {
-      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+      return { assignments: [{ agentId: "data-scout", modelName: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }] };
     }
     if (path === "/missions?limit=200") return { missions: [mission] };
     if (path === "/runtime/claim-next") {
@@ -474,7 +476,7 @@ test("Commander-created finance missions remain runnable without a cross-system 
   const api = async (path) => {
     calls.push(path);
     if (path === "/models/assignments") {
-      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+      return { assignments: [{ agentId: "data-scout", modelName: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }] };
     }
     if (path === "/missions?limit=200") return { missions: [mission] };
     if (path === "/runtime/claim-next") return { status: "idle", agentId: "data-scout" };
@@ -482,7 +484,7 @@ test("Commander-created finance missions remain runnable without a cross-system 
   };
   const result = await runBrowserAgentTask(
     api,
-    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    { getStatus: () => ({ loaded: true, modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }) },
     "data-scout",
     undefined,
     mission.missionId,
@@ -523,14 +525,14 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
   const api = async (path) => {
     calls.push(path);
     if (path === "/models/assignments") {
-      return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+      return { assignments: [{ agentId: "data-scout", modelName: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }] };
     }
     if (path === "/missions?limit=200") return { missions: [mission] };
     throw new Error("Target claim must not be attempted.");
   };
   const result = await runBrowserAgentTask(
     api,
-    { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+    { getStatus: () => ({ loaded: true, modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }) },
     "data-scout",
     undefined,
     mission.missionId,
@@ -550,14 +552,14 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
     };
     const liveApi = async (path) => {
       if (path === "/models/assignments") {
-        return { assignments: [{ agentId: "data-scout", modelName: "shared-test-model" }] };
+        return { assignments: [{ agentId: "data-scout", modelName: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }] };
       }
       if (path === "/missions?limit=200") return { missions: [liveMission] };
       throw new Error("A mismatched live task must not reach target claim.");
     };
     const blocked = await runBrowserAgentTask(
       liveApi,
-      { getStatus: () => ({ loaded: true, modelId: "shared-test-model" }) },
+      { getStatus: () => ({ loaded: true, modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC" }) },
       "data-scout",
       undefined,
       liveMission.missionId,
@@ -570,7 +572,7 @@ test("source-linked dispatch fails closed on mismatched mission, message or targ
 
 test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review through correlated task/run records", async () => {
   const missionId = "mission-browser-acceptance";
-  const modelId = "approved-browser-model";
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
   const factId = "fact-browser-scout-1";
   const calculationId = "calc-browser-quant-1";
   const sourceTaskId = "task-browser-scout";

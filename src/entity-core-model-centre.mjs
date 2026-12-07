@@ -1,3 +1,5 @@
+import { assertModelProviderRoute } from "../shared/agent-model-routing-contract.mjs";
+
 const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 12_000;
@@ -121,6 +123,13 @@ function validateProvider(provider, index) {
   if (row.kind === "local-companion" && row.executionLocation !== "paired-local-device") {
     throw new Error("Local companion inference must execute on an explicitly paired local device.");
   }
+  assertModelProviderRoute({
+    sourceRuntime: "entity-core",
+    providerId,
+    providerKind: row.kind,
+    executionLocation: row.executionLocation,
+    cloudFallbackEnabled: false,
+  });
   return Object.freeze({
     providerId,
     kind: row.kind,
