@@ -1691,7 +1691,9 @@ export function updateEntityTaskMissionProgress(
             && (target.verificationStatus !== "passed" || target.reviewerAgentId !== "risk-auditor"
               || verificationRef?.runtime !== "browser-agent-os"
               || verificationRef?.kind !== "verification"
-              || verificationRef?.id !== sourceReceipt.verificationRefId))) {
+              || verificationRef?.id !== sourceReceipt.verificationRefId))
+          || (sourceReceipt.agentId === "risk-auditor"
+            && (sourceReceipt.taskType !== "risk_review" || target.taskType !== "risk_review"))) {
           throw new Error("Terminal receipt target references must match every latest correlated and independently verified execution receipt.");
         }
         referenceIds.add(targetTaskId);
@@ -1699,13 +1701,10 @@ export function updateEntityTaskMissionProgress(
       if (referenceIds.size !== latestByTask.size) {
         throw new Error("Terminal receipt must include every target task's latest execution receipt exactly once.");
       }
-      if (terminalReceipt && terminalReceipt.receiptId !== receiptId) {
-        throw new Error("A persisted Entity Core terminal mission receipt is immutable.");
-      }
-      terminalReceipt = {
+      const normalizedTerminalReceipt: EntityLinkedMissionTerminalReceipt = {
         version: 1,
         sourceTaskRef: { runtime: "entity-core", kind: "task", id: current.taskId },
-        sourceMessageRef: { runtime: "entity-core", kind: "message", id: current.coordinationMessageId! },
+        sourceMessageRef: { runtime: "entity-core", kind: "message", id: cleanText(current.coordinationMessageId, 180) },
         targetMissionRef: { runtime: "browser-agent-os", kind: "mission", id: cleanText(missionId, 120) },
         outcome: "completed",
         targetTaskCount: refs.length,
@@ -1718,6 +1717,10 @@ export function updateEntityTaskMissionProgress(
         openCriticalVetoCount: 0,
         recordedAtUtc: new Date(recordedAtUtc).toISOString(),
       };
+      if (terminalReceipt && JSON.stringify(terminalReceipt) !== JSON.stringify(normalizedTerminalReceipt)) {
+        throw new Error("A persisted Entity Core terminal mission receipt is immutable.");
+      }
+      terminalReceipt = normalizedTerminalReceipt;
     }
   }
   const progress: EntityLinkedMissionProgress = {
