@@ -767,6 +767,142 @@ try {
     }
     if (runs.length !== 6 || modelCallCount !== 6) throw new Error("The deterministic injected model did not complete six expected role calls.");
 
+    // Reconcile the real Entity Core task against source-owned Coordination Bus
+    // and Browser Agent OS records. This calls the same read-only projection and
+    // closeout functions used by the production Entity Core mission surface.
+    const projectionCore = {
+      async listMissions(limit) {
+        return (await client.request("/missions?limit=" + limit)).missions;
+      },
+      async listRuns(input = {}) {
+        return (await client.request("/runs?limit=" + (input.limit ?? 100))).runs;
+      },
+      async listModelInvocations(input = {}) {
+        return (await client.request("/models/invocations?limit=" + (input.limit ?? 100))).invocations;
+      },
+      async listStored(storeName, input = {}) {
+        const routes = {
+          evidence: ["/evidence", "evidence"],
+          artifacts: ["/artifacts", "artifacts"],
+          checkpoints: ["/checkpoints", "checkpoints"],
+          toolInvocations: ["/tool-invocations", "invocations"],
+          verifications: ["/verifications", "verifications"],
+          riskVetoes: ["/risk-vetoes", "vetoes"],
+          trace: ["/trace", "trace"],
+        };
+        const route = routes[storeName];
+        if (!route) throw new Error("Unsupported read-only Browser Agent OS projection store: " + storeName);
+        const result = await client.request(route[0] + "?limit=" + (input.limit ?? 100));
+        return result[route[1]];
+      },
+    };
+    const handoffProjection = await runtime.createBrowserAgentOSHandoffProjection({
+      core: projectionCore,
+      now: () => new Date(),
+    }).project({
+      missionLimit: 200,
+      taskLimit: 1000,
+      evidenceLimit: 500,
+      modelInvocationLimit: 500,
+      executionReceiptLimit: 200,
+    });
+    const [entityStateBeforeCloseout, sourceMessages, sourceReceipt] = await Promise.all([
+      runtime.loadEntityState(),
+      coordination.listMessages("entity-core", 200),
+      coordination.getDispatchReceipt(executionSourceReceipt.receiptId),
+    ]);
+    const sourceTaskBeforeCloseout = entityStateBeforeCloseout?.tasks?.find((item) => item.taskId === executionSourceTaskId);
+    const acceptedSourceMessage = sourceMessages.find((item) => item.messageId === executionSourceMessage.messageId);
+    const missionForCloseout = (await api("/missions?limit=80"))
+      .missions.find((item) => item.missionId === mission.missionId);
+    if (!sourceTaskBeforeCloseout || sourceTaskBeforeCloseout.status !== "delegated"
+      || sourceTaskBeforeCloseout.coordinationMessageId !== executionSourceMessage.messageId
+      || sourceTaskBeforeCloseout.linkedMissionId !== mission.missionId
+      || !acceptedSourceMessage || acceptedSourceMessage.status !== "completed"
+      || acceptedSourceMessage.missionRef !== mission.missionId
+      || !sourceReceipt || sourceReceipt.outcome !== "accepted"
+      || sourceReceipt.sourceTaskRef?.id !== executionSourceTaskId
+      || sourceReceipt.sourceMessageRef?.id !== executionSourceMessage.messageId
+      || sourceReceipt.targetMissionRef?.id !== mission.missionId
+      || !missionForCloseout) {
+      throw new Error("The source-owned Entity Core task, accepted Coordination Bus receipt and target mission do not share exact lineage.");
+    }
+    const closeout = await runtime.reconcileEntityCoreMissionTerminalReceipt({
+      sourceTask: sourceTaskBeforeCloseout,
+      message: acceptedSourceMessage,
+      dispatchReceipt: sourceReceipt,
+      mission: missionForCloseout,
+      handoffProjection,
+    });
+    if (!closeout.terminalReceipt
+      || closeout.receiptSummary.closeoutAssessment?.ready !== true
+      || closeout.receiptSummary.taskCoverage !== "complete"
+      || closeout.receiptSummary.receiptCoverage !== "complete"
+      || closeout.receiptSummary.receipts.length !== 6
+      || closeout.terminalReceipt.targetTaskCount !== 6
+      || closeout.terminalReceipt.receiptCount !== 6
+      || closeout.terminalReceipt.verifiedSpecialistTaskCount !== 3
+      || closeout.terminalReceipt.riskReviewTaskCount !== 3
+      || closeout.terminalReceipt.openCriticalVetoCount !== 0) {
+      throw new Error("Cross-runtime closeout did not produce six terminal receipts and three distinct Risk-verified specialist deliverables: "
+        + JSON.stringify(closeout.receiptSummary.closeoutAssessment));
+    }
+    const entityStateWithTerminalReceipt = runtime.updateEntityTaskMissionProgress(
+      entityStateBeforeCloseout,
+      executionSourceTaskId,
+      mission.missionId,
+      {
+        missionStatus: closeout.missionStatus,
+        totalTasks: closeout.totalTasks,
+        completedTasks: closeout.completedTasks,
+        failedTasks: closeout.failedTasks,
+        activeTasks: closeout.activeTasks,
+        latestSummary: closeout.latestSummary,
+        updatedAt: closeout.updatedAt,
+        receiptSummary: closeout.receiptSummary,
+        terminalReceipt: closeout.terminalReceipt,
+      },
+      (prefix) => prefix + "-cross-runtime-closeout",
+    );
+    const terminalReceiptPersistence = await runtime.saveEntityState(entityStateWithTerminalReceipt);
+    const entityStateAfterCloseout = await runtime.loadEntityState();
+    const persistedSourceTask = entityStateAfterCloseout?.tasks?.find((item) => item.taskId === executionSourceTaskId);
+    const persistedTerminalReceipt = persistedSourceTask?.linkedMissionProgress?.terminalReceipt;
+    if (!terminalReceiptPersistence.supported || terminalReceiptPersistence.backend !== "indexeddb"
+      || persistedSourceTask?.status !== "delegated"
+      || persistedSourceTask.linkedMissionProgress?.receiptSummary?.closeoutAssessment?.ready !== true
+      || JSON.stringify(persistedTerminalReceipt) !== JSON.stringify(closeout.terminalReceipt)) {
+      throw new Error("Entity Core did not persist the complete source-owned terminal mission receipt to its IndexedDB store.");
+    }
+    let terminalReceiptMutationRejected = false;
+    try {
+      runtime.updateEntityTaskMissionProgress(
+        entityStateAfterCloseout,
+        executionSourceTaskId,
+        mission.missionId,
+        {
+          missionStatus: closeout.missionStatus,
+          totalTasks: closeout.totalTasks,
+          completedTasks: closeout.completedTasks,
+          failedTasks: closeout.failedTasks,
+          activeTasks: closeout.activeTasks,
+          latestSummary: closeout.latestSummary,
+          updatedAt: closeout.updatedAt,
+          receiptSummary: closeout.receiptSummary,
+          terminalReceipt: {
+            ...closeout.terminalReceipt,
+            resultHash: "sha256:" + "0".repeat(64),
+          },
+        },
+        (prefix) => prefix + "-tampered-terminal-closeout",
+      );
+    } catch (error) {
+      terminalReceiptMutationRejected = /immutable/i.test(String(error?.message ?? error));
+    }
+    if (!terminalReceiptMutationRejected) {
+      throw new Error("Entity Core accepted an attempted mutation of its persisted terminal mission receipt.");
+    }
+
     await client.dispose();
     return {
       missionId: mission.missionId,
@@ -778,6 +914,20 @@ try {
         sourceReceiptId: executionSourceReceipt.receiptId,
         targetMissionId: mission.missionId,
         targetCheckpointId: executionTargetCheckpoint.checkpointId,
+      },
+      terminalCloseout: {
+        sourceEntityTaskId: executionSourceTaskId,
+        sourceCoordinationMessageId: executionSourceMessage.messageId,
+        dispatchReceiptId: sourceReceipt.receiptId,
+        targetMissionId: mission.missionId,
+        terminalReceiptId: closeout.terminalReceipt.receiptId,
+        resultHash: closeout.terminalReceipt.resultHash,
+        targetTaskCount: closeout.terminalReceipt.targetTaskCount,
+        verifiedSpecialistTaskCount: closeout.terminalReceipt.verifiedSpecialistTaskCount,
+        riskReviewTaskCount: closeout.terminalReceipt.riskReviewTaskCount,
+        openCriticalVetoCount: closeout.terminalReceipt.openCriticalVetoCount,
+        persistedInEntityCoreIndexedDB: terminalReceiptPersistence.backend === "indexeddb",
+        immutableMutationRejected: terminalReceiptMutationRejected,
       },
       dispatchCheckpointFixtures: {
         accepted: {
