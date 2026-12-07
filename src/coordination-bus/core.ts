@@ -15,7 +15,8 @@ import type {
 
 type CoordinationMessage = CoordinationMessageDraft & {
   messageId: string;
-  status: "pending" | "read" | "completed" | "rejected" | "expired";
+  status: "pending" | "read" | "accepted" | "completed" | "rejected" | "expired";
+  decisionRecordedAtUtc?: string;
   createdAt: string;
   updatedAt: string;
   idempotencyKey?: string;
@@ -228,7 +229,12 @@ export class BrowserCoordinationBusCore {
       && Date.parse(item.expiresAtUtc) <= Date.parse(now)
     );
     if (!due.length) return 0;
-    const expired = due.map((item) => ({ ...item, status: "expired" as const, updatedAt: now }));
+    const expired = due.map((item) => ({
+      ...item,
+      status: "expired" as const,
+      decisionRecordedAtUtc: new Date(Date.parse(item.expiresAtUtc!)).toISOString(),
+      updatedAt: now,
+    }));
     await this.write(["messages"], (transaction) => {
       const store = transaction.objectStore("messages");
       for (const item of expired) store.put(item);
@@ -283,8 +289,8 @@ export class BrowserCoordinationBusCore {
     const messageId = typeof input.messageId === "string" ? input.messageId.trim() : "";
     const status = input.status;
     if (!messageId) throw new Error("Message ID is required.");
-    if (status !== "read" && status !== "completed" && status !== "rejected") {
-      throw new Error("Message status must be read, completed or rejected.");
+    if (status !== "read" && status !== "accepted" && status !== "completed" && status !== "rejected") {
+      throw new Error("Message status must be read, accepted, completed or rejected.");
     }
     const actor = normalizeActor(input.actorSystem, input.actorId);
     const existing = await this.getOne<CoordinationMessage>("messages", messageId);
@@ -294,6 +300,24 @@ export class BrowserCoordinationBusCore {
     }
     if ((existing.status === "completed" || existing.status === "rejected" || existing.status === "expired") && status !== existing.status) {
       throw new Error("A terminal coordination message cannot change status.");
+    }
+    const isCommanderFinanceHandoff = existing.senderSystem === "entity-core"
+      && existing.senderId === "entity-core"
+      && existing.recipientSystem === "agent-os"
+      && existing.recipientId === "commander"
+      && existing.messageType === "handoff"
+      && Boolean(existing.entityTaskRef);
+    if (existing.status === "accepted" && status !== "accepted" && status !== "completed") {
+      throw new Error("An accepted handoff decision can only be completed with its linked mission.");
+    }
+    if (status === "accepted") {
+      if (!isCommanderFinanceHandoff || !["pending", "read", "accepted"].includes(existing.status)
+        || Object.prototype.hasOwnProperty.call(input, "missionRef")) {
+        throw new Error("Only the addressed Commander can persist an accepted handoff decision before mission creation.");
+      }
+    }
+    if (status === "completed" && isCommanderFinanceHandoff && existing.status !== "accepted") {
+      throw new Error("A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked.");
     }
     const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
     if (includesMissionRef) {
@@ -314,11 +338,14 @@ export class BrowserCoordinationBusCore {
     if (existing.status === "completed" && missionRef !== undefined && existing.missionRef !== missionRef) {
       throw new Error("A completed handoff cannot be relinked to a different Finance & News mission.");
     }
+    const updatedAt = nowIso();
     const updated: CoordinationMessage = {
       ...existing,
       status,
       ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
-      updatedAt: nowIso(),
+      ...((status === "accepted" || status === "rejected") && !existing.decisionRecordedAtUtc
+        ? { decisionRecordedAtUtc: updatedAt } : {}),
+      updatedAt,
     };
     await this.write(["messages"], (transaction) => {
       transaction.objectStore("messages").put(updated);
