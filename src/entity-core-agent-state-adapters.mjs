@@ -285,6 +285,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
           quantitativeReviewMaterial: reviewScope === "quantitative-output-integrity"
             ? input.reviewedOutput?.quantitativeReviewMaterial ?? null : null,
+          quantitativeSynthesis: reviewScope === "quantitative-output-integrity"
+            ? input.reviewedOutput?.quantitativeSynthesis ?? null : null,
           dataScoutSynthesis: reviewScope === "source-provenance"
             ? input.reviewedOutput?.dataScoutSynthesis ?? null : null,
           modelInvocation: reviewedModelInvocation,
