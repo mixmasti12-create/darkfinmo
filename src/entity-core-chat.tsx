@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createEntityHandoffDecisionReceipt, createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createEntityHandoffDecisionReceipt, createEntityHandoffMissionLinkReceipt, createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
@@ -1773,12 +1773,15 @@ export function EntityCoreChat() {
             linkedMissionId: null,
           });
         } else if (decisionReceipt.outcome === "accepted" && message.status === "completed" && message.missionRef) {
+          const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(task, message, decisionReceipt);
+          if (!missionLinkReceipt) continue;
           next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
-            summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
+            summary: "Commander accepted this handoff as Finance & News mission " + missionLinkReceipt.missionId + ". The mission is created; specialist assignment and execution have not started.",
             evidenceMemoryIds: task.evidenceMemoryIds,
             coordinationMessageId: message.messageId,
             handoffDecisionReceipt: decisionReceipt,
-            linkedMissionId: message.missionRef,
+            handoffMissionLinkReceipt: missionLinkReceipt,
+            linkedMissionId: missionLinkReceipt.missionId,
           });
         } else if (decisionReceipt.outcome === "rejected") {
           next = transitionEntityTaskRecord(next, task.taskId, "failed", {
@@ -4838,6 +4841,8 @@ export function EntityCoreChat() {
                     {task.handoffDecisionReceipt.outcome === "accepted" && !task.linkedMissionId
                       ? " · Mission setup pending in Mission Control" : ""}
                     {task.linkedMissionId ? " · Mission " + task.linkedMissionId : ""}
+                    {task.handoffMissionLinkReceipt
+                      ? " · link recorded " + formatTime(task.handoffMissionLinkReceipt.linkedAtUtc) : ""}
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.receiptSummary ? (
