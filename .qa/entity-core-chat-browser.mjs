@@ -357,6 +357,13 @@ try {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const documentTrace = page.locator('[aria-label="Task execution trace"]');
   await documentTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  // Wait until the user-facing request has fully left its submit callback before simulating a browser crash.
+  await page.waitForFunction(() => {
+    const composer = document.querySelector('textarea[aria-label="Message Entity Core"]');
+    const button = document.querySelector(".entity-chat-send");
+    return composer instanceof HTMLTextAreaElement && !composer.disabled
+      && button instanceof HTMLButtonElement && button.textContent?.trim() === "Send ↑";
+  }, null, { timeout: 30_000 });
   const localFileMessage = page.locator(".entity-chat-message.is-user").filter({ hasText: "meeting-notes.txt" });
   await localFileMessage.waitFor({ state: "visible" });
   assert.equal(await localFileMessage.locator(".entity-chat-attachment").count(), 1,
@@ -375,6 +382,9 @@ try {
     });
     const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === "general.local-document-analysis");
     if (!task) throw new Error("The local document task was not persisted.");
+    if (task.status !== "waiting-for-input") {
+      throw new Error("The local-document request had not settled before the interruption simulation: " + task.status);
+    }
     task.status = "running";
     task.completedAt = null;
     task.updatedAt = new Date().toISOString();
