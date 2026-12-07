@@ -100,6 +100,181 @@ test("the universal runtime exposes six stable agent identities with separated r
   }
 });
 
+test("all six Entity Core roles retain identity-scoped memory, workspaces and terminal checkpoints", async () => {
+  const records = {
+    memoryReads: [],
+    memoryWrites: [],
+    checkpointLoads: [],
+    checkpoints: [],
+    skillLoads: [],
+    workspaceLoads: [],
+    workspaceWrites: [],
+    authorizations: [],
+  };
+
+  const handlers = Object.fromEntries(ENTITY_CORE_AGENT_IDS.map((agentId) => [
+    agentId,
+    async ({ identity, task, step, privateMemory, resumeCheckpoint, skills, workspace }) => {
+      assert.equal(identity.agentId, agentId);
+      assert.equal(task.agentId, agentId);
+      assert.equal(step.agentId, agentId);
+      assert.deepEqual(privateMemory, [{
+        owner: agentId,
+        taskId: task.taskId,
+        title: "Private note for " + agentId,
+      }]);
+      assert.deepEqual(resumeCheckpoint, {
+        owner: agentId,
+        taskId: task.taskId,
+        resume: true,
+      });
+      assert.deepEqual(skills, [{ agentId, skillId: agentId + ".approved-skill" }]);
+      assert.equal(workspace.agentId, agentId);
+      assert.equal(workspace.taskId, task.taskId);
+
+      if (agentId === "evolution-agent") {
+        assert.ok(identity.permissions.includes("entity.improvement.propose"));
+        assert.ok(identity.permissions.includes("entity.agent.evaluate"));
+        assert.ok(!identity.permissions.some((permission) =>
+          /task\.execute|tool\.execute|trade|deploy|permission\.manage/i.test(permission)
+        ));
+        return {
+          summary: "Reviewed the recorded failure pattern and prepared a bounded improvement proposal.",
+          proposalType: "reviewed-improvement-proposal",
+          memoryEntries: [{
+            title: "Evaluation pattern",
+            content: "Compare the proposed change against the recorded failure evidence.",
+          }],
+          workspaceEntries: [{
+            title: "Improvement proposal",
+            content: "A reversible proposal requiring owner review.",
+          }],
+        };
+      }
+
+      return {
+        summary: "Completed the bounded " + identity.role + " work for " + agentId + ".",
+        evidenceRefs: [agentId + "-evidence"],
+        memoryEntries: [{
+          title: agentId + " working note",
+          content: "Keep this observation inside the assigned employee's private memory.",
+        }],
+        workspaceEntries: [{
+          title: agentId + " deliverable",
+          content: "A role-scoped acceptance artifact.",
+          evidenceRefs: [agentId + "-evidence"],
+        }],
+      };
+    },
+  ]));
+
+  const runtime = createEntityCoreAgentRuntime({
+    handlers,
+    memory: {
+      read: async ({ agentId, taskId, limit }) => {
+        records.memoryReads.push({ agentId, taskId, limit });
+        return [{ owner: agentId, taskId, title: "Private note for " + agentId }];
+      },
+      append: async (input) => { records.memoryWrites.push(input); },
+    },
+    checkpoints: {
+      load: async ({ agentId, taskId }) => {
+        records.checkpointLoads.push({ agentId, taskId });
+        return { owner: agentId, taskId, resume: true };
+      },
+      save: async (input) => { records.checkpoints.push(input); },
+    },
+    loadSkills: async ({ agentId }) => {
+      records.skillLoads.push(agentId);
+      return [{ agentId, skillId: agentId + ".approved-skill" }];
+    },
+    workspaces: {
+      load: async ({ agentId, taskId, traceId }) => {
+        records.workspaceLoads.push({ agentId, taskId, traceId });
+        return { agentId, taskId, traceId, artifacts: [] };
+      },
+      append: async (input) => { records.workspaceWrites.push(input); },
+    },
+    authorize: async (request) => {
+      records.authorizations.push({
+        operation: request.operation,
+        agentId: request.agentId,
+        permissionKeys: request.permissionKeys,
+      });
+      return ENTITY_CORE_AGENT_IDS.includes(request.agentId);
+    },
+  });
+
+  const executors = runtime.getExecutors();
+  assert.deepEqual(runtime.getExecutorIds().sort(), ENTITY_CORE_AGENT_IDS
+    .map((agentId) => "entity-core-agent:" + agentId).sort());
+
+  const results = [];
+  for (const agentId of ENTITY_CORE_AGENT_IDS) {
+    const taskId = "task-" + agentId;
+    const traceId = "trace-" + agentId;
+    const stepId = "step-" + agentId;
+    const output = await executors["entity-core-agent:" + agentId]({
+      task: {
+        taskId,
+        traceId,
+        agentId,
+        objective: "Complete the bounded " + ENTITY_CORE_AGENT_PROFILES[agentId].role + " acceptance task.",
+        capabilityId: "entity-core.role-acceptance",
+        status: "running",
+      },
+      step: {
+        stepId,
+        instruction: "Perform only the work allowed by this employee's registered role.",
+        expectedOutcome: "An identity-scoped result with persistent evidence references.",
+        agentId,
+        executorId: "entity-core-agent:" + agentId,
+        attempt: 1,
+        status: "running",
+      },
+      context: { userInitiated: true, acceptanceFixture: true },
+      priorOutputs: [],
+    });
+    results.push(output);
+    assert.equal(output.agentId, agentId);
+    assert.equal(output.memoryWriteStatus, "saved");
+    assert.equal(output.workspaceWriteStatus, "saved");
+    assert.equal(Object.hasOwn(output, "memoryEntries"), false);
+    assert.equal(Object.hasOwn(output, "workspaceEntries"), false);
+  }
+
+  assert.equal(results.length, 6);
+  assert.deepEqual(records.memoryReads.map((item) => item.agentId), ENTITY_CORE_AGENT_IDS);
+  assert.deepEqual(records.checkpointLoads.map((item) => item.agentId), ENTITY_CORE_AGENT_IDS);
+  assert.deepEqual(records.skillLoads, ENTITY_CORE_AGENT_IDS);
+  assert.deepEqual(records.workspaceLoads.map((item) => item.agentId), ENTITY_CORE_AGENT_IDS);
+  assert.deepEqual(records.memoryWrites.map((item) => item.agentId), ENTITY_CORE_AGENT_IDS);
+  assert.deepEqual(records.workspaceWrites.map((item) => item.agentId), ENTITY_CORE_AGENT_IDS);
+
+  for (const agentId of ENTITY_CORE_AGENT_IDS) {
+    const memoryWrite = records.memoryWrites.find((item) => item.agentId === agentId);
+    const workspaceWrite = records.workspaceWrites.find((item) => item.agentId === agentId);
+    const checkpoints = records.checkpoints.filter((item) => item.agentId === agentId);
+
+    assert.equal(memoryWrite.taskId, "task-" + agentId);
+    assert.equal(workspaceWrite.taskId, "task-" + agentId);
+    assert.equal(workspaceWrite.traceId, "trace-" + agentId);
+    assert.equal(workspaceWrite.stepId, "step-" + agentId);
+    assert.deepEqual(checkpoints.map((item) => item.phase), ["started", "completed"]);
+    assert.ok(checkpoints.every((item) => item.taskId === "task-" + agentId));
+    assert.ok(checkpoints.every((item) => item.traceId === "trace-" + agentId));
+    assert.ok(checkpoints.every((item) => item.state.executorId === "entity-core-agent:" + agentId));
+  }
+
+  const evolution = results.find((item) => item.agentId === "evolution-agent");
+  assert.equal(evolution.proposalType, "reviewed-improvement-proposal");
+  assert.match(evolution.summary, /improvement proposal/);
+  assert.ok(!records.authorizations.some((item) =>
+    item.agentId === "evolution-agent"
+    && item.permissionKeys?.some((permission) => /task\.execute|tool\.execute|trade|deploy/i.test(permission))
+  ));
+});
+
 test("a role-scoped executor receives only its own private memory and saves agent checkpoints", async () => {
   const { runtime, calls } = makeRuntime();
   const output = await runtime.getExecutors()["entity-core-agent:data-scout"](invocation());
