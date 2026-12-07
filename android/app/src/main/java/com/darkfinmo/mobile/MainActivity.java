@@ -507,7 +507,9 @@ public final class MainActivity extends Activity {
         if (taskProfile == null || taskProfile.length() < 2 || taskProfile.length() > 4) {
             throw new IllegalArgumentException("A bounded task profile is required.");
         }
-        for (String key : taskProfile.keySet()) {
+        java.util.Iterator<String> profileKeys = taskProfile.keys();
+        while (profileKeys.hasNext()) {
+            String key = profileKeys.next();
             if (!("taskType".equals(key) || "complexity".equals(key)
                     || "maxMedianLatencyMs".equals(key) || "maxModelStorageBytes".equals(key))) {
                 throw new IllegalArgumentException("The task profile contains an unsupported field.");
