@@ -657,6 +657,10 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(sync, /message\.messageType !== "handoff"/);
   assert.match(sync, /createEntityHandoffDecisionReceipt\(task, message\)/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted"/);
+  assert.match(sync, /decisionReceipt\.outcome === "accepted" && message\.status === "accepted"/);
+  assert.match(sync, /decisionReceipt\.outcome === "accepted" && message\.status === "completed" && message\.missionRef/);
+  assert.match(sync, /Commander approval is durably recorded/);
+  assert.match(sync, /Mission creation has not yet been linked/);
   assert.match(sync, /decisionReceipt\.outcome === "rejected"/);
   assert.match(sync, /decisionReceipt\.outcome === "expired"/);
   assert.match(sync, /handoffDecisionReceipt: decisionReceipt/);
