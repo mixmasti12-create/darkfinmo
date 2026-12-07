@@ -162,6 +162,7 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
   const request = invocation();
   request.task.executionRunId = "run-model-provenance-1";
   request.step.stepId = "collect-public-evidence";
+  request.context.entityCoreCanonicalAccountId = "11111111-1111-4111-8111-111111111111";
   const result = await runtime.getExecutors()["entity-core-agent:data-scout"](request);
 
   assert.equal(result.summary, "Model-backed Data Scout result.");
@@ -174,6 +175,7 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
     assert.equal(call.options.sourceTaskId, "task-1");
     assert.equal(call.options.sourceStepId, "collect-public-evidence");
     assert.equal(call.options.sourceExecutionRunId, "run-model-provenance-1");
+    assert.equal(call.options.sourceAccountId, "11111111-1111-4111-8111-111111111111");
     assert.equal(call.options.providerId, "browser-webgpu");
   }
   assert.deepEqual(calls.map((call) => call.method), ["generate", "generateStreaming"]);
