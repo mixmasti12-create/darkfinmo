@@ -1615,6 +1615,7 @@ export class BrowserAgentOSCore {
           const sameContent = existing.missionId === missionId
             && existing.taskId === taskId
             && existing.taskRunId === taskRunId
+            && existing.stepId === stepId
             && existing.agentId === agentId
             && existing.providerId === providerId
             && existing.modelId === modelId
@@ -1682,13 +1683,19 @@ export class BrowserAgentOSCore {
     if (!requester || requester.status === "paused" || !Array.isArray(requester.permissions) || !(requester.permissions as string[]).includes("tasks.review")) {
       throw new Error("Task-scoped model evidence requires an active Commander or Risk Auditor reviewer.");
     }
-    const terminalTask = ["completed", "failed", "cancelled", "expired"].includes(String(task.status));
+    const taskAgentId = cleanText(task.agentId, "task agentId", 80);
+    const taskType = cleanText(task.taskType, "taskType", 80);
+    const taskStatus = cleanText(task.status, "task status", 40);
+    const terminalTask = ["completed", "failed", "cancelled", "expired"].includes(taskStatus);
     const records: Array<Record<string, unknown>> = [];
     let rejectedInvocationCount = 0;
     for (const invocation of invocations) {
       const sourceRunId = typeof invocation.taskRunId === "string" ? invocation.taskRunId : "";
+      const invocationAgentId = typeof invocation.agentId === "string" ? invocation.agentId : "";
       const sourceRun = runs.find((run) => run.runId === sourceRunId);
-      const runMatches = Boolean(sourceRun && sourceRun.taskId === taskId && sourceRun.agentId === invocation.agentId && sourceRun.missionId === task.missionId && sourceRun.status !== "running");
+      const runMatches = Boolean(sourceRun && sourceRun.taskId === taskId && sourceRun.agentId === invocationAgentId
+        && sourceRun.missionId === task.missionId
+        && ["completed", "failed", "cancelled", "expired"].includes(String(sourceRun.status)));
       if (!terminalTask || !runMatches || invocation.missionId !== task.missionId) {
         rejectedInvocationCount += 1;
         continue;
@@ -1696,24 +1703,39 @@ export class BrowserAgentOSCore {
       try {
         records.push(createModelEvidenceProjection({
           sourceRuntime: "browser-agent-os",
-          task: { taskId, agentId: task.agentId, taskType: task.taskType, status: task.status, complexity: task.complexity },
+          task: { taskId, agentId: taskAgentId, taskType, status: taskStatus, complexity: task.complexity },
           invocation: {
-            invocationId: invocation.runId, sourceRuntime: "browser-agent-os", sourceTaskId: taskId,
-            sourceRunId, sourceStepId: invocation.stepId, agentId: invocation.agentId,
-            providerId: invocation.providerId, providerKind: invocation.providerKind, modelId: invocation.modelId,
-            status: invocation.status, durationMs: invocation.durationMs, recordedAt: invocation.createdAt,
+            invocationId: cleanText(invocation.runId, "invocationId", 240),
+            sourceRuntime: "browser-agent-os",
+            sourceTaskId: taskId,
+            sourceRunId,
+            ...(typeof invocation.stepId === "string" ? { sourceStepId: invocation.stepId } : {}),
+            agentId: cleanText(invocationAgentId, "invocation agentId", 80),
+            providerId: cleanText(invocation.providerId, "providerId", 96),
+            providerKind: cleanText(invocation.providerKind, "providerKind", 40),
+            modelId: cleanText(invocation.modelId, "modelId", 180),
+            status: cleanText(invocation.status, "invocation status", 40),
+            durationMs: typeof invocation.durationMs === "number" ? invocation.durationMs : Number.NaN,
+            recordedAt: typeof invocation.createdAt === "string" ? invocation.createdAt : "",
           },
         }));
       } catch {
         rejectedInvocationCount += 1;
       }
     }
-    const cohorts = groupModelEvidenceByCohort(records, { now: input.now ?? new Date(), ...(input.maxAgeDays === undefined ? {} : { maxAgeDays: input.maxAgeDays }) });
+    const nowValue = input.now;
+    const now = typeof nowValue === "string" || typeof nowValue === "number" || nowValue instanceof Date
+      ? nowValue : new Date();
+    const maxAgeDays = input.maxAgeDays === undefined ? undefined : Number(input.maxAgeDays);
+    const cohorts = groupModelEvidenceByCohort(records, {
+      now,
+      ...(maxAgeDays === undefined ? {} : { maxAgeDays }),
+    });
     const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
     const complexity = normalizeModelTaskComplexity(task.complexity);
     return {
-      sourceRuntime: "browser-agent-os", taskId, agentId: task.agentId, taskType: task.taskType,
-      taskStatus: task.status, complexity, recordCount: records.length, eligibleRecordCount,
+      sourceRuntime: "browser-agent-os", taskId, agentId: taskAgentId, taskType,
+      taskStatus, complexity, recordCount: records.length, eligibleRecordCount,
       rejectedInvocationCount, records, cohorts,
       cohortStatus: !terminalTask ? "awaiting_terminal_task" : complexity === "unclassified" ? "unclassified" : eligibleRecordCount > 0 ? "available" : "insufficient_recent_evidence",
     };
