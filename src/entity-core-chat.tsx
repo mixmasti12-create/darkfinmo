@@ -8,6 +8,7 @@ import {
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
   type EntityCapabilityCheckpointDataScoutSynthesis,
+  type EntityCapabilityCheckpointQuantitativeSynthesis,
 } from "./autonomous-entity-core";
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
@@ -77,6 +78,10 @@ import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
 } from "./entity-core-data-scout-synthesis.mjs";
+import {
+  createQuantStrategistSynthesisRequest,
+  normalizeQuantStrategistSynthesis,
+} from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import {
   hasNativeLocalAgentOSPairing,
@@ -280,6 +285,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "public-search": 10,
   "data-scout-synthesis": 15,
   "instrument-research": 20,
+  "quantitative-synthesis": 25,
   "macro-data": 30,
   "selected-connector-read": 40,
   "local-document-analysis": 45,
@@ -419,6 +425,7 @@ type ResearchResponse = {
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
+  quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
 
 type BrowserSpeechAlternative = { transcript: string };
@@ -670,6 +677,20 @@ function buildFinanceResearchAnswer(
     sections.push("", "Data Scout local-model synthesis", research.dataScoutSynthesis.reportText);
   } else if (research.dataScoutSynthesis?.status === "not_available") {
     sections.push("", "Data Scout model synthesis", research.dataScoutSynthesis.message);
+  }
+  if (research.quantitativeSynthesis?.status === "completed" && research.quantitativeSynthesis.reportText) {
+    sections.push(
+      "",
+      "Quant Strategist qualitative evidence commentary (supplemental; not independently verified)",
+      research.quantitativeSynthesis.reportText,
+      "Risk Auditor records the exact model invocation identity with its deterministic quantitative review. Those checks do not independently establish the truth of this qualitative commentary.",
+    );
+  } else if (research.quantitativeSynthesis
+    && research.quantitativeSynthesis.status !== "failed"
+    && research.quantitativeSynthesis.status !== "completed") {
+    sections.push("", "Quant Strategist model synthesis", research.quantitativeSynthesis.message);
+  } else if (research.quantitativeSynthesis?.status === "failed") {
+    sections.push("", "Quant Strategist model synthesis", research.quantitativeSynthesis.message);
   }
   if (research.sources.length) {
     sections.push("", "Public source leads (not yet independently verified)");
@@ -3003,6 +3024,154 @@ export function EntityCoreChat() {
         }
       };
 
+      const runQuantStrategistModelSynthesis = async (
+        input: UniversalEntityExecutorInput,
+        query: string,
+        quantitativeReviewMaterial: Record<string, unknown> | null,
+        sources: EntityChatSource[],
+      ): Promise<EntityCapabilityCheckpointQuantitativeSynthesis> => {
+        const saved = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
+        if (saved?.status === "completed" || saved?.status === "not_applicable") return saved;
+        const recordResult = async (
+          result: EntityCapabilityCheckpointQuantitativeSynthesis,
+          stageStatus: EntityCapabilityCheckpointStatus,
+        ) => {
+          await recordCapabilityProgress(
+            "quantitative-synthesis",
+            "quant-strategist",
+            activeCapabilityExecutorId,
+            result.message,
+            [],
+            stageStatus,
+            { quantitativeSynthesis: result },
+          );
+          return result;
+        };
+
+        if (!quantitativeReviewMaterial || quantitativeReviewMaterial.materialVersion !== 1) {
+          return recordResult({
+            status: "not_applicable",
+            message: "Quant Strategist retained the deterministic calculation result, but no versioned quantitative review material was available for local-model commentary.",
+          }, "completed");
+        }
+
+        const context = input.context && typeof input.context === "object" && !Array.isArray(input.context)
+          ? input.context as Record<string, unknown>
+          : {};
+        const entityAgent = context.entityAgent && typeof context.entityAgent === "object" && !Array.isArray(context.entityAgent)
+          ? context.entityAgent as Record<string, unknown>
+          : {};
+        const modelCentre = entityAgent.modelCentre && typeof entityAgent.modelCentre === "object"
+          && !Array.isArray(entityAgent.modelCentre)
+          ? entityAgent.modelCentre as {
+              defaultProviderId?: unknown;
+              getStatus?: () => Promise<Record<string, unknown>>;
+              generate?: (messages: Array<{ role: "system" | "user"; content: string }>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
+            }
+          : null;
+
+        if (!modelCentre || typeof modelCentre.getStatus !== "function" || typeof modelCentre.generate !== "function") {
+          return recordResult({
+            status: "not_available",
+            message: "Quant Strategist completed deterministic analysis; its role-scoped Model Centre is unavailable, so qualitative model commentary was not run.",
+          }, "waiting");
+        }
+
+        let modelStatus: Record<string, unknown>;
+        try {
+          modelStatus = await modelCentre.getStatus();
+        } catch {
+          return recordResult({
+            status: "not_available",
+            message: "Quant Strategist completed deterministic analysis; browser-local model status could not be confirmed, so qualitative model commentary was not run.",
+          }, "waiting");
+        }
+        if (modelStatus.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+          || modelStatus.providerKind !== "browser-local"
+          || modelStatus.executionLocation !== "browser"
+          || modelStatus.loaded !== true) {
+          return recordResult({
+            status: "not_available",
+            message: "Quant Strategist completed deterministic analysis; no loaded browser-local WebGPU model was active, so qualitative model commentary was not run.",
+          }, "waiting");
+        }
+        if (typeof input.task?.executionRunId !== "string" || !input.task.executionRunId.trim()) {
+          return recordResult({
+            status: "failed",
+            message: "Quant Strategist model commentary was withheld because the task has no auditable execution-run identity.",
+          }, "failed");
+        }
+
+        try {
+          const request = createQuantStrategistSynthesisRequest({
+            query,
+            quantitativeReviewMaterial,
+            sources: sources.slice(0, MAX_RESEARCH_SOURCES),
+          });
+          const generated = await modelCentre.generate(request.messages, {
+            temperature: 0.1,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "quant-strategist",
+            responseSchema: request.responseSchema,
+            promptTemplateId: "entity-core.quant-strategist-synthesis.v1",
+            inputContractId: "entity-core.quant-strategist-synthesis.input.v1",
+            outputContractId: "entity-core.quant-strategist-synthesis.output.v1",
+            safetyDisposition: "requires_review",
+          });
+          if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+            || generated.providerKind !== "browser-local"
+            || generated.executionLocation !== "browser"
+            || generated.cloudFallbackUsed === true
+            || generated.invocationRecorded !== true
+            || typeof generated.invocationId !== "string"
+            || !generated.invocationId.trim()
+            || typeof generated.invocationOutputHash !== "string"
+            || !/^sha256:[a-f0-9]{64}$/.test(generated.invocationOutputHash)) {
+            return recordResult({
+              status: "failed",
+              message: "Quant Strategist's local model returned commentary without a confirmed, persisted invocation identity; the commentary was not accepted.",
+            }, "failed");
+          }
+          if (typeof generated.content !== "string") {
+            return recordResult({
+              status: "failed",
+              message: "Quant Strategist's local model returned no structured commentary content.",
+            }, "failed");
+          }
+          const normalized = normalizeQuantStrategistSynthesis(
+            JSON.parse(generated.content),
+            request.sourceRefs,
+          );
+          const result: EntityCapabilityCheckpointQuantitativeSynthesis = {
+            status: "completed",
+            message: "Quant Strategist completed bounded, qualitative evidence commentary. Deterministic quantitative calculations remain authoritative; this commentary is not a forecast, investment recommendation or independent verification of source claims.",
+            summary: normalized.summary,
+            summaryRefs: [...normalized.summaryRefs],
+            observations: normalized.observations.map((item) => ({
+              text: item.text,
+              refs: [...item.refs],
+            })),
+            gaps: [...normalized.gaps],
+            reportText: normalized.reportText,
+            modelId: typeof generated.modelId === "string" ? generated.modelId.slice(0, 180) : null,
+            modelInvocation: {
+              invocationId: generated.invocationId,
+              outputHash: generated.invocationOutputHash,
+            },
+          };
+          return recordResult(result, "completed");
+        } catch (caught) {
+          const reason = caught instanceof Error
+            ? caught.message.replace(/[\\r\\n\\u0000-\\u001f]/g, " ").slice(0, 280)
+            : "The local commentary could not be validated.";
+          return recordResult({
+            status: "failed",
+            message: "Quant Strategist retained deterministic analysis, but local-model commentary failed closed: " + reason,
+          }, "failed");
+        }
+      };
+
       const recordConnectorNeedsInput = async (needs: string[]) => {
         const reason = needs.slice(0, 5);
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
@@ -3280,7 +3449,7 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeFinanceNewsQuantCapability = async () => {
+      const executeFinanceNewsQuantCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
@@ -3351,6 +3520,13 @@ export function EntityCoreChat() {
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
             dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
+          const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
+            input,
+            userText,
+            financeResearchResult.quantitativeReviewMaterial ?? null,
+            financeResearchResult.sources,
+          );
+          financeResearchResult = { ...financeResearchResult, quantitativeSynthesis };
           financeQuantCompleted = true;
           taskState = activeState;
         } finally {
@@ -4673,7 +4849,7 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-quant": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsQuantCapability();
+              return executeFinanceNewsQuantCapability(input);
             },
             "entity-core-finance-news-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
@@ -4751,6 +4927,10 @@ export function EntityCoreChat() {
                     ? "Quant Strategist returned instrument research and quantitative status."
                     : "Quant Strategist completed the instrument lookup with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                  ...(financeResearchResult.quantitativeSynthesis
+                    ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
+                  ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
+                    ? { modelInvocation: financeResearchResult.quantitativeSynthesis.modelInvocation } : {}),
                   evidenceRefs: [],
                 };
               }
