@@ -137,6 +137,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "model-synthesis",
   },
   {
+    capabilityId: "general.local-document-analysis",
+    executorId: "entity-core-local-documents-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.local-document-analysis",
+    executorId: "entity-core-local-documents-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.first-party-experience-review",
     executorId: "entity-core-ux-review-risk-audit",
     agentId: "risk-auditor",
@@ -341,11 +353,27 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
           },
           {
             stepId: "synthesize-local-document-analysis",
-            instruction: "Commander analyzes the Data Scout-validated local document context and returns a sourced, bounded response in the originating conversation.",
-            expectedOutcome: "A model-backed analysis or an explicit local-model wait state.",
+            instruction: "Commander analyzes the Data Scout-validated local document context and prepares an unpublished, manifest-bound report.",
+            expectedOutcome: "A bounded draft tied to the exact browser-local extracted-text manifest, or an explicit local-model wait state.",
             agentId: "commander",
             executorId: "entity-core-local-documents-synthesis",
             dependsOn: ["collect-local-document-context"],
+          },
+          {
+            stepId: "audit-local-document-analysis",
+            instruction: "Risk Auditor independently rebuilds the Commander report from the exact draft and Data Scout file manifest, checks extracted-text digests and privacy limitations, and blocks publication on mismatch.",
+            expectedOutcome: "A task/run/step/invocation-bound local-document Commander output-integrity verification.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-local-documents-commander-risk-audit",
+            dependsOn: ["synthesize-local-document-analysis"],
+          },
+          {
+            stepId: "publish-local-document-analysis",
+            instruction: "Commander publishes and closes the local-document task only after the persisted Risk Auditor verification passes for the exact draft and file manifest.",
+            expectedOutcome: "A browser-local, manifest-bound report with an independently persisted passing review.",
+            agentId: "commander",
+            executorId: "entity-core-local-documents-publish",
+            dependsOn: ["audit-local-document-analysis"],
           },
         ]
       : isExperienceReview
