@@ -417,6 +417,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     verificationRef: row.verificationRefId
       ? Object.freeze({ runtime: TARGET_RUNTIME, kind: "verification", id: row.verificationRefId })
       : null,
+    verificationAtUtc: row.verificationAtUtc,
     resultHash: row.resultHash,
     resultArtifactId: row.resultArtifactId,
   }));
