@@ -360,7 +360,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
     },
   });
   const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
-  assert.equal(uxResult.status, "completed");
+  assert.equal(uxResult.status, "completed", "UX Intelligence run failed: " + JSON.stringify(uxResult));
   assert.equal(uxResult.taskId, uxTask.taskId);
   assert.equal(uxResult.artifact.toolResults[0].toolId, "news.source.triage");
   assert.equal(uxResult.artifact.toolResults[0].result.status, "triaged");
