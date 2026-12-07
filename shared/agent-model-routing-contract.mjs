@@ -65,10 +65,10 @@ export function assertModelProviderRoute(input = {}) {
     );
   }
 
-  const candidates = PROVIDER_ROUTES[sourceRuntime];
-  if (!candidates) {
+  if (!Object.hasOwn(PROVIDER_ROUTES, sourceRuntime)) {
     throw new ModelRoutingError("unsupported_model_runtime", "The model runtime is not registered.");
   }
+  const candidates = PROVIDER_ROUTES[sourceRuntime];
   const matched = candidates.find((route) =>
     route.providerId === providerId
     && route.providerKind === providerKind
