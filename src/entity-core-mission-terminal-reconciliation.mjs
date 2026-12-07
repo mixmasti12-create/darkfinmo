@@ -186,20 +186,32 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     handoffProjection: scoped,
   });
   const counts = progressCounts(mission);
-  const missionIsTerminal = mission.status === "completed";
+  // Browser Agent OS currently retains "running" after individual tasks finish;
+  // terminal source closeout is derived from the complete task/receipt set, not
+  // from a mission.status="completed" value that this runtime does not write.
+  const missionStateAllowsCloseout = ["running", "completed"].includes(String(mission.status));
+  const missionTasksAreComplete = counts.totalTasks > 0
+    && counts.completedTasks === counts.totalTasks
+    && counts.failedTasks === 0
+    && counts.activeTasks === 0;
   const correlatedAssessment = receiptSummary.closeoutAssessment;
-  if (!missionIsTerminal && correlatedAssessment) {
+  if ((!missionStateAllowsCloseout || !missionTasksAreComplete) && correlatedAssessment) {
+    const reason = missionStateAllowsCloseout
+      ? "target_mission_tasks_not_terminal"
+      : "target_mission_not_closeout_eligible";
     receiptSummary = Object.freeze({
       ...receiptSummary,
       closeoutAssessment: Object.freeze({
         ...correlatedAssessment,
         ready: false,
         outcome: "not_ready",
-        reasons: Object.freeze([...new Set([...correlatedAssessment.reasons, "target_mission_not_completed"])]),
+        reasons: Object.freeze([...new Set([...correlatedAssessment.reasons, reason])]),
       }),
     });
   }
-  const closeoutReady = missionIsTerminal && receiptSummary.closeoutAssessment?.ready === true;
+  const closeoutReady = missionStateAllowsCloseout
+    && missionTasksAreComplete
+    && receiptSummary.closeoutAssessment?.ready === true;
   const latestSummary = closeoutReady
     ? "All " + counts.totalTasks + " target tasks have terminal receipts; the mission is completed and every specialist deliverable passed independent Risk Auditor verification."
     : "Terminal closeout is not ready: " + (receiptSummary.closeoutAssessment?.reasons ?? ["closeout_assessment_unavailable"]).join(", ") + ".";
