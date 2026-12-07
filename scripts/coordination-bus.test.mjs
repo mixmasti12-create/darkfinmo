@@ -255,7 +255,7 @@ test("Finance handoff acceptance links the original message to one idempotent mi
   assert.match(panel, /Resume acceptance recovery/);
   assert.match(core, /intakeSource: sourceEntityTaskId \? "entity-core-handoff" : "commander-created"/);
   assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
-  assert.match(coordinationCore, /dispatchReceipts: \{ keyPath: "receiptId" \}/);
+  assert.match(coordinationCore, /createObjectStore\("dispatchReceipts", \{ keyPath: "receiptId" \}\)/);
   assert.match(coordinationCore, /async listDispatchReceipts\(/);
   assert.match(coordinationCore, /receiptOutcome = status === "completed" \? "accepted" : status/);
   assert.match(coordinationCore, /A handoff with a committed target mission cannot be rejected or expired/);
@@ -272,7 +272,7 @@ test("Coordination terminal receipts are unique, immutable, expiry-gated and ide
     readFile(new URL("../.qa/coordination-bus-idempotency-browser.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
-  assert.match(core, /dispatchReceipts: \{ keyPath: "receiptId" \}/);
+  assert.match(core, /createObjectStore\("dispatchReceipts", \{ keyPath: "receiptId" \}\)/);
   assert.match(core, /unique: name === "sourceMessageId"/);
   assert.match(core, /status !== "read" && status !== "completed" && status !== "rejected" && status !== "expired"/);
   assert.match(core, /only after its recorded expiry time/i);
