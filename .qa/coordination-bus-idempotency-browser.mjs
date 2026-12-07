@@ -251,6 +251,33 @@ try {
     }
     const repeatExpiryRead = await right.listMessages("entity-core");
     const expiredAfterRepeat = repeatExpiryRead.find((item) => item.messageId === pendingExpiry.messageId);
+
+    const raceDecisionMessage = await left.sendMessage({
+      ...draft,
+      subject: "Concurrent Commander decision test",
+      entityTaskRef: "entity-task-concurrent-decision",
+      expiresAtUtc: "2099-01-01T00:00:00.000Z",
+    });
+    const competingDecisions = await Promise.allSettled([
+      left.updateMessageStatus({
+        messageId: raceDecisionMessage.messageId,
+        status: "accepted",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      }),
+      right.updateMessageStatus({
+        messageId: raceDecisionMessage.messageId,
+        status: "rejected",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      }),
+    ]);
+    const raceDecisionRecord = (await left.listMessages("entity-core"))
+      .find((item) => item.messageId === raceDecisionMessage.messageId);
+    const oneDecisionWon = competingDecisions.filter((item) => item.status === "fulfilled").length === 1
+      && competingDecisions.filter((item) => item.status === "rejected").length === 1
+      && (raceDecisionRecord?.status === "accepted" || raceDecisionRecord?.status === "rejected")
+      && typeof raceDecisionRecord?.decisionRecordedAtUtc === "string";
     const messages = await left.listMessages("entity-core");
     const persisted = messages.find((item) => item.messageId === first.messageId);
     return {
@@ -279,6 +306,9 @@ try {
       acceptedCheckpointStatus: acceptedCheckpoint.status,
       firstDecisionRecordedAtUtc,
       repeatedDecisionRecordedAtUtc,
+      oneDecisionWon,
+      raceDecisionStatus: raceDecisionRecord?.status ?? null,
+      raceDecisionRecordedAtUtc: raceDecisionRecord?.decisionRecordedAtUtc ?? null,
     };
   });
 
@@ -296,10 +326,12 @@ try {
   assert.ok(firstPass.firstDecisionRecordedAtUtc, "The human approval decision timestamp must be persisted.");
   assert.equal(firstPass.repeatedDecisionRecordedAtUtc, firstPass.firstDecisionRecordedAtUtc,
     "Retrying the acceptance checkpoint must preserve its original decision timestamp.");
+  assert.equal(firstPass.oneDecisionWon, true,
+    "Two concurrent Commander decisions must serialize; exactly one outcome may be recorded.");
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
-  assert.equal(firstPass.messageCount, 4, "The legacy message, accepted handoff and two expired handoffs must remain.");
+  assert.equal(firstPass.messageCount, 5, "The legacy message, accepted handoff, two expired handoffs and concurrent-decision record must remain.");
   assert.equal(firstPass.expiredPendingStatus, "expired", "A due pending handoff must persist an expired terminal status.");
   assert.equal(firstPass.expiredReadStatus, "expired", "A due read handoff must also expire.");
   assert.equal(firstPass.expiredDecisionMutationRejected, true, "An expired handoff cannot later create an accepted mission.");
@@ -331,12 +363,14 @@ try {
       retryMessageId: duplicate.messageId,
       retryStatus: duplicate.status,
       decisionRecordedAtUtc: message?.decisionRecordedAtUtc ?? null,
+      raceDecisionStatus: messages.find((item) => item.entityTaskRef === "entity-task-concurrent-decision")?.status ?? null,
+      raceDecisionRecordedAtUtc: messages.find((item) => item.entityTaskRef === "entity-task-concurrent-decision")?.decisionRecordedAtUtc ?? null,
       expiredStatuses: messages.filter((item) => item.entityTaskRef === "entity-task-expired-pending"
         || item.entityTaskRef === "entity-task-expired-read").map((item) => item.status),
     };
   });
 
-  assert.equal(afterReload.messageCount, 4);
+  assert.equal(afterReload.messageCount, 5);
   assert.equal(afterReload.messageId, firstPass.firstMessageId);
   assert.equal(afterReload.status, "completed");
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
@@ -346,6 +380,9 @@ try {
     "The acceptance decision checkpoint must survive the final mission-link update and page reload.");
   assert.deepEqual(afterReload.expiredStatuses, ["expired", "expired"],
     "Pending and read expiry outcomes must survive a full page reload.");
+  assert.equal(afterReload.raceDecisionStatus, firstPass.raceDecisionStatus);
+  assert.equal(afterReload.raceDecisionRecordedAtUtc, firstPass.raceDecisionRecordedAtUtc,
+    "The winning concurrent Commander decision must remain immutable after reload.");
   assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
   console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, Commander approval checkpoint, resumable mission link, pending/read expiry, terminal immutability and reload persistence.");
   console.log(JSON.stringify({ firstPass, afterReload }));
