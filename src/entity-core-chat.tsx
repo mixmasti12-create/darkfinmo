@@ -2963,6 +2963,7 @@ export function EntityCoreChat() {
             status: "completed",
             message: "Data Scout completed a source-linked local-model synthesis. The findings remain unverified publisher claims pending Risk review.",
             summary: normalized.summary,
+            summarySourceRefs: [...normalized.summarySourceRefs],
             findings: normalized.findings.map((item) => ({
               claim: item.claim,
               sourceRefs: [...item.sourceRefs],
