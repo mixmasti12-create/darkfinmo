@@ -239,28 +239,60 @@ test("Entity Core task references survive a coordination handoff and remain boun
 });
 
 test("Finance handoff acceptance links the original message to one idempotent mission", async () => {
-  const [panel, core, entityChat, entityCore] = await Promise.all([
+  const [panel, core, entityChat, entityCore, protocol, coordinationCore] = await Promise.all([
     readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/coordination-bus/protocol.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8"),
   ]);
   assert.match(panel, /agentIdentity !== "commander"/);
   assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
   assert.match(panel, /sourceEntityTaskId: message\.entityTaskRef/);
   assert.match(panel, /status: "completed",\s*missionRef: mission\.missionId/);
+  assert.match(panel, /dispatch-checkpoints\/reconcile/);
+  assert.match(panel, /Resume acceptance recovery/);
   assert.match(core, /intakeSource: sourceEntityTaskId \? "entity-core-handoff" : "commander-created"/);
+  assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
+  assert.match(coordinationCore, /dispatchReceipts: \{ keyPath: "receiptId" \}/);
+  assert.match(coordinationCore, /async listDispatchReceipts\(/);
+  assert.match(coordinationCore, /receiptOutcome = status === "completed" \? "accepted" : status/);
+  assert.match(coordinationCore, /A handoff with a committed target mission cannot be rejected or expired/);
   assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
   assert.match(entityChat, /entityTaskRef: activeTask\.taskId/);
   assert.match(entityChat, /synchronizeAcceptedFinanceHandoffs/);
   assert.match(entityCore, /"waiting-for-approval": \["delegated"/);
 });
 
+test("Coordination terminal receipts are unique, immutable, expiry-gated and idempotent", async () => {
+  const [core, protocol, browserAcceptance] = await Promise.all([
+    readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/coordination-bus/protocol.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../.qa/coordination-bus-idempotency-browser.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
+  assert.match(core, /dispatchReceipts: \{ keyPath: "receiptId" \}/);
+  assert.match(core, /unique: name === "sourceMessageId"/);
+  assert.match(core, /status !== "read" && status !== "completed" && status !== "rejected" && status !== "expired"/);
+  assert.match(core, /only after its recorded expiry time/i);
+  assert.match(core, /dispatch_receipt_/);
+  assert.match(core, /sourceMessageId: messageId/);
+  assert.match(core, /async listDispatchReceipts/);
+  assert.match(browserAcceptance, /acceptedReceiptOutcome/);
+  assert.match(browserAcceptance, /rejectedReceiptOutcome/);
+  assert.match(browserAcceptance, /expiredReceiptOutcome/);
+  assert.match(browserAcceptance, /terminal receipts must survive reload/i);
+});
+
 test("Only a Commander can attach a Finance mission to a correlated Entity Core handoff", async () => {
   const core = await readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8");
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
-  assert.match(core, /existing\.senderSystem !== "entity-core"/);
-  assert.match(core, /existing\.recipientId !== "commander"/);
-  assert.match(core, /!existing\.entityTaskRef/);
+  assert.match(core, /existing\.senderSystem === "entity-core"/);
+  assert.match(core, /existing\.recipientId === "commander"/);
+  assert.match(core, /existing\.entityTaskRef/);
+  assert.match(core, /terminalStatuses/);
+  assert.match(core, /Only the addressed recipient may update this message/);
+  assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
   assert.match(core, /A completed handoff cannot be relinked to a different Finance & News mission/);
 });
