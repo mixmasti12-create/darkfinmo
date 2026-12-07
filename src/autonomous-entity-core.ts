@@ -271,11 +271,16 @@ export function createEntityHandoffDecisionReceipt(
   let outcome: EntityHandoffDecisionReceipt["outcome"];
   let missionId: string | null = null;
   let reasonCode: EntityHandoffDecisionReceipt["reasonCode"];
-  if (message.status === "completed") {
-    const reference = typeof message.missionRef === "string" ? message.missionRef.trim() : "";
-    if (!reference || (expiresAtUtc && Date.parse(expiresAtUtc) <= decisionTimestamp)) return null;
+  if (message.status === "accepted" || message.status === "completed") {
+    if (message.status === "completed") {
+      const reference = typeof message.missionRef === "string" ? message.missionRef.trim() : "";
+      if (!reference) return null;
+    }
+    if (expiresAtUtc && Date.parse(expiresAtUtc) <= decisionTimestamp) return null;
     outcome = "accepted";
-    missionId = cleanText(reference, 120);
+    // This receipt records the immutable human decision. The target mission
+    // link is a separate field on EntityTaskRecord and is committed later.
+    missionId = null;
     reasonCode = "commander_accepted";
   } else if (message.status === "rejected") {
     if (expiresAtUtc && Date.parse(expiresAtUtc) <= decisionTimestamp) return null;
@@ -993,7 +998,12 @@ export function transitionEntityTaskRecord(
     && current.domain === "finance-news"
     && current.capabilityId === "finance-news.commander-handoff"
     && nextStatus === "waiting-for-approval";
-  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
+  const acceptedDecisionCheckpoint = current.status === "waiting-for-approval"
+    && nextStatus === "waiting-for-approval"
+    && !current.handoffDecisionReceipt
+    && updates.handoffDecisionReceipt?.outcome === "accepted";
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus)
+    && !initialFinanceApproval && !acceptedDecisionCheckpoint) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
@@ -1025,9 +1035,10 @@ export function transitionEntityTaskRecord(
       throw new Error("Entity Core handoff decision receipt failed source-task and message correlation.");
     }
     if (handoffDecisionReceipt.outcome === "accepted"
-      ? (!handoffDecisionReceipt.missionId
-        || handoffDecisionReceipt.missionId !== (updates.linkedMissionId ?? current.linkedMissionId)
-        || nextStatus !== "delegated")
+      ? (handoffDecisionReceipt.missionId !== null
+        || (nextStatus === "waiting-for-approval"
+          ? (updates.linkedMissionId ?? current.linkedMissionId) !== null
+          : nextStatus !== "delegated" || !(updates.linkedMissionId ?? current.linkedMissionId)))
       : handoffDecisionReceipt.missionId !== null || nextStatus !== "failed") {
       throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
     }
