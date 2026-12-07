@@ -296,6 +296,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     const listed = await listTasks(taskLimit);
     if (listed.status !== "listed") return listed;
     const records = [];
+    const nowTimestamp = new Date(now).getTime();
+    if (!Number.isFinite(nowTimestamp)) throw new TypeError("Entity Core task-evidence reference time must be valid.");
     let scannedTaskCount = 0;
     let verificationRejectedCount = 0;
     let matchingTerminalTaskCount = 0;
@@ -333,7 +335,14 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || review.verificationStatus !== "passed"
             || review.claimsIndependentlyVerified !== false
             || review.executionRunId !== sourceRunId
+            || review.traceId !== task.traceId
             || typeof review.reviewedStepId !== "string" || !review.reviewedStepId
+            || !/^sha256:[a-f0-9]{64}$/.test(review.reviewedOutputHash ?? "")
+            || !/^sha256:[a-f0-9]{64}$/.test(review.reviewOutputHash ?? "")
+            || typeof review.recordedAtUtc !== "string"
+            || !Number.isFinite(Date.parse(review.recordedAtUtc))
+            || Date.parse(review.recordedAtUtc) > nowTimestamp
+            || nowTimestamp - Date.parse(review.recordedAtUtc) > maxAgeDays * 86_400_000
             || ![task.taskId, task.clientTaskId].includes(review.taskId)
             || (review.taskId !== task.taskId && review.taskId !== task.clientTaskId)) return false;
           if (review.reviewScope === "source-provenance") return agentId === "data-scout";
