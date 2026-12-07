@@ -199,6 +199,7 @@ test("verification adapter stores distinct source-provenance and Quant integrity
       dataScoutSynthesis: {
         status: "completed",
         summary: "Private Data Scout model finding must be hashed, not retained.",
+        summarySourceRefs: ["S1"],
         findings: [{ claim: "PRIVATE DATA SCOUT CLAIM", sourceRefs: ["S1"] }],
         gaps: [],
         reportText: "PRIVATE DATA SCOUT REPORT",
