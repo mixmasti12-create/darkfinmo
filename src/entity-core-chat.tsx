@@ -1862,7 +1862,8 @@ export function EntityCoreChat() {
                   coordinationMessageId: acceptedMessage.messageId,
                   missionId: mission.missionId,
                   receiptSummary,
-                  recordedAtUtc: new Date().toISOString(),
+                  recordedAtUtc: entityTask.linkedMissionProgress?.terminalReceipt?.recordedAtUtc
+                    ?? new Date().toISOString(),
                 });
               } catch {
                 // Hashing or any incomplete closeout must leave the source task delegated.
