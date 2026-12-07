@@ -10,6 +10,7 @@ export interface EntityCoreAgentCapabilityDispatchOptions {
   capabilityExecutors: Record<string, UniversalEntityExecutor>;
   loadState: () => Promise<EntityState | null> | EntityState | null;
   saveState: (state: EntityState) => Promise<unknown> | unknown;
+  listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]> | readonly object[];
   authorize: EntityCoreAgentRuntimeOptions["authorize"];
   loadSkills?: EntityCoreAgentRuntimeOptions["loadSkills"];
   modelCentre?: unknown;
