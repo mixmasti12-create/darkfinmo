@@ -2261,7 +2261,7 @@ test("GitHub and Render reports publish only after the exact fresh-provider Risk
     assert.equal(passed.publishCalls, 1);
     const passedReview = passed.state.executionVerifications.find((item) =>
       item.reviewedStepId === "synthesize-selected-resource-report");
-    assert.equal(passedReview.reviewScope, "commander-output-integrity");
+    assert.equal(passedReview.reviewScope, "connected-system-report-integrity");
     assert.equal(passedReview.verificationStatus, "passed");
     assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
 
