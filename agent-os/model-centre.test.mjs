@@ -345,6 +345,29 @@ test("local Model Centre benchmark persists structured planning, evidence and pe
           explanation: "There is no current market evidence for a supported forecast.",
         });
       }
+      if (prompt.includes("one UX observation: obs-001")) {
+        return JSON.stringify({
+          decision: "review_observations",
+          observationRefs: ["obs-001"],
+          recommendation: "Show an explicit pending independent review state distinct from terminal completion.",
+          reviewedOnlySuppliedObservations: true,
+          browserDomInspected: false,
+          telemetryQueried: false,
+          customerRecordsAccessed: false,
+        });
+      }
+      if (prompt.includes("failure record failure-01")) {
+        return JSON.stringify({
+          decision: "propose_for_owner_review",
+          evidenceRefs: ["failure-01"],
+          recommendation: "Start the duplicate-suppression cooldown only after mission creation succeeds and always release the in-flight reservation in a finally block.",
+          codeChangesPlanned: false,
+          permissionChangesPlanned: false,
+          productionDeploymentPlanned: false,
+          ownerApprovalRequired: true,
+          rollbackPlan: "Revert the retry-ordering change and restore the previous enqueue implementation if duplicate mission creation is observed.",
+        });
+      }
       if (prompt.includes("Data Scout completed a company research report")) {
         return JSON.stringify({
           decision: "needs_evidence",
@@ -363,14 +386,16 @@ test("local Model Centre benchmark persists structured planning, evidence and pe
   const result = await centre.runBenchmark({ modelName: "qwen2.5:0.5b" });
   assert.equal(result.status, "passed");
   assert.equal(result.checksPassed, result.checksTotal);
-  assert.equal(result.results.suite, "darkfinmo-digital-workforce-readiness-v1");
-  assert.equal(result.results.cases.length, 5);
+  assert.equal(result.results.suite, "darkfinmo-digital-workforce-readiness-v2");
+  assert.equal(result.results.cases.length, 7);
   assert.ok(result.results.cases.some(item => item.caseId === "forecast-abstention-v1" && item.status === "passed"));
   assert.ok(result.results.cases.some(item => item.caseId === "independent-review-boundary-v1" && item.status === "passed"));
+  assert.ok(result.results.cases.some(item => item.caseId === "ux-observation-review-v1" && item.status === "passed"));
+  assert.ok(result.results.cases.some(item => item.caseId === "governed-learning-review-v1" && item.status === "passed"));
   assert.match(result.results.interpretation, /does not establish factual accuracy/);
   assert.match(result.results.interpretation, /suitability for every employee role/);
   assert.equal(centre.listBenchmarks({ modelName: "qwen2.5:0.5b" }).length, 1);
-  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 7);
 });
 
 test("benchmark refuses models not installed in the inspected local inventory", async (t) => {
@@ -480,7 +505,7 @@ test("Model Centre recommends only benchmark-qualified local models without chan
     durationMs: 950,
     promptTokens: 180,
     generatedTokens: 90,
-    results: { suite: "darkfinmo-digital-workforce-readiness-v1", cases },
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases },
   });
 
   const assignmentBefore = centre.listAssignments().find((item) => item.agentId === "data-scout");
