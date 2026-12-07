@@ -32,15 +32,18 @@ async function buildBrowserBundle(input, name) {
   return chunks[0].code;
 }
 
-const [workerSource, runtimeSource] = await Promise.all([
+const [workerSource, runtimeSource, coordinationSource] = await Promise.all([
   buildBrowserBundle("src/browser-agent-os/worker.ts", "DarkFinMoAcceptanceWorker"),
   buildBrowserBundle(".qa/browser-agent-runtime-entry.ts", "DarkFinMoAcceptanceRuntime"),
+  buildBrowserBundle(".qa/coordination-bus-runtime-entry.ts", "DarkFinMoCoordinationAcceptanceRuntime"),
 ]);
 
 assert.match(workerSource, /BrowserAgentOSCore/,
   "The browser worker bundle must include the production BrowserAgentOSCore.");
 assert.match(runtimeSource, /runBrowserAgentTask/,
   "The runtime bundle must include the production Browser Agent OS execution function.");
+assert.match(coordinationSource, /BrowserCoordinationBusCore/,
+  "The coordination bundle must include the production Coordination Bus core.");
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({
@@ -77,6 +80,7 @@ try {
   const response = await page.goto(acceptanceUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
   await page.addScriptTag({ content: runtimeSource, type: "module" });
+  await page.addScriptTag({ content: coordinationSource });
 
   const firstPass = await page.evaluate(async ({ modelId }) => {
     const modelName = modelId;
@@ -84,6 +88,40 @@ try {
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
 
     const client = new runtime.BrowserAgentOSClient();
+    const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
+    if (!coordinationRuntime?.BrowserCoordinationBusCore) {
+      throw new Error("The production Coordination Bus runtime bundle was not installed.");
+    }
+    const coordination = new coordinationRuntime.BrowserCoordinationBusCore();
+    await coordination.health();
+    const crossRuntimeSourceTaskId = "entity-task-cross-runtime-recovery-fixture";
+    const crossRuntimeMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Recover one approved Entity Core task across runtime restarts",
+      body: "Commander must create one finance-only target mission and preserve the exact source task and message IDs.",
+      entityTaskRef: crossRuntimeSourceTaskId,
+    });
+    const crossRuntimeMission = await client.request("/missions", "POST", {
+      objective: "Cross-runtime accepted-handoff recovery acceptance fixture.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: crossRuntimeSourceTaskId,
+      sourceCoordinationMessageId: crossRuntimeMessage.messageId,
+    });
+    const crossRuntimeCheckpointSet = await client.request("/dispatch-checkpoints?limit=100");
+    const crossRuntimeCheckpoint = crossRuntimeCheckpointSet.checkpoints.find((item) =>
+      item.sourceCoordinationMessageId === crossRuntimeMessage.messageId
+    );
+    if (!crossRuntimeCheckpoint || crossRuntimeCheckpoint.sourceEntityTaskId !== crossRuntimeSourceTaskId
+      || crossRuntimeCheckpoint.targetMissionId !== crossRuntimeMission.missionId
+      || crossRuntimeCheckpoint.outcome !== "awaiting_source_receipt"
+      || crossRuntimeMessage.status !== "pending") {
+      throw new Error("The two-ledger saga did not persist the target mission/checkpoint before source acknowledgement.");
+    }
 
     const dispatchAcceptedSource = {
       sourceEntityTaskId: "entity-task-dispatch-accepted-fixture",
@@ -161,7 +199,7 @@ try {
       || retriedMission.missionId !== acceptedMission.missionId
       || !acceptedMissionMismatchRejected || !terminalCheckpointMutationRejected
       || rejectedCheckpoint.outcome !== "rejected" || expiredCheckpoint.outcome !== "expired"
-      || dispatchCheckpointsBeforeReload.checkpoints.length !== 3) {
+      || dispatchCheckpointsBeforeReload.checkpoints.length !== 4) {
       throw new Error("Dispatch checkpoint idempotency, source correlation, terminal immutability or rejected/expired persistence failed.");
     }
 
@@ -561,6 +599,14 @@ try {
           sourceCoordinationMessageId: expiredSource.sourceCoordinationMessageId,
           checkpointId: expiredCheckpoint.checkpointId,
           outcome: expiredCheckpoint.outcome,
+        },
+        crossRuntime: {
+          sourceEntityTaskId: crossRuntimeSourceTaskId,
+          sourceCoordinationMessageId: crossRuntimeMessage.messageId,
+          targetMissionId: crossRuntimeMission.missionId,
+          checkpointId: crossRuntimeCheckpoint.checkpointId,
+          outcome: crossRuntimeCheckpoint.outcome,
+          stage: crossRuntimeCheckpoint.stage,
         },
         acceptedMissionMismatchRejected,
         terminalCheckpointMutationRejected,
