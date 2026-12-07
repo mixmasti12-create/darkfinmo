@@ -347,6 +347,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
     || summary.closeoutAssessment.terminalReceiptCount !== summary.targetTaskCount
     || summary.closeoutAssessment.verifiedSpecialistTaskCount !== summary.closeoutAssessment.specialistTaskCount
+    || unsupportedRiskAuditorTaskCount > 0
     || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) => veto?.critical === true && veto.status === "open")
     || !Array.isArray(summary.receipts) || summary.receipts.length > 250) {
     fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
@@ -368,7 +369,10 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     && row.outcome === "completed" && row.verificationStatus === "passed"
     && row.reviewerAgentId === "risk-auditor" && Boolean(row.verificationRefId)).length;
   const specialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor").length;
-  const riskReviewTaskCount = receipts.filter((row) => row.agentId === "risk-auditor").length;
+  const riskReviewTaskCount = receipts.filter((row) => row.agentId === "risk-auditor"
+    && row.taskType === "risk_review").length;
+  const unsupportedRiskAuditorTaskCount = receipts.filter((row) => row.agentId === "risk-auditor"
+    && row.taskType !== "risk_review").length;
   if (receipts.length !== summary.targetTaskCount
     || receipts.length !== assessment.targetTaskCount
     || verifiedSpecialistTaskCount !== specialistTaskCount
@@ -385,6 +389,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     receiptRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "execution-receipt", id: row.receiptId }),
     runRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "run", id: row.runId }),
     agentId: row.agentId,
+    taskType: row.taskType,
     outcome: row.outcome,
     verificationStatus: row.verificationStatus,
     reviewerAgentId: row.reviewerAgentId ?? null,
