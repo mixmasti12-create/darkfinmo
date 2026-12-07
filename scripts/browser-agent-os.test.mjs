@@ -786,7 +786,7 @@ test("cross-runtime handoff checkpoints persist one immutable terminal decision 
   assert.match(core, /target_mission_committed/);
   assert.match(core, /source_outcome_confirmed/);
   assert.match(core, /A terminal target dispatch checkpoint cannot be changed/);
-  assert.match(core, /Only the active Commander workspace can reconcile/);
+  assert.match(panel, /Only the active Commander workspace can reconcile/);
   assert.match(core, /receiptId !== "dispatch_receipt_" \+ sourceCoordinationMessageId/);
   assert.match(core, /async listDispatchCheckpoints\(/);
   assert.match(core, /route === "\/dispatch-checkpoints"/);
