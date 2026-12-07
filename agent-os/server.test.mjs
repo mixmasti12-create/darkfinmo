@@ -441,6 +441,15 @@ test("local companion runs one independent queued agent through its assigned mod
   assert.equal(runtimeStatus.executionMode, "explicit_local_run");
   assert.equal(runtimeStatus.cloudFallbackEnabled, false);
   assert.ok(runtimeStatus.agents.find(item => item.agentId === "data-scout").enabledTools.includes("finance.public_search"));
+  const performanceResponse = await fetch(base + "/performance?agentId=data-scout", { headers });
+  assert.equal(performanceResponse.status, 200);
+  const performance = await performanceResponse.json();
+  assert.equal(performance.agents.length, 1);
+  assert.equal(performance.agents[0].agentId, "data-scout");
+  assert.equal(performance.agents[0].taskSample.sampledTaskCount, 1);
+  assert.equal(performance.agents[0].taskSample.statusCounts.completed, 1);
+  assert.equal(performance.sampling.allTimeTotals, false);
+  assert.equal(JSON.stringify(performance).includes("Find an official RBI policy publication."), false);
 });
 
 
