@@ -691,7 +691,7 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(panel, /Decision recorded:/);
 
   assert.match(bus, /private async expireDueMessages/);
-  assert.match(bus, /item\.status === "expired"/);
+  assert.match(bus, /raw\.status !== "pending" && raw\.status !== "read"/);
   assert.match(bus, /An accepted handoff decision can only be completed with its linked mission/);
   assert.match(bus, /A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked/);
   assert.match(bus, /An accepted Finance & News handoff requires its linked mission reference before completion/);
