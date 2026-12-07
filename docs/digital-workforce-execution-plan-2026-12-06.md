@@ -583,7 +583,7 @@ The site-open auto coordinator is implemented and explicitly opt-in, but its com
 Use deterministic synthetic finance evidence and a local test model; do not require paid APIs, real-world external writes, live market trading, automatic model download/assignment, hosted fallback or production service changes. This acceptance is for the visible-page coordinator only. The Neon worker prototype remains a separate uncommissioned architecture and L3/L4 autonomy remain unreleased.
 
 
-## Phase 3A.10b.10 — UX Intelligence independent report verification [PR #314 OPEN]
+## Historical validation record — UX Intelligence independent report verification (before PR #314 merge)
 
 **PR:** [#314 — Add independent Risk Auditor verification to UX review](https://github.com/mixmasti12-create/darkfinmo/pull/314)  
 **Validated code/test revision:** `3686cb10dd3479e9e809248a4729155c17b2a2a9` (CircleCI passed). The current PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits; its CircleCI run is pending.
@@ -592,6 +592,6 @@ Use deterministic synthetic finance evidence and a local test model; do not requ
 - A task/run/step-bound `experience-report-integrity` record carries deterministic checks and a hash of the reviewed output. The raw observation is not stored in the verification ledger.
 - The originating Entity Core task remains incomplete unless the independent verification record is persisted with a passing result.
 - The acceptance boundary is deliberately narrow: no live-site inspection, DOM/screenshots/telemetry, customer-account access, WCAG conformance result or usability-study claim.
-- CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. The latest PR head `0a64236e6ca7b11a40177b8769cf5b945fd7c075` contains documentation-only follow-up edits and is awaiting its own CircleCI result. A full GitHub Actions run for the latest head has not yet been reported; PR #314 is not merged or deployed.
+- CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. At that earlier checkpoint, a full GitHub Actions run for the documentation-only head had not yet been reported. PR #314 subsequently merged at `874bb9bf4effab25658189a0105502d37f59ee62`; the current state is recorded above.
 
 **Next after this slice:** complete the visible-page Browser Agent OS end-to-end lifecycle acceptance already specified below, then expand independent Risk Auditor coverage to additional Commander and business-capability deliverables. Keep hosted worker commissioning and L3/L4 autonomy as separate release gates.
