@@ -166,6 +166,68 @@ function normalizeSkills(value) {
   return value.map((item, index) => cloneJsonObject(item, "Agent skill " + (index + 1), 4_000));
 }
 
+function createAgentScopedModelCentre(modelCentre, { agentId, task, step }) {
+  if (!modelCentre || typeof modelCentre !== "object"
+    || typeof modelCentre.generate !== "function") return modelCentre ?? null;
+
+  const selectedProviderId = typeof modelCentre.defaultProviderId === "string"
+    && modelCentre.defaultProviderId.trim() ? modelCentre.defaultProviderId.trim() : null;
+  const fixedIdentity = {
+    system: "entity-core",
+    sourceRuntime: "entity-core",
+    agentId,
+    sourceTaskId: cleanText(task.taskId, "Model invocation task ID", 120),
+    sourceStepId: cleanText(step.stepId, "Model invocation step ID", 100),
+  };
+
+  function bindInvocationOptions(input = {}) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new TypeError("Agent Model Centre options must be an object.");
+    }
+    const executionRunId = task.executionRunId;
+    if (typeof executionRunId !== "string" || !executionRunId.trim()) {
+      throw new Error("Agent model inference requires an execution-run identity for auditable provenance.");
+    }
+    const expected = {
+      ...fixedIdentity,
+      sourceExecutionRunId: cleanText(executionRunId, "Model invocation execution-run ID", 180),
+    };
+    for (const [key, value] of Object.entries(expected)) {
+      if (input[key] !== undefined && input[key] !== null && input[key] !== value) {
+        throw new Error("Agent model invocation cannot override its immutable " + key + " binding.");
+      }
+    }
+    if (selectedProviderId && input.providerId !== undefined && input.providerId !== selectedProviderId) {
+      throw new Error("Agent model invocation cannot override the explicitly selected Model Centre provider.");
+    }
+    return {
+      ...input,
+      ...expected,
+      ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
+    };
+  }
+
+  const scoped = {
+    ...(selectedProviderId ? { defaultProviderId: selectedProviderId } : {}),
+    ...(typeof modelCentre.getStatus === "function"
+      ? {
+          getStatus: () => selectedProviderId && typeof modelCentre.getProviderStatus === "function"
+            ? modelCentre.getProviderStatus(selectedProviderId)
+            : modelCentre.getStatus(),
+        }
+      : {}),
+    generate: async (messages, inputOptions = {}) =>
+      modelCentre.generate(messages, bindInvocationOptions(inputOptions)),
+    ...(typeof modelCentre.generateStreaming === "function"
+      ? {
+          generateStreaming: async (messages, inputOptions = {}, onPartialText) =>
+            modelCentre.generateStreaming(messages, bindInvocationOptions(inputOptions), onPartialText),
+        }
+      : {}),
+  };
+  return Object.freeze(scoped);
+}
+
 export function createEntityCoreAgentRuntime(options = {}) {
   const handlers = new Map(Object.entries(options.handlers ?? {}));
   for (const [agentId, handler] of handlers) {
@@ -329,7 +391,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
           skills,
           workspace,
-          modelCentre: options.modelCentre ?? null,
+          modelCentre: createAgentScopedModelCentre(options.modelCentre, { agentId, task, step }),
         });
         const output = cloneJson(rawOutput, "Agent output", MAX_OUTPUT_BYTES);
         if (!output || typeof output !== "object" || Array.isArray(output)) {
