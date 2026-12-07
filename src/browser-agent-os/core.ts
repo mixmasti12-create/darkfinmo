@@ -2017,7 +2017,8 @@ export class BrowserAgentOSCore {
   ): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
-    const requestedTaskId = claimOptions.taskId ? cleanText(claimOptions.taskId, "taskId", 120) : null;
+    const requestedTaskId = claimOptions.taskId === undefined || claimOptions.taskId === null
+      ? null : cleanText(claimOptions.taskId, "taskId", 120);
     if (claimOptions.autoDispatchOnly !== undefined && typeof claimOptions.autoDispatchOnly !== "boolean") {
       throw new Error("Automatic claim scope must be an explicit boolean.");
     }
