@@ -15,7 +15,7 @@ import type {
 
 type CoordinationMessage = CoordinationMessageDraft & {
   messageId: string;
-  status: "pending" | "read" | "completed" | "rejected";
+  status: "pending" | "read" | "completed" | "rejected" | "expired";
   createdAt: string;
   updatedAt: string;
   idempotencyKey?: string;
@@ -145,6 +145,7 @@ export class BrowserCoordinationBusCore {
       "subject",
       "body",
       "entityTaskRef",
+      "expiresAtUtc",
     ];
     const sameDraft = immutableFields.every((field) => existing[field] === draft[field])
       && existing.idempotencyKey === draft.idempotencyKey;
@@ -217,8 +218,27 @@ export class BrowserCoordinationBusCore {
     };
   }
 
+  private async expireDueMessages(): Promise<number> {
+    const now = nowIso();
+    const messages = await this.getAll<CoordinationMessage>("messages");
+    const due = messages.filter((item) =>
+      (item.status === "pending" || item.status === "read")
+      && typeof item.expiresAtUtc === "string"
+      && Number.isFinite(Date.parse(item.expiresAtUtc))
+      && Date.parse(item.expiresAtUtc) <= Date.parse(now)
+    );
+    if (!due.length) return 0;
+    const expired = due.map((item) => ({ ...item, status: "expired" as const, updatedAt: now }));
+    await this.write(["messages"], (transaction) => {
+      const store = transaction.objectStore("messages");
+      for (const item of expired) store.put(item);
+    }, "messages-expired", expired[0].messageId);
+    return expired.length;
+  }
+
   async listMessages(systemInput: string, limitInput?: number): Promise<CoordinationMessage[]> {
     if (systemInput !== "entity-core" && systemInput !== "agent-os") throw new Error("Message listing must specify Entity Core or Agent OS.");
+    await this.expireDueMessages();
     const messages = await this.getAll<CoordinationMessage>("messages");
     return messages
       .filter((item) => item.senderSystem === systemInput || item.recipientSystem === systemInput)
@@ -259,6 +279,7 @@ export class BrowserCoordinationBusCore {
   }
 
   async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    await this.expireDueMessages();
     const messageId = typeof input.messageId === "string" ? input.messageId.trim() : "";
     const status = input.status;
     if (!messageId) throw new Error("Message ID is required.");
@@ -271,7 +292,7 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
-    if ((existing.status === "completed" || existing.status === "rejected") && status !== existing.status) {
+    if ((existing.status === "completed" || existing.status === "rejected" || existing.status === "expired") && status !== existing.status) {
       throw new Error("A terminal coordination message cannot change status.");
     }
     const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
