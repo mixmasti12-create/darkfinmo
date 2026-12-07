@@ -1505,7 +1505,7 @@ export function updateEntityTaskMissionProgress(
           }
           riskVetoes.push({
             vetoId,
-            taskId: cleanText(row.taskId, 180),
+            taskId: row.taskId === null || row.taskId === undefined ? null : cleanText(row.taskId, 180),
             issuedByAgentId: cleanText(row.issuedByAgentId, 80),
             critical: row.critical,
             status,
