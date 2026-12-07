@@ -235,6 +235,80 @@ test("Commander and Evolution cannot invoke specialist delegation adapters", asy
   );
 });
 
+test("UX Intelligence triages owner-supplied observations into evidence without accessing live telemetry", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({
+    core,
+    webSearch: { search: async () => ({ results: [] }) },
+    now: () => new Date("2026-12-07T12:00:00.000Z"),
+  });
+  const context = {
+    agentId: "ux-intelligence",
+    missionId: mission.missionId,
+    missionObjective: mission.objective,
+  };
+  const result = await tools["ux.observation.review"]({
+    observations: [
+      {
+        observationId: "mobile-primary-action",
+        route: "/finance-news",
+        area: "mobile_layout",
+        description: "The primary action is clipped on a narrow screen.",
+        severity: "high",
+        viewport: "320x640",
+        reproductionSteps: "Open Finance & News at 320px width and scroll to the action panel.",
+      },
+      {
+        observationId: "missing-source-dates",
+        route: "/finance-news",
+        area: "evidence_disclosure",
+        description: "The source card does not visibly distinguish publication and retrieval dates.",
+        severity: "medium",
+      },
+    ],
+  }, context);
+
+  assert.equal(result.result.status, "triaged");
+  assert.equal(result.result.observations.length, 2);
+  assert.equal(result.result.observations[0].status, "needs_reproduction");
+  assert.match(result.result.observations[0].reviewGuidance, /reported viewport/);
+  assert.equal(result.result.liveSiteInspected, false);
+  assert.equal(result.result.telemetryAccessed, false);
+  assert.equal(result.result.independentVerificationPerformed, false);
+  assert.equal(result.evidenceFactIds.length, 2);
+
+  const evidence = core.listEvidence(mission.missionId);
+  assert.equal(evidence.length, 2);
+  assert.ok(evidence.every(item => item.domain === "user_feedback"));
+  assert.ok(evidence.every(item => item.recordedByAgentId === "ux-intelligence"));
+  assert.ok(evidence.every(item => item.sourceLocation.startsWith("user-supplied://ux-observation/")));
+  assert.equal(JSON.parse(evidence[0].content).evidenceBoundary, "owner_supplied_observation_not_independently_reproduced");
+
+  await assert.rejects(
+    tools["ux.observation.review"]({ observations: [{ observationId: "unauthorised", route: "/", area: "privacy", description: "Review this.", severity: "low" }] }, {
+      ...context, agentId: "data-scout",
+    }),
+    error => error.code === "ux_agent_only",
+  );
+  await assert.rejects(
+    tools["ux.observation.review"]({ observations: [
+      { observationId: "duplicate", route: "/", area: "privacy", description: "One.", severity: "low" },
+      { observationId: "duplicate", route: "/", area: "privacy", description: "Two.", severity: "low" },
+    ] }, context),
+    error => error.code === "duplicate_ux_observation",
+  );
+  assert.throws(() => core.recordEvidence({
+    agentId: "ux-intelligence",
+    missionId: mission.missionId,
+    domain: "financial_research",
+    claim: "Wrong domain for a local user-supplied reference.",
+    sourceLocation: "user-supplied://ux-observation/wrong-domain",
+    retrievedAtUtc: "2026-12-07T12:00:00.000Z",
+    ttlSeconds: 3600,
+    content: "Boundary test.",
+  }), error => error.code === "invalid_source_location");
+});
+
 test("UX Intelligence reports telemetry and feedback as not configured rather than inventing metrics", async (t) => {
   const { core, mission } = fixture(t);
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
