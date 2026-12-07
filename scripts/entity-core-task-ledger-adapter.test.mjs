@@ -635,7 +635,7 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
   assert.ok(sessionReads.count > 10, "owner session should be rechecked across canonical and local evidence reads");
 });
 
-test("Entity Core v4 rejects same-run Risk reviews bound to a different step or model invocation output", async () => {
+test("Entity Core v4 rejects mismatched target, reviewer and account lineage plus stale reviews", async () => {
   const tasks = Array.from({ length: 6 }, (_, index) => ({
     task_id: uuid(200 + index),
     client_task_id: "entity-client-bound-" + index,
@@ -723,11 +723,14 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
       outputHash: "sha256:" + "f".repeat(64),
     },
   ]);
-  const verifications = validVerifications.map((item, index) => index === 0
-    ? { ...item, reviewedStepId: "different-step" }
-    : index === 1
-      ? { ...item, reviewedModelOutputHash: "sha256:" + "f".repeat(64) }
-      : item);
+  const verifications = validVerifications.map((item, index) => {
+    if (index === 0) return { ...item, reviewedStepId: "different-step" };
+    if (index === 1) return { ...item, reviewedModelOutputHash: "sha256:" + "f".repeat(64) };
+    if (index === 2) return { ...item, accountId: otherUserId };
+    if (index === 3) return { ...item, reviewerToolInvocationId: "missing-reviewer-invocation" };
+    if (index === 4) return { ...item, recordedAtUtc: "2026-10-01T11:30:00.000Z" };
+    return item;
+  });
   const adapter = createEntityCoreTaskLedgerAdapter({
     getSession: async () => session(),
     rpc: async (name, args) => {
@@ -754,11 +757,10 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
     providerKind: "browser_webllm",
     now: "2026-12-07T13:00:00.000Z",
   });
-  assert.equal(result.verifiedInvocationCount, 3);
-  assert.equal(result.distinctTaskCount, 3);
-  assert.equal(result.verificationRejectedCount, 3);
-  assert.equal(result.records.some((item) => item.invocationId === "bound-invocation-0"), false);
-  assert.equal(result.records.some((item) => item.invocationId === "bound-invocation-1"), false);
+  assert.equal(result.verifiedInvocationCount, 0);
+  assert.equal(result.distinctTaskCount, 0);
+  assert.equal(result.verificationRejectedCount, 6);
+  assert.equal(result.records.length, 0);
 });
 
 test("Entity Core v4 evidence fails closed when the account changes during cohort collection", async () => {
