@@ -282,7 +282,8 @@ export function correlateBrowserAgentMissionReceipts(input) {
   if ([...tasksById.values()].some((task) => task.status !== "completed")) {
     closeoutReasons.push("target_tasks_not_all_completed");
   }
-  if (latestReceipts.some((receipt) => receipt.outcome !== "completed")) {
+  if (latestReceipts.length !== tasksById.size
+    || latestReceipts.some((receipt) => receipt.outcome !== "completed")) {
     closeoutReasons.push("one_or_more_target_tasks_did_not_complete");
   }
   if (specialistTasks.length === 0) closeoutReasons.push("no_specialist_tasks_to_verify");
@@ -337,6 +338,12 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     || !isPlainObject(summary.closeoutAssessment) || summary.closeoutAssessment.ready !== true
     || summary.closeoutAssessment.outcome !== "completed"
     || summary.closeoutAssessment.openCriticalVetoCount !== 0
+    || summary.closeoutAssessment.reasons?.length !== 0
+    || summary.closeoutAssessment.completedTargetTaskCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.correlatedTaskCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.terminalReceiptCount !== summary.targetTaskCount
+    || summary.closeoutAssessment.verifiedSpecialistTaskCount !== summary.closeoutAssessment.specialistTaskCount
+    || !Array.isArray(summary.riskVetoes) || summary.riskVetoes.some((veto) => veto?.critical === true && veto.status === "open")
     || !Array.isArray(summary.receipts) || summary.receipts.length > 250) {
     fail("terminal_receipt_not_ready", "A complete, source-linked, Risk-verified mission closeout assessment is required.");
   }
@@ -353,8 +360,16 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
   }
   const receipts = [...latestByTask.values()].sort((left, right) => left.targetTaskId.localeCompare(right.targetTaskId));
   const assessment = summary.closeoutAssessment;
+  const verifiedSpecialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor"
+    && row.outcome === "completed" && row.verificationStatus === "passed"
+    && row.reviewerAgentId === "risk-auditor" && Boolean(row.verificationRefId)).length;
+  const specialistTaskCount = receipts.filter((row) => row.agentId !== "risk-auditor").length;
+  const riskReviewTaskCount = receipts.filter((row) => row.agentId === "risk-auditor").length;
   if (receipts.length !== summary.targetTaskCount
     || receipts.length !== assessment.targetTaskCount
+    || verifiedSpecialistTaskCount !== specialistTaskCount
+    || specialistTaskCount !== assessment.specialistTaskCount
+    || riskReviewTaskCount !== assessment.riskReviewTaskCount
     || receipts.some((row) => row.outcome !== "completed"
       || (row.agentId !== "risk-auditor" && (row.verificationStatus !== "passed"
         || row.reviewerAgentId !== "risk-auditor" || !row.verificationRefId)))) {
