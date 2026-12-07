@@ -145,12 +145,14 @@ async function handleAuth(route) {
       return;
     }
     const user = {
-      id: "test-user-" + nextUserNumber++,
+      id: "00000000-0000-4000-8000-" + String(nextUserNumber++).padStart(12, "0"),
       email,
       name,
       password,
       createdAt: new Date().toISOString(),
     };
+    assert.match(user.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      "mock-auth account IDs must follow the production canonical UUID contract");
     users.set(email, user);
     currentUser = user;
     await jsonReply(route, 200, {
