@@ -121,7 +121,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
     if (typeof row.critical !== "boolean") fail("invalid_risk_veto_projection", "A projected Risk Auditor veto must identify whether it is critical.");
     return Object.freeze({
       vetoId: requiredText(row.vetoId, "Risk veto ID"),
-      taskId: requiredText(row.taskId, "Risk veto task ID"),
+      taskId: row.taskId === null || row.taskId === undefined ? null : requiredText(row.taskId, "Risk veto task ID"),
       critical: row.critical,
       status,
     });
