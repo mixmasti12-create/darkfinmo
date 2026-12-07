@@ -718,10 +718,7 @@ export class BrowserAgentOSCore {
       // A terminal decision is immutable even when a later conflicting request
       // would also fail another invariant (for example, rejecting a mission
       // that was already accepted). Preserve the terminal-state error contract.
-      if (existing.outcome !== "awaiting_source_receipt"
-        && (existing.outcome !== outcome
-          || existing.sourceReceiptId !== receiptId
-          || (existing.targetMissionId ?? null) !== targetMissionId)) {
+      if (existing.outcome !== "awaiting_source_receipt" && existing.outcome !== outcome) {
         throw new Error("A terminal target dispatch checkpoint cannot be changed by a later receipt.");
       }
     }
