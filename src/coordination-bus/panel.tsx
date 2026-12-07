@@ -16,8 +16,22 @@ type CoordinationMessage = {
   body: string;
   missionRef: string | null;
   entityTaskRef?: string | null;
-  status: "pending" | "read" | "completed" | "rejected";
+  status: "pending" | "read" | "completed" | "rejected" | "expired";
   createdAt: string;
+  expiresAt?: string | null;
+};
+type DispatchOutcomeReceipt = {
+  receiptId: string;
+  sourceMessageId: string;
+  outcome: "accepted" | "rejected" | "expired";
+  targetMissionRef: { runtime: string; kind: string; id: string } | null;
+  decidedAt: string;
+};
+type DispatchCheckpoint = {
+  sourceCoordinationMessageId: string;
+  outcome: "awaiting_source_receipt" | "accepted" | "rejected" | "expired";
+  sourceReceiptId: string | null;
+  stage: string;
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -72,6 +86,8 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
   const [activeView, setActiveView] = useState<"messages" | "knowledge">("messages");
   const [messages, setMessages] = useState<CoordinationMessage[]>([]);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
+  const [dispatchReceipts, setDispatchReceipts] = useState<DispatchOutcomeReceipt[]>([]);
+  const [dispatchCheckpoints, setDispatchCheckpoints] = useState<DispatchCheckpoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("Checking local coordination storage…");
@@ -99,12 +115,26 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
     setLoading(true);
     setError("");
     try {
-      const [messageData, knowledgeData] = await Promise.all([
+      const [messageData, knowledgeData, receiptData] = await Promise.all([
         client.request<{ messages: CoordinationMessage[] }>("/messages?system=" + system + "&limit=150"),
         client.request<{ entries: KnowledgeEntry[] }>("/knowledge?limit=150"),
+        client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150"),
       ]);
       setMessages(Array.isArray(messageData.messages) ? messageData.messages : []);
       setEntries(Array.isArray(knowledgeData.entries) ? knowledgeData.entries : []);
+      setDispatchReceipts(Array.isArray(receiptData.receipts) ? receiptData.receipts : []);
+      if (system === "agent-os") {
+        try {
+          const agentClient = getBrowserAgentOSClient();
+          await agentClient.health();
+          const checkpointData = await agentClient.request<{ checkpoints: DispatchCheckpoint[] }>("/dispatch-checkpoints?limit=150");
+          setDispatchCheckpoints(Array.isArray(checkpointData.checkpoints) ? checkpointData.checkpoints : []);
+        } catch {
+          setDispatchCheckpoints([]);
+        }
+      } else {
+        setDispatchCheckpoints([]);
+      }
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -156,11 +186,33 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
     }
   }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, refresh, system]);
 
+  const syncTargetDispatchCheckpoint = useCallback(async (
+    message: CoordinationMessage,
+    receipt: DispatchOutcomeReceipt,
+  ) => {
+    if (system !== "agent-os" || agentIdentity !== "commander") {
+      throw new Error("Only the active Commander workspace can reconcile a Finance dispatch receipt.");
+    }
+    if (!message.entityTaskRef || receipt.sourceMessageId !== message.messageId) {
+      throw new Error("The dispatch receipt does not match this exact Entity Core handoff.");
+    }
+    const agentClient = getBrowserAgentOSClient();
+    await agentClient.health();
+    return agentClient.request("/dispatch-checkpoints/reconcile", "POST", {
+      sourceEntityTaskId: message.entityTaskRef,
+      sourceCoordinationMessageId: message.messageId,
+      receiptId: receipt.receiptId,
+      outcome: receipt.outcome,
+      targetMissionId: receipt.targetMissionRef?.id ?? null,
+    });
+  }, [agentIdentity, system]);
+
   const acceptFinanceHandoff = useCallback(async (message: CoordinationMessage) => {
     if (system !== "agent-os" || agentIdentity !== "commander"
       || message.senderSystem !== "entity-core" || message.recipientSystem !== "agent-os"
       || message.recipientId !== "commander" || message.messageType !== "handoff"
-      || !message.entityTaskRef || (message.status !== "pending" && message.status !== "read")) return;
+      || !message.entityTaskRef
+      || !["pending", "read", "completed"].includes(message.status)) return;
 
     setBusy(true); setError(""); setNotice("");
     try {
@@ -169,36 +221,140 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
       const existing = await agentClient.request<{ missions: Array<{
         missionId: string;
         sourceCoordinationMessageId?: string | null;
+        sourceEntityTaskId?: string | null;
       }> }>("/missions?limit=200");
       let mission = existing.missions.find((item) => item.sourceCoordinationMessageId === message.messageId);
+      if (mission && mission.sourceEntityTaskId !== message.entityTaskRef) {
+        throw new Error("The existing target mission is linked to a different Entity Core task.");
+      }
       if (!mission) {
+        if (message.status === "completed") {
+          throw new Error("The accepted handoff has no committed target mission. It requires manual review rather than silent recreation.");
+        }
         const firstLine = message.body.split(/\r?\n/, 1)[0] ?? "";
         const fromBody = firstLine.replace(/^User request:\s*/i, "").trim();
         const fromSubject = message.subject.replace(/^Finance & News request:\s*/i, "").trim();
         const objective = (fromBody || fromSubject || "Finance & News investigation from Entity Core").slice(0, 500);
-        mission = await agentClient.request<{ missionId: string }>("/missions", "POST", {
-          objective,
-          priority: 3,
-          scope: "finance_only",
-          sourceEntityTaskId: message.entityTaskRef,
-          sourceCoordinationMessageId: message.messageId,
-        });
+        mission = await agentClient.request<{ missionId: string; sourceEntityTaskId?: string }>(
+          "/missions", "POST", {
+            objective,
+            priority: 3,
+            scope: "finance_only",
+            sourceEntityTaskId: message.entityTaskRef,
+            sourceCoordinationMessageId: message.messageId,
+          },
+        );
       }
-      await client.request("/messages/status", "POST", {
-        messageId: message.messageId,
-        status: "completed",
-        missionRef: mission.missionId,
-        actorSystem: "agent-os",
-        actorId: "commander",
-      });
-      setNotice("Accepted as Finance & News mission " + mission.missionId + ". No specialist has run yet; plan and assign its tasks in Mission Control.");
+      if (message.status === "completed" && message.missionRef !== mission.missionId) {
+        throw new Error("The terminal source handoff points to a different target mission.");
+      }
+      const decision = await client.request<{ dispatchReceipt?: DispatchOutcomeReceipt }>(
+        "/messages/status", "POST", {
+          messageId: message.messageId,
+          status: "completed",
+          missionRef: mission.missionId,
+          actorSystem: "agent-os",
+          actorId: "commander",
+        },
+      );
+      const receipt = decision.dispatchReceipt
+        ?? (await client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150"))
+          .receipts.find((item) => item.sourceMessageId === message.messageId);
+      if (!receipt || receipt.outcome !== "accepted") {
+        throw new Error("The target mission exists, but its accepted source dispatch receipt could not be confirmed.");
+      }
+      await syncTargetDispatchCheckpoint(message, receipt);
+      setNotice("Accepted as Finance & News mission " + mission.missionId
+        + ". Source receipt and target recovery checkpoint are both persisted; no specialist has run yet.");
       await refresh();
     } catch (caught) {
       setError(errorText(caught));
     } finally {
       setBusy(false);
     }
-  }, [agentIdentity, client, refresh, system]);
+  }, [agentIdentity, client, refresh, syncTargetDispatchCheckpoint, system]);
+
+  const rejectFinanceHandoff = useCallback(async (message: CoordinationMessage) => {
+    if (system !== "agent-os" || agentIdentity !== "commander"
+      || message.senderSystem !== "entity-core" || message.recipientId !== "commander"
+      || message.messageType !== "handoff" || !message.entityTaskRef
+      || (message.status !== "pending" && message.status !== "read")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const agentClient = getBrowserAgentOSClient();
+      await agentClient.health();
+      const existing = await agentClient.request<{ missions: Array<{ missionId: string; sourceCoordinationMessageId?: string | null }> }>("/missions?limit=200");
+      if (existing.missions.some((item) => item.sourceCoordinationMessageId === message.messageId)) {
+        throw new Error("A target mission already exists for this message. Resume acceptance recovery instead of rejecting it.");
+      }
+      const decision = await client.request<{ dispatchReceipt?: DispatchOutcomeReceipt }>("/messages/status", "POST", {
+        messageId: message.messageId,
+        status: "rejected",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+      const receipt = decision.dispatchReceipt;
+      if (!receipt || receipt.outcome !== "rejected") throw new Error("The rejection was saved without a readable dispatch receipt.");
+      await syncTargetDispatchCheckpoint(message, receipt);
+      setNotice("Handoff rejected. The source receipt and target rejection checkpoint are persisted; no mission was created.");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agentIdentity, client, refresh, syncTargetDispatchCheckpoint, system]);
+
+  const expireFinanceHandoff = useCallback(async (message: CoordinationMessage) => {
+    const expiresAt = typeof message.expiresAt === "string" ? Date.parse(message.expiresAt) : NaN;
+    if (system !== "agent-os" || agentIdentity !== "commander"
+      || message.senderSystem !== "entity-core" || message.recipientId !== "commander"
+      || message.messageType !== "handoff" || !message.entityTaskRef
+      || (message.status !== "pending" && message.status !== "read")
+      || !Number.isFinite(expiresAt) || Date.now() < expiresAt) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const agentClient = getBrowserAgentOSClient();
+      await agentClient.health();
+      const existing = await agentClient.request<{ missions: Array<{ missionId: string; sourceCoordinationMessageId?: string | null }> }>("/missions?limit=200");
+      if (existing.missions.some((item) => item.sourceCoordinationMessageId === message.messageId)) {
+        throw new Error("A target mission already exists for this handoff. Resume acceptance recovery; it must not be expired out from under a committed mission.");
+      }
+      const decision = await client.request<{ dispatchReceipt?: DispatchOutcomeReceipt }>("/messages/status", "POST", {
+        messageId: message.messageId,
+        status: "expired",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+      const receipt = decision.dispatchReceipt;
+      if (!receipt || receipt.outcome !== "expired") throw new Error("The expiry decision was saved without a readable dispatch receipt.");
+      await syncTargetDispatchCheckpoint(message, receipt);
+      setNotice("Expired handoff closed with a persisted source receipt and target checkpoint.");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agentIdentity, client, refresh, syncTargetDispatchCheckpoint, system]);
+
+  const syncDispatchReceipt = useCallback(async (message: CoordinationMessage) => {
+    if (system !== "agent-os" || agentIdentity !== "commander") return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId)
+        ?? (await client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150"))
+          .receipts.find((item) => item.sourceMessageId === message.messageId);
+      if (!receipt) throw new Error("No durable terminal dispatch receipt exists for this message.");
+      await syncTargetDispatchCheckpoint(message, receipt);
+      setNotice("Target checkpoint reconciled from receipt " + receipt.receiptId + ".");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agentIdentity, client, dispatchReceipts, refresh, syncTargetDispatchCheckpoint, system]);
 
   const markRead = useCallback(async (message: CoordinationMessage) => {
     if (message.recipientSystem !== system) return;
@@ -368,13 +524,37 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                     <h4>{item.subject}</h4>
                     <p>{item.body}</p>
                     <small>{item.entityTaskRef ? "Entity task: " + item.entityTaskRef + " · " : ""}{item.missionRef ? "Mission: " + item.missionRef + " · " : ""}{readableDate(item.createdAt)}</small>
-                    {system === "agent-os" && agentIdentity === "commander" && incoming
-                      && item.senderSystem === "entity-core" && item.recipientId === "commander"
-                      && item.messageType === "handoff" && item.entityTaskRef
-                      && (item.status === "pending" || item.status === "read")
-                      ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
-                          {busy ? "Accepting…" : "Accept & create Finance mission"}
-                        </button> : null}
+                    {(() => {
+                      const receipt = dispatchReceipts.find((candidate) => candidate.sourceMessageId === item.messageId);
+                      const checkpoint = dispatchCheckpoints.find((candidate) => candidate.sourceCoordinationMessageId === item.messageId);
+                      const checkpointSynced = Boolean(receipt && checkpoint
+                        && checkpoint.sourceReceiptId === receipt.receiptId
+                        && checkpoint.outcome === receipt.outcome);
+                      const commanderHandoff = system === "agent-os" && agentIdentity === "commander" && incoming
+                        && item.senderSystem === "entity-core" && item.recipientId === "commander"
+                        && item.messageType === "handoff" && Boolean(item.entityTaskRef);
+                      const canExpire = typeof item.expiresAt === "string"
+                        && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
+                      return commanderHandoff ? (
+                        <>
+                          {receipt ? <small>Dispatch receipt: {receipt.outcome} · {readableDate(receipt.decidedAt)}</small> : null}
+                          {item.expiresAt && (item.status === "pending" || item.status === "read")
+                            ? <small>Expires: {readableDate(item.expiresAt)}</small> : null}
+                          {(item.status === "pending" || item.status === "read" || item.status === "completed")
+                            ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
+                                {busy ? "Reconciling…" : item.status === "completed" ? "Resume acceptance recovery" : "Accept & create Finance mission"}
+                              </button> : null}
+                          {(item.status === "pending" || item.status === "read")
+                            ? <button type="button" className="coordination-secondary" onClick={() => void rejectFinanceHandoff(item)} disabled={busy}>Reject handoff</button> : null}
+                          {(item.status === "pending" || item.status === "read") && canExpire
+                            ? <button type="button" className="coordination-secondary" onClick={() => void expireFinanceHandoff(item)} disabled={busy}>Mark expired</button> : null}
+                          {receipt && !checkpointSynced
+                            ? <button type="button" className="coordination-secondary" onClick={() => void syncDispatchReceipt(item)} disabled={busy}>Sync target checkpoint</button> : null}
+                          {checkpoint && !receipt
+                            ? <small>Target checkpoint awaits a source receipt; accept again to resume the handoff.</small> : null}
+                        </>
+                      ) : null;
+                    })()}
                     {canRead ? <button type="button" className="coordination-secondary" onClick={() => void markRead(item)} disabled={busy}>Mark as read</button> : null}
                     {incoming && item.status === "pending" && system === "agent-os" && item.recipientId !== agentIdentity
                       ? <small>Select {actorName("agent-os", item.recipientId)} above to acknowledge this message.</small> : null}
