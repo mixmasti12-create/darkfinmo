@@ -146,6 +146,18 @@ try {
   await page.locator("#page-entity-core").evaluate((node) => {
     document.querySelectorAll(".page").forEach((pageNode) => pageNode.classList.toggle("active", pageNode === node));
   });
+  // The page's 180 ms fade-in composites its dark surfaces against the
+  // underlying canvas while opacity is below 1. Axe must inspect the settled
+  // resting state rather than an intermediate composited animation frame.
+  await page.locator("#page-entity-core").evaluate(async (node) => {
+    await Promise.all(node.getAnimations({ subtree: true }).map((animation) =>
+      animation.finished.catch(() => undefined),
+    ));
+  });
+  await page.waitForFunction(() => {
+    const node = document.querySelector("#page-entity-core");
+    return node instanceof HTMLElement && getComputedStyle(node).opacity === "1";
+  });
   const firstScreenAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   assert.equal(firstScreenAxe.violations.length, 0, "Mobile Entity Core accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 20).map(n => ({ target: n.target, html: n.html.slice(0, 180), summary: n.failureSummary })) }))));
 
