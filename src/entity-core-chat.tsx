@@ -84,6 +84,7 @@ import {
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -2810,6 +2811,8 @@ export function EntityCoreChat() {
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
       let financeResearchResult: ResearchResponse | null = null;
+      let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
+      let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let researchAuditResult: {
         summary: string;
@@ -3785,38 +3788,15 @@ export function EntityCoreChat() {
             && typeof riskOutput.output.summary === "string"
             ? riskOutput.output.summary : null;
           const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState,
-            activeTask.taskId,
-            "completed",
-            {
-              summary: answer.slice(0, 500),
-              evidenceMemoryIds: researchEvidence.memoryIds,
-            },
-          ));
+          financeSynthesisResult = {
+            answer,
+            evidenceMemoryIds: [...researchEvidence.memoryIds],
+          };
           await recordCapabilityProgress(
             "finance-synthesis",
             "commander",
             "finance-report-builder",
-            "Finance & News report was completed and is ready for the originating conversation.",
-            researchEvidence.memoryIds,
-            "completed",
-          );
-          const message = createEntityChatMessage({
-            role: "assistant",
-            content: answer,
-            taskId: activeTask.taskId,
-            taskStatus: "completed",
-            status: "complete",
-            sources: research.sources,
-          });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
-          await recordCapabilityProgress(
-            "chat-result-saved",
-            "commander",
-            "entity-chat-store",
-            "Finance & News report was saved to the originating conversation.",
+            "Commander prepared the Finance & News draft. It remains unpublished until Risk Auditor verifies the exact report against accepted task evidence.",
             researchEvidence.memoryIds,
             "completed",
           );
@@ -3824,6 +3804,129 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsCommanderRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
+            throw new Error("Risk Auditor received no completed Commander Finance & News draft or accepted evidence ledger.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const sourceRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          const quantitativeReviewSummary = sourceRiskOutput?.output?.quantitativeReviewStatus === "passed"
+            && typeof sourceRiskOutput.output.summary === "string"
+            ? sourceRiskOutput.output.summary : null;
+          const expectedReportText = buildFinanceResearchAnswer(
+            userText,
+            financeResearchResult,
+            quantitativeReviewSummary,
+          );
+          const acceptedSourceUrls = financeResearchResult.sources
+            .map((source) => safePublicUrl(source.url))
+            .filter((url): url is string => Boolean(url));
+          financeCommanderReviewResult = verifyEntityCoreFinanceReport({
+            commanderReport: commanderDraft?.output?.commanderReport ?? null,
+            expectedReportText,
+            expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
+            acceptedSourceUrls,
+          });
+          await recordCapabilityProgress(
+            "commander-report-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            financeCommanderReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            financeCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeFinanceNewsPublishCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeSynthesisResult || !researchAuditResult) {
+            throw new Error("Commander cannot publish because the Finance & News draft or accepted evidence ledger is missing.");
+          }
+          const riskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const draftReceipt = commanderDraft?.output?.entityCoreToolInvocation;
+          const riskReceipt = riskOutput?.output?.entityCoreToolInvocation;
+          const verification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "commander"
+            && item.reviewedStepId === "synthesize-finance-report"
+            && item.reviewerStepId === "audit-finance-report"
+            && item.reviewScope === "commander-output-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash));
+          const verificationMatchesReceipts = verification
+            && draftReceipt && riskReceipt
+            && verification.reviewedToolInvocationId === draftReceipt.invocationId
+            && verification.reviewedToolOutputHash === draftReceipt.outputHash
+            && verification.reviewerToolInvocationId === riskReceipt.invocationId
+            && verification.reviewerToolOutputHash === riskReceipt.outputHash;
+          if (riskOutput?.output?.commanderReportIntegrityStatus !== "passed" || !verificationMatchesReceipts) {
+            throw new Error("Commander publication requires a persisted passing Risk Auditor review bound to the exact draft and reviewer tool receipts.");
+          }
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: financeSynthesisResult.answer.slice(0, 500),
+              evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+            },
+          ));
+          await recordCapabilityProgress(
+            "finance-report-published",
+            "commander",
+            "finance-report-publisher",
+            "Commander published the Finance & News report after the exact Risk Auditor verification was persisted.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: financeSynthesisResult.answer,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+            status: "complete",
+            sources: financeResearchResult?.sources ?? [],
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "chat-result-saved",
+            "commander",
+            "entity-chat-store",
+            "Risk-approved Finance & News report was saved to the originating conversation.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeGeneralAssistanceCapability = async () => {
         beginCapabilityExecution();
         try {
@@ -4909,6 +5012,14 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
             },
+            "entity-core-finance-news-commander-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsCommanderRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-finance-news-publish": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsPublishCapability(input.priorOutputs);
+            },
             "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
@@ -5011,6 +5122,25 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
+                return {
+                  status: "completed",
+                  summary: "Commander prepared a draft Finance & News report for independent Risk review.",
+                  evidenceMemoryIds: financeSynthesisResult.evidenceMemoryIds,
+                  commanderReport: {
+                    reportText: financeSynthesisResult.answer,
+                    evidenceRefs: financeSynthesisResult.evidenceMemoryIds,
+                  },
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-commander-risk-audit" && financeCommanderReviewResult) {
+                return {
+                  status: "completed",
+                  summary: financeCommanderReviewResult.summary,
+                  evidenceMemoryIds: financeSynthesisResult?.evidenceMemoryIds ?? [],
+                  commanderReportReview: { checks: financeCommanderReviewResult.checks },
                 };
               }
             }
