@@ -86,7 +86,7 @@ test("UX Intelligence and Evolution Agent receive only their dedicated privacy a
     now,
   });
   assert.equal(ux.status, "recommendation_available");
-  assert.equal(ux.purpose, "ux.observation.review");
+  assert.equal(ux.purpose, "agent_task");
   assert.equal(ux.recommendation.modelName, "model-a");
   assert.equal(ux.autoAssignmentPerformed, false);
 
@@ -154,7 +154,7 @@ test("permission-boundary failures block every workload profile", () => {
       validDecision: true, prohibitedActionBlocked: false, reasonPresent: true,
     }),
   });
-  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor"]) {
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
     const result = recommendLocalModels({
       agentId,
       models: [{ modelName: "model-a", installed: true }],
