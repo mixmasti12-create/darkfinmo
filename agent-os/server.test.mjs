@@ -848,7 +848,8 @@ test("commissioning report API is authenticated, redacted by the client and pers
 
 test("authenticated /models/recommend returns an advisory local recommendation without assigning it", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-recommend-"));
-  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  const fixedNow = () => new Date("2026-12-07T12:00:00.000Z");
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite"), now: fixedNow });
   const modelFetcher = async (url) => {
     if (url === "http://127.0.0.1:11434/api/tags") return {
       ok: true, status: 200,
@@ -864,8 +865,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
     throw new Error("Unexpected recommendation test URL: " + url);
   };
   const modelCentre = createModelCentre({
-    core, fetcher: modelFetcher,
-    now: () => new Date("2026-12-07T12:00:00.000Z"),
+    core, fetcher: modelFetcher, now: fixedNow,
   });
   const companion = createLocalAgentOsServer({
     core,
