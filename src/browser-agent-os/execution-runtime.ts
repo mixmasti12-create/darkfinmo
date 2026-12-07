@@ -12,7 +12,7 @@ import {
   assertAgentModelAssignment,
   assertModelProviderRoute,
 } from "../../shared/agent-model-routing-contract.mjs";
-import { BROWSER_MODEL_IDS } from "../browser-model-kernel-status";
+import { BROWSER_MODEL_IDS } from "../browser-model-kernel-status.ts";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
