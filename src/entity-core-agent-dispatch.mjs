@@ -218,7 +218,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           { checkId: "risk_audit_step_completed", status: output?.taskDisposition === "completed" ? "passed" : "failed" },
         ];
         const rawChecks = Array.isArray(output?.reviewChecks) ? output.reviewChecks : [];
-        const checkSuiteMatches = rawChecks.length === expectedChecks.length
+        const checkSuiteMatches = rawChecks.length === CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS_WITH_COMPLETION.size
+          && new Set(rawChecks.map((item) => item?.checkId)).size === CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS_WITH_COMPLETION.size
+          && rawChecks.every((item) => CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS_WITH_COMPLETION.has(item?.checkId))
           && expectedChecks.every((expected, index) =>
             rawChecks[index]?.checkId === expected.checkId && rawChecks[index]?.status === expected.status);
         const connectorVerified = output?.taskDisposition === "completed"
