@@ -42,6 +42,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   const makeId = options.makeId ?? (() => globalThis.crypto?.randomUUID?.());
   const listModelInvocations = typeof options.listModelInvocations === "function"
     ? options.listModelInvocations : async () => [];
+  const listTaskVerifications = typeof options.listTaskVerifications === "function"
+    ? options.listTaskVerifications : async () => [];
 
   if (typeof getSession !== "function" || typeof rpc !== "function" || typeof makeId !== "function") {
     throw new Error("The canonical task ledger adapter requires session, RPC and UUID providers.");
@@ -205,6 +207,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             sourceRuntime: "entity-core",
             sourceTaskId: task.taskId,
             ...(typeof invocation.stepId === "string" ? { sourceStepId: invocation.stepId } : {}),
+            ...(typeof invocation.executionRunId === "string" ? { sourceRunId: invocation.executionRunId } : {}),
             agentId: invocation.agentId,
             providerId: invocation.providerId,
             providerKind: invocation.providerKind,
@@ -252,6 +255,128 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             ? "available"
             : "insufficient_recent_evidence",
       accountId: taskResult.accountId,
+    });
+  }
+
+  /**
+   * Aggregate only Entity Core-owned task evidence whose exact source step was
+   * independently passed by Risk Auditor in the same execution run. This
+   * deliberately excludes unreviewed invocations and never imports another
+   * runtime's benchmark or invocation history.
+   */
+  async function listTaskModelEvidenceCohort(input = {}) {
+    const agentId = input.agentId;
+    const capabilityId = input.capabilityId;
+    const complexity = input.complexity ?? "routine";
+    const providerId = input.providerId ?? "browser-webgpu";
+    const providerKind = input.providerKind ?? "browser_webllm";
+    const requestedByAgentId = input.requestedByAgentId ?? "commander";
+    if (!["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId)) {
+      throw new TypeError("Entity Core task-evidence cohorts require an eligible canonical agent role.");
+    }
+    if (typeof capabilityId !== "string" || !/^[a-z0-9][a-z0-9._:-]{1,119}$/i.test(capabilityId)) {
+      throw new TypeError("Entity Core capabilityId is invalid.");
+    }
+    if (!["routine", "standard", "complex", "unclassified"].includes(complexity)) {
+      throw new TypeError("Entity Core task-evidence complexity is invalid.");
+    }
+    if (providerId !== "browser-webgpu" || providerKind !== "browser_webllm") {
+      throw new TypeError("Entity Core v4 evidence currently supports only its own browser WebLLM invocation ledger.");
+    }
+    if (!["commander", "risk-auditor"].includes(requestedByAgentId)) {
+      throw new TypeError("Task evidence may only be reviewed from the Commander or Risk Auditor role.");
+    }
+    const maxAgeDays = input.maxAgeDays ?? 30;
+    if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 30) {
+      throw new RangeError("Entity Core v4 evidence freshness must be from 1 to 30 days.");
+    }
+    const taskLimit = Number.isInteger(input.taskLimit) ? Math.max(1, Math.min(100, input.taskLimit)) : 100;
+    const now = input.now instanceof Date || typeof input.now === "string" || typeof input.now === "number"
+      ? input.now : new Date();
+    const listed = await listTasks(taskLimit);
+    if (listed.status !== "listed") return listed;
+    const records = [];
+    let scannedTaskCount = 0;
+    let verificationRejectedCount = 0;
+    let matchingTerminalTaskCount = 0;
+    for (const task of listed.tasks ?? []) {
+      scannedTaskCount += 1;
+      if (task.capabilityId !== capabilityId || !(task.assignedAgentIds ?? []).includes(agentId)
+        || task.complexity !== complexity
+        || !["completed", "failed", "cancelled", "expired"].includes(task.status)) continue;
+      matchingTerminalTaskCount += 1;
+      const evidence = await listTaskModelEvidence({
+        taskId: task.taskId,
+        requestedByAgentId,
+        limit: 100,
+        maxAgeDays,
+        now,
+      });
+      if (evidence.status !== "evidence" || evidence.accountId !== listed.accountId) continue;
+      const verificationTaskIds = [...new Set([task.taskId, task.clientTaskId])];
+      const verifications = [];
+      for (const verificationTaskId of verificationTaskIds) {
+        const rows = await listTaskVerifications({ taskId: verificationTaskId, limit: 500 });
+        if (Array.isArray(rows)) verifications.push(...rows);
+      }
+      const verifiedAccount = await authenticatedAccount();
+      if (!verifiedAccount || verifiedAccount !== listed.accountId) {
+        throw new Error("The active account changed while building Entity Core v4 task evidence.");
+      }
+      const seenVerificationIds = new Set();
+      for (const record of evidence.records) {
+        const sourceRunId = record.sourceRunId;
+        const sourceStepId = record.sourceStepId;
+        const matchingReview = verifications.find((review) => {
+          if (!review || review.reviewerAgentId !== "risk-auditor"
+            || review.reviewedAgentId !== agentId
+            || review.verificationStatus !== "passed"
+            || review.claimsIndependentlyVerified !== false
+            || review.executionRunId !== sourceRunId
+            || review.reviewedStepId !== sourceStepId
+            || ![task.taskId, task.clientTaskId].includes(review.taskId)
+            || (review.taskId !== task.taskId && review.taskId !== task.clientTaskId)) return false;
+          if (review.reviewScope === "source-provenance") return agentId === "data-scout";
+          if (review.reviewScope === "quantitative-output-integrity") return agentId === "quant-strategist";
+          return false;
+        });
+        if (!sourceRunId || !sourceStepId || !matchingReview) {
+          verificationRejectedCount += 1;
+          continue;
+        }
+        const identity = listed.accountId + "\u0000" + record.invocationId;
+        if (seenVerificationIds.has(identity)) continue;
+        seenVerificationIds.add(identity);
+        if (record.agentId === agentId && record.providerId === providerId
+          && record.providerKind === providerKind
+          && record.taskProfileId === "entity-core-capability:" + capabilityId
+          && record.complexity === complexity) records.push(record);
+      }
+      if (records.length >= 500) break;
+    }
+    const cohorts = groupModelEvidenceByCohort(records, { now, maxAgeDays });
+    const eligibleRecords = cohorts.flatMap((cohort) => cohort.records);
+    return Object.freeze({
+      status: "evidence",
+      sourceRuntime: "entity-core",
+      agentId,
+      capabilityId,
+      taskProfileId: "entity-core-capability:" + capabilityId,
+      complexity,
+      providerId,
+      providerKind,
+      accountId: listed.accountId,
+      scannedTaskCount,
+      terminalTaskCount: matchingTerminalTaskCount,
+      verifiedInvocationCount: records.length,
+      distinctTaskCount: new Set(eligibleRecords.map((record) => record.sourceTaskId)).size,
+      recordCount: records.length,
+      eligibleRecordCount: eligibleRecords.length,
+      verificationRejectedCount,
+      records: eligibleRecords,
+      cohorts,
+      verificationBoundary: "same-run exact-step Risk Auditor review required",
+      evidenceWindowDays: maxAgeDays,
     });
   }
 
@@ -491,7 +616,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   }
 
   return Object.freeze({
-    createTask, getTask, listTasks, listTaskModelEvidence, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
+    createTask, getTask, listTasks, listTaskModelEvidence, listTaskModelEvidenceCohort, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
     claimExecution, renewExecutionClaim, releaseExecutionClaim,
   });
 }
