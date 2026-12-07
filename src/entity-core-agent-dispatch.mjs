@@ -67,6 +67,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
   const stateAdapters = createEntityCoreAgentStateAdapters({
     loadState: options.loadState,
     saveState: options.saveState,
+    ...(typeof options.listModelInvocations === "function" ? { listModelInvocations: options.listModelInvocations } : {}),
     ...(typeof options.now === "function" ? { now: options.now } : {}),
   });
 
@@ -100,6 +101,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           executionRunId: input.task.executionRunId,
           stepId: input.step.stepId,
           agentId,
+          accountId: typeof userContext.entityCoreCanonicalAccountId === "string" ? userContext.entityCoreCanonicalAccountId : null,
           toolId: binding.executorId,
           capabilityId,
           contractId: typeof toolContract?.contractId === "string" ? toolContract.contractId : null,
@@ -115,6 +117,26 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         })
       : null;
     let invocationFinished = false;
+    const pendingVerifications = [];
+    const accountId = typeof userContext.entityCoreCanonicalAccountId === "string"
+      ? userContext.entityCoreCanonicalAccountId : null;
+    const queueVerification = async (verification) => {
+      const reviewedInvocation = await stateAdapters.toolInvocations.find({
+        taskId: input.task.taskId,
+        traceId: input.task.traceId,
+        executionRunId: input.task.executionRunId,
+        stepId: verification.reviewedStepId,
+        agentId: verification.reviewedAgentId,
+        accountId,
+        output: verification.reviewedOutput,
+      });
+      pendingVerifications.push({
+        ...verification,
+        reviewedToolInvocationId: reviewedInvocation?.invocationId ?? null,
+        reviewerStepId: input.step.stepId,
+        accountId,
+      });
+    };
     try {
       const output = await capabilityExecutor({
         task: input.task,
@@ -147,7 +169,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -187,7 +209,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         ];
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -245,7 +267,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const uxVerified = riskStepCompleted
           && Boolean(reviewedUx)
           && review.verificationStatus === "passed";
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -290,6 +312,15 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           output: finalOutput,
         });
         invocationFinished = true;
+      }
+      if (pendingVerifications.length && (!invocation || !invocationFinished)) {
+        throw new Error("Risk verification cannot be persisted without the completed Risk Auditor tool invocation.");
+      }
+      for (const verification of pendingVerifications) {
+        await stateAdapters.verifications.record({
+          ...verification,
+          reviewerToolInvocationId: invocation.invocationId,
+        });
       }
       return finalOutput;
     } catch (error) {
