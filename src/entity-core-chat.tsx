@@ -5696,7 +5696,15 @@ export function EntityCoreChat() {
             },
             "entity-core-local-documents-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeLocalDocumentSynthesisCapability();
+              return executeLocalDocumentSynthesisCapability(input.priorOutputs);
+            },
+            "entity-core-local-documents-commander-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentCommanderRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-local-documents-publish": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentPublishCapability(input.priorOutputs);
             },
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
@@ -5844,8 +5852,45 @@ export function EntityCoreChat() {
                 ? {
                     status: "completed",
                     summary: localDocumentResult.summary,
+                    fileManifest: localDocumentResult.manifest,
                   }
                 : currentTask;
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-synthesis"
+              && localDocumentCommanderDraft) {
+              return {
+                status: "completed",
+                summary: "Commander prepared an unpublished browser-local report for independent Risk review.",
+                evidenceRefs: [],
+                commanderReport: {
+                  reportText: localDocumentCommanderDraft.reportText,
+                  draftAnswer: localDocumentCommanderDraft.draftAnswer,
+                  needs: localDocumentCommanderDraft.needs,
+                  modelId: localDocumentCommanderDraft.modelId ?? undefined,
+                  evidenceRefs: [],
+                  localDocumentManifest: localDocumentCommanderDraft.manifest,
+                },
+              };
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-commander-risk-audit"
+              && localDocumentCommanderReviewResult) {
+              return {
+                status: "completed",
+                summary: localDocumentCommanderReviewResult.summary,
+                evidenceRefs: [],
+                commanderReportReview: { checks: localDocumentCommanderReviewResult.checks },
+              };
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-publish"
+              && localDocumentCommanderPublished) {
+              return {
+                status: "completed",
+                summary: "Commander published the local-document report after independent Risk verification.",
+                evidenceRefs: [],
+              };
             }
             if (taskCapability === "finance-news.direct-research") {
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
