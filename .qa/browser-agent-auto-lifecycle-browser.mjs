@@ -401,7 +401,7 @@ try {
   }, { modelId });
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.addScriptTag({ content: runtimeSource });
+  await page.addScriptTag({ content: runtimeSource, type: "module" });
 
   const resumedPage = await page.evaluate(async ({ modelId, missionId, failureTaskId, manualMissionId, manualTaskId }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
