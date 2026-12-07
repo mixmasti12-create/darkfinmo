@@ -1393,6 +1393,19 @@ export function updateEntityTaskMissionProgress(
       const targetTaskCount = receiptCountValue(candidate.targetTaskCount, "Target task count");
       const correlatedTaskCount = receiptCountValue(candidate.correlatedTaskCount, "Correlated target task count");
       const summaryReceiptCount = receiptCountValue(candidate.receiptCount, "Execution receipt count", 250);
+      let targetTaskIds: string[] | undefined;
+      let targetTaskIdSet: Set<string> | undefined;
+      if (candidate.targetTaskIds !== undefined) {
+        if (!Array.isArray(candidate.targetTaskIds) || candidate.targetTaskIds.length !== targetTaskCount
+          || candidate.targetTaskIds.length > 1_000) {
+          throw new Error("Mission target task IDs must exactly match the declared mission task count.");
+        }
+        targetTaskIds = candidate.targetTaskIds.map((value) => cleanText(value, 180));
+        targetTaskIdSet = new Set(targetTaskTaskIds);
+        if (targetTaskIdSet.size !== targetTaskIds.length || targetTaskIds.some((id) => !id)) {
+          throw new Error("Mission target task IDs cannot be empty or repeated.");
+        }
+      }
       if (correlatedTaskCount > targetTaskCount) throw new Error("Correlated target tasks cannot exceed the target mission task count.");
       if (!["complete", "partial"].includes(candidate.taskCoverage)
         || !["complete", "partial"].includes(candidate.receiptCoverage)) {
@@ -1413,6 +1426,9 @@ export function updateEntityTaskMissionProgress(
         }
         const row = item as Record<string, unknown>;
         const targetTaskId = cleanText(row.targetTaskId, 180);
+        if (targetTaskIdSet && !targetTaskIdSet.has(targetTaskId)) {
+          throw new Error("Mission execution receipt references a task outside the linked target mission.");
+        }
         const receiptId = cleanText(row.receiptId, 180);
         const runId = cleanText(row.runId, 180);
         const agentIdText = cleanText(row.agentId, 80);
@@ -1514,9 +1530,13 @@ export function updateEntityTaskMissionProgress(
           if (issuedByAgentId !== "risk-auditor") {
             throw new Error("Mission veto must be issued by the Risk Auditor.");
           }
+          const taskId = row.taskId === null || row.taskId === undefined ? null : cleanText(row.taskId, 180);
+          if (taskId !== null && targetTaskIdSet && !targetTaskIdSet.has(taskId)) {
+            throw new Error("Task-scoped Risk Auditor veto must reference a task in this linked mission.");
+          }
           riskVetoes.push({
             vetoId,
-            taskId: row.taskId === null || row.taskId === undefined ? null : cleanText(row.taskId, 180),
+            taskId,
             issuedByAgentId,
             critical: row.critical,
             status,
@@ -1591,6 +1611,9 @@ export function updateEntityTaskMissionProgress(
           || riskVetoes.some((veto) => veto.issuedByAgentId !== "risk-auditor")
           || criticalVetoCount !== 0
           || candidate.riskVetoCoverage !== "complete"
+          || !targetTaskIds || targetTaskIdSet?.size !== targetTaskCount
+          || riskVetoes.some((veto) => veto.taskId !== null && !targetTaskIdSet?.has(veto.taskId))
+          || latestReceipts.some((receipt) => !targetTaskIdSet?.has(receipt.targetTaskId))
           || candidate.riskVetoes === undefined
           || totalTasks !== targetTaskCount || completedTasks !== targetTaskCount
           || failedTasks !== 0 || activeTasks !== 0
@@ -1609,6 +1632,7 @@ export function updateEntityTaskMissionProgress(
         sourceTaskId,
         coordinationMessageId,
         missionId: linkedReceiptMissionId,
+        ...(targetTaskIds ? { targetTaskIds } : {}),
         targetTaskCount,
         correlatedTaskCount,
         taskCoverage: candidate.taskCoverage,
