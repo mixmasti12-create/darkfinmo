@@ -1085,3 +1085,11 @@ This update supersedes older current-head and next-task statements above where t
 ### Next acceptance after PR #251
 
 Complete a single auditable handoff-to-deliverable journey with the exact same source task/message lineage from owner approval through Commander planning, target task creation, authorised foreground execution, evidence/checkpoint records, independent Risk Auditor verification and a terminal source-owned execution receipt. Add interruption tests at each boundary (before mission commit, after mission commit, after source receipt, and before target checkpoint reconciliation), then verify retry/reload recovery and competing-tab behavior. Keep canonical stores separate and preserve human approval.
+
+### Additional acceptance coverage added — 2026-12-07
+
+- The Chromium acceptance now loads both the production Coordination Bus core and the Browser Agent OS Worker in one browser context, while keeping their IndexedDB ledgers separate.
+- It exercises both recovery interruption windows: target mission plus initial checkpoint committed before source acknowledgement; then source accepted receipt committed before target checkpoint reconciliation. The browser page is reloaded between each boundary and recovery must reuse the original mission, receipt and checkpoint identifiers.
+- A second source-origin finance mission uses an accepted Coordination Bus handoff and target checkpoint before specialist dispatch. The same source task/message pair must remain on Data Scout, Quant Strategist, UX Intelligence and three separate Risk Auditor tasks. Dispatch approval is supplied through the explicit test reader seam; target tasks still execute through the production Browser Agent OS Worker/IndexedDB path.
+- **Still synthetic:** the source task and research content are acceptance fixtures; model generation is deterministic test infrastructure. This is not live market research, factual publisher verification, physical-device WebGPU/model acceptance or proof of the Mission Control click path.
+- The full CI, build, Chromium regression and CircleCI must pass on the final PR head before PR #251 can be merged or the phase accepted.
