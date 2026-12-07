@@ -33,6 +33,18 @@ const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_local_manifest",
   "privacy_and_untrusted_input_limits_preserved",
 ]);
+const CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS = new Set([
+  "connector_result_present",
+  "connector_provider_matches_expected",
+  "connector_context_bounded",
+  "connector_read_only_boundary_explicit",
+  "connector_sources_bounded",
+  "connector_source_urls_https_and_provider_scoped",
+  "connector_retrieval_timestamps_valid",
+  "connector_source_urls_unique",
+  "connector_source_metadata_bounded",
+  "risk_audit_step_completed",
+]);
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -277,7 +289,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
         if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Verification account ID must be a canonical UUID.");
         const reviewScope = input.reviewScope ?? "source-provenance";
-        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity", "public-research-output-integrity"].includes(reviewScope)) {
+        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity", "public-research-output-integrity", "connected-system-evidence-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
@@ -301,6 +313,12 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "public-research-output-integrity"
           && (reviewedStepId !== "synthesize-public-evidence" || reviewerStepId !== "audit-public-research-report")) {
           throw new Error("Public-research-output-integrity verification requires the exact Commander synthesis and Risk Auditor review steps.");
+        }
+        if (reviewScope === "connected-system-evidence-integrity"
+          && (reviewedAgentId !== "data-scout" || reviewedStepId !== "read-selected-connector-resource"
+            || reviewerStepId !== "audit-selected-connector-evidence"
+            || !["github", "render"].includes(input.reviewedOutput?.connectorEvidence?.provider))) {
+          throw new Error("Connected-system evidence verification requires the exact Data Scout connector read and Risk review steps for a supported provider.");
         }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
@@ -370,6 +388,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             throw new Error("Public-research-output-integrity verification requires the complete unique deterministic report-check suite.");
           }
         }
+        if (reviewScope === "connected-system-evidence-integrity") {
+          const connectorCheckIds = reviewChecks.map((item) => item.checkId);
+          if (connectorCheckIds.length !== CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS.size
+            || new Set(connectorCheckIds).size !== CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS.size
+            || connectorCheckIds.some((checkId) => !CONNECTOR_EVIDENCE_REVIEW_CHECK_IDS.has(checkId))) {
+            throw new Error("Connected-system evidence verification requires the complete unique provider-scoped deterministic check suite.");
+          }
+        }
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
         }
@@ -430,6 +456,11 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           if (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed") {
             throw new Error("A passing Risk verification requires a completed disposition for the Risk Auditor tool invocation.");
           }
+          const connectorProvider = input.reviewedOutput?.connectorEvidence?.provider;
+          if (reviewScope === "connected-system-evidence-integrity"
+            && reviewerInvocation.toolId !== "entity-core-" + connectorProvider + "-readonly-risk-audit") {
+            throw new Error("Connected-system evidence verification requires the exact provider-specific Risk Auditor tool invocation.");
+          }
           if (reviewScope === "public-research-output-integrity"
             && reviewerInvocation.toolId !== "entity-core-public-research-commander-risk-audit") {
             throw new Error("Public-research-output-integrity verification requires the exact public-research Risk Auditor tool invocation.");
@@ -455,6 +486,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             }
             if (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed") {
               throw new Error("A passing Risk verification requires a completed disposition for the reviewed target tool invocation.");
+            }
+            if (reviewScope === "connected-system-evidence-integrity"
+              && reviewedToolInvocation.toolId !== "entity-core-" + connectorProvider + "-readonly") {
+              throw new Error("Connected-system evidence verification requires the exact provider-specific Data Scout tool invocation.");
             }
             if (reviewScope === "public-research-output-integrity"
               && reviewedToolInvocation.toolId !== "entity-core-public-research-synthesis") {
