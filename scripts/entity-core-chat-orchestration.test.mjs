@@ -228,8 +228,13 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
   assert.ok(chat.includes("const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);"));
   assert.ok(chat.includes("dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,"));
+  assert.match(chat, /const quantitativeSynthesis = await runQuantStrategistModelSynthesis\([\s\S]*?financeResearchResult\.quantitativeReviewMaterial \?\? null[\s\S]*?financeResearchResult\.sources/);
+  assert.match(chat, /generated\.invocationRecorded !== true/);
+  assert.match(chat, /normalizeQuantStrategistSynthesis\(/);
+  assert.match(chat, /agentId: "quant-strategist"/);
+  assert.match(chat, /Risk Auditor records the exact model invocation identity/);
   assert.ok(chat.includes('"entity-core-finance-news-quant": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsQuantCapability();"));
+  assert.ok(chat.includes("return executeFinanceNewsQuantCapability(input);"));
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability();"));
   assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
@@ -253,6 +258,8 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
     "runStockIntelligenceResearch(userText)",
     'getSavedCheckpoint("instrument-research")',
     "financeQuantCompleted = true",
+    "runQuantStrategistModelSynthesis(",
+    "quantitativeSynthesis",
   ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
 
   for (const item of [

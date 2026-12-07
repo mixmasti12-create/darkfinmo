@@ -226,6 +226,22 @@ test("verification adapter stores distinct source-provenance and Quant integrity
       summary: "Quant Strategist returned structured instrument research.",
       evidenceRefs: [],
       quantitativeReviewMaterial: quantitativeMaterial,
+      quantitativeSynthesis: {
+        status: "completed",
+        summary: "Bounded supplemental commentary.",
+        summaryRefs: ["Q1"],
+        observations: [{ text: "The supplied metadata shows its own evidence-coverage status.", refs: ["Q1"] }],
+        gaps: ["No independent issuer verification was performed."],
+        reportText: "Supplemental Quant commentary linked to Q1.",
+        modelInvocation: {
+          invocationId: "quant-commentary-invocation-1",
+          outputHash: "sha256:" + "f".repeat(64),
+        },
+      },
+      modelInvocation: {
+        invocationId: "quant-commentary-invocation-1",
+        outputHash: "sha256:" + "f".repeat(64),
+      },
     },
     reviewSummary: "Deterministic integrity checks passed; underlying source claims remain unverified.",
     reviewChecks: [
@@ -247,12 +263,28 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE DATA SCOUT REPORT"), false);
   assert.equal(state.executionVerifications[1].reviewScope, "quantitative-output-integrity");
   assert.equal(state.executionVerifications[1].reviewedAgentId, "quant-strategist");
+  assert.equal(state.executionVerifications[1].reviewedInvocationId, "quant-commentary-invocation-1");
+  assert.equal(state.executionVerifications[1].reviewedModelOutputHash, "sha256:" + "f".repeat(64));
   assert.equal(state.executionVerifications[1].verificationStatus, "passed");
   assert.deepEqual(state.executionVerifications[1].reviewChecks, quantInput.reviewChecks);
   assert.match(state.executionVerifications[1].reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
   assert.match(state.executionVerifications[1].reviewOutputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE NUMERIC CLAIM"), false);
 
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...quantInput,
+      reviewedOutput: {
+        ...quantInput.reviewedOutput,
+        quantitativeSynthesis: {
+          ...quantInput.reviewedOutput.quantitativeSynthesis,
+          summary: "A changed commentary must change the reviewed-output digest.",
+        },
+      },
+    }),
+    /conflicting independent-verification retry/,
+    "Risk's reviewed-output hash must cover the normalized Quant synthesis itself, not only its input and model invocation",
+  );
   await assert.rejects(
     () => adapters.verifications.record({
       ...quantInput,

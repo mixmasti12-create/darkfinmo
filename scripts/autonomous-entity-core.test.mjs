@@ -1741,6 +1741,25 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
         },
         rawPrompt: 'must not be saved',
       },
+      quantitativeReviewMaterial: {
+        materialVersion: 1,
+        generatedAt: '2026-12-05T12:00:00.000Z',
+        resolution: {
+          status: 'matched_reference_catalog',
+          catalogStatus: 'reference_only_unverified',
+          pricesIncluded: false,
+          instrument: { symbol: 'AAPL', exchangeId: 'NASDAQ', currency: 'USD', assetClass: 'equity', metadataStatus: 'reference_only_unverified' },
+        },
+        research: { status: 'no_results', retrievedAt: null, publicationDatesVerified: false, resultCount: 0 },
+        marketData: { status: 'not_requested', rawCandlesReturned: false, realTimeQuote: false, summary: null },
+        fiveYearHistory: { status: 'not_connected' },
+        fundamentals: { status: 'unavailable' },
+        scenarios: { status: 'not_generated' },
+        investmentPlan: { status: 'not_generated' },
+        forecast: { generated: false, status: 'abstain', validationStatus: 'not_validated', horizons: [] },
+        rawSourceExcerpt: 'must not be persisted',
+        lastPrice: 123.45,
+      },
       audit: {
         reviewedSourceCount: 2,
         acceptedSourceCount: 1,
@@ -1764,6 +1783,10 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.equal(completed.output.dataScoutSynthesis.modelInvocation.invocationId, 'model-invocation-checkpoint-1');
   assert.equal(completed.output.dataScoutSynthesis.modelInvocation.outputHash, 'sha256:' + 'a'.repeat(64));
   assert.equal(completed.output.dataScoutSynthesis.rawPrompt, undefined);
+  assert.equal(completed.output.quantitativeReviewMaterial.materialVersion, 1);
+  assert.equal(completed.output.quantitativeReviewMaterial.resolution.instrument.symbol, 'AAPL');
+  assert.equal(completed.output.quantitativeReviewMaterial.lastPrice, undefined);
+  assert.equal(JSON.stringify(completed.output.quantitativeReviewMaterial).includes('must not be persisted'), false);
   assert.deepEqual(completed.output.audit, {
     reviewedSourceCount: 2,
     acceptedSourceCount: 1,
