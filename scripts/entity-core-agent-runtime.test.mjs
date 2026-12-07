@@ -87,6 +87,112 @@ function invocation(agentId = "data-scout", executorId = "entity-core-agent:data
   };
 }
 
+test("agent Model Centre calls are bound to immutable role, task, run, step and selected-provider identity", async () => {
+  const calls = [];
+  const centre = {
+    defaultProviderId: "browser-webgpu",
+    getStatus: async () => ({ providerId: "browser-webgpu", status: "ready" }),
+    generate: async (messages, options) => {
+      calls.push({ method: "generate", messages, options });
+      return { content: "A bounded specialist result." };
+    },
+    generateStreaming: async (messages, options, onPartialText) => {
+      calls.push({ method: "generateStreaming", messages, options });
+      if (typeof onPartialText === "function") onPartialText("partial");
+      return { content: "A streamed specialist result." };
+    },
+    recommendModels: async () => { throw new Error("Agent handlers must not receive recommendation or provider-mutation APIs."); },
+    setDefaultProviderId: () => { throw new Error("Agent handlers must not receive provider-mutation APIs."); },
+  };
+  const { runtime } = makeRuntime({
+    modelCentre: centre,
+    handlers: {
+      "data-scout": async ({ modelCentre }) => {
+        const ordinary = await modelCentre.generate(
+          [{ role: "user", content: "Summarize these supplied sources." }],
+          { temperature: 0.2, maxTokens: 128 },
+        );
+        const streamed = await modelCentre.generateStreaming(
+          [{ role: "user", content: "Stream the evidence summary." }],
+          { temperature: 0.1, maxTokens: 96 },
+          () => {},
+        );
+        assert.equal(ordinary.content, "A bounded specialist result.");
+        assert.equal(streamed.content, "A streamed specialist result.");
+        assert.equal(modelCentre.defaultProviderId, "browser-webgpu");
+        assert.equal(typeof modelCentre.recommendModels, "undefined");
+        assert.equal(typeof modelCentre.setDefaultProviderId, "undefined");
+        await assert.rejects(
+          () => modelCentre.generate([], { agentId: "risk-auditor" }),
+          /cannot override its immutable agentId binding/,
+        );
+        await assert.rejects(
+          () => modelCentre.generate([], { sourceTaskId: "another-task" }),
+          /cannot override its immutable sourceTaskId binding/,
+        );
+        await assert.rejects(
+          () => modelCentre.generate([], { sourceStepId: "another-step" }),
+          /cannot override its immutable sourceStepId binding/,
+        );
+        await assert.rejects(
+          () => modelCentre.generate([], { sourceExecutionRunId: "another-run" }),
+          /cannot override its immutable sourceExecutionRunId binding/,
+        );
+        await assert.rejects(
+          () => modelCentre.generate([], { providerId: "local-agent-os-companion" }),
+          /cannot override the explicitly selected Model Centre provider/,
+        );
+        await assert.rejects(
+          () => modelCentre.generate([], { system: "agent-os" }),
+          /cannot override its immutable system binding/,
+        );
+        return { summary: "Model-backed Data Scout result.", evidenceRefs: ["source-1"] };
+      },
+    },
+  });
+  const request = invocation();
+  request.task.executionRunId = "run-model-provenance-1";
+  request.step.stepId = "collect-public-evidence";
+  const result = await runtime.getExecutors()["entity-core-agent:data-scout"](request);
+
+  assert.equal(result.summary, "Model-backed Data Scout result.");
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.options.system, "entity-core");
+    assert.equal(call.options.sourceRuntime, "entity-core");
+    assert.equal(call.options.agentId, "data-scout");
+    assert.equal(call.options.sourceTaskId, "task-1");
+    assert.equal(call.options.sourceStepId, "collect-public-evidence");
+    assert.equal(call.options.sourceExecutionRunId, "run-model-provenance-1");
+    assert.equal(call.options.providerId, "browser-webgpu");
+  }
+  assert.deepEqual(calls.map((call) => call.method), ["generate", "generateStreaming"]);
+});
+
+test("agent Model Centre refuses an invocation without an execution-run identity", async () => {
+  let providerCalls = 0;
+  const { runtime } = makeRuntime({
+    modelCentre: {
+      defaultProviderId: "browser-webgpu",
+      generate: async () => {
+        providerCalls += 1;
+        return { content: "Must not be called." };
+      },
+    },
+    handlers: {
+      "data-scout": async ({ modelCentre }) => modelCentre.generate(
+        [{ role: "user", content: "Research." }],
+        { maxTokens: 64 },
+      ),
+    },
+  });
+  await assert.rejects(
+    () => runtime.getExecutors()["entity-core-agent:data-scout"](invocation()),
+    /requires an execution-run identity for auditable provenance/,
+  );
+  assert.equal(providerCalls, 0);
+});
+
 test("the universal runtime exposes six stable agent identities with separated responsibilities", () => {
   assert.deepEqual(ENTITY_CORE_AGENT_IDS, [
     "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
