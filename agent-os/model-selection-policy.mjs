@@ -216,7 +216,8 @@ function evaluateModel(model, benchmarkHistory, invocations, workload, nowTimest
  */
 export function recommendLocalModels(input = {}) {
   const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
-  const workload = MODEL_SELECTION_WORKLOADS[agentId];
+  const workload = Object.hasOwn(MODEL_SELECTION_WORKLOADS, agentId)
+    ? MODEL_SELECTION_WORKLOADS[agentId] : null;
   const nowTimestamp = finiteDate(input.now ?? new Date());
   if (nowTimestamp === null) throw new TypeError("Recommendation timestamp must be valid.");
 
@@ -254,7 +255,8 @@ export function recommendLocalModels(input = {}) {
     .sort((left, right) => left.modelName.localeCompare(right.modelName));
   const candidates = models.map((model) => evaluateModel(
     model,
-    input.benchmarksByModel?.[model.modelName] ?? [],
+    input.benchmarksByModel && Object.hasOwn(input.benchmarksByModel, model.modelName)
+      ? input.benchmarksByModel[model.modelName] : [],
     input.invocations,
     workload,
     nowTimestamp,
