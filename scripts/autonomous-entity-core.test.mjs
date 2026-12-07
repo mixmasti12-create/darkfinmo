@@ -6,7 +6,7 @@ import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from '../sr
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createEntityHandoffDecisionReceipt, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
+  createEntityHandoffDecisionReceipt, createEntityHandoffMissionLinkReceipt, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
   recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
@@ -1118,9 +1118,19 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   const linkedDecisionReceipt = createEntityHandoffDecisionReceipt(checkpointedTask, acceptedMessage);
   assert.deepEqual(linkedDecisionReceipt, acceptedReceipt,
     "Linking the mission must not mutate or replace the original decision receipt.");
+  const missionLinkReceipt = createEntityHandoffMissionLinkReceipt(checkpointedTask, acceptedMessage, linkedDecisionReceipt);
+  assert.deepEqual(missionLinkReceipt, {
+    version: 1,
+    receiptId: "handoff-mission-link:coord-accepted-01",
+    sourceTaskId: acceptedWaiting.taskId,
+    coordinationMessageId: "coord-accepted-01",
+    missionId: acceptedMessage.missionRef,
+    linkedAtUtc: "2026-12-07T10:03:00.000Z",
+  });
   acceptedState = transitionEntityTaskRecord(acceptedState, acceptedWaiting.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: linkedDecisionReceipt,
+    handoffMissionLinkReceipt: missionLinkReceipt,
     linkedMissionId: acceptedMessage.missionRef,
     summary: "Commander accepted and linked the Finance & News mission; specialist work has not started.",
   }, new Date("2026-12-07T10:03:00.000Z"));
@@ -1131,11 +1141,15 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
   assert.equal(acceptedTask.handoffDecisionReceipt.receiptId, acceptedReceipt.receiptId);
   assert.equal(acceptedTask.handoffDecisionReceipt.missionId, null,
     "Mission linkage is stored separately from the immutable human decision.");
+  assert.equal(acceptedTask.handoffMissionLinkReceipt.receiptId, missionLinkReceipt.receiptId);
+  assert.equal(acceptedTask.handoffMissionLinkReceipt.missionId, acceptedTask.linkedMissionId);
+  assert.equal(acceptedState.taskTrace.filter((event) => event.eventType === "handoff_mission_linked").length, 1);
   assert.equal(acceptedState.taskTrace.filter((event) => event.eventType === "handoff_decision").length, 1,
     "Mission linkage must not append a second decision receipt.");
   const replayedAcceptance = transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: acceptedReceipt,
+    handoffMissionLinkReceipt: missionLinkReceipt,
     linkedMissionId: acceptedMessage.missionRef,
   }, new Date("2026-12-07T10:03:00.000Z"));
   assert.equal(replayedAcceptance, acceptedState, "Replaying the same decision and mission link must be idempotent.");
@@ -1207,6 +1221,13 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     updatedAt: "2026-12-07T10:03:00.000Z",
   }), null, "A late rejection must be classified as expiry by the Coordination Bus.");
   assert.equal(createEntityHandoffDecisionReceipt({ ...acceptedWaiting, status: "delegated" }, acceptedMessage), null);
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, {
+    ...acceptedMessage, entityTaskRef: "other-source-task",
+  }, acceptedReceipt), null, "A mission link cannot be recorded for another source task.");
+  assert.equal(createEntityHandoffMissionLinkReceipt(checkpointedTask, {
+    ...acceptedMessage, missionRef: "different-mission",
+  }, acceptedReceipt)?.missionId, "different-mission",
+  "The mission-link helper binds the exact current message reference.");
   assert.throws(() => transitionEntityTaskRecord(acceptedState, acceptedTask.taskId, "delegated", {
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: rejectedReceipt,
@@ -1218,7 +1239,7 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: acceptedReceipt,
     linkedMissionId: "a-different-mission",
-  }), /outcome does not match the task transition/);
+  }), /separately correlated mission-link receipt/);
 });
 
 test("Entity Core task ledger accepts connector and local activity capability identities", () => {
