@@ -79,7 +79,9 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
   assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
   assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
-  assert.match(chat, /publicResearchResult = research;[\s\S]*?taskState = activeState;\s*\}\s*finally/);
+  assert.match(chat, /const dataScoutSynthesis = await runDataScoutModelSynthesis\(input, userText, research\.sources\)/);
+  assert.match(chat, /publicResearchResult = \{[\s\S]*?dataScoutSynthesis,[\s\S]*?\};/);
+  assert.match(chat, /return executePublicResearchCapability\(input\);/);
   assert.match(chat, /Risk Auditor reviewed .* public source lead/);
   assert.match(chat, /safePublicUrl\(source\.url\)/);
   assert.match(chat, /Date\.parse\(source\.retrievedAt\)/);
@@ -223,7 +225,9 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
   assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability();"));
+  assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
+  assert.ok(chat.includes("const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);"));
+  assert.ok(chat.includes("dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,"));
   assert.ok(chat.includes('"entity-core-finance-news-quant": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsQuantCapability();"));
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
