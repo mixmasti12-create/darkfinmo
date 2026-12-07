@@ -503,17 +503,19 @@ test("an executable Risk Auditor task that is not a risk_review blocks terminal 
 
 
 test("missing target result hashes or Risk verification timestamps block terminal closeout", () => {
+  const noResultHashReceipt = receipt("run-no-hash", "browser-task-01");
   const noResultHash = correlate({
     handoffProjection: projection({
-      executionReceipts: [receipt("run-no-hash", "browser-task-01", { resultHash: null })],
+      executionReceipts: [{ ...noResultHashReceipt, resultHash: null }],
     }),
   });
   assert.equal(noResultHash.closeoutAssessment.ready, false);
   assert.ok(noResultHash.closeoutAssessment.reasons.includes("target_execution_result_hash_missing"));
 
+  const noVerificationTimestampReceipt = receipt("run-no-verification-time", "browser-task-01");
   const noVerificationTimestamp = correlate({
     handoffProjection: projection({
-      executionReceipts: [receipt("run-no-verification-time", "browser-task-01", { verificationAtUtc: null })],
+      executionReceipts: [{ ...noVerificationTimestampReceipt, verificationAtUtc: null }],
     }),
   });
   assert.equal(noVerificationTimestamp.closeoutAssessment.ready, false);
