@@ -314,15 +314,17 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
           ? output.commanderReportReview.checks : [];
-        const reviewChecks = [
-          ...rawChecks,
-          ...(!reviewedCommander ? [{ checkId: "commander_step_output_present", status: "failed" }] : []),
-        ];
-        const checksPassed = reviewChecks.length === COMMANDER_REPORT_REVIEW_CHECK_IDS.size
-          && new Set(reviewChecks.map((item) => item?.checkId)).size === COMMANDER_REPORT_REVIEW_CHECK_IDS.size
-          && reviewChecks.every((item) => item
+        const validChecksById = new Map(rawChecks
+          .filter((item) => item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.checkId === "string"
             && COMMANDER_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
-            && item.status === "passed");
+            && ["passed", "failed", "not_applicable"].includes(item.status))
+          .map((item) => [item.checkId, item]));
+        const reviewChecks = Array.from(COMMANDER_REPORT_REVIEW_CHECK_IDS, (checkId) => ({
+          checkId,
+          status: reviewedCommander && validChecksById.get(checkId)?.status === "passed" ? "passed" : "failed",
+        }));
+        const checksPassed = reviewChecks.every((item) => item.status === "passed");
         const commanderVerified = output?.taskDisposition === "completed"
           && Boolean(reviewedCommander?.output?.commanderReport)
           && checksPassed;
