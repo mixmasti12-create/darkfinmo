@@ -177,7 +177,7 @@ test("The UI and worker share a separate persistent coordination database", asyn
   ]);
   assert.match(core, /COORDINATION_BUS_DB_NAME/);
   assert.match(protocol, /darkfinmo-coordination-bus/);
-  assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 2/);
+  assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
   assert.match(core, /indexedDB\.open/);
   assert.match(core, /createIndex\("idempotencyKey", "idempotencyKey", \{ unique: true \}\)/);
   assert.match(core, /findMessageByIdempotencyKey/);
