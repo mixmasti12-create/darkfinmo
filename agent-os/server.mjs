@@ -317,6 +317,25 @@ export function createLocalAgentOsServer(options = {}) {
         }));
         return;
       }
+      if (req.method === "GET" && path === "/models/task-evidence-history") {
+        const agentId = url.searchParams.get("agentId");
+        const taskType = url.searchParams.get("taskType");
+        if (!agentId || !taskType) {
+          send(res, 400, { error: "task_profile_required", message: "agentId and taskType are required for Node Agent OS task-evidence history." });
+          return;
+        }
+        send(res, 200, modelCentre.listTaskEvidenceCohort({
+          agentId,
+          taskType,
+          complexity: url.searchParams.get("complexity") ?? "unclassified",
+          providerId: url.searchParams.get("providerId") ?? "node-agent-os.local-model-centre",
+          providerKind: url.searchParams.get("providerKind") ?? "local_ollama",
+          maxAgeDays: Number(url.searchParams.get("maxAgeDays") ?? 30),
+          taskLimit: Number(url.searchParams.get("taskLimit") ?? 50),
+          requestedByAgentId: "commander",
+        }));
+        return;
+      }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/recommend") { send(res, 200, modelCentre.recommendModels(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }

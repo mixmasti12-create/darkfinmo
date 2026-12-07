@@ -705,6 +705,7 @@ export function createModelCentre(options = {}) {
     listBenchmarks: input => core.listModelBenchmarks(input),
     listInvocations: input => core.listModelInvocations(input),
     listTaskEvidence: input => core.listTaskModelEvidence(input),
+    listTaskEvidenceCohort: input => core.listTaskModelEvidenceCohort(input),
     status: () => ({ ...core.getModelCentreStatus(), provider, runtimeName: provider === "llama.cpp" ? "llama.cpp" : "Ollama" }),
   };
 }

@@ -971,6 +971,31 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   assert.equal(taskEvidence.cohortStatus, "available");
   assert.equal(taskEvidence.cohorts.length, 1);
 
+  const historyDenied = await fetch(base + "/models/task-evidence-history?agentId=data-scout&taskType=finance_research&complexity=routine");
+  assert.equal(historyDenied.status, 401);
+  const historyMissingProfile = await fetch(base + "/models/task-evidence-history", { headers });
+  assert.equal(historyMissingProfile.status, 400);
+
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: task.taskId,
+    passed: true,
+    reason: "The task evidence artifact passed independent Risk Auditor review.",
+  });
+  const historyResponse = await fetch(
+    base + "/models/task-evidence-history?agentId=data-scout&taskType=finance_research&complexity=routine",
+    { headers },
+  );
+  assert.equal(historyResponse.status, 200);
+  const history = await historyResponse.json();
+  assert.equal(history.sourceRuntime, "node-agent-os");
+  assert.equal(history.taskProfileId, "agent-task:finance_research");
+  assert.equal(history.terminalTaskCount, 1);
+  assert.equal(history.recordCount, 1);
+  assert.equal(history.eligibleRecordCount, 1);
+  assert.equal(history.distinctTaskCount, 1);
+  assert.equal(history.verificationBoundary, "completed_tasks_require_risk_auditor_pass");
+
   const deniedByRole = await fetch(base + "/models/recommend", {
     method: "POST", headers,
     body: JSON.stringify({ agentId: "commander", requestedByAgentId: "data-scout" }),
