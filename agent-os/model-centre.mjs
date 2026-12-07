@@ -569,6 +569,7 @@ export function createModelCentre(options = {}) {
       models,
       benchmarksByModel,
       invocations,
+      taskProfile: input.taskProfile,
       now: now(),
       maxBenchmarkAgeDays: input.maxBenchmarkAgeDays,
     });
