@@ -165,6 +165,7 @@ export interface EntityLinkedMissionReceiptSummary {
   receiptCount: number;
   receipts: readonly EntityLinkedMissionExecutionReceipt[];
   riskVetoes?: readonly EntityLinkedMissionRiskVeto[];
+  riskVetoCoverage?: "complete" | "partial";
   closeoutAssessment?: EntityLinkedMissionCloseoutAssessment;
   projectedAt: string;
 }
@@ -1485,6 +1486,10 @@ export function updateEntityTaskMissionProgress(
         throw new Error("Complete execution receipt coverage must include at least one receipt for every target task.");
       }
       const riskVetoes: EntityLinkedMissionRiskVeto[] = [];
+      if (candidate.riskVetoCoverage !== undefined
+        && !["complete", "partial"].includes(candidate.riskVetoCoverage)) {
+        throw new Error("Mission Risk Auditor veto projection coverage state is unsupported.");
+      }
       if (candidate.riskVetoes !== undefined) {
         if (!Array.isArray(candidate.riskVetoes) || candidate.riskVetoes.length > 500) {
           throw new Error("Mission Risk Auditor veto projection must be a bounded array.");
@@ -1576,6 +1581,7 @@ export function updateEntityTaskMissionProgress(
           || actualVerifiedSpecialistTaskCount !== actualSpecialistTaskCount
           || latestReceipts.some((receipt) => receipt.outcome !== "completed")
           || criticalVetoCount !== 0
+          || candidate.riskVetoCoverage !== "complete"
           || candidate.riskVetoes === undefined
           || totalTasks !== targetTaskCount || completedTasks !== targetTaskCount
           || failedTasks !== 0 || activeTasks !== 0
@@ -1601,6 +1607,7 @@ export function updateEntityTaskMissionProgress(
         receiptCount: summaryReceiptCount,
         receipts,
         riskVetoes,
+        ...(candidate.riskVetoCoverage ? { riskVetoCoverage: candidate.riskVetoCoverage } : {}),
         ...(closeoutAssessment ? { closeoutAssessment } : {}),
         projectedAt: new Date(projectedAt).toISOString(),
       };
