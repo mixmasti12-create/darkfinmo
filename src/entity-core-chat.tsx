@@ -5532,7 +5532,7 @@ export function EntityCoreChat() {
             && item.reviewedAgentId === "commander"
             && item.reviewedStepId === "synthesize-public-evidence"
             && item.reviewerStepId === "audit-public-research-report"
-            && item.reviewScope === "commander-output-integrity"
+            && item.reviewScope === "public-research-output-integrity"
             && item.verificationStatus === "passed"
             && typeof item.reviewedToolInvocationId === "string"
             && typeof item.reviewerToolInvocationId === "string"

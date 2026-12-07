@@ -1613,9 +1613,9 @@ test("public-research report integrity binds its exact draft, accepted URLs and 
     acceptedSourceUrls: [sources[0].url],
   });
   assert.equal(tampered.verificationStatus, "failed");
-  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_evidence_refs_match_accepted_ledger" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_accepted_source_urls_present" && item.status === "failed"));
   assert.throws(() => buildEntityCorePublicResearchReportText(draftAnswer, [{
     ...sources[0], url: "http://example.com/insecure",
   }]), /HTTPS/);
@@ -1645,11 +1645,11 @@ test("public-research Commander output is withheld until its exact Risk verifica
       ],
     };
     const reviewChecks = [
-      { checkId: "commander_report_present", status: "passed" },
-      { checkId: "report_matches_deterministic_rebuild", status: reviewPass ? "passed" : "failed" },
-      { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
-      { checkId: "accepted_source_urls_present", status: "passed" },
-      { checkId: "limitations_and_uncertainty_preserved", status: "passed" },
+      { checkId: "public_research_report_present", status: "passed" },
+      { checkId: "public_report_matches_deterministic_rebuild", status: reviewPass ? "passed" : "failed" },
+      { checkId: "public_evidence_refs_match_accepted_ledger", status: "passed" },
+      { checkId: "public_accepted_source_urls_present", status: "passed" },
+      { checkId: "public_source_truth_limits_preserved", status: "passed" },
     ];
     const bridge = createEntityCoreAgentCapabilityExecutors({
       executionPlan,
@@ -1727,7 +1727,7 @@ test("public-research Commander output is withheld until its exact Risk verifica
   const passedReview = passed.state.executionVerifications.find((item) => item.reviewedStepId === "synthesize-public-evidence");
   assert.equal(passedReview.reviewedAgentId, "commander");
   assert.equal(passedReview.reviewerStepId, "audit-public-research-report");
-  assert.equal(passedReview.reviewScope, "commander-output-integrity");
+  assert.equal(passedReview.reviewScope, "public-research-output-integrity");
   assert.equal(passedReview.verificationStatus, "passed");
   assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
   const blocked = await executePublicGraph({ reviewPass: false });
