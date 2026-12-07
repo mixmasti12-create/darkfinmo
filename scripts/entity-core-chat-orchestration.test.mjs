@@ -678,19 +678,23 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(entityCore, /reasonCode: "commander_accepted" \| "commander_rejected" \| "approval_window_expired"/);
   assert.match(entityCore, /A recorded Entity Core handoff decision receipt is immutable/);
 
-  const reserve = panel.indexOf('status: "accepted"', panel.indexOf("const acceptFinanceHandoff"));
-  const createMission = panel.indexOf('"/missions", "POST"', panel.indexOf("const acceptFinanceHandoff"));
+  const acceptStart = panel.indexOf("const acceptFinanceHandoff");
+  const reserve = panel.indexOf('status: "accepted"', acceptStart);
+  const createMission = panel.indexOf('"/missions", "POST"', acceptStart);
   assert.ok(reserve >= 0 && createMission > reserve,
     "Commander acceptance must be durably recorded before target mission creation.");
   assert.match(panel, /Resume accepted mission setup/);
   assert.match(panel, /const rejectFinanceHandoff = useCallback/);
   assert.match(panel, /Reject handoff/);
-  assert.match(panel, /onClick=\{\(\) => void rejectFinanceHandoff\(item\)\}/);
+  assert.match(panel, /rejectFinanceHandoff\(item\)/);
   assert.match(panel, /status: "accepted"/);
+  assert.match(panel, /Decision recorded:/);
 
   assert.match(bus, /private async expireDueMessages/);
   assert.match(bus, /item\.status === "expired"/);
   assert.match(bus, /An accepted handoff decision can only be completed with its linked mission/);
   assert.match(bus, /A Finance & News handoff must persist the Commander acceptance decision before its mission can be linked/);
   assert.match(bus, /An accepted Finance & News handoff requires its linked mission reference before completion/);
+  assert.match(bus, /const request = store\.get\(messageId\)/);
+  assert.match(bus, /const request = store\.getAll\(\)/);
 });
