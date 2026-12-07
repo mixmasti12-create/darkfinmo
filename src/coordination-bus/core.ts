@@ -423,6 +423,12 @@ export class BrowserCoordinationBusCore {
     };
   }
 
+  async getDispatchReceipt(receiptIdInput: string): Promise<DispatchOutcomeReceipt | null> {
+    const receiptId = typeof receiptIdInput === "string" ? receiptIdInput.trim() : "";
+    if (!receiptId || receiptId.length > 180) throw new Error("A valid dispatch receipt ID is required.");
+    return this.getOne<DispatchOutcomeReceipt>("dispatchReceipts", receiptId);
+  }
+
   async listDispatchReceipts(limitInput?: number): Promise<DispatchOutcomeReceipt[]> {
     const receipts = await this.getAll<DispatchOutcomeReceipt>("dispatchReceipts");
     return receipts
