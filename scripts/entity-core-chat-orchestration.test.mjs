@@ -656,6 +656,8 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(sync, /message\.recipientId !== "commander"/);
   assert.match(sync, /message\.messageType !== "handoff"/);
   assert.match(sync, /createEntityHandoffDecisionReceipt\(task, message\)/);
+  assert.match(sync, /createEntityHandoffMissionLinkReceipt\(task, message, decisionReceipt\)/);
+  assert.match(sync, /handoffMissionLinkReceipt: missionLinkReceipt/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted"/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted" && message\.status === "accepted"/);
   assert.match(sync, /decisionReceipt\.outcome === "accepted" && message\.status === "completed" && message\.missionRef/);
@@ -678,7 +680,10 @@ test("Commander accepted, rejected and expired handoff decisions reconcile as im
   assert.match(chat, /ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS = 7 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(chat, /expiresAtUtc: new Date\(Date\.now\(\) \+ ENTITY_CORE_FINANCE_HANDOFF_APPROVAL_WINDOW_MS\)/);
   assert.match(chat, /decisionRecordedAtUtc\?: string \| null/);
+  assert.match(chat, /link recorded/);
   assert.match(entityCore, /export interface EntityHandoffDecisionReceipt/);
+  assert.match(entityCore, /export interface EntityHandoffMissionLinkReceipt/);
+  assert.match(entityCore, /separately correlated mission-link receipt/);
   assert.match(entityCore, /reasonCode: "commander_accepted" \| "commander_rejected" \| "approval_window_expired"/);
   assert.match(entityCore, /A recorded Entity Core handoff decision receipt is immutable/);
 
