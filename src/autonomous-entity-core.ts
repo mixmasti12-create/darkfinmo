@@ -91,6 +91,7 @@ export interface EntityLinkedMissionExecutionReceipt {
   receiptId: string;
   runId: string;
   agentId: Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+  taskType: string;
   outcome: "completed" | "failed" | "blocked" | "interrupted" | "waiting_for_input"
     | "waiting_for_approval" | "waiting_for_children" | "needs_review" | "cancelled" | "expired";
   verificationStatus: "passed" | "failed" | "pending" | "not_required" | "not_recorded";
@@ -128,6 +129,7 @@ export interface EntityLinkedMissionTargetExecutionReceiptRef {
   receiptRef: { runtime: "browser-agent-os"; kind: "execution-receipt"; id: string };
   runRef: { runtime: "browser-agent-os"; kind: "run"; id: string };
   agentId: Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+  taskType: string;
   outcome: EntityLinkedMissionExecutionReceipt["outcome"];
   verificationStatus: EntityLinkedMissionExecutionReceipt["verificationStatus"];
   reviewerAgentId: "risk-auditor" | null;
