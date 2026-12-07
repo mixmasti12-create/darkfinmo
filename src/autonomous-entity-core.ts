@@ -230,7 +230,31 @@ export interface EntityCapabilityCheckpointFileManifestEntry {
   extractedTextSha256: string;
 }
 
+export interface EntityCapabilityCheckpointConnectorSource {
+  title: string;
+  url: string;
+  snippet: string;
+  publishedAt: string | null;
+  retrievedAt: string;
+}
+
+export interface EntityCapabilityCheckpointConnectorEvidence {
+  handled: true;
+  provider: "github" | "render";
+  context: string;
+  sources: readonly EntityCapabilityCheckpointConnectorSource[];
+}
+
+export interface EntityCapabilityCheckpointReviewCheck {
+  checkId: string;
+  status: "passed" | "failed" | "not_applicable";
+}
+
 export interface EntityCapabilityCheckpointOutput {
+  /** Selected provider and bounded citation envelope only; no credentials, raw provider payloads or write actions. */
+  connectorEvidence?: EntityCapabilityCheckpointConnectorEvidence;
+  connectorEvidenceIntegrityStatus?: "passed" | "failed";
+  reviewChecks?: readonly EntityCapabilityCheckpointReviewCheck[];
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
