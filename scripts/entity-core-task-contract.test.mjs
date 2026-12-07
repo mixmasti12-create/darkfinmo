@@ -194,5 +194,5 @@ test("canonical task records preserve the account-owned assigned agent list", ()
   });
   assert.deepEqual(row.assignedAgentIds, ["commander", "data-scout", "risk-auditor"]);
   assert.throws(() => normalizeEntityCoreTaskRecord({ ...row, assignedAgentIds: ["data-scout", "data-scout"] }), /assignedAgentIds/);
-  assert.throws(() => normalizeEntityCoreTaskRecord({ ...row, assigned_agent_ids: ["unknown-agent"] }), /assignedAgentIds/);
+  assert.throws(() => normalizeEntityCoreTaskRecord({ ...row, assignedAgentIds: ["unknown-agent"] }), /assignedAgentIds/);
 });
