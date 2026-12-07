@@ -738,6 +738,8 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(verification, /openCriticalVeto/);
   assert.match(verification, /otherBlockedTasks/);
   assert.match(verification, /status: "queued"/);
+  assert.match(verification, /const verifyTrace = \{[\s\S]*?createdAt: timestamp,/ ,
+    "Risk terminal trace must share the exact reviewer task/run completion timestamp.");
   assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /route === "\/runtime\/wait-children"/);
 });
