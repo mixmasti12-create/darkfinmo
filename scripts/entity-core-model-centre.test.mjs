@@ -583,7 +583,8 @@ test("Entity Core recommendation wiring keeps benchmark evidence and private inv
   assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
   assert.ok(chat.includes("modelName: item.modelId,"));
   assert.ok(chat.includes("createdAt: item.recordedAt,"));
-  assert.ok(chat.includes("activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("selectedProviderId === LOCAL_AGENT_OS_PROVIDER_ID"));
   assert.ok(chat.includes("automatic assignment: disabled"));
   assert.ok(store.includes("item.agentId === agentId"));
   assert.ok(store.includes("item.taskId === taskId"));
@@ -734,6 +735,20 @@ test("paired local recommendation checks explicit pairing and rejects unsafe or 
   assert.deepEqual(calls, [], "No local route may be contacted before explicit pairing.");
 
   paired = true;
+  const accepted = await provider.recommendModels(request);
+  assert.equal(accepted.status, "recommendation_available");
+  assert.equal(accepted.agentId, "data-scout");
+  assert.equal(accepted.autoAssignmentPerformed, false);
+  assert.deepEqual(calls, [{
+    path: "/models/recommend",
+    method: "POST",
+    body: {
+      requestedByAgentId: "commander",
+      agentId: "data-scout",
+      taskProfile: { taskType: "finance_research", complexity: "standard" },
+    },
+  }]);
+
   for (const unsafe of [
     localModelRecommendation("different-agent"),
     localModelRecommendation("data-scout", { autoAssignmentPerformed: true }),
