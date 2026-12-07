@@ -1132,7 +1132,7 @@ export function MissionControl() {
         reportHash: result.report.reportHash,
       });
       await refresh(selectedMissionId);
-      setNotice("Browser model commissioning finished · " + result.status.replace(/_/g, " ") + ". This tests format/refusal behaviour only, not finance accuracy.");
+      setNotice("Browser model commissioning finished · " + result.status.replace(/_/g, " ") + ". Seven synthetic governance checks are advisory readiness evidence, not proof of factual or financial accuracy.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
