@@ -152,6 +152,10 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
           /cannot override the explicitly selected Model Centre provider/,
         );
         await assert.rejects(
+          () => modelCentre.generate([], { sourceAccountId: "22222222-2222-4222-8222-222222222222" }),
+          /cannot override its immutable sourceAccountId binding/,
+        );
+        await assert.rejects(
           () => modelCentre.generate([], { system: "agent-os" }),
           /cannot override its immutable system binding/,
         );
@@ -181,6 +185,35 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
   assert.deepEqual(calls.map((call) => call.method), ["generate", "generateStreaming"]);
 });
 
+test("agent Model Centre refuses an account ID when authenticated task context is absent", async () => {
+  let providerCalls = 0;
+  const { runtime } = makeRuntime({
+    modelCentre: {
+      defaultProviderId: "browser-webgpu",
+      generate: async () => {
+        providerCalls += 1;
+        return { content: "Must not be called." };
+      },
+    },
+    handlers: {
+      "data-scout": async ({ modelCentre }) => {
+        await assert.rejects(
+          () => modelCentre.generate(
+            [{ role: "user", content: "Research." }],
+            { sourceAccountId: "11111111-1111-4111-8111-111111111111" },
+          ),
+          /must come from the authenticated task context/,
+        );
+        return { summary: "Account override was rejected.", evidenceRefs: [] };
+      },
+    },
+  });
+  const request = invocation();
+  request.task.executionRunId = "run-account-provenance-1";
+  const result = await runtime.getExecutors()["entity-core-agent:data-scout"](request);
+  assert.equal(result.summary, "Account override was rejected.");
+  assert.equal(providerCalls, 0);
+});
 test("agent Model Centre refuses an invocation without an execution-run identity", async () => {
   let providerCalls = 0;
   const { runtime } = makeRuntime({
