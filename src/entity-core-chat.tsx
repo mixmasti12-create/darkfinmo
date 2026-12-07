@@ -14,7 +14,6 @@ import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
   listEntityModelInvocations,
-  listEntityExecutionToolInvocations,
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
