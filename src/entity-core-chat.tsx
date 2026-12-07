@@ -2155,11 +2155,6 @@ export function EntityCoreChat() {
         const created = createEntityChatConversation();
         if (mounted) await persist(created);
       }
-        if (mounted && first) setCurrent(first);
-      } else {
-        const created = createEntityChatConversation();
-        if (mounted) await persist(created);
-      }
       if (mounted) setStorageNotice("Conversation history is saved locally in this browser profile. It is not synced to other devices.");
     }).catch((caught) => {
       if (!mounted) return;
