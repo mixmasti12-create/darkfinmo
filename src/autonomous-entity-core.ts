@@ -1417,6 +1417,8 @@ export function updateEntityTaskMissionProgress(
           throw new Error("Mission execution receipt must identify an executable finance specialist.");
         }
         const agentId = agentIdText as Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
+        const taskType = cleanText(row.taskType, 80);
+        if (!taskType) throw new Error("Mission execution receipt must identify its target task type.");
         if (receiptIds.has(receiptId) || runIds.has(runId)) {
           throw new Error("Mission execution receipts cannot repeat a receipt or run reference.");
         }
@@ -1461,7 +1463,7 @@ export function updateEntityTaskMissionProgress(
         }
         const resultArtifactId = row.resultArtifactId === null ? null : cleanText(row.resultArtifactId, 180);
         return {
-          targetTaskId, receiptId, runId, agentId, outcome, verificationStatus,
+          targetTaskId, receiptId, runId, agentId, taskType, outcome, verificationStatus,
           ...(reviewerAgentId ? { reviewerAgentId } : { reviewerAgentId: null }),
           ...(verificationRefId ? { verificationRefId } : { verificationRefId: null }),
           ...(verificationAtUtc ? { verificationAtUtc: new Date(verificationAtUtc).toISOString() } : { verificationAtUtc: null }),
@@ -1641,7 +1643,8 @@ export function updateEntityTaskMissionProgress(
           || receiptRef.runtime !== "browser-agent-os" || receiptRef.kind !== "execution-receipt"
           || runRef.runtime !== "browser-agent-os" || runRef.kind !== "run"
           || receiptRef.id !== sourceReceipt.receiptId || runRef.id !== sourceReceipt.runId
-          || target.agentId !== sourceReceipt.agentId || target.outcome !== "completed"
+          || target.agentId !== sourceReceipt.agentId || target.taskType !== sourceReceipt.taskType
+          || target.outcome !== "completed"
           || target.verificationStatus !== sourceReceipt.verificationStatus
           || target.resultHash !== sourceReceipt.resultHash
           || target.resultArtifactId !== sourceReceipt.resultArtifactId
