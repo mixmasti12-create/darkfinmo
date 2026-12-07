@@ -524,6 +524,7 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
   const invocations = tasks.map((task, index) => ({
     invocationId: "entity-invocation-" + index,
     agentId: "data-scout",
+    accountId: userId,
     providerId: "browser-webgpu",
     providerKind: "browser_webllm",
     modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
@@ -549,8 +550,14 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "data-scout",
     reviewedStepId: "collect-public-evidence",
+    reviewerStepId: "audit-public-evidence",
     reviewedInvocationId: "entity-invocation-" + index,
     reviewedModelOutputHash: "sha256:" + "b".repeat(64),
+    reviewedToolInvocationId: "tool-data-scout-" + index,
+    reviewedToolOutputHash: "sha256:" + "e".repeat(64),
+    reviewerToolInvocationId: "tool-risk-" + index,
+    reviewerToolOutputHash: "sha256:" + "f".repeat(64),
+    accountId: userId,
     reviewScope: "source-provenance",
     verificationStatus: "passed",
     claimsIndependentlyVerified: false,
@@ -559,6 +566,30 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
     evidenceRefs: ["source-" + index],
     recordedAtUtc: "2026-12-07T11:30:00.000Z",
   }));
+  const toolInvocations = tasks.slice(0, 5).flatMap((task, index) => [
+    {
+      invocationId: "tool-data-scout-" + index,
+      taskId: task.client_task_id,
+      traceId: task.trace_id,
+      executionRunId: "entity-run-" + index,
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      accountId: userId,
+      status: "succeeded",
+      outputHash: "sha256:" + "e".repeat(64),
+    },
+    {
+      invocationId: "tool-risk-" + index,
+      taskId: task.client_task_id,
+      traceId: task.trace_id,
+      executionRunId: "entity-run-" + index,
+      stepId: "audit-public-evidence",
+      agentId: "risk-auditor",
+      accountId: userId,
+      status: "succeeded",
+      outputHash: "sha256:" + "f".repeat(64),
+    },
+  ]);
   const sessionReads = { count: 0 };
   const adapter = createEntityCoreTaskLedgerAdapter({
     getSession: async () => { sessionReads.count += 1; return session(); },
@@ -578,6 +609,8 @@ test("Entity Core v4 cohorts count only exact-capability tasks with same-run Ris
       invocations.filter((item) => item.taskId === requestedTaskId),
     listTaskVerifications: async ({ taskId: requestedTaskId }) =>
       verifications.filter((item) => item.taskId === requestedTaskId),
+    listTaskToolInvocations: async ({ taskId: requestedTaskId }) =>
+      toolInvocations.filter((item) => item.taskId === requestedTaskId),
   });
 
   const result = await adapter.listTaskModelEvidenceCohort({
@@ -624,6 +657,7 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
   const invocations = tasks.map((task, index) => ({
     invocationId: "bound-invocation-" + index,
     agentId: "data-scout",
+    accountId: userId,
     providerId: "browser-webgpu",
     providerKind: "browser_webllm",
     modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
@@ -649,8 +683,14 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "data-scout",
     reviewedStepId: "collect-public-evidence",
+    reviewerStepId: "audit-public-evidence",
     reviewedInvocationId: "bound-invocation-" + index,
     reviewedModelOutputHash: "sha256:" + String(index).repeat(64),
+    reviewedToolInvocationId: "bound-tool-data-scout-" + index,
+    reviewedToolOutputHash: "sha256:" + "e".repeat(64),
+    reviewerToolInvocationId: "bound-tool-risk-" + index,
+    reviewerToolOutputHash: "sha256:" + "f".repeat(64),
+    accountId: userId,
     reviewScope: "source-provenance",
     verificationStatus: "passed",
     claimsIndependentlyVerified: false,
@@ -659,6 +699,30 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
     evidenceRefs: ["source-" + index],
     recordedAtUtc: "2026-12-07T11:30:00.000Z",
   }));
+  const toolInvocations = tasks.slice(0, 5).flatMap((task, index) => [
+    {
+      invocationId: "bound-tool-data-scout-" + index,
+      taskId: task.client_task_id,
+      traceId: task.trace_id,
+      executionRunId: "bound-run-" + index,
+      stepId: "collect-public-evidence",
+      agentId: "data-scout",
+      accountId: userId,
+      status: "succeeded",
+      outputHash: "sha256:" + "e".repeat(64),
+    },
+    {
+      invocationId: "bound-tool-risk-" + index,
+      taskId: task.client_task_id,
+      traceId: task.trace_id,
+      executionRunId: "bound-run-" + index,
+      stepId: "audit-public-evidence",
+      agentId: "risk-auditor",
+      accountId: userId,
+      status: "succeeded",
+      outputHash: "sha256:" + "f".repeat(64),
+    },
+  ]);
   const verifications = validVerifications.map((item, index) => index === 0
     ? { ...item, reviewedStepId: "different-step" }
     : index === 1
@@ -680,6 +744,7 @@ test("Entity Core v4 rejects same-run Risk reviews bound to a different step or 
     },
     listModelInvocations: async ({ taskId }) => invocations.filter((item) => item.taskId === taskId),
     listTaskVerifications: async ({ taskId }) => verifications.filter((item) => item.taskId === taskId),
+    listTaskToolInvocations: async ({ taskId }) => toolInvocations.filter((item) => item.taskId === taskId),
   });
   const result = await adapter.listTaskModelEvidenceCohort({
     agentId: "data-scout",
