@@ -25,6 +25,14 @@ const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
   "accepted_source_urls_present",
   "limitations_and_uncertainty_preserved",
 ]);
+const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "local_document_manifest_matches_intake",
+  "local_document_content_digests_valid",
+  "evidence_references_match_local_manifest",
+  "privacy_and_untrusted_input_limits_preserved",
+]);
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -341,7 +349,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             ? COMMANDER_REPORT_REVIEW_CHECK_IDS
             : reviewedStepId === "synthesize-public-evidence"
               ? PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS
-              : null;
+              : reviewedStepId === "synthesize-local-document-analysis"
+                ? LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS
+                : null;
           const commanderCheckIds = reviewChecks.map((item) => item.checkId);
           if (!expectedCommanderCheckIds
             || commanderCheckIds.length !== expectedCommanderCheckIds.size
