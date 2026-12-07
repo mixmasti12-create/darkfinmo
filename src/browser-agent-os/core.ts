@@ -1955,10 +1955,17 @@ export class BrowserAgentOSCore {
     const benchmarkRows = await this.listStored("benchmarks", { limit: 100 });
     const benchmarksByModel = Object.fromEntries(models.map((model) => {
       const receipts = benchmarkRows
-        .filter((benchmark) => benchmark.modelName === model.modelName
-          && benchmark.results?.suite === "darkfinmo-digital-workforce-readiness-v2"
-          && Array.isArray(benchmark.results?.cases)
-          && benchmark.results.cases.some((item: Record<string, unknown>) => item.caseId === requiredReadinessCase))
+        .filter((benchmark) => {
+          if (benchmark.modelName !== model.modelName
+            || !benchmark.results || typeof benchmark.results !== "object"
+            || Array.isArray(benchmark.results)) return false;
+          const results = benchmark.results as Record<string, unknown>;
+          const cases = Array.isArray(results.cases) ? results.cases : [];
+          return results.suite === "darkfinmo-digital-workforce-readiness-v2"
+            && cases.some((item) => Boolean(item && typeof item === "object"
+              && !Array.isArray(item)
+              && (item as Record<string, unknown>).caseId === requiredReadinessCase));
+        })
         .map((benchmark) => ({ ...benchmark, sourceRuntime: "browser-agent-os", agentId }));
       return [String(model.modelName), receipts];
     }));
