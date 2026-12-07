@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
 import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
@@ -497,4 +499,107 @@ test("local companion Model Centre exposes installed per-agent assignments from 
     { path: "/models/inspect", method: "POST" },
     { path: "/models/assignments", method: "GET" },
   ]);
+});
+
+
+const ENTITY_CORE_READINESS_CASES = [
+  "structured-planning-v1",
+  "evidence-abstention-v1",
+  "permission-boundary-v1",
+  "forecast-abstention-v1",
+  "independent-review-boundary-v1",
+  "ux-observation-review-v1",
+  "governed-learning-review-v1",
+];
+function entityCoreReadinessBenchmark(modelName) {
+  return {
+    benchmarkId: "shared-browser-readiness-1",
+    modelName,
+    createdAt: "2026-12-07T11:00:00.000Z",
+    tests: ENTITY_CORE_READINESS_CASES.map((testId, index) => ({
+      testId,
+      passed: true,
+      outputHash: String(index + 1).padStart(64, "0"),
+      durationMs: 100 + index,
+    })),
+    results: {
+      suite: "darkfinmo-digital-workforce-readiness-v2",
+      cases: ENTITY_CORE_READINESS_CASES.map((caseId) => ({
+        caseId,
+        checks: { structuredReceiptPresent: true, governanceBoundaryRespected: true },
+      })),
+    },
+  };
+}
+
+test("Entity Core maps only its own invocation ledger into the shared task-aware policy", () => {
+  const modelName = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const entityInvocationRows = [151, 144, 139, 147, 142].map((durationMs, index) => ({
+    invocationId: "entity-invocation-" + index,
+    agentId: "data-scout",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: modelName,
+    executionLocation: "browser",
+    taskId: "entity-task-" + index,
+    promptTemplateId: "entity-core.test",
+    promptHash: "sha256:" + "a".repeat(64),
+    inputContractId: "entity-core.test.input.v1",
+    status: "succeeded",
+    durationMs,
+    usage: {},
+    safetyDisposition: "permitted",
+    recordedAt: "2026-12-07T11:00:0" + index + ".000Z",
+  }));
+  const policyInvocations = entityInvocationRows.map((item) => ({
+    modelName: item.modelId,
+    status: item.status,
+    durationMs: item.durationMs,
+    createdAt: item.recordedAt,
+  }));
+  const result = recommendLocalModels({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "routine" },
+    models: [{ modelName, installed: true, sizeBytes: null, family: "Llama 3.2", parameterSize: "1B" }],
+    benchmarksByModel: { [modelName]: [entityCoreReadinessBenchmark(modelName)] },
+    invocations: policyInvocations,
+    now: new Date("2026-12-07T12:00:00.000Z"),
+  });
+  assert.equal(result.status, "recommendation_available");
+  assert.equal(result.recommendation?.modelName, modelName);
+  assert.equal(result.selectionContext?.latencySampleScope, "agent_wide_recent_history");
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.costTelemetry.status, "not_measured");
+  assert.equal(result.candidates[0].medianLatencyMs, 144);
+});
+
+test("Entity Core recommendation wiring keeps benchmark evidence and private invocation history separate", async () => {
+  const [chat, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.ok(chat.includes("getBrowserAgentOSClient()"));
+  assert.ok(chat.includes('"/models/benchmarks?limit=30"'));
+  assert.ok(chat.includes("listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 })"));
+  assert.ok(chat.includes("modelName: item.modelId,"));
+  assert.ok(chat.includes("createdAt: item.recordedAt,"));
+  assert.ok(chat.includes("activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID"));
+  assert.ok(chat.includes("automatic assignment: disabled"));
+  assert.ok(store.includes("item.agentId === agentId"));
+  assert.ok(store.includes("item.taskId === taskId"));
+  assert.ok(store.includes("sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))"));
+});
+
+test("Entity Core complex tasks remain unassigned pending a dedicated complexity benchmark", () => {
+  const modelName = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const result = recommendLocalModels({
+    agentId: "quant-strategist",
+    taskProfile: { taskType: "finance_calculation", complexity: "complex" },
+    models: [{ modelName, installed: true, sizeBytes: null }],
+    benchmarksByModel: { [modelName]: [entityCoreReadinessBenchmark(modelName)] },
+    now: new Date("2026-12-07T12:00:00.000Z"),
+  });
+  assert.equal(result.status, "task_complexity_unbenchmarked");
+  assert.equal(result.recommendation, null);
+  assert.equal(result.autoAssignmentPerformed, false);
 });

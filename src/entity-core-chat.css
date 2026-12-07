@@ -295,3 +295,24 @@
 }
 
 .entity-chat-recent-tasks>div>.entity-chat-receipt-summary{grid-column:1/-1;max-width:none;text-align:left;color:var(--muted);font-size:8px;line-height:1.35;overflow-wrap:anywhere}
+
+.entity-model-recommendation{display:grid;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);background:var(--panel2);min-width:0}
+.entity-model-recommendation-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.entity-model-recommendation-head strong{font-size:12px;color:var(--text)}
+.entity-model-recommendation-head p,.entity-model-recommendation-actions span,.entity-model-recommendation-result small{margin:3px 0 0;color:var(--muted);font-size:10px;line-height:1.45}
+.entity-model-recommendation-head>span{flex:none;padding:3px 7px;border:1px solid var(--line);border-radius:999px;font-size:10px;color:var(--muted)}
+.entity-model-recommendation-fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.entity-model-recommendation-fields label{display:grid;gap:4px;color:var(--muted);font-size:10px;min-width:0}
+.entity-model-recommendation-fields select,.entity-model-recommendation-fields input{width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:11px}
+.entity-model-recommendation-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.entity-model-recommendation-actions button{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.entity-model-recommendation-actions button:disabled{opacity:.55;cursor:wait}
+.entity-model-recommendation-error{margin:0;color:var(--danger,#c75c5c);font-size:11px}
+.entity-model-recommendation-result{display:grid;gap:5px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:11px;min-width:0}
+.entity-model-recommendation-result p{margin:0;color:var(--text);line-height:1.45}
+.entity-model-recommendation-candidate{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;padding-top:6px;border-top:1px solid var(--line)}
+.entity-model-recommendation-candidate>span:first-child{font-weight:700;overflow-wrap:anywhere}
+.entity-model-recommendation-candidate>span:nth-child(2){color:var(--muted)}
+.entity-model-recommendation-candidate small{grid-column:1/-1}
+@media(max-width:900px){.entity-model-recommendation-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.entity-model-recommendation-fields{grid-template-columns:1fr}}

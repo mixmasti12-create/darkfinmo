@@ -11,6 +11,7 @@ import {
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
+  listEntityModelInvocations,
 } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
@@ -32,6 +33,11 @@ import {
   type EntityConnectorReadResult,
 } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+import {
+  recommendLocalModels,
+  type ModelSelectionRecommendation,
+  type ModelSelectionTaskProfile,
+} from "../agent-os/model-selection-policy.mjs";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
@@ -74,6 +80,26 @@ import {
 } from "./entity-core-model-centre.mjs";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
+
+const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
+  commander: [{ value: "mission_planning", label: "Mission planning" }],
+  "data-scout": [
+    { value: "finance_research", label: "Financial research" },
+    { value: "news_research", label: "News research" },
+    { value: "company_research", label: "Company research" },
+  ],
+  "quant-strategist": [
+    { value: "finance_calculation", label: "Financial calculation" },
+    { value: "scenario_analysis", label: "Scenario analysis" },
+  ],
+  "risk-auditor": [{ value: "risk_review", label: "Independent risk review" }],
+  "ux-intelligence": [
+    { value: "news_research", label: "News research" },
+    { value: "news_source_triage", label: "News source triage" },
+    { value: "ux_audit", label: "UX audit" },
+  ],
+  "evolution-agent": [{ value: "learning_review", label: "Governed learning review" }],
+};
 
 const ENTITY_CORE_CHAT_RESPONSE_SCHEMA = Object.freeze({
   type: "object",
@@ -955,6 +981,14 @@ export function EntityCoreChat() {
   const [storageNotice, setStorageNotice] = useState("Loading browser conversation history…");
   const [modelStatus, setModelStatus] = useState(getBrowserModelKernelStatus());
   const [activeModelCentreStatus, setActiveModelCentreStatus] = useState<EntityCoreModelStatus | null>(null);
+  const [entityModelRecommendationAgentId, setEntityModelRecommendationAgentId] = useState<EntityCoreAgentId>("data-scout");
+  const [entityModelRecommendationTaskType, setEntityModelRecommendationTaskType] = useState("finance_research");
+  const [entityModelRecommendationComplexity, setEntityModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
+  const [entityModelRecommendationMaxLatency, setEntityModelRecommendationMaxLatency] = useState("");
+  const [entityModelRecommendationMaxStorage, setEntityModelRecommendationMaxStorage] = useState("");
+  const [entityModelRecommendationBusy, setEntityModelRecommendationBusy] = useState(false);
+  const [entityModelRecommendation, setEntityModelRecommendation] = useState<ModelSelectionRecommendation | null>(null);
+  const [entityModelRecommendationError, setEntityModelRecommendationError] = useState("");
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
@@ -4802,6 +4836,75 @@ export function EntityCoreChat() {
     }
   }, [submit]);
 
+  const calculateEntityCoreModelRecommendation = useCallback(async () => {
+    if (entityModelRecommendationBusy) return;
+    setEntityModelRecommendationBusy(true);
+    setEntityModelRecommendationError("");
+    setEntityModelRecommendation(null);
+    try {
+      if (activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID) {
+        throw new Error("Task-aware recommendations in Entity Core currently cover the browser-local WebGPU provider. Termux keeps its own explicit per-agent assignments.");
+      }
+      const browserAgentOS = getBrowserAgentOSClient();
+      const [modelResponse, benchmarkResponse, invocations] = await Promise.all([
+        browserAgentOS.request<{ models: Array<Record<string, unknown>> }>("/models"),
+        browserAgentOS.request<{ benchmarks: Array<Record<string, unknown>> }>("/models/benchmarks?limit=30"),
+        listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 }),
+      ]);
+      const models = (Array.isArray(modelResponse.models) ? modelResponse.models : [])
+        .filter((model) => model && model.installed === true
+          && typeof model.modelName === "string" && model.modelName.trim().length > 0);
+      const benchmarkRows = Array.isArray(benchmarkResponse.benchmarks) ? benchmarkResponse.benchmarks : [];
+      const benchmarksByModel = Object.fromEntries(models.map((model) => {
+        const modelName = String(model.modelName);
+        return [modelName, benchmarkRows.filter((item) => item && item.modelName === modelName)];
+      }));
+      const measuredInvocations = invocations.map((item) => ({
+        modelName: item.modelId,
+        status: item.status,
+        durationMs: item.durationMs,
+        createdAt: item.recordedAt,
+      }));
+      const taskProfile: ModelSelectionTaskProfile = {
+        taskType: entityModelRecommendationTaskType,
+        complexity: entityModelRecommendationComplexity,
+      };
+      if (entityModelRecommendationMaxLatency.trim()) {
+        const value = Number(entityModelRecommendationMaxLatency);
+        if (!Number.isInteger(value)) throw new Error("Maximum median latency must be a whole number of milliseconds.");
+        taskProfile.maxMedianLatencyMs = value;
+      }
+      if (entityModelRecommendationMaxStorage.trim()) {
+        const value = Number(entityModelRecommendationMaxStorage);
+        if (!Number.isInteger(value)) throw new Error("Maximum model storage must be a whole number of bytes.");
+        taskProfile.maxModelStorageBytes = value;
+      }
+      const recommendation = recommendLocalModels({
+        agentId: entityModelRecommendationAgentId,
+        taskProfile,
+        models,
+        benchmarksByModel,
+        invocations: measuredInvocations,
+        now: new Date(),
+      });
+      setEntityModelRecommendation(recommendation);
+    } catch (caught) {
+      setEntityModelRecommendationError(caught instanceof Error
+        ? caught.message
+        : "Could not evaluate the Entity Core browser-local model recommendation.");
+    } finally {
+      setEntityModelRecommendationBusy(false);
+    }
+  }, [
+    activeModelCentreStatus,
+    entityModelRecommendationAgentId,
+    entityModelRecommendationBusy,
+    entityModelRecommendationComplexity,
+    entityModelRecommendationMaxLatency,
+    entityModelRecommendationMaxStorage,
+    entityModelRecommendationTaskType,
+  ]);
+
   return (
     <section className="entity-chat" aria-label="Entity Core assistant">
       <aside className="entity-chat-sidebar">
@@ -4970,6 +5073,86 @@ export function EntityCoreChat() {
               ) : null}
           </div>
         </header>
+
+        {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
+          <section className="entity-model-recommendation" aria-label="Entity Core task-aware model recommendation">
+            <div className="entity-model-recommendation-head">
+              <div>
+                <strong>Task-aware Model Centre</strong>
+                <p>Advisory only. Uses shared seven-case model readiness receipts and Entity Core's own private invocation history. It never changes an assignment or starts inference.</p>
+              </div>
+              <span>Policy v3</span>
+            </div>
+            <div className="entity-model-recommendation-fields">
+              <label>Employee role
+                <select value={entityModelRecommendationAgentId} onChange={(event) => {
+                  const nextAgent = event.target.value as EntityCoreAgentId;
+                  setEntityModelRecommendationAgentId(nextAgent);
+                  setEntityModelRecommendationTaskType(ENTITY_CORE_MODEL_TASKS[nextAgent][0]?.value ?? "");
+                  setEntityModelRecommendation(null);
+                }}>
+                  {Object.keys(ENTITY_CORE_MODEL_TASKS).map((agentId) => (
+                    <option key={agentId} value={agentId}>{agentId.replaceAll("-", " ")}</option>
+                  ))}
+                </select>
+              </label>
+              <label>Task type
+                <select value={entityModelRecommendationTaskType} onChange={(event) => {
+                  setEntityModelRecommendationTaskType(event.target.value);
+                  setEntityModelRecommendation(null);
+                }}>
+                  {ENTITY_CORE_MODEL_TASKS[entityModelRecommendationAgentId].map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>Complexity
+                <select value={entityModelRecommendationComplexity} onChange={(event) => {
+                  setEntityModelRecommendationComplexity(event.target.value as "routine" | "standard" | "complex");
+                  setEntityModelRecommendation(null);
+                }}>
+                  <option value="routine">Routine</option>
+                  <option value="standard">Standard</option>
+                  <option value="complex">Complex</option>
+                </select>
+              </label>
+              <label>Maximum median latency (ms, optional)
+                <input type="number" min="1" max="120000" step="1" value={entityModelRecommendationMaxLatency}
+                  onChange={(event) => setEntityModelRecommendationMaxLatency(event.target.value)} placeholder="No latency ceiling"/>
+              </label>
+              <label>Maximum model storage (bytes, optional)
+                <input type="number" min="0" max="100000000000" step="1" value={entityModelRecommendationMaxStorage}
+                  onChange={(event) => setEntityModelRecommendationMaxStorage(event.target.value)} placeholder="No storage ceiling"/>
+              </label>
+            </div>
+            <div className="entity-model-recommendation-actions">
+              <button type="button" onClick={() => void calculateEntityCoreModelRecommendation()} disabled={entityModelRecommendationBusy}>
+                {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
+              </button>
+              <span>Reads browser-local model benchmarks and Entity Core's separate IndexedDB invocation ledger.</span>
+            </div>
+            {entityModelRecommendationError && <p className="entity-model-recommendation-error">{entityModelRecommendationError}</p>}
+            {entityModelRecommendation && (
+              <div className="entity-model-recommendation-result" aria-live="polite">
+                <strong>{entityModelRecommendation.status.replaceAll("_", " ")}</strong>
+                {entityModelRecommendation.recommendation ? (
+                  <>
+                    <p>Recommended model: <strong>{entityModelRecommendation.recommendation.modelName}</strong> · {entityModelRecommendation.recommendation.score}/100 · {entityModelRecommendation.recommendation.confidence}</p>
+                    <p>{entityModelRecommendation.recommendation.reason}</p>
+                  </>
+                ) : <p>{entityModelRecommendation.reason ?? "No eligible local model has sufficient evidence for this task."}</p>}
+                {entityModelRecommendation.candidates.map((candidate) => (
+                  <div className="entity-model-recommendation-candidate" key={candidate.modelName}>
+                    <span>{candidate.modelName}</span>
+                    <span>{candidate.status.replaceAll("_", " ")}</span>
+                    <small>{candidate.medianLatencyMs === null ? "Latency unmeasured" : candidate.medianLatencyMs + " ms median"} · {candidate.reliabilitySampleCount} recent Entity Core samples</small>
+                  </div>
+                ))}
+                <small>Monetary cost: not measured · samples: Entity Core role-wide, not task-specific · automatic assignment: disabled · cloud fallback: disabled.</small>
+              </div>
+            )}
+          </section>
+        )}
 
         <div className={"entity-chat-transcript" + (dragging ? " is-dragging" : "")}
           onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
