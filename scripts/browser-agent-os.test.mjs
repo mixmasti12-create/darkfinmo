@@ -79,11 +79,17 @@ test("Browser Agent OS declares six identities, five executable finance roles an
     "meta", "agents", "missions", "tasks", "messages", "memories", "evidence",
     "calculations", "artifacts", "runs", "checkpoints", "trace", "skills",
     "doctrine", "debates", "learningReviews", "schedules", "models",
-    "assignments", "benchmarks", "invocations",
+    "assignments", "benchmarks", "invocations", "dispatchCheckpoints",
   ]) {
     assert.match(core, new RegExp("\\b" + store + ": \\{ keyPath:"), "Missing IndexedDB store " + store);
   }
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 7/);
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
+  assert.match(core, /outcome: "awaiting_source_receipt"/);
+  assert.match(core, /async reconcileDispatchCheckpoint\(/);
+  assert.match(core, /sourceReceiptId: receiptId/);
+  assert.match(core, /dispatchCheckpoints\/reconcile/);
+  assert.match(core, /dispatchCheckpoints\/\?limit/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
   assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
   assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
@@ -770,6 +776,27 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
   assert.match(claim, /Expired user-triggered task lease was recovered and returned to the queue/);
   assert.match(claim, /leaseUntil: null, updatedAt: now/);
   assert.match(claim, /latestCheckpoint/);
+});
+
+test("cross-runtime handoff checkpoints persist one immutable terminal decision per source message", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const panel = await read("src/coordination-bus/panel.tsx");
+  assert.match(core, /dispatchCheckpoints: \{ keyPath: "checkpointId"/);
+  assert.match(core, /\["sourceCoordinationMessageId", "sourceCoordinationMessageId"\]/);
+  assert.match(core, /unique: \(name === "missions" \|\| name === "dispatchCheckpoints"\)/);
+  assert.match(core, /target_mission_committed/);
+  assert.match(core, /source_outcome_confirmed/);
+  assert.match(core, /A terminal target dispatch checkpoint cannot be changed/);
+  assert.match(core, /Only the active Commander workspace can reconcile/);
+  assert.match(core, /receiptId !== "dispatch_receipt_" \+ sourceCoordinationMessageId/);
+  assert.match(core, /async listDispatchCheckpoints\(/);
+  assert.match(core, /route === "\/dispatch-checkpoints"/);
+  assert.match(core, /route === "\/dispatch-checkpoints\/reconcile"/);
+  assert.match(panel, /Resume acceptance recovery/);
+  assert.match(panel, /Reject handoff/);
+  assert.match(panel, /Mark expired/);
+  assert.match(panel, /Sync target checkpoint/);
+  assert.match(panel, /syncTargetDispatchCheckpoint/);
 });
 
 test("repeated expired browser task leases stop after the bounded attempt limit", async () => {
