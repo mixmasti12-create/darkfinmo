@@ -459,7 +459,7 @@ test("llama.cpp provider refuses remote runtimes and does not fall back to cloud
 test("Model Centre recommends only benchmark-qualified local models without changing agent assignments", async (t) => {
   const { core } = fixture(t);
   const fake = fakeOllama();
-  const now = () => new Date("2026-12-07T12:00:00.000Z");
+  const now = () => new Date();
   const centre = createModelCentre({ core, fetcher: fake.fetcher, now });
   const inspected = await centre.inspect();
   assert.equal(inspected.connected, true);
