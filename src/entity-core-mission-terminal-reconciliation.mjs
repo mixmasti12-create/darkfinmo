@@ -12,7 +12,7 @@ function isPlainObject(value) {
 }
 function requiredText(value, field, maximum = 180) {
   if (typeof value !== "string") fail("invalid_terminal_reconciliation", field + " is missing.");
-  const result = value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+  const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
   if (!result || result.length > maximum) fail("invalid_terminal_reconciliation", field + " is empty or too long.");
   return result;
 }
