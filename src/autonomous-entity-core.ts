@@ -68,7 +68,7 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
-export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress" | "execution_event";
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "handoff_decision" | "brief_saved" | "mission_progress" | "execution_event";
 export interface EntityTaskTraceEvent {
   eventId: string;
   taskId: string;
@@ -196,6 +196,7 @@ export interface EntityTaskRecord {
   evidenceMemoryIds: string[];
   modelBrief?: EntityTaskBrief | null;
   coordinationMessageId?: string | null;
+  handoffDecisionReceipt?: EntityHandoffDecisionReceipt | null;
   linkedMissionId?: string | null;
   linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
@@ -227,6 +228,75 @@ export interface EntityTaskDraft {
   capabilityId: EntityTaskCapabilityId;
   executionPlan?: EntityExecutionPlan | null;
 }
+
+/** Source-owned, immutable decision receipt for one Entity Core → Commander handoff. */
+export interface EntityHandoffDecisionReceipt {
+  version: 1;
+  receiptId: string;
+  sourceTaskId: string;
+  coordinationMessageId: string;
+  outcome: "accepted" | "rejected" | "expired";
+  missionId: string | null;
+  recordedAtUtc: string;
+  expiresAtUtc: string | null;
+  reasonCode: "commander_accepted" | "commander_rejected" | "approval_window_expired";
+}
+
+/**
+ * Derive one terminal handoff decision from the exact addressed Coordination Bus
+ * message. The function is read-only and does not trust the subject/body as IDs.
+ */
+export function createEntityHandoffDecisionReceipt(
+  task: EntityTaskRecord,
+  message: Record<string, unknown>,
+): EntityHandoffDecisionReceipt | null {
+  if (!task || task.status !== "waiting-for-approval"
+    || task.domain !== "finance-news"
+    || task.capabilityId !== "finance-news.commander-handoff") return null;
+  const messageId = typeof message.messageId === "string" ? message.messageId.trim() : "";
+  const sourceTaskId = typeof message.entityTaskRef === "string" ? message.entityTaskRef.trim() : "";
+  if (!messageId || messageId !== task.coordinationMessageId || sourceTaskId !== task.taskId
+    || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
+    || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+    || message.messageType !== "handoff") return null;
+  const updatedAt = typeof message.updatedAt === "string" ? Date.parse(message.updatedAt) : Number.NaN;
+  if (!Number.isFinite(updatedAt)) return null;
+  const recordedAtUtc = new Date(updatedAt).toISOString();
+  const expiryValue = typeof message.expiresAtUtc === "string" ? message.expiresAtUtc : null;
+  const expiryTime = expiryValue ? Date.parse(expiryValue) : Number.NaN;
+  const expiresAtUtc = Number.isFinite(expiryTime) ? new Date(expiryTime).toISOString() : null;
+  let outcome: EntityHandoffDecisionReceipt["outcome"];
+  let missionId: string | null = null;
+  let reasonCode: EntityHandoffDecisionReceipt["reasonCode"];
+  if (message.status === "completed") {
+    const reference = typeof message.missionRef === "string" ? message.missionRef.trim() : "";
+    if (!reference || (expiresAtUtc && Date.parse(expiresAtUtc) <= updatedAt)) return null;
+    outcome = "accepted";
+    missionId = cleanText(reference, 120);
+    reasonCode = "commander_accepted";
+  } else if (message.status === "rejected") {
+    outcome = "rejected";
+    reasonCode = "commander_rejected";
+  } else if (message.status === "expired") {
+    if (!expiresAtUtc || Date.parse(expiresAtUtc) > updatedAt) return null;
+    outcome = "expired";
+    reasonCode = "approval_window_expired";
+  } else {
+    return null;
+  }
+  return Object.freeze({
+    version: 1,
+    receiptId: "handoff-decision:" + cleanText(messageId, 180),
+    sourceTaskId: task.taskId,
+    coordinationMessageId: messageId,
+    outcome,
+    missionId,
+    recordedAtUtc,
+    expiresAtUtc,
+    reasonCode,
+  });
+}
+
 
 export interface EntityGoalProposal {
   title: string;
@@ -899,7 +969,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null; executionRunId?: string | null } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; handoffDecisionReceipt?: EntityHandoffDecisionReceipt | null; linkedMissionId?: string | null; executionRunId?: string | null } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -925,6 +995,30 @@ export function transitionEntityTaskRecord(
   const executionRunId = nextStatus === "running" && current.status !== "running"
     ? updates.executionRunId == null ? makeId("task-run") : cleanText(updates.executionRunId, 180)
     : current.executionRunId ?? null;
+  const handoffDecisionReceipt = updates.handoffDecisionReceipt === undefined
+    ? current.handoffDecisionReceipt ?? null
+    : updates.handoffDecisionReceipt;
+  if (handoffDecisionReceipt) {
+    const expectedReceiptId = "handoff-decision:" + cleanText(handoffDecisionReceipt.coordinationMessageId, 180);
+    if (handoffDecisionReceipt.version !== 1
+      || handoffDecisionReceipt.receiptId !== expectedReceiptId
+      || handoffDecisionReceipt.sourceTaskId !== current.taskId
+      || handoffDecisionReceipt.coordinationMessageId !== (updates.coordinationMessageId ?? current.coordinationMessageId)
+      || !Number.isFinite(Date.parse(handoffDecisionReceipt.recordedAtUtc))
+      || (handoffDecisionReceipt.expiresAtUtc !== null && !Number.isFinite(Date.parse(handoffDecisionReceipt.expiresAtUtc)))
+      || !["accepted", "rejected", "expired"].includes(handoffDecisionReceipt.outcome)) {
+      throw new Error("Entity Core handoff decision receipt failed source-task and message correlation.");
+    }
+    if (handoffDecisionReceipt.outcome === "accepted"
+      ? !handoffDecisionReceipt.missionId || nextStatus !== "delegated"
+      : handoffDecisionReceipt.missionId !== null || nextStatus !== "failed") {
+      throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
+    }
+    if (current.handoffDecisionReceipt
+      && JSON.stringify(current.handoffDecisionReceipt) !== JSON.stringify(handoffDecisionReceipt)) {
+      throw new Error("A recorded Entity Core handoff decision receipt is immutable.");
+    }
+  }
   tasks[index] = {
     ...current,
     executionRunId,
@@ -937,6 +1031,7 @@ export function transitionEntityTaskRecord(
     linkedMissionId: updates.linkedMissionId === undefined
       ? current.linkedMissionId
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
+    ...(handoffDecisionReceipt ? { handoffDecisionReceipt } : {}),
     updatedAt: timestamp,
     completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
   };
@@ -954,6 +1049,17 @@ export function transitionEntityTaskRecord(
       summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
       evidenceMemoryIds: [...evidenceMemoryIds],
     },
+    ...(handoffDecisionReceipt && !current.handoffDecisionReceipt ? [{
+      eventId: handoffDecisionReceipt.receiptId,
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "handoff_decision" as const,
+      fromStatus: current.status,
+      status: nextStatus,
+      occurredAt: handoffDecisionReceipt.recordedAtUtc,
+      summary: "Commander handoff decision recorded as " + handoffDecisionReceipt.outcome + ".",
+      evidenceMemoryIds: [...evidenceMemoryIds],
+    }] : []),
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
 }
