@@ -24,6 +24,7 @@ import {
 } from "./entity-chat-store";
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
+import { createAccountScopedEntityModelInvocationRecorder } from "./entity-core-account-scoped-invocation.mjs";
 import {
   detectEntityConnectorIntent,
   getEntityConnectorAvailability,
@@ -271,9 +272,14 @@ async function loadEntityBrowserModelKernel() {
   return module.getBrowserModelKernel();
 }
 
+const recordAccountScopedEntityModelInvocation = createAccountScopedEntityModelInvocationRecorder({
+  getSession: async () => authConfigured && neonClient ? neonClient.auth.getSession() : null,
+  recordInvocation: recordEntityModelInvocation,
+});
+
 const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
   defaultProviderId: "browser-webgpu",
-  recordInvocation: recordEntityModelInvocation,
+  recordInvocation: recordAccountScopedEntityModelInvocation,
   providers: [
     createBrowserWebLLMProvider({
       getStatus: () => getBrowserModelKernelStatus(),

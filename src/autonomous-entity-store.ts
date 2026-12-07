@@ -2,7 +2,7 @@ import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from ".
 import type { EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const STORE_NAME = "entity-state";
 const MODEL_INVOCATION_STORE = "model-invocations";
 const ENTITY_AGENT_MEMORY_OWNERS = new Set([
@@ -46,6 +46,7 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!invocations.indexNames.contains("agentId")) invocations.createIndex("agentId", "agentId");
       if (!invocations.indexNames.contains("taskId")) invocations.createIndex("taskId", "taskId");
       if (!invocations.indexNames.contains("recordedAt")) invocations.createIndex("recordedAt", "recordedAt");
+      if (!invocations.indexNames.contains("accountId")) invocations.createIndex("accountId", "accountId");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open private entity memory."));
@@ -130,6 +131,9 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     return result;
   };
   const invocationId = text(input.invocationId, "invocationId", 180);
+  const accountId = input.accountId == null ? null : text(input.accountId, "accountId", 64);
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (accountId !== null && !UUID.test(accountId)) throw new Error("Model invocation accountId must be a UUID.");
   if (!ENTITY_MODEL_INVOCATION_AGENTS.has(input.agentId)) throw new Error("Model invocation agent is not registered.");
   if (input.providerId !== "browser-webgpu" || input.providerKind !== "browser_webllm" || input.executionLocation !== "browser") {
     throw new Error("Entity Core may persist only its browser-local WebLLM invocation records in this store.");
@@ -160,6 +164,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   const generatedTokens = usage.generatedTokens;
   return {
     invocationId,
+    ...(accountId ? { accountId: accountId.toLowerCase() } : {}),
     agentId: input.agentId,
     providerId: "browser-webgpu",
     providerKind: "browser_webllm",
@@ -211,17 +216,19 @@ export async function recordEntityModelInvocation(input: EntityModelInvocationRe
   });
 }
 
-export async function listEntityModelInvocations(input: { agentId?: string | null; taskId?: string | null; limit?: number } = {}): Promise<EntityModelInvocationRecord[]> {
+export async function listEntityModelInvocations(input: { accountId?: string | null; agentId?: string | null; taskId?: string | null; limit?: number } = {}): Promise<EntityModelInvocationRecord[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(MODEL_INVOCATION_STORE, "readonly");
     const request = transaction.objectStore(MODEL_INVOCATION_STORE).getAll();
     request.onsuccess = () => {
+      const accountId = input.accountId ?? null;
       const agentId = input.agentId ?? null;
       const taskId = input.taskId ?? null;
       const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 200;
       const rows = (request.result as EntityModelInvocationRecord[])
-        .filter((item) => (!agentId || item.agentId === agentId) && (!taskId || item.taskId === taskId))
+        .filter((item) => (!accountId || item.accountId === accountId)
+          && (!agentId || item.agentId === agentId) && (!taskId || item.taskId === taskId))
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
         .slice(0, limit);
       resolve(rows);

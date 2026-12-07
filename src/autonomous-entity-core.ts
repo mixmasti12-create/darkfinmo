@@ -467,6 +467,7 @@ export interface EntityModelUsage {
 }
 export interface EntityModelInvocationRecord {
   invocationId: string;
+  accountId?: string;
   agentId: EntityCoreAgentId;
   providerId: string;
   providerKind: "browser_webllm";
