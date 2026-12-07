@@ -530,8 +530,11 @@ test("Model Centre recommends only benchmark-qualified local models without chan
     (error) => error.code === "permission_denied",
   );
   const evolution = centre.recommendModels({ agentId: "evolution-agent" });
-  assert.equal(evolution.status, "unsupported_workload");
-  assert.equal(evolution.recommendation, null);
+  assert.equal(evolution.status, "recommendation_available");
+  assert.equal(evolution.purpose, "learning.review");
+  assert.equal(evolution.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(evolution.autoAssignmentPerformed, false);
+  assert.equal(centre.listAssignments().find((item) => item.agentId === "evolution-agent").modelName, null);
 });
 
 test("Model Centre recommendation fails closed when the local runtime is disconnected or models are unbenchmarked", async (t) => {
