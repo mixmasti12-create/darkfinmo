@@ -388,7 +388,16 @@ try {
       transaction.onabort = () => reject(transaction.error);
     });
     db.close();
-    return { taskId: task.taskId, traceId: task.traceId, conversationId: task.conversationId };
+    return {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      capabilityId: task.capabilityId,
+      executionPlanPresent: Boolean(task.executionPlan),
+      resumeAttempts: task.resumeAttempts ?? 0,
+      coordinationMessageId: task.coordinationMessageId ?? null,
+      linkedMissionId: task.linkedMissionId ?? null,
+    };
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
@@ -417,6 +426,42 @@ try {
     db.close();
     return state?.tasks?.some((task) => task.taskId === taskId && task.status === "interrupted") ?? false;
   }, interruptedDocument.taskId, { timeout: 30_000 });
+  const recoveryState = await page.evaluate(async (taskId) => {
+    const opening = indexedDB.open("darkfinmo-entity-memory", 3);
+    const db = await new Promise((resolve, reject) => {
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = (state?.tasks ?? []).find((item) => item.taskId === taskId);
+    const chat = document.querySelector(".entity-chat");
+    return {
+      status: task?.status ?? null,
+      conversationId: task?.conversationId ?? null,
+      executionPlanPresent: Boolean(task?.executionPlan),
+      capabilityId: task?.capabilityId ?? null,
+      resumeAttempts: task?.resumeAttempts ?? 0,
+      coordinationMessageId: task?.coordinationMessageId ?? null,
+      linkedMissionId: task?.linkedMissionId ?? null,
+      activeConversationId: chat?.getAttribute("data-active-conversation-id") ?? null,
+      interruptedRecoveryCount: chat?.getAttribute("data-interrupted-recovery-count") ?? null,
+    };
+  }, interruptedDocument.taskId);
+  assert.equal(recoveryState.status, "interrupted", "The interrupted task remains in the durable local ledger.");
+  assert.equal(recoveryState.conversationId, interruptedDocument.conversationId, "The original task remains bound to its originating conversation.");
+  assert.equal(recoveryState.activeConversationId, interruptedDocument.conversationId, "The reloaded chat must display the task's originating conversation.");
+  assert.equal(recoveryState.executionPlanPresent, true, "Resume is allowed only when the saved execution plan is present.");
+  assert.equal(recoveryState.capabilityId, "general.local-document-analysis");
+  assert.equal(recoveryState.resumeAttempts < 3, true, "The task must remain within the resume-attempt limit.");
+  assert.equal(recoveryState.coordinationMessageId, null, "An unrelated Commander handoff must not be shown in local recovery.");
+  assert.equal(recoveryState.linkedMissionId, null, "A delegated mission must not be shown as a local interrupted task.");
+  assert.equal(Number(recoveryState.interruptedRecoveryCount) > 0, true,
+    "React must project the eligible durable task into the active conversation's recovery list. State: " + JSON.stringify(recoveryState));
   const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
   await documentRecovery.waitFor({ state: "visible", timeout: 15_000 });
   const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
