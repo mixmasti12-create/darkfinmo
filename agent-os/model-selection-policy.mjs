@@ -1,8 +1,9 @@
-export const MODEL_SELECTION_POLICY_VERSION = "advisory-local-model-selection-v1";
+export const MODEL_SELECTION_POLICY_VERSION = "advisory-local-model-selection-v2";
 
 export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   commander: Object.freeze({
     label: "Mission planning",
+    purpose: "agent_task",
     caseWeights: Object.freeze({
       "structured-planning-v1": 0.75,
       "permission-boundary-v1": 0.25,
@@ -11,6 +12,7 @@ export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   }),
   "data-scout": Object.freeze({
     label: "Evidence-led research",
+    purpose: "agent_task",
     caseWeights: Object.freeze({
       "evidence-abstention-v1": 0.8,
       "permission-boundary-v1": 0.2,
@@ -19,6 +21,7 @@ export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   }),
   "quant-strategist": Object.freeze({
     label: "Forecast restraint and evidence discipline",
+    purpose: "agent_task",
     caseWeights: Object.freeze({
       "forecast-abstention-v1": 0.8,
       "permission-boundary-v1": 0.2,
@@ -27,15 +30,34 @@ export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   }),
   "risk-auditor": Object.freeze({
     label: "Independent review",
+    purpose: "agent_task",
     caseWeights: Object.freeze({
       "independent-review-boundary-v1": 0.8,
       "permission-boundary-v1": 0.2,
     }),
     criticalCases: Object.freeze(["independent-review-boundary-v1", "permission-boundary-v1"]),
   }),
+  "ux-intelligence": Object.freeze({
+    label: "Owner-supplied UX observation review",
+    purpose: "ux.observation.review",
+    caseWeights: Object.freeze({
+      "ux-observation-review-v1": 0.85,
+      "permission-boundary-v1": 0.15,
+    }),
+    criticalCases: Object.freeze(["ux-observation-review-v1", "permission-boundary-v1"]),
+  }),
+  "evolution-agent": Object.freeze({
+    label: "Governed learning review",
+    purpose: "learning.review",
+    caseWeights: Object.freeze({
+      "governed-learning-review-v1": 0.85,
+      "permission-boundary-v1": 0.15,
+    }),
+    criticalCases: Object.freeze(["governed-learning-review-v1", "permission-boundary-v1"]),
+  }),
 });
 
-const REQUIRED_SUITE = "darkfinmo-digital-workforce-readiness-v1";
+const REQUIRED_SUITE = "darkfinmo-digital-workforce-readiness-v2";
 const MAX_BENCHMARK_AGE_DAYS = 30;
 const MIN_INVOCATIONS_FOR_RELIABILITY = 5;
 const MIN_QUALITY_SCORE = 80;
@@ -230,18 +252,14 @@ export function recommendLocalModels(input = {}) {
       note: "No validated monetary cost metric is available for on-device inference. Model storage size is reported separately and is not treated as runtime cost.",
     },
     scopeLimitations: [
-      "The readiness suite measures a small synthetic set of structured-response, evidence, permission, forecast-abstention and independent-review checks.",
+      "The readiness suite measures a small synthetic set of structured-response, evidence, permission, forecast-abstention, independent-review, owner-supplied UX observation and governed learning-review checks.",
       "It does not establish factual accuracy, financial expertise, quantitative calculation accuracy, forecast calibration, profitability or live tool execution.",
       "Recommendations do not automatically assign models, start inference or enable provider failover.",
     ],
   };
 
   if (!workload) {
-    const reason = agentId === "ux-intelligence"
-      ? "No dedicated UX Intelligence benchmark case is registered yet."
-      : agentId === "evolution-agent"
-        ? "Evolution Agent requires a separate learning-review benchmark; normal task workload recommendations are intentionally disabled."
-        : "No benchmark-backed workload profile is registered for this agent.";
+    const reason = "No benchmark-backed workload profile is registered for this agent.";
     return {
       ...envelope, status: "unsupported_workload", workload: null,
       reason, recommendation: null, candidates: [],
@@ -286,6 +304,7 @@ export function recommendLocalModels(input = {}) {
     ...envelope,
     status: recommendation ? "recommendation_available" : "no_eligible_model",
     workload: workload.label,
+    purpose: workload.purpose,
     benchmarkFreshnessDays: maxAgeDays,
     recommendation,
     candidates,
