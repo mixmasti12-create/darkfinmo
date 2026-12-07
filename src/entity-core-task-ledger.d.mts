@@ -96,7 +96,7 @@ export function createEntityCoreTaskLedgerAdapter(options?: {
   getSession?: () => PromiseLike<unknown>;
   rpc?: (name: string, args: Record<string, unknown>) => PromiseLike<unknown>;
   makeId?: () => string | undefined;
-  listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly Record<string, unknown>[]>;
+  listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]>;
 }): {
   createTask(input: EntityCoreTaskDraftInput): Promise<EntityCoreTaskLedgerLinked | EntityCoreTaskLedgerUnavailable>;
   getTask(taskId: string): Promise<EntityCoreTaskLedgerTaskFetched | EntityCoreTaskLedgerUnavailable>;
