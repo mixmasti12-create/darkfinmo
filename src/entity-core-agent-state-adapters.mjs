@@ -250,6 +250,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const reviewerToolInvocationId = requiredText(input.reviewerToolInvocationId, "Reviewer tool invocation ID", 200);
         const reviewedToolInvocationId = input.reviewedToolInvocationId == null
           ? null : requiredText(input.reviewedToolInvocationId, "Reviewed tool invocation ID", 200);
+        const reviewedToolOutputHash = input.reviewedToolOutputHash == null ? null : requiredText(input.reviewedToolOutputHash, "Reviewed tool output hash", 80);
+        if (reviewedToolOutputHash && !/^sha256:[a-f0-9]{64}$/.test(reviewedToolOutputHash)) throw new TypeError("Reviewed tool output hash must be a SHA-256 digest.");
         const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
         if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Verification account ID must be a canonical UUID.");
         const reviewScope = input.reviewScope ?? "source-provenance";
@@ -329,6 +331,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewChecks,
           reviewedModelInvocation,
           reviewedToolInvocationId,
+          reviewedToolOutputHash,
           reviewerToolInvocationId,
           reviewerStepId,
           accountId,
@@ -350,6 +353,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           } : {}),
           reviewerStepId,
           ...(reviewedToolInvocationId ? { reviewedToolInvocationId } : { reviewedToolInvocationId: null }),
+          ...(reviewedToolOutputHash ? { reviewedToolOutputHash } : {}),
           reviewerToolInvocationId,
           ...(accountId ? { accountId } : {}),
           ...(reviewChecks.length ? { reviewChecks } : {}),
@@ -385,7 +389,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               || reviewedToolInvocation.stepId !== reviewedStepId
               || reviewedToolInvocation.agentId !== reviewedAgentId
               || reviewedToolInvocation.status !== "succeeded"
-              || reviewedToolInvocation.outputHash !== reviewedOutputHash
+              || !reviewedToolOutputHash
+              || reviewedToolInvocation.outputHash !== reviewedToolOutputHash
               || !/^sha256:[a-f0-9]{64}$/.test(reviewedToolInvocation.outputHash ?? "")
               || !accountMatches(reviewedToolInvocation)) {
               throw new Error("Risk verification does not match the exact successful target tool invocation, task, run, step, output hash, or account.");
@@ -429,6 +434,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             if (duplicate.reviewedOutputHash === reviewedOutputHash
               && duplicate.reviewOutputHash === reviewOutputHash
               && duplicate.reviewedToolInvocationId === reviewedToolInvocationId
+              && duplicate.reviewedToolOutputHash === reviewedToolOutputHash
               && duplicate.reviewerToolInvocationId === reviewerToolInvocationId
               && (duplicate.accountId ?? null) === accountId) return state;
             throw new Error("Entity Core refuses a conflicting independent-verification retry.");
