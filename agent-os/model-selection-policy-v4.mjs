@@ -291,8 +291,8 @@ export function recommendTaskModelsV4(input = {}) {
       && record.agentId === profile.agentId
       && record.taskProfileId === profile.taskProfileId
       && record.complexity === "routine"
-      && record.providerId === providerId
-      && record.providerKind === providerKind
+      && record.providerId === profile.providerId
+      && record.providerKind === profile.providerKind
       && record.modelId === model.modelName
     ));
     // Provider kind is not part of the shared cohort-key serialization, so
@@ -302,8 +302,8 @@ export function recommendTaskModelsV4(input = {}) {
       && record.agentId === profile.agentId
       && record.taskProfileId === profile.taskProfileId
       && record.complexity === "routine"
-      && record.providerId === providerId
-      && record.providerKind === providerKind
+      && record.providerId === profile.providerId
+      && record.providerKind === profile.providerKind
       && record.modelId === model.modelName
     );
     const metrics = buildTaskMetrics(records);
@@ -339,7 +339,7 @@ export function recommendTaskModelsV4(input = {}) {
       });
       continue;
     }
-    if (maxMedianLatencyMs !== null && metrics.medianLatencyMs > maxMedianLatencyMs) {
+    if (profile.maxMedianLatencyMs !== null && metrics.medianLatencyMs > profile.maxMedianLatencyMs) {
       candidates.push({
         modelName: model.modelName,
         status: "latency_budget_exceeded",
@@ -396,8 +396,8 @@ export function recommendTaskModelsV4(input = {}) {
       taskType: profile.taskType,
       capabilityId: profile.capabilityId,
       complexity: profile.complexity,
-      providerId,
-      providerKind,
+      providerId: profile.providerId,
+      providerKind: profile.providerKind,
     },
     sampleRequirement: {
       minimumDistinctTasks: MIN_ROUTINE_DISTINCT_TASKS,
