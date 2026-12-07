@@ -3769,6 +3769,7 @@ export function EntityCoreChat() {
             [],
             "completed",
             {
+              sources: acceptedSources,
               audit: {
                 reviewedSourceCount,
                 acceptedSourceCount: acceptedSources.length,
@@ -5065,8 +5066,11 @@ export function EntityCoreChat() {
       ) => {
         if (!publicResearchResult) {
           const savedSearch = getSavedCheckpoint("public-search");
-          const savedSources = Array.isArray(savedSearch?.output?.sources)
-            ? savedSearch.output.sources as EntityChatSource[] : [];
+          const savedReview = getSavedCheckpoint("risk-review");
+          const savedSources = Array.isArray(savedReview?.output?.sources)
+            ? savedReview.output.sources as EntityChatSource[]
+            : Array.isArray(savedSearch?.output?.sources)
+              ? savedSearch.output.sources as EntityChatSource[] : [];
           const scoutOutput = priorOutputs.find((item) =>
             item.stepId === "collect-public-evidence" && item.agentId === "data-scout");
           publicResearchResult = {
@@ -5125,7 +5129,8 @@ export function EntityCoreChat() {
           && publicResearchResult && researchAuditResult) {
           const priorReview = priorOutputs.find((item) =>
             item.stepId === "audit-public-report" && item.agentId === "risk-auditor");
-          if (priorReview?.output?.taskDisposition === "completed") {
+          if (priorReview?.output?.commanderReportReview
+            && Array.isArray((priorReview.output.commanderReportReview as { checks?: unknown[] }).checks)) {
             publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
               commanderReport: priorOutputs.find((item) =>
                 item.stepId === "synthesize-public-evidence" && item.agentId === "commander")?.output?.commanderReport

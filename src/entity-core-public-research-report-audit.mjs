@@ -17,7 +17,7 @@ function normalizedSources(value) {
     let url;
     try { url = new URL(source.url); } catch { return []; }
     if (url.protocol !== "https:" || url.username || url.password) return [];
-    const title = text(source.title, 220);
+    const title = text(source.title, 220).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ");
     const retrievedAt = Number.isFinite(Date.parse(source.retrievedAt))
       ? new Date(source.retrievedAt).toISOString() : "";
     if (!title || !retrievedAt) return [];
