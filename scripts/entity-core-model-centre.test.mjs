@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   BROWSER_WEBLLM_PROVIDER_ID,
   LOCAL_AGENT_OS_PROVIDER_ID,
@@ -497,4 +498,21 @@ test("local companion Model Centre exposes installed per-agent assignments from 
     { path: "/models/inspect", method: "POST" },
     { path: "/models/assignments", method: "GET" },
   ]);
+});
+
+
+test("Entity Core opens the conversation with a resumable interrupted task after startup recovery", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const readyIndex = chat.indexOf("const entityStateReady = new Promise<void>");
+  const signalIndex = chat.indexOf("markEntityStateReady();", readyIndex);
+  const awaitIndex = chat.indexOf("await entityStateReady;", readyIndex);
+  const selectRecoveryIndex = chat.indexOf("const resumableTasks =", awaitIndex);
+  const selectConversationIndex = chat.indexOf("const initialConversation =", selectRecoveryIndex);
+  assert.ok(readyIndex >= 0, "startup must expose a task-recovery readiness barrier");
+  assert.ok(signalIndex > readyIndex, "the readiness barrier must resolve after task recovery and lock release");
+  assert.ok(awaitIndex > readyIndex, "conversation hydration must wait for task recovery");
+  assert.ok(selectRecoveryIndex > awaitIndex, "interrupted tasks must be read after the recovery barrier");
+  assert.ok(selectConversationIndex > selectRecoveryIndex, "the initial conversation must be selected from resumable task lineage");
+  assert.match(chat, /task\.status === "interrupted"/);
+  assert.match(chat, /task\.conversationId === recoveryConversationId/);
 });
