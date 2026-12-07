@@ -876,11 +876,45 @@ try {
       || closeout.terminalReceipt.verifiedSpecialistTaskCount !== 3
       || closeout.terminalReceipt.riskReviewTaskCount !== 3
       || closeout.terminalReceipt.openCriticalVetoCount !== 0) {
+      const [allMissionRuns, allMissionTrace] = await Promise.all([
+        projectionCore.listRuns({ limit: 200 }),
+        projectionCore.listStored("trace", { limit: 2400 }),
+      ]);
+      const skippedRunIds = new Set((handoffProjection.skipped?.executionReceipts ?? []).map((item) => item.sourceRef));
+      const skippedRunDiagnostics = allMissionRuns.filter((run) => skippedRunIds.has(run.runId)).map((run) => {
+        const task = missionForCloseout.tasks.find((item) => item.taskId === run.taskId);
+        const relevantTraces = allMissionTrace.filter((trace) =>
+          trace.agentId === run.agentId && (
+            (trace.details?.taskId === run.taskId && trace.details?.runId === run.runId)
+            || (trace.details?.reviewerTaskId === run.taskId && trace.details?.reviewerRunId === run.runId)
+            || trace.details?.reviewerRunId === run.runId
+          )
+        );
+        return {
+          run: {
+            runId: run.runId, taskId: run.taskId, agentId: run.agentId,
+            status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt,
+          },
+          task: task ? {
+            taskId: task.taskId, taskType: task.taskType, agentId: task.agentId,
+            status: task.status, completedAt: task.completedAt, updatedAt: task.updatedAt,
+          } : null,
+          traces: relevantTraces.map((trace) => ({
+            eventType: trace.eventType, agentId: trace.agentId, createdAt: trace.createdAt,
+            details: {
+              taskId: trace.details?.taskId, runId: trace.details?.runId,
+              reviewerTaskId: trace.details?.reviewerTaskId, reviewerRunId: trace.details?.reviewerRunId,
+              verificationId: trace.details?.verificationId, targetTaskId: trace.details?.targetTaskId,
+            },
+          })),
+        };
+      });
       throw new Error("Cross-runtime closeout did not produce six terminal receipts and three distinct Risk-verified specialist deliverables: "
         + JSON.stringify({
           assessment: closeout.receiptSummary.closeoutAssessment,
           projectionExecutionReceipts: handoffProjection.summary?.executionReceipts,
           skippedExecutionReceipts: handoffProjection.skipped?.executionReceipts,
+          skippedRunDiagnostics,
           projectedReceiptOwners: handoffProjection.executionReceipts.map((item) => ({
             taskId: item.taskRef?.id, agentId: item.agentId, outcome: item.outcome,
             verificationStatus: item.verificationStatus,
