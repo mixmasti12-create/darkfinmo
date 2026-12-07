@@ -420,7 +420,7 @@ export interface EntityCoreExecutionVerification {
   reviewerToolInvocationId?: string;
   reviewerToolOutputHash?: string;
   accountId?: string | null;
-  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity";
+  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity" | "connected-system-evidence-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
