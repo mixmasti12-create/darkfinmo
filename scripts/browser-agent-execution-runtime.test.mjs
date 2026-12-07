@@ -120,7 +120,7 @@ test("automatic execution sends an exact task ID and requires explicit autoDispa
   };
   const api = async (path, method = "GET", body) => {
     calls.push({ path, method, body });
-    if (path === "/models/assignments") return { assignments: [{ agentId: "data-scout", modelName }] };
+    if (path === "/models/assignments") return { assignments: [{ agentId: "data-scout", modelName: modelId }] };
     if (path === "/missions?limit=200") return { missions: [mission] };
     if (path === "/runtime/claim-next") return { status: "idle", agentId: "data-scout" };
     throw new Error("Unexpected API route: " + path);
