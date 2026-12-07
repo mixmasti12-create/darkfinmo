@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getBrowserCoordinationBusClient } from "./client";
 import { getBrowserAgentOSClient } from "../browser-agent-os/client";
+import { reconcileEntityCoreMissionTerminalReceipt } from "../entity-core-mission-terminal-reconciliation.mjs";
+import type { EntityCoreMissionTerminalReconciliationResult } from "../entity-core-mission-terminal-reconciliation.mjs";
+import type { EntityTaskRecord } from "../autonomous-entity-core";
 import type { CoordinationKnowledgeKind, CoordinationMessageType, CoordinationSystem } from "./protocol.mjs";
 import "./panel.css";
 
@@ -23,9 +26,15 @@ type CoordinationMessage = {
 type DispatchOutcomeReceipt = {
   receiptId: string;
   sourceMessageId: string;
+  sourceRuntime: "entity-core";
+  sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
+  sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
+  targetRuntime: "browser-agent-os";
+  targetRecipientId: "commander";
   outcome: "accepted" | "rejected" | "expired";
-  targetMissionRef: { runtime: string; kind: string; id: string } | null;
+  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string } | null;
   decidedAt: string;
+  expiresAt: string | null;
 };
 type DispatchCheckpoint = {
   sourceCoordinationMessageId: string;
@@ -81,7 +90,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "Coordination bus request failed.";
 }
 
-export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
+type CoordinationPanelProps = {
+  system: CoordinationSystem;
+  entityTasks?: readonly EntityTaskRecord[];
+  onTerminalReceiptReconciled?: (result: EntityCoreMissionTerminalReconciliationResult) => Promise<void>;
+};
+
+export function CoordinationPanel({
+  system,
+  entityTasks = [],
+  onTerminalReceiptReconciled,
+}: CoordinationPanelProps) {
   const client = useMemo(() => getBrowserCoordinationBusClient(), []);
   const [activeView, setActiveView] = useState<"messages" | "knowledge">("messages");
   const [messages, setMessages] = useState<CoordinationMessage[]>([]);
@@ -356,6 +375,58 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
     }
   }, [agentIdentity, client, dispatchReceipts, refresh, syncTargetDispatchCheckpoint, system]);
 
+  const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
+    if (system !== "entity-core" || !onTerminalReceiptReconciled
+      || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
+      || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+      || message.messageType !== "handoff" || message.status !== "completed"
+      || !message.entityTaskRef || !message.missionRef) return;
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const sourceTask = entityTasks.find((task) => task.taskId === message.entityTaskRef);
+      if (!sourceTask) throw new Error("The originating Entity Core task is not present in the current local task ledger.");
+      const receiptData = await client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150");
+      const dispatchReceipt = receiptData.receipts.find((item) => item.sourceMessageId === message.messageId);
+      if (!dispatchReceipt || dispatchReceipt.outcome !== "accepted") {
+        throw new Error("The source-owned accepted dispatch receipt is not available for this message.");
+      }
+      const agentClient = getBrowserAgentOSClient();
+      await agentClient.health();
+      const missionData = await agentClient.request<{ missions: Array<Record<string, unknown> & {
+        missionId: string; sourceEntityTaskId?: string | null;
+        sourceCoordinationMessageId?: string | null; tasks?: Array<Record<string, unknown>>;
+      }> }>("/missions?limit=200");
+      const mission = missionData.missions.find((candidate) =>
+        candidate.missionId === dispatchReceipt.targetMissionRef?.id
+        && candidate.missionId === message.missionRef
+        && candidate.sourceEntityTaskId === message.entityTaskRef
+        && candidate.sourceCoordinationMessageId === message.messageId);
+      if (!mission) throw new Error("The exact accepted target mission could not be found in Browser Agent OS.");
+      const handoffProjection = await agentClient.request<Record<string, unknown>>(
+        "/handoffs?missionLimit=200&taskLimit=1000&executionReceiptLimit=200",
+      );
+      const reconciliation = await reconcileEntityCoreMissionTerminalReceipt({
+        sourceTask,
+        message,
+        dispatchReceipt,
+        mission,
+        handoffProjection,
+        existingTerminalReceipt: sourceTask.linkedMissionProgress?.terminalReceipt ?? null,
+      });
+      await onTerminalReceiptReconciled(reconciliation);
+      setNotice(reconciliation.terminalReceipt
+        ? "Terminal execution receipt persisted in Entity Core: " + reconciliation.terminalReceipt.receiptId
+          + " · " + reconciliation.terminalReceipt.receiptCount + " verified target task receipt(s)."
+        : reconciliation.latestSummary);
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [client, entityTasks, onTerminalReceiptReconciled, refresh, system]);
+
   const markRead = useCallback(async (message: CoordinationMessage) => {
     if (message.recipientSystem !== system) return;
     if (system === "agent-os" && message.recipientId !== agentIdentity) {
@@ -533,27 +604,61 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                       const commanderHandoff = system === "agent-os" && agentIdentity === "commander" && incoming
                         && item.senderSystem === "entity-core" && item.recipientId === "commander"
                         && item.messageType === "handoff" && Boolean(item.entityTaskRef);
+                      const entityCoreOutboxHandoff = system === "entity-core" && !incoming
+                        && item.senderSystem === "entity-core" && item.recipientSystem === "agent-os"
+                        && item.recipientId === "commander" && item.messageType === "handoff"
+                        && Boolean(item.entityTaskRef);
+                      const sourceTask = entityCoreOutboxHandoff
+                        ? entityTasks.find((task) => task.taskId === item.entityTaskRef)
+                        : undefined;
+                      const savedTerminalReceipt = sourceTask?.linkedMissionProgress?.terminalReceipt;
+                      const canReconcileTerminal = Boolean(entityCoreOutboxHandoff && item.status === "completed"
+                        && receipt?.outcome === "accepted" && sourceTask
+                        && (sourceTask.status === "waiting-for-approval" || sourceTask.status === "delegated")
+                        && !savedTerminalReceipt && onTerminalReceiptReconciled);
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
-                      return commanderHandoff ? (
+                      return (
                         <>
-                          {receipt ? <small>Dispatch receipt: {receipt.outcome} · {readableDate(receipt.decidedAt)}</small> : null}
-                          {item.expiresAt && (item.status === "pending" || item.status === "read")
-                            ? <small>Expires: {readableDate(item.expiresAt)}</small> : null}
-                          {(item.status === "pending" || item.status === "read" || item.status === "completed")
-                            ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
-                                {busy ? "Reconciling…" : item.status === "completed" ? "Resume acceptance recovery" : "Accept & create Finance mission"}
-                              </button> : null}
-                          {(item.status === "pending" || item.status === "read")
-                            ? <button type="button" className="coordination-secondary" onClick={() => void rejectFinanceHandoff(item)} disabled={busy}>Reject handoff</button> : null}
-                          {(item.status === "pending" || item.status === "read") && canExpire
-                            ? <button type="button" className="coordination-secondary" onClick={() => void expireFinanceHandoff(item)} disabled={busy}>Mark expired</button> : null}
-                          {receipt && !checkpointSynced
-                            ? <button type="button" className="coordination-secondary" onClick={() => void syncDispatchReceipt(item)} disabled={busy}>Sync target checkpoint</button> : null}
-                          {checkpoint && !receipt
-                            ? <small>Target checkpoint awaits a source receipt; accept again to resume the handoff.</small> : null}
+                          {commanderHandoff ? (
+                            <>
+                              {receipt ? <small>Dispatch receipt: {receipt.outcome} · {readableDate(receipt.decidedAt)}</small> : null}
+                              {item.expiresAt && (item.status === "pending" || item.status === "read")
+                                ? <small>Expires: {readableDate(item.expiresAt)}</small> : null}
+                              {(item.status === "pending" || item.status === "read" || item.status === "completed")
+                                ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
+                                    {busy ? "Reconciling…" : item.status === "completed" ? "Resume acceptance recovery" : "Accept & create Finance mission"}
+                                  </button> : null}
+                              {(item.status === "pending" || item.status === "read")
+                                ? <button type="button" className="coordination-secondary" onClick={() => void rejectFinanceHandoff(item)} disabled={busy}>Reject handoff</button> : null}
+                              {(item.status === "pending" || item.status === "read") && canExpire
+                                ? <button type="button" className="coordination-secondary" onClick={() => void expireFinanceHandoff(item)} disabled={busy}>Mark expired</button> : null}
+                              {receipt && !checkpointSynced
+                                ? <button type="button" className="coordination-secondary" onClick={() => void syncDispatchReceipt(item)} disabled={busy}>Sync target checkpoint</button> : null}
+                              {checkpoint && !receipt
+                                ? <small>Target checkpoint awaits a source receipt; accept again to resume the handoff.</small> : null}
+                            </>
+                          ) : null}
+                          {entityCoreOutboxHandoff && receipt?.outcome === "accepted" ? (
+                            <>
+                              {savedTerminalReceipt ? (
+                                <small>Terminal execution receipt persisted · {savedTerminalReceipt.receiptId} · {savedTerminalReceipt.receiptCount} target receipt(s) · {savedTerminalReceipt.resultHash.slice(0, 19)}…</small>
+                              ) : canReconcileTerminal ? (
+                                <>
+                                  {sourceTask?.linkedMissionProgress?.receiptSummary?.closeoutAssessment ? (
+                                    <small>Last closeout check: {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.ready ? "ready" : "not ready"} · {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.reasons.join(", ") || "all required checks passed"}</small>
+                                  ) : null}
+                                  <button type="button" className="coordination-primary" onClick={() => void reconcileTerminalReceipt(item)} disabled={busy}>
+                                    {busy ? "Checking target receipts…" : "Reconcile terminal execution receipt"}
+                                  </button>
+                                </>
+                              ) : (
+                                <small>Accepted mission is linked to the source receipt. The originating Entity Core task must be available in local state before terminal reconciliation.</small>
+                              )}
+                            </>
+                          ) : null}
                         </>
-                      ) : null;
+                      );
                     })()}
                     {canRead ? <button type="button" className="coordination-secondary" onClick={() => void markRead(item)} disabled={busy}>Mark as read</button> : null}
                     {incoming && item.status === "pending" && system === "agent-os" && item.recipientId !== agentIdentity
