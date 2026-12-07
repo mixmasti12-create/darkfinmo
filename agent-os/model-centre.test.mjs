@@ -721,7 +721,7 @@ test("Node Agent OS Model Centre v4 recommends only from five independently veri
       agentId: "data-scout",
       taskProfile: { taskType: "risk_review", complexity: "routine" },
     }),
-    /Task type is not registered for this role and runtime/,
+    /Task type is not registered for the selected Node Agent OS role/,
   );
 });
 
