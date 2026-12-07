@@ -232,6 +232,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
       receiptId,
       runId,
       agentId: row.agentId,
+      taskType: tasksById.get(targetTaskId)?.taskType ?? "",
       outcome: row.outcome,
       verificationStatus: row.verificationStatus,
       reviewerAgentId,
@@ -260,7 +261,9 @@ export function correlateBrowserAgentMissionReceipts(input) {
     ? "complete" : "partial";
   const latestReceipts = [...latestReceiptByTask.values()];
   const specialistTasks = [...tasksById.entries()].filter(([, task]) => task.agentId !== "risk-auditor");
-  const riskReviewTasks = [...tasksById.entries()].filter(([, task]) => task.agentId === "risk-auditor");
+  const riskAuditorTasks = [...tasksById.entries()].filter(([, task]) => task.agentId === "risk-auditor");
+  const riskReviewTasks = riskAuditorTasks.filter(([, task]) => task.taskType === "risk_review");
+  const unsupportedRiskAuditorTasks = riskAuditorTasks.filter(([, task]) => task.taskType !== "risk_review");
   const completedTargetTaskCount = [...tasksById.values()].filter((task) => task.status === "completed").length;
   const verifiedSpecialistTaskCount = specialistTasks.filter(([taskId]) => {
     const receipt = latestReceiptByTask.get(taskId);
@@ -293,6 +296,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
   if (riskReviewTasks.length > 0 && completedRiskReviewTaskCount !== riskReviewTasks.length) {
     closeoutReasons.push("risk_review_tasks_not_all_completed");
   }
+  if (unsupportedRiskAuditorTasks.length > 0) closeoutReasons.push("unsupported_risk_auditor_task_type");
   if (openCriticalVetoCount > 0) closeoutReasons.push("critical_risk_veto_open");
   const closeoutAssessment = Object.freeze({
     ready: closeoutReasons.length === 0,
