@@ -71,6 +71,14 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const uxRisk = byExecutor.get("entity-core-ux-review-risk-audit");
   assert.deepEqual(uxRisk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(uxRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  for (const provider of ["github", "render"]) {
+    const riskExecutor = byExecutor.get("entity-core-" + provider + "-readonly-risk-audit");
+    assert.deepEqual(riskExecutor.ownerAgentIds, ["risk-auditor"]);
+    assert.deepEqual(riskExecutor.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+    const synthesisExecutor = byExecutor.get("entity-core-" + provider + "-readonly-synthesis");
+    assert.deepEqual(synthesisExecutor.ownerAgentIds, ["commander"]);
+    assert.deepEqual(synthesisExecutor.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
+  }
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
   assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
@@ -147,6 +155,14 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
         ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
       ]);
+    } else if (capabilityId === "general.github-readonly" || capabilityId === "general.render-readonly") {
+      const provider = capabilityId === "general.github-readonly" ? "github" : "render";
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["read-selected-connector-resource", "data-scout", "entity-core-" + provider + "-readonly", []],
+        ["audit-selected-connector-evidence", "risk-auditor", "entity-core-" + provider + "-readonly-risk-audit", ["read-selected-connector-resource"]],
+        ["synthesize-selected-connector-evidence", "commander", "entity-core-" + provider + "-readonly-synthesis", ["audit-selected-connector-evidence"]],
+      ]);
+      assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
     } else {
       assert.equal(plan.steps.length, 1);
       assert.equal(plan.steps[0].executorId, executorId);
@@ -240,13 +256,17 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 13);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 17);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-github-readonly-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-github-readonly-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-render-readonly-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-render-readonly-synthesis"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-finance-news-quant"], "function");
   assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");
