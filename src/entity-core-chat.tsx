@@ -5024,13 +5024,169 @@ export function EntityCoreChat() {
         return true;
       };
 
-      const executeLocalDocumentSynthesisCapability = async () => {
+      const executeLocalDocumentSynthesisCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
         beginCapabilityExecution();
         try {
-          if (taskCapability !== "general.local-document-analysis" || !localDocumentResult) {
-            throw new Error("Commander synthesis requires a completed Data Scout local-document intake step.");
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Commander synthesis received a request outside its registered local-document capability.");
           }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
           await executeConversationCompletionPipeline();
+          if (!localDocumentCommanderDraft) {
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === activeTask.taskId);
+            if (currentTask?.status === "waiting-for-input") return;
+            throw new Error("Commander did not save a local-document draft for independent Risk review.");
+          }
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentCommanderRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Risk Auditor received a request outside its registered local-document review capability.");
+          }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
+          const commanderReport = commanderDraft?.output?.commanderReport ?? null;
+          localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
+            commanderReport,
+            expectedManifest: localDocumentResult!.manifest,
+          });
+          await recordCapabilityProgress(
+            "commander-report-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            localDocumentCommanderReviewResult.summary,
+            [],
+            localDocumentCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentPublishCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Commander publication received a request outside its registered local-document capability.");
+          }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
+          const riskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-local-document-analysis" && item.agentId === "risk-auditor");
+          const report = commanderDraft?.output?.commanderReport as Record<string, unknown> | undefined;
+          if (!report || typeof report.reportText !== "string" || !report.reportText.trim()) {
+            throw new Error("Commander cannot publish because the exact reviewed local-document draft is missing.");
+          }
+          const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+            const candidate = value as Record<string, unknown>;
+            return typeof candidate.invocationId === "string" && typeof candidate.outputHash === "string"
+              ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash } : null;
+          };
+          const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
+            ? activeState.executionToolInvocations : [];
+          const findPersistedReceipt = (
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            toolId: string,
+          ): { invocationId: string; outputHash: string } | null => {
+            const record = [...persistedToolRows].reverse().find((item) =>
+              item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+              && item.status === "succeeded"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+            return record ? { invocationId: record.invocationId, outputHash: record.outputHash! } : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis");
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-local-document-analysis", "risk-auditor", "entity-core-local-documents-commander-risk-audit");
+          const verification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "commander"
+            && item.reviewedStepId === "synthesize-local-document-analysis"
+            && item.reviewerStepId === "audit-local-document-analysis"
+            && item.reviewScope === "commander-output-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length === 6
+            && item.reviewChecks.every((check) => check.status === "passed"));
+          const verificationMatchesReceipts = verification
+            && draftReceipt && riskReceipt
+            && verification.reviewedToolInvocationId === draftReceipt.invocationId
+            && verification.reviewedToolOutputHash === draftReceipt.outputHash
+            && verification.reviewerToolInvocationId === riskReceipt.invocationId
+            && verification.reviewerToolOutputHash === riskReceipt.outputHash;
+          if (!verificationMatchesReceipts) {
+            throw new Error("Commander publication requires a persisted passing Risk Auditor verification bound to the exact local-document draft, manifest and reviewer receipts.");
+          }
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: report.reportText.slice(0, 500),
+              evidenceMemoryIds: [],
+            },
+          ));
+          const draftNeeds = Array.isArray(report.needs)
+            ? report.needs.filter((item): item is string => typeof item === "string") : [];
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: report.reportText,
+            needs: draftNeeds,
+            modelId: typeof report.modelId === "string" ? report.modelId : null,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "local-document-report-published",
+            "commander",
+            activeCapabilityExecutorId,
+            "Commander published the browser-local report after the exact Risk Auditor verification was persisted.",
+            [],
+            "completed",
+          );
+          await recordCapabilityProgress(
+            "chat-result-saved",
+            "commander",
+            "entity-chat-store",
+            "Risk-approved local-document report was saved to the originating conversation; original file bytes remain ephemeral.",
+            [],
+            "completed",
+          );
+          localDocumentCommanderPublished = true;
         } finally {
           taskState = activeState;
         }
