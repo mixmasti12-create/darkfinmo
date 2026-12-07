@@ -86,6 +86,12 @@ import {
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import {
+  buildEntityCoreLocalDocumentReportText,
+  createEntityCoreLocalDocumentManifest,
+  verifyEntityCoreLocalDocumentReport,
+} from "./entity-core-local-document-report-audit.mjs";
+import type { EntityCoreLocalDocumentManifestEntry } from "./entity-core-local-document-report-audit.mjs";
+import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "./entity-core-public-research-report-audit.mjs";
@@ -2879,7 +2885,21 @@ export function EntityCoreChat() {
         current: { observation: string; review: ReturnType<typeof reviewFirstPartyExperience> } | null;
       } = { current: null };
       let uxRiskAuditCompleted = false;
-      let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
+      let localDocumentResult: {
+        prompt: string;
+        summary: string;
+        fileNames: string[];
+        manifest: readonly EntityCoreLocalDocumentManifestEntry[];
+      } | null = null;
+      let localDocumentCommanderDraft: {
+        reportText: string;
+        draftAnswer: string;
+        needs: string[];
+        manifest: readonly EntityCoreLocalDocumentManifestEntry[];
+        modelId: string | null;
+      } | null = null;
+      let localDocumentCommanderReviewResult: ReturnType<typeof verifyEntityCoreLocalDocumentReport> | null = null;
+      let localDocumentCommanderPublished = false;
       let connectorReadResult: EntityConnectorReadResult | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
@@ -4674,15 +4694,24 @@ export function EntityCoreChat() {
         sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
         sourceStepId: taskCapability === "general.public-web-research"
           ? "synthesize-public-evidence"
-          : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+          : taskCapability === "general.local-document-analysis"
+            ? "synthesize-local-document-analysis"
+            : codeAssistanceRequested ? "code-assistance-response" : "conversation-response",
+        promptTemplateId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
+        inputContractId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.input.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
+        outputContractId: taskCapability === "general.local-document-analysis"
+          ? "entity-core.local-document-analysis.output.v1"
+          : codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
         sourceExecutionRunId: activeTask.executionRunId ?? undefined,
-        promptTemplateId: codeAssistanceRequested ? "entity-core.code-assistance.v1" : "entity-core.chat-response.v1",
-        inputContractId: codeAssistanceRequested ? "entity-core.code-assistance.input.v1" : "entity-core.chat-response.input.v1",
-        outputContractId: codeAssistanceRequested ? "entity-core.code-assistance.output.v1" : "entity-core.chat-response.output.v1",
       }, (partial) => {
-        // Public-research synthesis is withheld from the conversation until the
+        // Public-research and local-document drafts are withheld until the
         // dependent Risk Auditor report-integrity step has passed.
-        if (taskCapability !== "general.public-web-research") setStreamingText(partial);
+        if (taskCapability !== "general.public-web-research"
+          && taskCapability !== "general.local-document-analysis") setStreamingText(partial);
       });
       const reply = parseModelReply(generated.content);
       setStreamingText("");
@@ -4704,6 +4733,28 @@ export function EntityCoreChat() {
           activeCapabilityExecutorId,
           "Commander prepared the public-research draft. It remains unpublished until Risk Auditor verifies its report envelope, source links and evidence references.",
           researchEvidence.memoryIds,
+          "completed",
+        );
+        return;
+      }
+      if (taskCapability === "general.local-document-analysis") {
+        if (!localDocumentResult) {
+          throw new Error("Commander cannot draft a local-document report without the exact Data Scout intake manifest.");
+        }
+        const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
+        localDocumentCommanderDraft = {
+          reportText,
+          draftAnswer: reply.answer,
+          needs: [...reply.needs, ...(reply.followUpQuestion ? [reply.followUpQuestion] : [])],
+          manifest: [...localDocumentResult.manifest],
+          modelId: typeof generated.modelId === "string" ? generated.modelId : null,
+        };
+        await recordCapabilityProgress(
+          "commander-report-draft",
+          "commander",
+          activeCapabilityExecutorId,
+          "Commander prepared a browser-local document draft. It remains unpublished until Risk Auditor verifies the exact Data Scout file manifest, extracted-text digests and privacy limitations.",
+          [],
           "completed",
         );
         return;
@@ -4837,6 +4888,7 @@ export function EntityCoreChat() {
           }
 
           const prompt = attachmentPrompt(usableFiles);
+          const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
           const fileSummaries = usableFiles.map((file) =>
             file.fileName + " (" + file.kind + ", " + file.fileSize + " bytes, "
               + file.chunks.reduce((total, chunk) => total + chunk.content.length, 0) + " extracted characters"
@@ -4848,6 +4900,7 @@ export function EntityCoreChat() {
             prompt,
             summary,
             fileNames: usableFiles.map((file) => file.fileName),
+            manifest,
           };
           await recordCapabilityProgress(
             "capability-started",
@@ -4863,7 +4916,7 @@ export function EntityCoreChat() {
             summary,
             [],
             "completed",
-            { analysis: summary },
+            { analysis: summary, fileManifest: manifest },
           );
           // Data Scout ends after the browser-local intake checkpoint. The
           // dependent Commander step owns all model-backed synthesis.
@@ -4873,13 +4926,267 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeLocalDocumentSynthesisCapability = async () => {
+      const waitForLocalDocumentReattachment = async (reason: string) => {
+        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+          activeState,
+          activeTask.taskId,
+          "waiting-for-input",
+          { summary: reason },
+        ));
+        await recordCapabilityProgress(
+          "local-document-analysis",
+          "data-scout",
+          activeCapabilityExecutorId,
+          reason,
+          [],
+          "waiting",
+        );
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: reason,
+          needs: [reason],
+          taskId: activeTask.taskId,
+          taskStatus: "waiting-for-input",
+          status: "needs-input",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        taskState = activeState;
+      };
+
+      const restoreLocalDocumentExecutionState = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ): Promise<boolean> => {
+        if (localDocumentResult) return true;
+        const priorIntake = priorOutputs.find((item) =>
+          item.stepId === "collect-local-document-context" && item.agentId === "data-scout");
+        const savedIntake = getSavedCheckpoint("local-document-analysis");
+        const rawManifest = Array.isArray(priorIntake?.output?.fileManifest)
+          ? priorIntake.output.fileManifest
+          : Array.isArray(savedIntake?.output?.fileManifest)
+            ? savedIntake.output.fileManifest : null;
+        if (!rawManifest) {
+          await waitForLocalDocumentReattachment(
+            "This local-document task has no persisted file manifest. Start a new document-analysis request and reattach the files; original file contents are never saved by Entity Core.",
+          );
+          return false;
+        }
+        if (!attachmentsForPrompt.length || attachmentsForPrompt.length > MAX_ATTACHMENTS) {
+          await waitForLocalDocumentReattachment(
+            "Reattach the same one to three local files to resume this analysis. DarkFinMo persists only their bounded manifest and extracted-text digests, not original file bytes or extracted text.",
+          );
+          return false;
+        }
+        const allowedKinds = new Set(["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"]);
+        const invalidFile = attachmentsForPrompt.find((file) => {
+          const sizeLimit = file.kind === "word" || file.kind === "spreadsheet" || file.kind === "pdf"
+            ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes
+            : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+          return !allowedKinds.has(file.kind)
+            || !file.fileName
+            || file.fileName.length > 120
+            || !Number.isInteger(file.fileSize)
+            || file.fileSize <= 0
+            || file.fileSize > sizeLimit
+            || !Array.isArray(file.chunks)
+            || file.chunks.length > ENTITY_DOCUMENT_LIMITS.maxChunks
+            || file.chunks.some((chunk) => typeof chunk.content !== "string"
+              || chunk.content.length > ENTITY_DOCUMENT_LIMITS.maxChunkChars);
+        });
+        const usableFiles = attachmentsForPrompt.filter((file) => Array.isArray(file.chunks) && file.chunks.length > 0);
+        if (invalidFile || !usableFiles.length) {
+          await waitForLocalDocumentReattachment(
+            "The reattached file(s) failed the original local-file limits or contained no selectable text. Reattach the exact supported files, then retry.",
+          );
+          return false;
+        }
+        const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+        if (JSON.stringify(manifest) !== JSON.stringify(rawManifest)) {
+          await waitForLocalDocumentReattachment(
+            "The reattached files do not match the exact Data Scout manifest for this interrupted task. Start a new document-analysis request to review different file content.",
+          );
+          return false;
+        }
+        const prompt = attachmentPrompt(usableFiles);
+        const savedSummary = typeof priorIntake?.output?.summary === "string"
+          ? priorIntake.output.summary
+          : typeof priorIntake?.output?.analysis === "string"
+            ? priorIntake.output.analysis
+            : typeof savedIntake?.output?.analysis === "string"
+              ? savedIntake.output.analysis
+              : "Data Scout restored the browser-local file manifest.";
+        localDocumentResult = {
+          prompt,
+          summary: savedSummary,
+          fileNames: usableFiles.map((file) => file.fileName),
+          manifest,
+        };
+        return true;
+      };
+
+      const executeLocalDocumentSynthesisCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
         beginCapabilityExecution();
         try {
-          if (taskCapability !== "general.local-document-analysis" || !localDocumentResult) {
-            throw new Error("Commander synthesis requires a completed Data Scout local-document intake step.");
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Commander synthesis received a request outside its registered local-document capability.");
           }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
           await executeConversationCompletionPipeline();
+          if (!localDocumentCommanderDraft) {
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === activeTask.taskId);
+            if (currentTask?.status === "waiting-for-input") return;
+            throw new Error("Commander did not save a local-document draft for independent Risk review.");
+          }
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentCommanderRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Risk Auditor received a request outside its registered local-document review capability.");
+          }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
+          const commanderReport = commanderDraft?.output?.commanderReport ?? null;
+          localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
+            commanderReport,
+            expectedManifest: localDocumentResult!.manifest,
+          });
+          await recordCapabilityProgress(
+            "commander-report-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            localDocumentCommanderReviewResult.summary,
+            [],
+            localDocumentCommanderReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentPublishCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.local-document-analysis") {
+            throw new Error("Commander publication received a request outside its registered local-document capability.");
+          }
+          if (!(await restoreLocalDocumentExecutionState(priorOutputs))) return;
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
+          const riskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-local-document-analysis" && item.agentId === "risk-auditor");
+          const report = commanderDraft?.output?.commanderReport as Record<string, unknown> | undefined;
+          if (!report || typeof report.reportText !== "string" || !report.reportText.trim()) {
+            throw new Error("Commander cannot publish because the exact reviewed local-document draft is missing.");
+          }
+          const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+            const candidate = value as Record<string, unknown>;
+            return typeof candidate.invocationId === "string" && typeof candidate.outputHash === "string"
+              ? { invocationId: candidate.invocationId, outputHash: candidate.outputHash } : null;
+          };
+          const persistedToolRows = Array.isArray(activeState.executionToolInvocations)
+            ? activeState.executionToolInvocations : [];
+          const findPersistedReceipt = (
+            stepId: string,
+            agentId: EntityCoreAgentId,
+            toolId: string,
+          ): { invocationId: string; outputHash: string } | null => {
+            const record = [...persistedToolRows].reverse().find((item) =>
+              item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+              && item.status === "succeeded"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+            return record ? { invocationId: record.invocationId, outputHash: record.outputHash! } : null;
+          };
+          const draftReceipt = readToolReceipt(commanderDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis");
+          const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-local-document-analysis", "risk-auditor", "entity-core-local-documents-commander-risk-audit");
+          const verification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "commander"
+            && item.reviewedStepId === "synthesize-local-document-analysis"
+            && item.reviewerStepId === "audit-local-document-analysis"
+            && item.reviewScope === "commander-output-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length === 6
+            && item.reviewChecks.every((check) => check.status === "passed"));
+          const verificationMatchesReceipts = verification
+            && draftReceipt && riskReceipt
+            && verification.reviewedToolInvocationId === draftReceipt.invocationId
+            && verification.reviewedToolOutputHash === draftReceipt.outputHash
+            && verification.reviewerToolInvocationId === riskReceipt.invocationId
+            && verification.reviewerToolOutputHash === riskReceipt.outputHash;
+          if (!verificationMatchesReceipts) {
+            throw new Error("Commander publication requires a persisted passing Risk Auditor verification bound to the exact local-document draft, manifest and reviewer receipts.");
+          }
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: report.reportText.slice(0, 500),
+              evidenceMemoryIds: [],
+            },
+          ));
+          const draftNeeds = Array.isArray(report.needs)
+            ? report.needs.filter((item): item is string => typeof item === "string") : [];
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: report.reportText,
+            needs: draftNeeds,
+            modelId: typeof report.modelId === "string" ? report.modelId : null,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "local-document-report-published",
+            "commander",
+            activeCapabilityExecutorId,
+            "Commander published the browser-local report after the exact Risk Auditor verification was persisted.",
+            [],
+            "completed",
+          );
+          await recordCapabilityProgress(
+            "chat-result-saved",
+            "commander",
+            "entity-chat-store",
+            "Risk-approved local-document report was saved to the originating conversation; original file bytes remain ephemeral.",
+            [],
+            "completed",
+          );
+          localDocumentCommanderPublished = true;
         } finally {
           taskState = activeState;
         }
@@ -5389,7 +5696,15 @@ export function EntityCoreChat() {
             },
             "entity-core-local-documents-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeLocalDocumentSynthesisCapability();
+              return executeLocalDocumentSynthesisCapability(input.priorOutputs);
+            },
+            "entity-core-local-documents-commander-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentCommanderRiskAuditCapability(input.priorOutputs);
+            },
+            "entity-core-local-documents-publish": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentPublishCapability(input.priorOutputs);
             },
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
@@ -5537,8 +5852,45 @@ export function EntityCoreChat() {
                 ? {
                     status: "completed",
                     summary: localDocumentResult.summary,
+                    fileManifest: localDocumentResult.manifest,
                   }
                 : currentTask;
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-synthesis"
+              && localDocumentCommanderDraft) {
+              return {
+                status: "completed",
+                summary: "Commander prepared an unpublished browser-local report for independent Risk review.",
+                evidenceRefs: [],
+                commanderReport: {
+                  reportText: localDocumentCommanderDraft.reportText,
+                  draftAnswer: localDocumentCommanderDraft.draftAnswer,
+                  needs: localDocumentCommanderDraft.needs,
+                  modelId: localDocumentCommanderDraft.modelId ?? undefined,
+                  evidenceRefs: [],
+                  localDocumentManifest: localDocumentCommanderDraft.manifest,
+                },
+              };
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-commander-risk-audit"
+              && localDocumentCommanderReviewResult) {
+              return {
+                status: "completed",
+                summary: localDocumentCommanderReviewResult.summary,
+                evidenceRefs: [],
+                commanderReportReview: { checks: localDocumentCommanderReviewResult.checks },
+              };
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents-publish"
+              && localDocumentCommanderPublished) {
+              return {
+                status: "completed",
+                summary: "Commander published the local-document report after independent Risk verification.",
+                evidenceRefs: [],
+              };
             }
             if (taskCapability === "finance-news.direct-research") {
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {

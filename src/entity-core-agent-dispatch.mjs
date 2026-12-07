@@ -18,6 +18,14 @@ const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
   "accepted_source_urls_present",
   "limitations_and_uncertainty_preserved",
 ]);
+const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "local_document_manifest_matches_intake",
+  "local_document_content_digests_valid",
+  "evidence_references_match_local_manifest",
+  "privacy_and_untrusted_input_limits_preserved",
+]);
 
 function requireText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -316,6 +324,8 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         && bindings.has("synthesize-finance-report");
       const publicResearchCommanderReportExpected = binding.executorId === "entity-core-public-research-commander-risk-audit"
         && bindings.has("synthesize-public-evidence");
+      const localDocumentCommanderReportExpected = binding.executorId === "entity-core-local-documents-commander-risk-audit"
+        && bindings.has("synthesize-local-document-analysis");
       if (agentId === "risk-auditor" && commanderReportExpected) {
         const reviewedCommander = priorOutputs.find((item) =>
           item?.stepId === "synthesize-finance-report"
@@ -432,6 +442,63 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               commanderReportIntegrityStatus: "failed",
             };
       }
+
+      if (agentId === "risk-auditor" && localDocumentCommanderReportExpected) {
+        const reviewedCommander = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-local-document-analysis"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
+          ? output.commanderReportReview.checks : [];
+        const validChecksById = new Map(rawChecks
+          .filter((item) => item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.checkId === "string"
+            && LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
+            && ["passed", "failed", "not_applicable"].includes(item.status))
+          .map((item) => [item.checkId, item]));
+        const reviewChecks = Array.from(LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS, (checkId) => ({
+          checkId,
+          status: reviewedCommander && validChecksById.get(checkId)?.status === "passed" ? "passed" : "failed",
+        }));
+        const checksPassed = reviewChecks.every((item) => item.status === "passed");
+        const commanderVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedCommander?.output?.commanderReport)
+          && checksPassed;
+        const reviewSummary = commanderVerified
+          ? (typeof output.summary === "string" ? output.summary : "Risk Auditor verified the local-document Commander report.")
+          : "Local-document Commander output-integrity review failed: the draft, exact file manifest, extracted-text digests, evidence references or privacy limitations did not pass.";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "commander",
+          reviewedStepId: "synthesize-local-document-analysis",
+          reviewScope: "commander-output-integrity",
+          reviewedOutput: reviewedCommander?.output ?? {
+            summary: "Commander did not return a local-document report.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: commanderVerified ? "passed" : "failed",
+        });
+        finalOutput = commanderVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Document claims and safety remain unverified.",
+              commanderReportIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked publication because the local-document Commander report failed deterministic integrity verification.",
+              error: reviewSummary,
+              commanderReportIntegrityStatus: "failed",
+            };
+      }
+
       let finishedInvocation = null;
       if (invocation) {
         const savedState = await stateAdapters.toolInvocations.finish({

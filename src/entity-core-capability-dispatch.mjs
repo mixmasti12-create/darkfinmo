@@ -137,6 +137,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "model-synthesis",
   },
   {
+    capabilityId: "general.local-document-analysis",
+    executorId: "entity-core-local-documents-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.local-document-analysis",
+    executorId: "entity-core-local-documents-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.first-party-experience-review",
     executorId: "entity-core-ux-review-risk-audit",
     agentId: "risk-auditor",
@@ -341,11 +353,27 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
           },
           {
             stepId: "synthesize-local-document-analysis",
-            instruction: "Commander analyzes the Data Scout-validated local document context and returns a sourced, bounded response in the originating conversation.",
-            expectedOutcome: "A model-backed analysis or an explicit local-model wait state.",
+            instruction: "Commander analyzes the Data Scout-validated local document context and prepares an unpublished, manifest-bound report.",
+            expectedOutcome: "A bounded draft tied to the exact browser-local extracted-text manifest, or an explicit local-model wait state.",
             agentId: "commander",
             executorId: "entity-core-local-documents-synthesis",
             dependsOn: ["collect-local-document-context"],
+          },
+          {
+            stepId: "audit-local-document-analysis",
+            instruction: "Risk Auditor independently rebuilds the Commander report from the exact draft and Data Scout file manifest, checks extracted-text digests and privacy limitations, and blocks publication on mismatch.",
+            expectedOutcome: "A task/run/step/invocation-bound local-document Commander output-integrity verification.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-local-documents-commander-risk-audit",
+            dependsOn: ["synthesize-local-document-analysis"],
+          },
+          {
+            stepId: "publish-local-document-analysis",
+            instruction: "Commander publishes and closes the local-document task only after the persisted Risk Auditor verification passes for the exact draft and file manifest.",
+            expectedOutcome: "A browser-local, manifest-bound report with an independently persisted passing review.",
+            agentId: "commander",
+            executorId: "entity-core-local-documents-publish",
+            dependsOn: ["audit-local-document-analysis"],
           },
         ]
       : isExperienceReview
@@ -553,6 +581,27 @@ function capabilityOutput(outcome) {
         ? { needs: rawCommanderReport.needs } : {}),
       ...(typeof rawCommanderReport.modelId === "string" && rawCommanderReport.modelId.length <= 180
         ? { modelId: rawCommanderReport.modelId } : {}),
+      ...(Array.isArray(rawCommanderReport.localDocumentManifest)
+        && rawCommanderReport.localDocumentManifest.length >= 1
+        && rawCommanderReport.localDocumentManifest.length <= 3
+        && rawCommanderReport.localDocumentManifest.every((item) => item && typeof item === "object"
+          && !Array.isArray(item)
+          && typeof item.fileName === "string" && item.fileName.length > 0 && item.fileName.length <= 120
+          && ["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"].includes(item.kind)
+          && Number.isSafeInteger(item.fileSize) && item.fileSize > 0 && item.fileSize <= 5 * 1024 * 1024
+          && Number.isSafeInteger(item.extractedCharacters) && item.extractedCharacters > 0 && item.extractedCharacters <= 8_400
+          && Number.isSafeInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 8
+          && Number.isSafeInteger(item.parserWarningCount) && item.parserWarningCount >= 0 && item.parserWarningCount <= 20
+          && typeof item.extractedTextSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.extractedTextSha256))
+        ? { localDocumentManifest: rawCommanderReport.localDocumentManifest.map((item) => ({
+            fileName: item.fileName,
+            kind: item.kind,
+            fileSize: item.fileSize,
+            extractedCharacters: item.extractedCharacters,
+            chunkCount: item.chunkCount,
+            parserWarningCount: item.parserWarningCount,
+            extractedTextSha256: item.extractedTextSha256,
+          })) } : {}),
     };
   }
   const rawCommanderReportReview = outcome.commanderReportReview;
@@ -600,6 +649,26 @@ function capabilityOutput(outcome) {
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
+    ...(Array.isArray(outcome.fileManifest)
+      && outcome.fileManifest.length >= 1
+      && outcome.fileManifest.length <= 3
+      && outcome.fileManifest.every((item) => item && typeof item === "object" && !Array.isArray(item)
+        && typeof item.fileName === "string" && item.fileName.length > 0 && item.fileName.length <= 120
+        && ["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"].includes(item.kind)
+        && Number.isSafeInteger(item.fileSize) && item.fileSize > 0 && item.fileSize <= 5 * 1024 * 1024
+        && Number.isSafeInteger(item.extractedCharacters) && item.extractedCharacters > 0 && item.extractedCharacters <= 8_400
+        && Number.isSafeInteger(item.chunkCount) && item.chunkCount > 0 && item.chunkCount <= 8
+        && Number.isSafeInteger(item.parserWarningCount) && item.parserWarningCount >= 0 && item.parserWarningCount <= 20
+        && typeof item.extractedTextSha256 === "string" && /^sha256:[a-f0-9]{64}$/.test(item.extractedTextSha256))
+      ? { fileManifest: outcome.fileManifest.map((item) => ({
+          fileName: item.fileName,
+          kind: item.kind,
+          fileSize: item.fileSize,
+          extractedCharacters: item.extractedCharacters,
+          chunkCount: item.chunkCount,
+          parserWarningCount: item.parserWarningCount,
+          extractedTextSha256: item.extractedTextSha256,
+        })) } : {}),
   };
   if (status === "completed") return output;
   if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };

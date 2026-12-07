@@ -220,7 +220,19 @@ export interface EntityCapabilityCheckpointQuantitativeSynthesis {
   modelId?: string | null;
   modelInvocation?: { invocationId: string; outputHash: string };
 }
+export interface EntityCapabilityCheckpointFileManifestEntry {
+  fileName: string;
+  kind: "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet" | "pdf";
+  fileSize: number;
+  extractedCharacters: number;
+  chunkCount: number;
+  parserWarningCount: number;
+  extractedTextSha256: string;
+}
+
 export interface EntityCapabilityCheckpointOutput {
+  /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
+  fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;

@@ -130,6 +130,8 @@ test("every supported chat capability resolves to its own executor and lead spec
       assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
         ["collect-local-document-context", "data-scout", "entity-core-local-documents", []],
         ["synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis", ["collect-local-document-context"]],
+        ["audit-local-document-analysis", "risk-auditor", "entity-core-local-documents-commander-risk-audit", ["synthesize-local-document-analysis"]],
+        ["publish-local-document-analysis", "commander", "entity-core-local-documents-publish", ["audit-local-document-analysis"]],
       ]);
     } else if (capabilityId === "general.first-party-experience-review") {
       assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
@@ -238,7 +240,7 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 11);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 13);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");

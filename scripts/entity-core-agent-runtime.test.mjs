@@ -15,6 +15,11 @@ import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
+import {
+  buildEntityCoreLocalDocumentReportText,
+  createEntityCoreLocalDocumentManifest,
+  verifyEntityCoreLocalDocumentReport,
+} from "../src/entity-core-local-document-report-audit.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -1732,3 +1737,248 @@ test("public-research Commander output is withheld until its exact Risk verifica
   assert.equal(failedReview.verificationStatus, "failed");
   assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
 });
+
+
+test("local-document report integrity binds extracted-text digests and the exact Data Scout manifest", async () => {
+  const files = [
+    {
+      fileName: "quarterly-notes.md",
+      kind: "markdown",
+      fileSize: 82,
+      chunks: [{ title: "quarterly-notes.md · excerpt 1/1", content: "Quarterly note: operating costs increased." }],
+      warnings: [],
+    },
+    {
+      // Same basename is allowed; the digest distinguishes the selected file content.
+      fileName: "quarterly-notes.md",
+      kind: "markdown",
+      fileSize: 86,
+      chunks: [{ title: "quarterly-notes.md · excerpt 1/1", content: "Quarterly note: cash conversion improved." }],
+      warnings: ["The parser truncated a long table."],
+    },
+  ];
+  const manifest = await createEntityCoreLocalDocumentManifest(files);
+  assert.equal(manifest.length, 2);
+  assert.match(manifest[0].extractedTextSha256, /^sha256:[a-f0-9]{64}$/);
+  assert.notEqual(manifest[0].extractedTextSha256, manifest[1].extractedTextSha256);
+  assert.deepEqual(Object.keys(manifest[0]), [
+    "fileName", "kind", "fileSize", "extractedCharacters", "chunkCount", "parserWarningCount", "extractedTextSha256",
+  ]);
+
+  const draftAnswer = "The selected notes describe higher operating costs and improved cash conversion.";
+  const reportText = buildEntityCoreLocalDocumentReportText(draftAnswer, manifest);
+  const valid = verifyEntityCoreLocalDocumentReport({
+    commanderReport: {
+      reportText,
+      draftAnswer,
+      evidenceRefs: [],
+      localDocumentManifest: manifest,
+    },
+    expectedManifest: manifest,
+  });
+  assert.equal(valid.verificationStatus, "passed");
+  assert.ok(valid.checks.every((item) => item.status === "passed"));
+
+  const tamperedManifest = manifest.map((item, index) => index === 0
+    ? { ...item, extractedTextSha256: "sha256:" + "0".repeat(64) } : item);
+  const tampered = verifyEntityCoreLocalDocumentReport({
+    commanderReport: {
+      reportText: reportText.replace(manifest[0].extractedTextSha256, tamperedManifest[0].extractedTextSha256),
+      draftAnswer,
+      evidenceRefs: ["unexpected-memory-reference"],
+      localDocumentManifest: tamperedManifest,
+    },
+    expectedManifest: manifest,
+  });
+  assert.equal(tampered.verificationStatus, "failed");
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "local_document_manifest_matches_intake" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_local_manifest" && item.status === "failed"));
+  assert.throws(() => buildEntityCoreLocalDocumentReportText(draftAnswer, []), /one to 3 selected file manifests/);
+});
+
+
+
+test("local-document Commander output is published only after exact persisted Risk verification", async () => {
+  async function executeLocalDocumentGraph({ reviewPass }) {
+    let state = createInitialEntityState();
+    let publishCalls = 0;
+    const files = [{
+      fileName: "financial-notes.md",
+      kind: "markdown",
+      fileSize: 96,
+      chunks: [{
+        title: "financial-notes.md · excerpt 1/1",
+        content: "User-selected local file: financial-notes.md\\nExcerpt 1/1\\nOperating costs increased.",
+      }],
+      warnings: [],
+    }];
+    const manifest = await createEntityCoreLocalDocumentManifest(files);
+    const draftAnswer = "The selected notes indicate that operating costs increased.";
+    const commanderReport = {
+      reportText: buildEntityCoreLocalDocumentReportText(draftAnswer, manifest),
+      draftAnswer,
+      evidenceRefs: [],
+      localDocumentManifest: manifest,
+    };
+    const executionPlan = {
+      version: 1,
+      route: "local-document-analysis",
+      capabilityId: "general.local-document-analysis",
+      approvalGate: "user-action",
+      steps: [
+        {
+          stepId: "collect-local-document-context",
+          instruction: "Data Scout validates local files and records only the exact manifest.",
+          expectedOutcome: "A bounded browser-local file manifest with extracted-text digests.",
+          agentId: "data-scout",
+          executorId: "entity-core-local-documents",
+          dependsOn: [],
+        },
+        {
+          stepId: "synthesize-local-document-analysis",
+          instruction: "Commander creates an unpublished report bound to the manifest.",
+          expectedOutcome: "An unpublished manifest-bound report draft.",
+          agentId: "commander",
+          executorId: "entity-core-local-documents-synthesis",
+          dependsOn: ["collect-local-document-context"],
+        },
+        {
+          stepId: "audit-local-document-analysis",
+          instruction: "Risk Auditor verifies the exact report and local file manifest.",
+          expectedOutcome: "A persisted local-document commander-output-integrity verification.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-local-documents-commander-risk-audit",
+          dependsOn: ["synthesize-local-document-analysis"],
+        },
+        {
+          stepId: "publish-local-document-analysis",
+          instruction: "Commander publishes only after the exact Risk verification passes.",
+          expectedOutcome: "A manifest-bound, independently verified local-document report.",
+          agentId: "commander",
+          executorId: "entity-core-local-documents-publish",
+          dependsOn: ["audit-local-document-analysis"],
+        },
+      ],
+    };
+    const reviewChecks = [
+      { checkId: "commander_report_present", status: "passed" },
+      { checkId: "report_matches_deterministic_rebuild", status: "passed" },
+      { checkId: "local_document_manifest_matches_intake", status: reviewPass ? "passed" : "failed" },
+      { checkId: "local_document_content_digests_valid", status: "passed" },
+      { checkId: "evidence_references_match_local_manifest", status: "passed" },
+      { checkId: "privacy_and_untrusted_input_limits_preserved", status: "passed" },
+    ];
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        "entity-core-local-documents": async () => ({
+          taskDisposition: "completed",
+          summary: "Data Scout validated one browser-local text file and computed its extracted-text digest.",
+          evidenceRefs: [],
+          fileManifest: manifest,
+        }),
+        "entity-core-local-documents-synthesis": async () => ({
+          taskDisposition: "completed",
+          summary: "Commander prepared an unpublished browser-local report.",
+          evidenceRefs: [],
+          commanderReport,
+        }),
+        "entity-core-local-documents-commander-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: reviewPass
+            ? "Risk Auditor verified the exact local-document draft and Data Scout manifest."
+            : "Risk Auditor detected a manifest mismatch and blocked the Commander report.",
+          evidenceRefs: [],
+          commanderReportReview: { checks: reviewChecks },
+        }),
+        "entity-core-local-documents-publish": async () => {
+          publishCalls += 1;
+          const persisted = state.executionVerifications.find((item) =>
+            item.reviewedStepId === "synthesize-local-document-analysis");
+          assert.ok(persisted, "publication must observe a persisted local-document Risk verification");
+          assert.equal(persisted.verificationStatus, "passed");
+          assert.equal(persisted.reviewedAgentId, "commander");
+          assert.equal(persisted.reviewerAgentId, "risk-auditor");
+          assert.equal(persisted.reviewerStepId, "audit-local-document-analysis");
+          assert.equal(persisted.reviewChecks.length, 6);
+          assert.ok(persisted.reviewedToolInvocationId);
+          assert.ok(persisted.reviewerToolInvocationId);
+          assert.ok(persisted.reviewedToolOutputHash);
+          assert.ok(persisted.reviewerToolOutputHash);
+          return {
+            taskDisposition: "completed",
+            summary: "Commander published the local-document report after Risk approval.",
+            evidenceRefs: [],
+          };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => {
+        state = next;
+        return { supported: true, backend: "indexeddb" };
+      },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => {
+        const contracts = {
+          "data-scout": [
+            { executorId: "entity-core-local-documents", permissionKeys: ["entity.research.read", "entity.evidence.record"] },
+          ],
+          "risk-auditor": [
+            { executorId: "entity-core-local-documents-commander-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          commander: [
+            { executorId: "entity-core-local-documents-synthesis", permissionKeys: ["entity.task.synthesize"] },
+            { executorId: "entity-core-local-documents-publish", permissionKeys: ["entity.task.synthesize"] },
+          ],
+        };
+        return [{
+          agentId,
+          skillId: "general.local-document-analysis",
+          requiredToolContracts: (contracts[agentId] ?? []).map((item) => ({
+            ...item,
+            contractId: "entity-core:" + item.executorId,
+          })),
+        }];
+      },
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const taskRequest = {
+      query: "Analyze the attached local financial notes.",
+      taskId: reviewPass ? "local-document-review-pass" : "local-document-review-fail",
+      traceId: reviewPass ? "local-document-trace-pass" : "local-document-trace-fail",
+      executionRunId: reviewPass ? "local-document-run-pass" : "local-document-run-fail",
+      conversationId: "local-document-conversation",
+    };
+    const planned = orchestrator.plan(taskRequest);
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { result, state, publishCalls };
+  }
+
+  const passed = await executeLocalDocumentGraph({ reviewPass: true });
+  assert.equal(passed.result.status, "completed", JSON.stringify({
+    taskError: passed.result.task.error,
+    steps: passed.result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })),
+  }));
+  assert.equal(passed.publishCalls, 1);
+  const passedReview = passed.state.executionVerifications.find((item) =>
+    item.reviewedStepId === "synthesize-local-document-analysis");
+  assert.equal(passedReview.reviewScope, "commander-output-integrity");
+  assert.equal(passedReview.verificationStatus, "passed");
+  assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
+
+  const blocked = await executeLocalDocumentGraph({ reviewPass: false });
+  assert.equal(blocked.result.status, "blocked");
+  assert.equal(blocked.publishCalls, 0, "Commander must not publish a report when the local file manifest fails Risk review.");
+  const failedReview = blocked.state.executionVerifications.find((item) =>
+    item.reviewedStepId === "synthesize-local-document-analysis");
+  assert.equal(failedReview.verificationStatus, "failed");
+  assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
+});
+
+
+
