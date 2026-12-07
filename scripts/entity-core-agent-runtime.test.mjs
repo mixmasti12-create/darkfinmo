@@ -153,7 +153,7 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
         );
         await assert.rejects(
           () => modelCentre.generate([], { sourceAccountId: "22222222-2222-4222-8222-222222222222" }),
-          /cannot override its immutable sourceAccountId binding/,
+          /authenticated task context/,
         );
         await assert.rejects(
           () => modelCentre.generate([], { system: "agent-os" }),
