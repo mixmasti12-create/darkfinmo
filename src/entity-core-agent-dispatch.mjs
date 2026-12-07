@@ -4,6 +4,13 @@ import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-r
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
+const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "evidence_references_match_accepted_ledger",
+  "accepted_source_urls_present",
+  "limitations_and_no_trade_boundary_preserved",
+]);
 
 function requireText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -311,8 +318,11 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           ...rawChecks,
           ...(!reviewedCommander ? [{ checkId: "commander_step_output_present", status: "failed" }] : []),
         ];
-        const checksPassed = reviewChecks.length > 0
-          && reviewChecks.every((item) => item && item.status === "passed");
+        const checksPassed = reviewChecks.length === COMMANDER_REPORT_REVIEW_CHECK_IDS.size
+          && new Set(reviewChecks.map((item) => item?.checkId)).size === COMMANDER_REPORT_REVIEW_CHECK_IDS.size
+          && reviewChecks.every((item) => item
+            && COMMANDER_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
+            && item.status === "passed");
         const commanderVerified = output?.taskDisposition === "completed"
           && Boolean(reviewedCommander?.output?.commanderReport)
           && checksPassed;
