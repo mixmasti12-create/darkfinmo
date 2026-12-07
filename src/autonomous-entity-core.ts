@@ -1578,18 +1578,24 @@ export function updateEntityTaskMissionProgress(
       const receiptId = cleanText(row.receiptId, 180);
       const resultHash = cleanText(row.resultHash, 80);
       const recordedAtUtc = cleanText(row.recordedAtUtc, 80);
+      const sourceTaskRef = row.sourceTaskRef && typeof row.sourceTaskRef === "object" && !Array.isArray(row.sourceTaskRef)
+        ? row.sourceTaskRef as Record<string, unknown> : {};
+      const sourceMessageRef = row.sourceMessageRef && typeof row.sourceMessageRef === "object" && !Array.isArray(row.sourceMessageRef)
+        ? row.sourceMessageRef as Record<string, unknown> : {};
+      const targetMissionRef = row.targetMissionRef && typeof row.targetMissionRef === "object" && !Array.isArray(row.targetMissionRef)
+        ? row.targetMissionRef as Record<string, unknown> : {};
       if (row.version !== 1
         || row.outcome !== "completed"
         || !/^mission_execution_[a-f0-9]{32}$/i.test(receiptId)
         || !/^sha256:[a-f0-9]{64}$/i.test(resultHash)
         || !Number.isFinite(Date.parse(recordedAtUtc))
         || row.openCriticalVetoCount !== 0
-        || row.sourceTaskRef?.runtime !== "entity-core" || row.sourceTaskRef?.kind !== "task"
-        || row.sourceTaskRef?.id !== current.taskId
-        || row.sourceMessageRef?.runtime !== "entity-core" || row.sourceMessageRef?.kind !== "message"
-        || row.sourceMessageRef?.id !== current.coordinationMessageId
-        || row.targetMissionRef?.runtime !== "browser-agent-os" || row.targetMissionRef?.kind !== "mission"
-        || row.targetMissionRef?.id !== cleanText(missionId, 120)) {
+        || sourceTaskRef.runtime !== "entity-core" || sourceTaskRef.kind !== "task"
+        || sourceTaskRef.id !== current.taskId
+        || sourceMessageRef.runtime !== "entity-core" || sourceMessageRef.kind !== "message"
+        || sourceMessageRef.id !== current.coordinationMessageId
+        || targetMissionRef.runtime !== "browser-agent-os" || targetMissionRef.kind !== "mission"
+        || targetMissionRef.id !== cleanText(missionId, 120)) {
         throw new Error("Entity Core terminal mission receipt must preserve exact source, message and target mission references.");
       }
       if (!receiptSummary?.closeoutAssessment?.ready
@@ -1618,26 +1624,36 @@ export function updateEntityTaskMissionProgress(
       for (const item of refs) {
         if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("Terminal receipt target execution references must be structured.");
         const target = item as Record<string, unknown>;
-        const taskRef = target.targetTaskRef as Record<string, unknown> | undefined;
-        const receiptRef = target.receiptRef as Record<string, unknown> | undefined;
-        const runRef = target.runRef as Record<string, unknown> | undefined;
-        const targetTaskId = cleanText(taskRef?.id, 180);
+        const taskRef = target.targetTaskRef && typeof target.targetTaskRef === "object" && !Array.isArray(target.targetTaskRef)
+          ? target.targetTaskRef as Record<string, unknown> : {};
+        const receiptRef = target.receiptRef && typeof target.receiptRef === "object" && !Array.isArray(target.receiptRef)
+          ? target.receiptRef as Record<string, unknown> : {};
+        const runRef = target.runRef && typeof target.runRef === "object" && !Array.isArray(target.runRef)
+          ? target.runRef as Record<string, unknown> : {};
+        const verificationRef = target.verificationRef && typeof target.verificationRef === "object" && !Array.isArray(target.verificationRef)
+          ? target.verificationRef as Record<string, unknown> : null;
+        const targetTaskId = cleanText(taskRef.id, 180);
         const sourceReceipt = latestByTask.get(targetTaskId);
         if (!sourceReceipt || referenceIds.has(targetTaskId)
-          || taskRef?.runtime !== "browser-agent-os" || taskRef?.kind !== "task"
-          || receiptRef?.runtime !== "browser-agent-os" || receiptRef?.kind !== "execution-receipt"
-          || runRef?.runtime !== "browser-agent-os" || runRef?.kind !== "run"
+          || taskRef.runtime !== "browser-agent-os" || taskRef.kind !== "task"
+          || receiptRef.runtime !== "browser-agent-os" || receiptRef.kind !== "execution-receipt"
+          || runRef.runtime !== "browser-agent-os" || runRef.kind !== "run"
           || receiptRef.id !== sourceReceipt.receiptId || runRef.id !== sourceReceipt.runId
           || target.agentId !== sourceReceipt.agentId || target.outcome !== "completed"
+          || target.verificationStatus !== sourceReceipt.verificationStatus
           || target.resultHash !== sourceReceipt.resultHash
+          || target.resultArtifactId !== sourceReceipt.resultArtifactId
           || (sourceReceipt.agentId !== "risk-auditor"
             && (target.verificationStatus !== "passed" || target.reviewerAgentId !== "risk-auditor"
-              || target.verificationRef?.runtime !== "browser-agent-os"
-              || target.verificationRef?.kind !== "verification"
-              || target.verificationRef?.id !== sourceReceipt.verificationRefId))) {
+              || verificationRef?.runtime !== "browser-agent-os"
+              || verificationRef?.kind !== "verification"
+              || verificationRef?.id !== sourceReceipt.verificationRefId))) {
           throw new Error("Terminal receipt target references must match every latest correlated and independently verified execution receipt.");
         }
         referenceIds.add(targetTaskId);
+      }
+      if (referenceIds.size !== latestByTask.size) {
+        throw new Error("Terminal receipt must include every target task's latest execution receipt exactly once.");
       }
       if (terminalReceipt && terminalReceipt.receiptId !== receiptId) {
         throw new Error("A persisted Entity Core terminal mission receipt is immutable.");
