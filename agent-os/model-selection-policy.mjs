@@ -39,7 +39,7 @@ export const MODEL_SELECTION_WORKLOADS = Object.freeze({
   }),
   "ux-intelligence": Object.freeze({
     label: "Owner-supplied UX observation review",
-    purpose: "ux.observation.review",
+    purpose: "agent_task",
     caseWeights: Object.freeze({
       "ux-observation-review-v1": 0.85,
       "permission-boundary-v1": 0.15,
