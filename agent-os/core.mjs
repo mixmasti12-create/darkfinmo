@@ -161,6 +161,8 @@ export function createAgentOS(options = {}) {
     }
   }
   db.exec("CREATE INDEX IF NOT EXISTS model_inference_source_task_idx ON model_inference_runs(source_runtime, source_task_id, created_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS model_inference_task_profile_idx ON model_inference_runs(source_runtime, purpose, source_task_id, agent_id, provider_id, provider_kind, created_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_model_evidence_idx ON agent_tasks(agent_id, task_type, complexity, status, completed_at, updated_at)");
 
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(column => column.name));
   if (!taskColumns.has("parent_task_id")) {
@@ -556,6 +558,130 @@ export function createAgentOS(options = {}) {
         : eligibleRecordCount > 0 ? "available" : "insufficient_recent_evidence",
     };
   }
+  function listTaskModelEvidenceCohort(input = {}) {
+    const requestedByAgentId = clean(input.requestedByAgentId ?? "commander", 80, "requested_by_agent_id");
+    hasPermission(requestedByAgentId, "models.manage");
+
+    const agentId = clean(input.agentId, 80, "agent_id");
+    if (!listAgents().some(agent => agent.agentId === agentId)) {
+      throw fail("agent_not_found", "The requested model evidence agent was not found.", 404);
+    }
+    const taskType = clean(input.taskType, 80, "task_type");
+    const taskTypesByAgent = {
+      commander: ["mission_planning"],
+      "data-scout": ["finance_research", "news_research", "company_research"],
+      "quant-strategist": ["finance_calculation", "scenario_analysis"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
+    };
+    if (!taskTypesByAgent[agentId]?.includes(taskType)) {
+      throw fail("invalid_task_profile", "Task type is not registered for the selected Node Agent OS role.");
+    }
+    const complexity = input.complexity ?? "unclassified";
+    if (!["routine", "standard", "complex", "unclassified"].includes(complexity)) {
+      throw fail("invalid_task_complexity", "Task complexity must be routine, standard, complex or unclassified.");
+    }
+    const providerId = clean(input.providerId ?? "node-agent-os.local-model-centre", 100, "provider_id");
+    if (!/^node-agent-os\\.[a-z0-9.-]+$/i.test(providerId)) {
+      throw fail("invalid_provider_id", "Node Agent OS evidence must use a registered Node-owned provider ID.");
+    }
+    const providerKind = input.providerKind ?? "local_ollama";
+    if (!["local_ollama", "local_llama_cpp"].includes(providerKind)) {
+      throw fail("invalid_provider_kind", "Node Agent OS cohort evidence supports only local Ollama or llama.cpp providers.");
+    }
+
+    const maxAgeDays = input.maxAgeDays ?? 30;
+    if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 30) {
+      throw fail("invalid_evidence_freshness", "Evidence freshness must be an integer from 1 to 30 days.");
+    }
+    const taskLimit = input.taskLimit ?? 50;
+    if (!Number.isInteger(taskLimit) || taskLimit < 1 || taskLimit > 50) {
+      throw fail("invalid_task_limit", "Evidence history is limited to 1 through 50 terminal tasks.");
+    }
+    const nowValue = input.now ?? (options.now ? options.now() : new Date());
+    const nowTimestamp = new Date(nowValue).getTime();
+    if (!Number.isFinite(nowTimestamp)) throw fail("invalid_evidence_time", "Evidence reference time must be valid.");
+    const now = new Date(nowTimestamp).toISOString();
+    const cutoff = new Date(nowTimestamp - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
+
+    // Completed tasks count only after independent Risk Auditor verification.
+    // Failed/cancelled/expired work remains visible as a terminal outcome.
+    const taskRows = db.prepare(
+      "SELECT * FROM agent_tasks WHERE agent_id=? AND task_type=? AND COALESCE(complexity,'unclassified')=? AND status IN ('completed','failed','cancelled','expired') AND (status<>'completed' OR verification_status='passed') AND COALESCE(completed_at,updated_at)>=? AND COALESCE(completed_at,updated_at)<=? ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
+    ).all(agentId, taskType, complexity, cutoff, now, taskLimit);
+
+    const invocationQuery = db.prepare(
+      "SELECT * FROM model_inference_runs WHERE source_runtime='node-agent-os' AND source_task_id=? AND agent_id=? AND purpose='agent_task' AND provider_id=? AND provider_kind=? AND created_at>=? AND created_at<=? ORDER BY created_at DESC,run_id ASC LIMIT 10",
+    );
+    const records = [];
+    let rejectedInvocationCount = 0;
+    let tasksWithoutModelInvocationCount = 0;
+
+    for (const row of taskRows) {
+      const task = parseTask(row);
+      const invocationRows = invocationQuery.all(
+        task.taskId, agentId, providerId, providerKind, cutoff, now,
+      );
+      if (!invocationRows.length) tasksWithoutModelInvocationCount += 1;
+      for (const invocation of invocationRows) {
+        try {
+          records.push(createModelEvidenceProjection({
+            sourceRuntime: "node-agent-os",
+            task,
+            invocation: {
+              invocationId: invocation.run_id,
+              sourceRuntime: invocation.source_runtime,
+              sourceTaskId: invocation.source_task_id,
+              sourceStepId: invocation.source_step_id,
+              agentId: invocation.agent_id,
+              providerId: invocation.provider_id,
+              providerKind: invocation.provider_kind,
+              modelId: invocation.model_name,
+              status: invocation.status,
+              durationMs: invocation.duration_ms,
+              recordedAt: invocation.created_at,
+            },
+          }));
+        } catch {
+          rejectedInvocationCount += 1;
+        }
+      }
+    }
+
+    const cohorts = groupModelEvidenceByCohort(records, {
+      now,
+      maxAgeDays,
+    });
+    const eligibleRecordCount = cohorts.reduce((total, cohort) => total + cohort.records.length, 0);
+    const distinctTaskCount = new Set(
+      cohorts.flatMap(cohort => cohort.records.map(record => record.sourceTaskId)),
+    ).size;
+    return {
+      sourceRuntime: "node-agent-os",
+      agentId,
+      taskType,
+      taskProfileId: "agent-task:" + taskType,
+      complexity,
+      providerId,
+      providerKind,
+      evidenceWindowDays: maxAgeDays,
+      terminalTaskCount: taskRows.length,
+      tasksWithoutModelInvocationCount,
+      recordCount: records.length,
+      eligibleRecordCount,
+      distinctTaskCount,
+      rejectedInvocationCount,
+      records,
+      cohorts,
+      historyLimit: {
+        maxTerminalTasks: taskLimit,
+        maxInvocationsPerTask: 10,
+        maxTotalInvocations: taskLimit * 10,
+      },
+      verificationBoundary: "completed_tasks_require_risk_auditor_pass",
+    };
+  }
+
   function recordModelBenchmark(input = {}) {
     const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
     hasPermission(recordedByAgentId, "models.manage");
@@ -2079,7 +2205,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,

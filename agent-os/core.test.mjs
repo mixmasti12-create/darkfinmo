@@ -1518,3 +1518,138 @@ test("Node Agent OS keeps Entity Core and learning-review invocations outside it
   assert.equal(evidence.records[0].sourceRuntime, "node-agent-os");
   assert.equal(evidence.records[0].providerId, "node-agent-os.local-model-centre");
 });
+
+
+test("Node Agent OS aggregates only recent, same-profile model evidence across Risk-verified terminal tasks", (t) => {
+  const { core } = fixture(t, "2026-12-07T12:00:00.000Z");
+  const modelName = "qwen2.5:0.5b";
+  core.db.prepare(
+    "INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(modelName, 500_000_000, null, null, "qwen2", "0.5B", "Q4_K_M", "{}", 1,
+    "2026-12-07T12:00:00.000Z", "2026-12-07T12:00:00.000Z", "2026-12-07T12:00:00.000Z");
+
+  const taskIds = [];
+  for (let index = 0; index < 5; index += 1) {
+    const mission = core.createMission({ objective: "Routine model-evidence history test " + index });
+    const task = core.enqueueTask({
+      missionId: mission.missionId,
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      complexity: "routine",
+      objective: "Collect one bounded official-source evidence artifact " + index,
+    });
+    const claimed = core.claimNextTask("data-scout");
+    assert.equal(claimed.taskId, task.taskId);
+    core.completeTask({
+      agentId: "data-scout",
+      taskId: task.taskId,
+      output: { summary: "Research task complete.", index },
+    });
+    core.verifyTask({
+      reviewerAgentId: "risk-auditor",
+      taskId: task.taskId,
+      passed: true,
+      reason: "The task evidence artifact passed independent verification.",
+    });
+    core.recordModelInvocation({
+      agentId: "data-scout",
+      modelName,
+      status: "succeeded",
+      outputHash: String(index + 1).repeat(64).slice(0, 64),
+      sourceRuntime: "node-agent-os",
+      sourceTaskId: task.taskId,
+      sourceStepId: "research-summary",
+      providerId: "node-agent-os.local-model-centre",
+      providerKind: "local_ollama",
+      durationMs: 200 + index * 10,
+      purpose: "agent_task",
+    });
+    taskIds.push(task.taskId);
+  }
+
+  const result = core.listTaskModelEvidenceCohort({
+    agentId: "data-scout",
+    taskType: "finance_research",
+    complexity: "routine",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    maxAgeDays: 30,
+    taskLimit: 50,
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(result.sourceRuntime, "node-agent-os");
+  assert.equal(result.taskProfileId, "agent-task:finance_research");
+  assert.equal(result.terminalTaskCount, 5);
+  assert.equal(result.tasksWithoutModelInvocationCount, 0);
+  assert.equal(result.recordCount, 5);
+  assert.equal(result.eligibleRecordCount, 5);
+  assert.equal(result.distinctTaskCount, 5);
+  assert.equal(result.rejectedInvocationCount, 0);
+  assert.equal(result.cohorts.length, 1);
+  assert.deepEqual(new Set(result.records.map(record => record.sourceTaskId)), new Set(taskIds));
+  assert.equal(JSON.stringify(result).includes("Routine model-evidence history test"), false);
+});
+
+test("Node Agent OS evidence history excludes unverified completions, other providers and non-task invocations", (t) => {
+  const { core } = fixture(t, "2026-12-07T12:00:00.000Z");
+  const modelName = "qwen2.5:0.5b";
+  core.db.prepare(
+    "INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run(modelName, 500_000_000, null, null, "qwen2", "0.5B", "Q4_K_M", "{}", 1,
+    "2026-12-07T12:00:00.000Z", "2026-12-07T12:00:00.000Z", "2026-12-07T12:00:00.000Z");
+
+  const mission = core.createMission({ objective: "Unverified task must not enter selection history." });
+  const unverified = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", complexity: "routine", objective: "Complete but not independently reviewed.",
+  });
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: unverified.taskId, output: { summary: "Awaiting Risk review." } });
+  core.recordModelInvocation({
+    agentId: "data-scout", modelName, status: "succeeded", outputHash: "a".repeat(64),
+    sourceRuntime: "node-agent-os", sourceTaskId: unverified.taskId,
+    providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama",
+    durationMs: 190, purpose: "agent_task",
+  });
+
+  const failedMission = core.createMission({ objective: "Failure tasks remain visible in the terminal history." });
+  const failedTask = core.enqueueTask({
+    missionId: failedMission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", complexity: "routine", objective: "A task that will fail.",
+  });
+  core.claimNextTask("data-scout");
+  core.recordModelInvocation({
+    agentId: "data-scout", modelName, status: "failed", errorCode: "provider_timeout",
+    sourceRuntime: "node-agent-os", sourceTaskId: failedTask.taskId,
+    providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama",
+    durationMs: 250, purpose: "agent_task",
+  });
+  core.failTask({ agentId: "data-scout", taskId: failedTask.taskId, reason: "Test failure." });
+
+  const result = core.listTaskModelEvidenceCohort({
+    agentId: "data-scout", taskType: "finance_research", complexity: "routine",
+    providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama",
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(result.terminalTaskCount, 1);
+  assert.equal(result.recordCount, 1);
+  assert.equal(result.records[0].sourceTaskId, failedTask.taskId);
+  assert.equal(result.records[0].taskStatus, "failed");
+  assert.equal(result.records[0].status, "failed");
+  assert.throws(
+    () => core.listTaskModelEvidenceCohort({
+      agentId: "data-scout", taskType: "finance_research", complexity: "routine",
+      providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama",
+      requestedByAgentId: "data-scout",
+    }),
+    error => error.code === "permission_denied",
+  );
+  assert.throws(
+    () => core.listTaskModelEvidenceCohort({
+      agentId: "evolution-agent", taskType: "learning_review", complexity: "routine",
+      providerId: "node-agent-os.local-model-centre", providerKind: "local_ollama",
+    }),
+    error => error.code === "invalid_task_profile",
+  );
+});
