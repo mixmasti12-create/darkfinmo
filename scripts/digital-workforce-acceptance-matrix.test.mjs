@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -38,6 +38,32 @@ function withNodeAgentOS(t) {
   });
   return core;
 }
+
+test("Chromium acceptance performs source-owned Entity Core terminal receipt reconciliation across the two IndexedDB runtimes", () => {
+  const runtimeEntry = readFileSync(new URL("../.qa/browser-agent-runtime-entry.ts", import.meta.url), "utf8");
+  const browserAcceptance = readFileSync(new URL("../.qa/agent-os-indexeddb-browser.mjs", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+
+  assert.match(runtimeEntry, /createBrowserAgentOSHandoffProjection/);
+  assert.match(runtimeEntry, /reconcileEntityCoreMissionTerminalReceipt/);
+  assert.match(runtimeEntry, /createEntityTaskRecord/);
+  assert.match(runtimeEntry, /updateEntityTaskMissionProgress/);
+  assert.match(runtimeEntry, /loadEntityState/);
+  assert.match(runtimeEntry, /saveEntityState/);
+
+  assert.match(browserAcceptance, /createEntityTaskRecord/);
+  assert.match(browserAcceptance, /coordination\.sendMessage/);
+  assert.match(browserAcceptance, /coordination\.getDispatchReceipt/);
+  assert.match(browserAcceptance, /createBrowserAgentOSHandoffProjection/);
+  assert.match(browserAcceptance, /reconcileEntityCoreMissionTerminalReceipt/);
+  assert.match(browserAcceptance, /updateEntityTaskMissionProgress/);
+  assert.match(browserAcceptance, /persistedInEntityCoreIndexedDB/);
+  assert.match(browserAcceptance, /entityCoreTerminalReceiptSurvivedReload/);
+  assert.match(browserAcceptance, /coordinationDispatchReceiptMatchesEntityTerminalReceipt/);
+
+  assert.match(workflow, /node \.qa\/agent-os-indexeddb-browser\.mjs/,
+    "The full Chromium browser regression workflow must execute the cross-runtime terminal-receipt acceptance.");
+});
 
 test("six canonical workforce identities and display names agree across all three runtimes", () => {
   const nodeIds = DEFAULT_AGENT_PROFILES.map((profile) => profile.agentId).sort();
