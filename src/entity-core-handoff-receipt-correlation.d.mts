@@ -52,6 +52,7 @@ export interface CorrelatedBrowserMissionReceiptSummary {
   readonly receiptCount: number;
   readonly receipts: readonly CorrelatedBrowserMissionReceipt[];
   readonly riskVetoes: readonly CorrelatedBrowserMissionRiskVeto[];
+  readonly riskVetoCoverage: "complete" | "partial";
   readonly closeoutAssessment: CorrelatedBrowserMissionCloseoutAssessment;
   readonly projectedAt: string;
 }
