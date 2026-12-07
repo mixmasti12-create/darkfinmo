@@ -154,6 +154,7 @@ test("correlates exact accepted Entity Core task, Coordination Bus message, Brow
     receiptId: "receipt_run-01",
     runId: "run-01",
     agentId: "data-scout",
+    taskType: "finance_research",
     outcome: "completed",
     verificationStatus: "passed",
     reviewerAgentId: "risk-auditor",
