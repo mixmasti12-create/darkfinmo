@@ -186,9 +186,22 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     handoffProjection: scoped,
   });
   const counts = progressCounts(mission);
-  const closeoutReady = receiptSummary.closeoutAssessment?.ready === true;
+  const missionIsTerminal = mission.status === "completed";
+  const correlatedAssessment = receiptSummary.closeoutAssessment;
+  if (!missionIsTerminal && correlatedAssessment) {
+    receiptSummary = Object.freeze({
+      ...receiptSummary,
+      closeoutAssessment: Object.freeze({
+        ...correlatedAssessment,
+        ready: false,
+        outcome: "not_ready",
+        reasons: Object.freeze([...new Set([...correlatedAssessment.reasons, "target_mission_not_completed"])]),
+      }),
+    });
+  }
+  const closeoutReady = missionIsTerminal && receiptSummary.closeoutAssessment?.ready === true;
   const latestSummary = closeoutReady
-    ? "All " + counts.totalTasks + " target tasks have terminal receipts; every specialist deliverable passed independent Risk Auditor verification."
+    ? "All " + counts.totalTasks + " target tasks have terminal receipts; the mission is completed and every specialist deliverable passed independent Risk Auditor verification."
     : "Terminal closeout is not ready: " + (receiptSummary.closeoutAssessment?.reasons ?? ["closeout_assessment_unavailable"]).join(", ") + ".";
   let terminalReceipt = null;
   if (closeoutReady) {
@@ -203,6 +216,8 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
       && JSON.stringify(input.existingTerminalReceipt) !== JSON.stringify(terminalReceipt)) {
       fail("terminal_receipt_immutable", "The previously persisted Entity Core terminal receipt does not match the newly projected source-owned closeout.");
     }
+  } else if (input.existingTerminalReceipt) {
+    fail("terminal_receipt_immutable", "An existing Entity Core terminal receipt cannot be replaced by an incomplete or non-terminal mission projection.");
   }
   return Object.freeze({
     sourceTask: Object.freeze(linkedSourceTask),
