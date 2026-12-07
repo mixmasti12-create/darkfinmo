@@ -123,10 +123,21 @@ try {
       throw new Error("The two-ledger saga did not persist the target mission/checkpoint before source acknowledgement.");
     }
 
+    const dispatchAcceptedTaskId = "entity-task-dispatch-accepted-fixture";
+    const acceptedSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Accept synthetic finance handoff fixture",
+      body: "Create one synthetic finance mission for the dispatch receipt acceptance test.",
+      entityTaskRef: dispatchAcceptedTaskId,
+    });
     const dispatchAcceptedSource = {
-      sourceEntityTaskId: "entity-task-dispatch-accepted-fixture",
-      sourceCoordinationMessageId: "coord-message-dispatch-accepted-fixture",
-      receiptId: "dispatch_receipt_coord-message-dispatch-accepted-fixture",
+      sourceEntityTaskId: dispatchAcceptedTaskId,
+      sourceCoordinationMessageId: acceptedSourceMessage.messageId,
+      receiptId: "dispatch_receipt_" + acceptedSourceMessage.messageId,
     };
     const acceptedMission = await client.request("/missions", "POST", {
       objective: "Synthetic accepted handoff recovery fixture.",
@@ -135,6 +146,16 @@ try {
       sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
       sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
     });
+    const acceptedSourceDecision = await coordination.updateMessageStatus({
+      messageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+      status: "completed",
+      actorSystem: "agent-os",
+      actorId: "commander",
+      missionRef: acceptedMission.missionId,
+    });
+    if (acceptedSourceDecision.dispatchReceipt?.receiptId !== dispatchAcceptedSource.receiptId) {
+      throw new Error("The source Coordination Bus did not persist the accepted fixture receipt.");
+    }
     const acceptedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
       ...dispatchAcceptedSource,
       outcome: "accepted",
@@ -172,32 +193,103 @@ try {
     } catch (error) {
       terminalCheckpointMutationRejected = /terminal target dispatch checkpoint cannot be changed/.test(String(error?.message ?? error));
     }
+    const rejectedSourceTaskId = "entity-task-dispatch-rejected-fixture";
+    const rejectedSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Reject synthetic finance handoff fixture",
+      body: "No target mission should be created for this rejected handoff.",
+      entityTaskRef: rejectedSourceTaskId,
+    });
+    const rejectedSourceDecision = await coordination.updateMessageStatus({
+      messageId: rejectedSourceMessage.messageId,
+      status: "rejected",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
     const rejectedSource = {
-      sourceEntityTaskId: "entity-task-dispatch-rejected-fixture",
-      sourceCoordinationMessageId: "coord-message-dispatch-rejected-fixture",
+      sourceEntityTaskId: rejectedSourceTaskId,
+      sourceCoordinationMessageId: rejectedSourceMessage.messageId,
+      receiptId: rejectedSourceDecision.dispatchReceipt?.receiptId,
     };
+    if (rejectedSource.receiptId !== "dispatch_receipt_" + rejectedSourceMessage.messageId) {
+      throw new Error("The source Coordination Bus did not persist the rejected fixture receipt.");
+    }
     const rejectedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
       ...rejectedSource,
-      receiptId: "dispatch_receipt_" + rejectedSource.sourceCoordinationMessageId,
       outcome: "rejected",
       targetMissionId: null,
     });
+    const expiredSourceTaskId = "entity-task-dispatch-expired-fixture";
+    const expiredSourceMessage = await coordination.sendMessage({
+      senderSystem: "entity-core",
+      senderId: "entity-core",
+      recipientSystem: "agent-os",
+      recipientId: "commander",
+      messageType: "handoff",
+      subject: "Expire synthetic finance handoff fixture",
+      body: "The fixture is expired before the Commander records its closure.",
+      entityTaskRef: expiredSourceTaskId,
+    });
+    const expiryOpening = indexedDB.open("darkfinmo-coordination-bus", 3);
+    const expiryDatabase = await new Promise((resolve, reject) => {
+      expiryOpening.onsuccess = () => resolve(expiryOpening.result);
+      expiryOpening.onerror = () => reject(expiryOpening.error ?? new Error("Could not open source receipt fixture database."));
+    });
+    const expiryTransaction = expiryDatabase.transaction(["messages"], "readwrite");
+    const expiryStore = expiryTransaction.objectStore("messages");
+    const expiryRead = expiryStore.get(expiredSourceMessage.messageId);
+    expiryRead.onsuccess = () => expiryStore.put({
+      ...expiryRead.result,
+      expiresAt: "2026-12-06T00:00:00.000Z",
+    });
+    await new Promise((resolve, reject) => {
+      expiryTransaction.oncomplete = resolve;
+      expiryTransaction.onerror = () => reject(expiryTransaction.error ?? new Error("Could not persist expired fixture timestamp."));
+      expiryTransaction.onabort = () => reject(expiryTransaction.error ?? new Error("Expired fixture timestamp transaction was aborted."));
+    });
+    expiryDatabase.close();
+    const expiredSourceDecision = await coordination.updateMessageStatus({
+      messageId: expiredSourceMessage.messageId,
+      status: "expired",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
     const expiredSource = {
-      sourceEntityTaskId: "entity-task-dispatch-expired-fixture",
-      sourceCoordinationMessageId: "coord-message-dispatch-expired-fixture",
+      sourceEntityTaskId: expiredSourceTaskId,
+      sourceCoordinationMessageId: expiredSourceMessage.messageId,
+      receiptId: expiredSourceDecision.dispatchReceipt?.receiptId,
     };
+    if (expiredSource.receiptId !== "dispatch_receipt_" + expiredSourceMessage.messageId) {
+      throw new Error("The source Coordination Bus did not persist the expired fixture receipt.");
+    }
     const expiredCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
       ...expiredSource,
-      receiptId: "dispatch_receipt_" + expiredSource.sourceCoordinationMessageId,
       outcome: "expired",
       targetMissionId: null,
     });
+    let fabricatedSourceReceiptRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        sourceEntityTaskId: "entity-task-without-source-receipt",
+        sourceCoordinationMessageId: "coord-message-without-source-receipt",
+        receiptId: "dispatch_receipt_coord-message-without-source-receipt",
+        outcome: "rejected",
+        targetMissionId: null,
+      });
+    } catch (error) {
+      fabricatedSourceReceiptRejected = /matching source-owned dispatch receipt/.test(String(error?.message ?? error));
+    }
     const dispatchCheckpointsBeforeReload = await client.request("/dispatch-checkpoints?limit=100");
     if (acceptedCheckpoint.checkpointId !== repeatedAcceptedCheckpoint.checkpointId
       || acceptedCheckpoint.checkpointId !== (await client.request("/dispatch-checkpoints?limit=100"))
         .checkpoints.find((item) => item.sourceCoordinationMessageId === dispatchAcceptedSource.sourceCoordinationMessageId)?.checkpointId
       || retriedMission.missionId !== acceptedMission.missionId
       || !acceptedMissionMismatchRejected || !terminalCheckpointMutationRejected
+      || !fabricatedSourceReceiptRejected
       || rejectedCheckpoint.outcome !== "rejected" || expiredCheckpoint.outcome !== "expired"
       || dispatchCheckpointsBeforeReload.checkpoints.length !== 4) {
       throw new Error("Dispatch checkpoint idempotency, source correlation, terminal immutability or rejected/expired persistence failed.");
