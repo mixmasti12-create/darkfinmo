@@ -84,6 +84,87 @@ try {
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
 
     const client = new runtime.BrowserAgentOSClient();
+
+    const dispatchAcceptedSource = {
+      sourceEntityTaskId: "entity-task-dispatch-accepted-fixture",
+      sourceCoordinationMessageId: "coord-message-dispatch-accepted-fixture",
+      receiptId: "dispatch_receipt_coord-message-dispatch-accepted-fixture",
+    };
+    const acceptedMission = await client.request("/missions", "POST", {
+      objective: "Synthetic accepted handoff recovery fixture.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+      sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+    });
+    const acceptedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...dispatchAcceptedSource,
+      outcome: "accepted",
+      targetMissionId: acceptedMission.missionId,
+    });
+    const repeatedAcceptedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...dispatchAcceptedSource,
+      outcome: "accepted",
+      targetMissionId: acceptedMission.missionId,
+    });
+    const retriedMission = await client.request("/missions", "POST", {
+      objective: "Retry must reuse the same accepted target mission.",
+      scope: "finance_only",
+      priority: 3,
+      sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+      sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+    });
+    let acceptedMissionMismatchRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        ...dispatchAcceptedSource,
+        outcome: "accepted",
+        targetMissionId: "different-target-mission",
+      });
+    } catch (error) {
+      acceptedMissionMismatchRejected = /already committed target mission/.test(String(error?.message ?? error));
+    }
+    let terminalCheckpointMutationRejected = false;
+    try {
+      await client.request("/dispatch-checkpoints/reconcile", "POST", {
+        ...dispatchAcceptedSource,
+        outcome: "rejected",
+        targetMissionId: null,
+      });
+    } catch (error) {
+      terminalCheckpointMutationRejected = /terminal target dispatch checkpoint cannot be changed/.test(String(error?.message ?? error));
+    }
+    const rejectedSource = {
+      sourceEntityTaskId: "entity-task-dispatch-rejected-fixture",
+      sourceCoordinationMessageId: "coord-message-dispatch-rejected-fixture",
+    };
+    const rejectedCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...rejectedSource,
+      receiptId: "dispatch_receipt_" + rejectedSource.sourceCoordinationMessageId,
+      outcome: "rejected",
+      targetMissionId: null,
+    });
+    const expiredSource = {
+      sourceEntityTaskId: "entity-task-dispatch-expired-fixture",
+      sourceCoordinationMessageId: "coord-message-dispatch-expired-fixture",
+    };
+    const expiredCheckpoint = await client.request("/dispatch-checkpoints/reconcile", "POST", {
+      ...expiredSource,
+      receiptId: "dispatch_receipt_" + expiredSource.sourceCoordinationMessageId,
+      outcome: "expired",
+      targetMissionId: null,
+    });
+    const dispatchCheckpointsBeforeReload = await client.request("/dispatch-checkpoints?limit=100");
+    if (acceptedCheckpoint.checkpointId !== repeatedAcceptedCheckpoint.checkpointId
+      || acceptedCheckpoint.checkpointId !== (await client.request("/dispatch-checkpoints?limit=100"))
+        .checkpoints.find((item) => item.sourceCoordinationMessageId === dispatchAcceptedSource.sourceCoordinationMessageId)?.checkpointId
+      || retriedMission.missionId !== acceptedMission.missionId
+      || !acceptedMissionMismatchRejected || !terminalCheckpointMutationRejected
+      || rejectedCheckpoint.outcome !== "rejected" || expiredCheckpoint.outcome !== "expired"
+      || dispatchCheckpointsBeforeReload.checkpoints.length !== 3) {
+      throw new Error("Dispatch checkpoint idempotency, source correlation, terminal immutability or rejected/expired persistence failed.");
+    }
+
     const apiCalls = [];
     const taskIdsByAgent = {};
     let activeClaim = null;
@@ -101,7 +182,7 @@ try {
     };
 
     const setAgentPermissions = async (agentId, nextPermissions = null) => {
-      const opening = indexedDB.open("darkfinmo-agent-os-browser", 6);
+      const opening = indexedDB.open("darkfinmo-agent-os-browser", 7);
       const db = await new Promise((resolve, reject) => {
         opening.onsuccess = () => resolve(opening.result);
         opening.onerror = () => reject(opening.error ?? new Error("Could not open the Agent OS authorization test database."));
@@ -460,6 +541,30 @@ try {
       missionId: mission.missionId,
       modelId,
       taskIds: expectedTaskIds,
+      dispatchCheckpointFixtures: {
+        accepted: {
+          sourceEntityTaskId: dispatchAcceptedSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: dispatchAcceptedSource.sourceCoordinationMessageId,
+          targetMissionId: acceptedMission.missionId,
+          checkpointId: acceptedCheckpoint.checkpointId,
+          outcome: acceptedCheckpoint.outcome,
+          stage: acceptedCheckpoint.stage,
+        },
+        rejected: {
+          sourceEntityTaskId: rejectedSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: rejectedSource.sourceCoordinationMessageId,
+          checkpointId: rejectedCheckpoint.checkpointId,
+          outcome: rejectedCheckpoint.outcome,
+        },
+        expired: {
+          sourceEntityTaskId: expiredSource.sourceEntityTaskId,
+          sourceCoordinationMessageId: expiredSource.sourceCoordinationMessageId,
+          checkpointId: expiredCheckpoint.checkpointId,
+          outcome: expiredCheckpoint.outcome,
+        },
+        acceptedMissionMismatchRejected,
+        terminalCheckpointMutationRejected,
+      },
       evidenceId,
       calculationId: calcId,
       counts: {
@@ -497,14 +602,14 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     if (!runtime) throw new Error("The runtime bundle did not reload.");
     const client = new runtime.BrowserAgentOSClient();
     const request = (path) => client.request(path);
     const [
       missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
-      scoutMemory,quantMemory,uxMemory,riskMemory,
+      scoutMemory,quantMemory,uxMemory,riskMemory,dispatchCheckpoints,
     ] = await Promise.all([
       request("/missions?limit=80"),
       request("/evidence?missionId=" + encodeURIComponent(missionId)),
@@ -520,13 +625,35 @@ try {
       request("/memory?agentId=quant-strategist"),
       request("/memory?agentId=ux-intelligence"),
       request("/memory?agentId=risk-auditor"),
+      request("/dispatch-checkpoints?limit=100"),
     ]);
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
     const checkpointsForMission = checkpoints.checkpoints.filter((item) => taskIds.includes(item.taskId));
     const toolsForMission = toolInvocations.invocations.filter((item) => taskIds.includes(item.taskId));
     const runsForMission = runList.runs.filter((item) => taskIds.includes(item.taskId));
+    const persistedDispatchCheckpoints = dispatchCheckpoints.checkpoints.filter((item) =>
+      Object.values(dispatchCheckpointFixtures).some((fixture) =>
+        fixture && typeof fixture === "object"
+        && item.sourceCoordinationMessageId === fixture.sourceCoordinationMessageId
+      )
+    );
+    const checkpointBySource = new Map(persistedDispatchCheckpoints.map((item) => [
+      item.sourceCoordinationMessageId, item,
+    ]));
     const assertions = {
+      acceptedDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.accepted.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.outcome === "accepted"
+        && checkpointBySource.get(dispatchCheckpointFixtures.accepted.sourceCoordinationMessageId)?.targetMissionId === dispatchCheckpointFixtures.accepted.targetMissionId,
+      rejectedDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.rejected.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.rejected.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.rejected.sourceCoordinationMessageId)?.outcome === "rejected",
+      expiredDispatchCheckpointSurvivedReload: checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.checkpointId
+        === dispatchCheckpointFixtures.expired.checkpointId
+        && checkpointBySource.get(dispatchCheckpointFixtures.expired.sourceCoordinationMessageId)?.outcome === "expired",
+      acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
+        && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
       allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
       allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
@@ -558,13 +685,17 @@ try {
     };
     await client.dispose();
     return { assertions, taskStatuses: tasks.map((item) => [item.agentId,item.status,item.verificationStatus]) };
-  }, { missionId: firstPass.missionId, taskIds: firstPass.taskIds });
+  }, {
+    missionId: firstPass.missionId,
+    taskIds: firstPass.taskIds,
+    dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
+  });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
     assert.equal(passed, true, "IndexedDB reload persistence: " + name);
   }
   assert.deepEqual(pageErrors, [], "Real Browser Agent OS Worker/IndexedDB acceptance must not produce page errors.");
-  console.log("PASS: real Chromium Worker + BrowserAgentOSCore IndexedDB persisted six finance tasks, six model/tool/checkpoint runs and three separate Risk Auditor verifications across page reload. Model generation used a deterministic test stub; no WebLLM weights or remote APIs were invoked.");
+  console.log("PASS: real Chromium Worker + BrowserAgentOSCore IndexedDB persisted six finance tasks, six model/tool/checkpoint runs, three separate Risk Auditor verifications and accepted/rejected/expired dispatch checkpoints across page reload. Model generation used a deterministic test stub; no WebLLM weights or remote APIs were invoked.");
   console.log(JSON.stringify({ firstPass, reload: reloadResult }));
 } finally {
   await context.close();
