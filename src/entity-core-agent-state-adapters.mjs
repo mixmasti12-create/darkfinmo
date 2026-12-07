@@ -240,6 +240,22 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         const verificationStatus = input.verificationStatus ?? "passed";
         const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
+        const rawModelInvocation = input.reviewedOutput?.modelInvocation;
+        let reviewedModelInvocation = null;
+        if (rawModelInvocation !== undefined && rawModelInvocation !== null) {
+          if (!rawModelInvocation || typeof rawModelInvocation !== "object" || Array.isArray(rawModelInvocation)
+            || typeof rawModelInvocation.invocationId !== "string"
+            || !rawModelInvocation.invocationId.trim()
+            || rawModelInvocation.invocationId.length > 180
+            || typeof rawModelInvocation.outputHash !== "string"
+            || !/^sha256:[a-f0-9]{64}$/.test(rawModelInvocation.outputHash)) {
+            throw new TypeError("Reviewed model invocation reference is malformed.");
+          }
+          reviewedModelInvocation = {
+            invocationId: rawModelInvocation.invocationId.trim(),
+            outputHash: rawModelInvocation.outputHash,
+          };
+        }
         if (input.reviewChecks !== undefined && !Array.isArray(input.reviewChecks)) {
           throw new TypeError("Entity Core verification checks must be an array.");
         }
@@ -269,6 +285,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
           quantitativeReviewMaterial: reviewScope === "quantitative-output-integrity"
             ? input.reviewedOutput?.quantitativeReviewMaterial ?? null : null,
+          modelInvocation: reviewedModelInvocation,
         }), "reviewed output");
         const reviewOutputHash = await sha256(stableJson({
           summary: typeof input.reviewSummary === "string" ? input.reviewSummary : "",
@@ -276,6 +293,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           verificationStatus,
           reviewScope,
           reviewChecks,
+          reviewedModelInvocation,
           claimsIndependentlyVerified: false,
         }), "verification output");
         const record = {
@@ -288,6 +306,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           verificationStatus,
           reviewedOutputHash,
           reviewOutputHash,
+          ...(reviewedModelInvocation ? {
+            reviewedInvocationId: reviewedModelInvocation.invocationId,
+            reviewedModelOutputHash: reviewedModelInvocation.outputHash,
+          } : {}),
           ...(reviewChecks.length ? { reviewChecks } : {}),
           claimsIndependentlyVerified: false,
           evidenceRefs,
