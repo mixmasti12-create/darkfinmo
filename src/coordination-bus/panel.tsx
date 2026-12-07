@@ -395,7 +395,7 @@ export function CoordinationPanel({
       await agentClient.health();
       const missionData = await agentClient.request<{ missions: Array<Record<string, unknown> & {
         missionId: string; sourceEntityTaskId?: string | null;
-        sourceCoordinationMessageId?: string | null; tasks?: Array<Record<string, unknown>>;
+        sourceCoordinationMessageId?: string | null; tasks: Array<Record<string, unknown>>;
       }> }>("/missions?limit=200");
       const mission = missionData.missions.find((candidate) =>
         candidate.missionId === dispatchReceipt.targetMissionRef?.id
