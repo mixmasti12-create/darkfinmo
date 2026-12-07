@@ -417,7 +417,33 @@ try {
       },
     };
 
-    const executionSourceTaskId = "entity-task-specialist-execution-fixture";
+    // Persist a real finance-handoff source task in Entity Core's own IndexedDB.
+    // This makes the cross-runtime acceptance start from the same source record
+    // that the production Entity Core console reconciles, rather than a string fixture.
+    await runtime.clearEntityState();
+    let entityState = runtime.createInitialEntityState();
+    const sourceTaskResult = runtime.createEntityTaskRecord(entityState, {
+      taskId: "entity-task-specialist-execution-fixture",
+      traceId: "entity-trace-specialist-execution-fixture",
+      conversationId: "qa-cross-runtime-terminal-receipt",
+      query: "Research the supplied issuer financial disclosure and independently review the source provenance and hypothetical calculation.",
+      domain: "finance-news",
+      capabilityId: "finance-news.commander-handoff",
+    }, new Date(), (prefix) => prefix + "-cross-runtime-qa");
+    const executionSourceTaskId = sourceTaskResult.task.taskId;
+    entityState = runtime.transitionEntityTaskRecord(
+      sourceTaskResult.state,
+      executionSourceTaskId,
+      "waiting-for-approval",
+      { summary: "Finance handoff awaits explicit Commander acceptance." },
+      new Date(),
+      (prefix) => prefix + "-cross-runtime-qa",
+    );
+    const initialEntityPersistence = await runtime.saveEntityState(entityState);
+    if (!initialEntityPersistence.supported || initialEntityPersistence.backend !== "indexeddb") {
+      throw new Error("The Entity Core source task must persist to its source-owned IndexedDB before handoff.");
+    }
+
     const executionSourceMessage = await coordination.sendMessage({
       senderSystem: "entity-core",
       senderId: "entity-core",
@@ -428,6 +454,17 @@ try {
       body: "This synthetic owner-approved task must remain finance-only and return verified specialist deliverables to Entity Core.",
       entityTaskRef: executionSourceTaskId,
     });
+    entityState = {
+      ...entityState,
+      tasks: entityState.tasks.map((task) => task.taskId === executionSourceTaskId
+        ? { ...task, coordinationMessageId: executionSourceMessage.messageId }
+        : task),
+    };
+    const sourceMessagePersistence = await runtime.saveEntityState(entityState);
+    if (!sourceMessagePersistence.supported || sourceMessagePersistence.backend !== "indexeddb") {
+      throw new Error("The exact Coordination Bus message ID must persist against the Entity Core source task.");
+    }
+
     const mission = await api("/missions", "POST", {
       objective: "Synthetic owner-approved finance workflow: source capture, deterministic calculation, UX review and independent Risk Auditor verification.",
       scope: "finance_only",
@@ -457,6 +494,22 @@ try {
     if (executionTargetCheckpoint.outcome !== "accepted"
       || executionTargetCheckpoint.sourceReceiptId !== executionSourceReceipt.receiptId) {
       throw new Error("The main specialist execution mission requires a reconciled target dispatch checkpoint.");
+    }
+    entityState = runtime.transitionEntityTaskRecord(
+      entityState,
+      executionSourceTaskId,
+      "delegated",
+      {
+        coordinationMessageId: executionSourceMessage.messageId,
+        linkedMissionId: mission.missionId,
+        summary: "Commander accepted the Finance & News handoff and created its target mission.",
+      },
+      new Date(),
+      (prefix) => prefix + "-cross-runtime-qa",
+    );
+    const delegatedEntityPersistence = await runtime.saveEntityState(entityState);
+    if (!delegatedEntityPersistence.supported || delegatedEntityPersistence.backend !== "indexeddb") {
+      throw new Error("The delegated Entity Core task and linked mission must persist to Entity Core IndexedDB.");
     }
     const readExecutionHandoff = async (messageId) => {
       if (messageId !== executionSourceMessage.messageId) return null;
@@ -714,6 +767,216 @@ try {
     }
     if (runs.length !== 6 || modelCallCount !== 6) throw new Error("The deterministic injected model did not complete six expected role calls.");
 
+    // Reconcile the real Entity Core task against source-owned Coordination Bus
+    // and Browser Agent OS records. This calls the same read-only projection and
+    // closeout functions used by the production Entity Core mission surface.
+    const projectionCore = {
+      async listMissions(limit) {
+        return (await client.request("/missions?limit=" + limit)).missions;
+      },
+      async listRuns(input = {}) {
+        return (await client.request("/runs?limit=" + (input.limit ?? 100))).runs;
+      },
+      async listModelInvocations(input = {}) {
+        return (await client.request("/models/invocations?limit=" + (input.limit ?? 100))).invocations;
+      },
+      async listStored(storeName, input = {}) {
+        const routes = {
+          evidence: ["/evidence", "evidence"],
+          artifacts: ["/artifacts", "artifacts"],
+          checkpoints: ["/checkpoints", "checkpoints"],
+          toolInvocations: ["/tool-invocations", "invocations"],
+          verifications: ["/verifications", "verifications"],
+          riskVetoes: ["/risk-vetoes", "vetoes"],
+          trace: ["/trace", "trace"],
+        };
+        const route = routes[storeName];
+        if (!route) throw new Error("Unsupported read-only Browser Agent OS projection store: " + storeName);
+        const result = await client.request(route[0] + "?limit=" + (input.limit ?? 100));
+        return result[route[1]];
+      },
+    };
+    const handoffProjection = await runtime.createBrowserAgentOSHandoffProjection({
+      core: projectionCore,
+      now: () => new Date(),
+    }).project({
+      missionLimit: 200,
+      taskLimit: 1000,
+      evidenceLimit: 500,
+      modelInvocationLimit: 500,
+      executionReceiptLimit: 200,
+    });
+    const [entityStateBeforeCloseout, sourceMessages, sourceReceipt] = await Promise.all([
+      runtime.loadEntityState(),
+      coordination.listMessages("entity-core", 200),
+      coordination.getDispatchReceipt(executionSourceReceipt.receiptId),
+    ]);
+    const sourceTaskBeforeCloseout = entityStateBeforeCloseout?.tasks?.find((item) => item.taskId === executionSourceTaskId);
+    const mainExecutionAcceptedMessage = sourceMessages.find((item) => item.messageId === executionSourceMessage.messageId);
+    const missionForCloseout = (await api("/missions?limit=80"))
+      .missions.find((item) => item.missionId === mission.missionId);
+    const sourceMessageIdentity = mainExecutionAcceptedMessage ? {
+      entityTaskRef: mainExecutionAcceptedMessage.entityTaskRef,
+      senderSystem: mainExecutionAcceptedMessage.senderSystem,
+      senderId: mainExecutionAcceptedMessage.senderId,
+      recipientSystem: mainExecutionAcceptedMessage.recipientSystem,
+      recipientId: mainExecutionAcceptedMessage.recipientId,
+      messageType: mainExecutionAcceptedMessage.messageType,
+      status: mainExecutionAcceptedMessage.status,
+      missionRef: mainExecutionAcceptedMessage.missionRef,
+      messageId: mainExecutionAcceptedMessage.messageId,
+    } : null;
+    if (!sourceTaskBeforeCloseout || sourceTaskBeforeCloseout.taskId !== executionSourceTaskId
+      || sourceTaskBeforeCloseout.status !== "delegated"
+      || sourceTaskBeforeCloseout.coordinationMessageId !== executionSourceMessage.messageId
+      || sourceTaskBeforeCloseout.linkedMissionId !== mission.missionId
+      || !mainExecutionAcceptedMessage || mainExecutionAcceptedMessage.entityTaskRef !== executionSourceTaskId
+      || mainExecutionAcceptedMessage.senderSystem !== "entity-core" || mainExecutionAcceptedMessage.senderId !== "entity-core"
+      || mainExecutionAcceptedMessage.recipientSystem !== "agent-os" || mainExecutionAcceptedMessage.recipientId !== "commander"
+      || mainExecutionAcceptedMessage.messageType !== "handoff" || mainExecutionAcceptedMessage.status !== "completed"
+      || mainExecutionAcceptedMessage.missionRef !== mission.missionId
+      || !sourceReceipt || sourceReceipt.outcome !== "accepted"
+      || sourceReceipt.sourceTaskRef?.id !== executionSourceTaskId
+      || sourceReceipt.sourceMessageRef?.id !== executionSourceMessage.messageId
+      || sourceReceipt.targetMissionRef?.id !== mission.missionId
+      || !missionForCloseout) {
+      throw new Error("Cross-runtime source identity mismatch: " + JSON.stringify({
+        expected: { sourceTaskId: executionSourceTaskId, messageId: executionSourceMessage.messageId, missionId: mission.missionId },
+        actualTask: sourceTaskBeforeCloseout ? {
+          taskId: sourceTaskBeforeCloseout.taskId,
+          status: sourceTaskBeforeCloseout.status,
+          coordinationMessageId: sourceTaskBeforeCloseout.coordinationMessageId,
+          linkedMissionId: sourceTaskBeforeCloseout.linkedMissionId,
+        } : null,
+        actualMessage: sourceMessageIdentity,
+        actualReceipt: sourceReceipt ? {
+          receiptId: sourceReceipt.receiptId,
+          outcome: sourceReceipt.outcome,
+          sourceTaskRef: sourceReceipt.sourceTaskRef,
+          sourceMessageRef: sourceReceipt.sourceMessageRef,
+          targetMissionRef: sourceReceipt.targetMissionRef,
+        } : null,
+        missionFound: Boolean(missionForCloseout),
+      }));
+    }
+    const closeout = await runtime.reconcileEntityCoreMissionTerminalReceipt({
+      sourceTask: sourceTaskBeforeCloseout,
+      message: mainExecutionAcceptedMessage,
+      dispatchReceipt: sourceReceipt,
+      mission: missionForCloseout,
+      handoffProjection,
+    });
+    if (!closeout.terminalReceipt
+      || closeout.receiptSummary.closeoutAssessment?.ready !== true
+      || closeout.receiptSummary.taskCoverage !== "complete"
+      || closeout.receiptSummary.receiptCoverage !== "complete"
+      || closeout.receiptSummary.receipts.length !== 6
+      || closeout.terminalReceipt.targetTaskCount !== 6
+      || closeout.terminalReceipt.receiptCount !== 6
+      || closeout.terminalReceipt.verifiedSpecialistTaskCount !== 3
+      || closeout.terminalReceipt.riskReviewTaskCount !== 3
+      || closeout.terminalReceipt.openCriticalVetoCount !== 0) {
+      const [allMissionRuns, allMissionTrace] = await Promise.all([
+        projectionCore.listRuns({ limit: 200 }),
+        projectionCore.listStored("trace", { limit: 2400 }),
+      ]);
+      const skippedRunIds = new Set((handoffProjection.skipped?.executionReceipts ?? []).map((item) => item.sourceRef));
+      const skippedRunDiagnostics = allMissionRuns.filter((run) => skippedRunIds.has(run.runId)).map((run) => {
+        const task = missionForCloseout.tasks.find((item) => item.taskId === run.taskId);
+        const relevantTraces = allMissionTrace.filter((trace) =>
+          trace.agentId === run.agentId && (
+            (trace.details?.taskId === run.taskId && trace.details?.runId === run.runId)
+            || (trace.details?.reviewerTaskId === run.taskId && trace.details?.reviewerRunId === run.runId)
+            || trace.details?.reviewerRunId === run.runId
+          )
+        );
+        return {
+          run: {
+            runId: run.runId, taskId: run.taskId, agentId: run.agentId,
+            status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt,
+          },
+          task: task ? {
+            taskId: task.taskId, taskType: task.taskType, agentId: task.agentId,
+            status: task.status, completedAt: task.completedAt, updatedAt: task.updatedAt,
+          } : null,
+          traces: relevantTraces.map((trace) => ({
+            eventType: trace.eventType, agentId: trace.agentId, createdAt: trace.createdAt,
+            details: {
+              taskId: trace.details?.taskId, runId: trace.details?.runId,
+              reviewerTaskId: trace.details?.reviewerTaskId, reviewerRunId: trace.details?.reviewerRunId,
+              verificationId: trace.details?.verificationId, targetTaskId: trace.details?.targetTaskId,
+            },
+          })),
+        };
+      });
+      throw new Error("Cross-runtime closeout did not produce six terminal receipts and three distinct Risk-verified specialist deliverables: "
+        + JSON.stringify({
+          assessment: closeout.receiptSummary.closeoutAssessment,
+          projectionExecutionReceipts: handoffProjection.summary?.executionReceipts,
+          skippedExecutionReceipts: handoffProjection.skipped?.executionReceipts,
+          skippedRunDiagnostics,
+          projectedReceiptOwners: handoffProjection.executionReceipts.map((item) => ({
+            taskId: item.taskRef?.id, agentId: item.agentId, outcome: item.outcome,
+            verificationStatus: item.verificationStatus,
+          })),
+        }));
+    }
+    const entityStateWithTerminalReceipt = runtime.updateEntityTaskMissionProgress(
+      entityStateBeforeCloseout,
+      executionSourceTaskId,
+      mission.missionId,
+      {
+        missionStatus: closeout.missionStatus,
+        totalTasks: closeout.totalTasks,
+        completedTasks: closeout.completedTasks,
+        failedTasks: closeout.failedTasks,
+        activeTasks: closeout.activeTasks,
+        latestSummary: closeout.latestSummary,
+        updatedAt: closeout.updatedAt,
+        receiptSummary: closeout.receiptSummary,
+        terminalReceipt: closeout.terminalReceipt,
+      },
+      (prefix) => prefix + "-cross-runtime-closeout",
+    );
+    const terminalReceiptPersistence = await runtime.saveEntityState(entityStateWithTerminalReceipt);
+    const entityStateAfterCloseout = await runtime.loadEntityState();
+    const persistedSourceTask = entityStateAfterCloseout?.tasks?.find((item) => item.taskId === executionSourceTaskId);
+    const persistedTerminalReceipt = persistedSourceTask?.linkedMissionProgress?.terminalReceipt;
+    if (!terminalReceiptPersistence.supported || terminalReceiptPersistence.backend !== "indexeddb"
+      || persistedSourceTask?.status !== "delegated"
+      || persistedSourceTask.linkedMissionProgress?.receiptSummary?.closeoutAssessment?.ready !== true
+      || JSON.stringify(persistedTerminalReceipt) !== JSON.stringify(closeout.terminalReceipt)) {
+      throw new Error("Entity Core did not persist the complete source-owned terminal mission receipt to its IndexedDB store.");
+    }
+    let terminalReceiptMutationRejected = false;
+    try {
+      runtime.updateEntityTaskMissionProgress(
+        entityStateAfterCloseout,
+        executionSourceTaskId,
+        mission.missionId,
+        {
+          missionStatus: closeout.missionStatus,
+          totalTasks: closeout.totalTasks,
+          completedTasks: closeout.completedTasks,
+          failedTasks: closeout.failedTasks,
+          activeTasks: closeout.activeTasks,
+          latestSummary: closeout.latestSummary,
+          updatedAt: closeout.updatedAt,
+          receiptSummary: closeout.receiptSummary,
+          terminalReceipt: {
+            ...closeout.terminalReceipt,
+            resultHash: "sha256:" + "0".repeat(64),
+          },
+        },
+        (prefix) => prefix + "-tampered-terminal-closeout",
+      );
+    } catch (error) {
+      terminalReceiptMutationRejected = /immutable/i.test(String(error?.message ?? error));
+    }
+    if (!terminalReceiptMutationRejected) {
+      throw new Error("Entity Core accepted an attempted mutation of its persisted terminal mission receipt.");
+    }
+
     await client.dispose();
     return {
       missionId: mission.missionId,
@@ -725,6 +988,20 @@ try {
         sourceReceiptId: executionSourceReceipt.receiptId,
         targetMissionId: mission.missionId,
         targetCheckpointId: executionTargetCheckpoint.checkpointId,
+      },
+      terminalCloseout: {
+        sourceEntityTaskId: executionSourceTaskId,
+        sourceCoordinationMessageId: executionSourceMessage.messageId,
+        dispatchReceiptId: sourceReceipt.receiptId,
+        targetMissionId: mission.missionId,
+        terminalReceiptId: closeout.terminalReceipt.receiptId,
+        resultHash: closeout.terminalReceipt.resultHash,
+        targetTaskCount: closeout.terminalReceipt.targetTaskCount,
+        verifiedSpecialistTaskCount: closeout.terminalReceipt.verifiedSpecialistTaskCount,
+        riskReviewTaskCount: closeout.terminalReceipt.riskReviewTaskCount,
+        openCriticalVetoCount: closeout.terminalReceipt.openCriticalVetoCount,
+        persistedInEntityCoreIndexedDB: terminalReceiptPersistence.backend === "indexeddb",
+        immutableMutationRejected: terminalReceiptMutationRejected,
       },
       dispatchCheckpointFixtures: {
         accepted: {
@@ -800,7 +1077,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -836,6 +1113,12 @@ try {
     const crossRuntimeFixture = dispatchCheckpointFixtures.crossRuntime;
     const sourceMessages = await coordination.listMessages("entity-core", 200);
     const sourceReceiptsBeforeDecision = await coordination.listDispatchReceipts(200);
+    const persistedEntityState = await runtime.loadEntityState();
+    const terminalSourceTask = persistedEntityState?.tasks?.find((item) => item.taskId === terminalCloseout.sourceEntityTaskId);
+    const terminalSourceMessage = sourceMessages.find((item) => item.messageId === terminalCloseout.sourceCoordinationMessageId);
+    const terminalDispatchReceipt = await coordination.getDispatchReceipt(terminalCloseout.dispatchReceiptId);
+    const terminalProgress = terminalSourceTask?.linkedMissionProgress;
+    const terminalReceiptAfterReload = terminalProgress?.terminalReceipt;
     const crossRuntimeSourceMessage = sourceMessages.find((item) => item.messageId === crossRuntimeFixture.sourceCoordinationMessageId);
     const crossRuntimeTargetMission = missionList.missions.find((item) => item.missionId === crossRuntimeFixture.targetMissionId);
     const crossRuntimeTargetCheckpoint = dispatchCheckpoints.checkpoints.find((item) =>
@@ -899,6 +1182,27 @@ try {
       acceptedDispatchMismatchAndTerminalMutationWereRejected: dispatchCheckpointFixtures.acceptedMissionMismatchRejected
         && dispatchCheckpointFixtures.terminalCheckpointMutationRejected,
       fabricatedSourceReceiptWasRejected: dispatchCheckpointFixtures.fabricatedSourceReceiptRejected,
+      entityCoreSourceTaskSurvivedReload: terminalSourceTask?.status === "delegated"
+        && terminalSourceTask.coordinationMessageId === terminalCloseout.sourceCoordinationMessageId
+        && terminalSourceTask.linkedMissionId === terminalCloseout.targetMissionId,
+      entityCoreMissionProgressSurvivedReload: terminalProgress?.missionStatus === "completed"
+        && terminalProgress.totalTasks === 6 && terminalProgress.completedTasks === 6
+        && terminalProgress.failedTasks === 0 && terminalProgress.activeTasks === 0
+        && terminalProgress.receiptSummary?.closeoutAssessment?.ready === true,
+      entityCoreTerminalReceiptSurvivedReload: terminalReceiptAfterReload?.receiptId === terminalCloseout.terminalReceiptId
+        && terminalReceiptAfterReload?.resultHash === terminalCloseout.resultHash
+        && terminalReceiptAfterReload?.targetTaskCount === 6
+        && terminalReceiptAfterReload?.receiptCount === 6
+        && terminalReceiptAfterReload?.verifiedSpecialistTaskCount === 3
+        && terminalReceiptAfterReload?.riskReviewTaskCount === 3
+        && terminalReceiptAfterReload?.openCriticalVetoCount === 0,
+      coordinationDispatchReceiptMatchesEntityTerminalReceipt: terminalSourceMessage?.status === "completed"
+        && terminalSourceMessage.missionRef === terminalCloseout.targetMissionId
+        && terminalDispatchReceipt?.receiptId === terminalCloseout.dispatchReceiptId
+        && terminalDispatchReceipt?.outcome === "accepted"
+        && terminalDispatchReceipt?.sourceTaskRef?.id === terminalCloseout.sourceEntityTaskId
+        && terminalDispatchReceipt?.sourceMessageRef?.id === terminalCloseout.sourceCoordinationMessageId
+        && terminalDispatchReceipt?.targetMissionRef?.id === terminalCloseout.targetMissionId,
       allTasksSurvivedReload: tasks.length === 6 && tasks.every((item) => item.status === "completed"),
       allRunsSurvivedReload: runsForMission.length === 6 && runsForMission.every((item) => item.status === "completed"),
       allCheckpointsSurvivedReload: checkpointsForMission.length === 6,
@@ -939,6 +1243,7 @@ try {
     missionId: firstPass.missionId,
     taskIds: firstPass.taskIds,
     dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
+    terminalCloseout: firstPass.terminalCloseout,
   });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {

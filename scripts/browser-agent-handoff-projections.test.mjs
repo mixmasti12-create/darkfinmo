@@ -372,6 +372,93 @@ test("Browser Agent OS creates a run-scoped receipt from matching artifacts, too
   }
 });
 
+test("Browser Agent OS projects a Risk Auditor review receipt only from its exact verification task/run trace", async () => {
+  const finishedAt = retrievedAt;
+  const reviewerTask = task({
+    taskId: "tsk_browser_risk_review_001",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    status: "completed",
+    completedAt: finishedAt,
+    updatedAt: finishedAt,
+    outputHash: "sha256:" + "e".repeat(64),
+    output: { summary: "Independent review completed." },
+  });
+  const unrelatedReviewerTask = task({
+    taskId: "tsk_browser_risk_review_unmatched",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    status: "completed",
+    completedAt: finishedAt,
+    updatedAt: finishedAt,
+    outputHash: "sha256:" + "f".repeat(64),
+  });
+  const reviewerRun = {
+    runId: "run_browser_risk_review_001",
+    taskId: reviewerTask.taskId,
+    missionId: reviewerTask.missionId,
+    agentId: "risk-auditor",
+    status: "completed",
+    startedAt: createdAt,
+    finishedAt,
+  };
+  const unrelatedReviewerRun = {
+    runId: "run_browser_risk_review_unmatched",
+    taskId: unrelatedReviewerTask.taskId,
+    missionId: unrelatedReviewerTask.missionId,
+    agentId: "risk-auditor",
+    status: "completed",
+    startedAt: createdAt,
+    finishedAt,
+  };
+  const result = await createBrowserAgentOSHandoffProjection({
+    core: fixtureCore({
+      missions: [mission({ tasks: [reviewerTask, unrelatedReviewerTask] })],
+      evidenceRows: [],
+      runs: [reviewerRun, unrelatedReviewerRun],
+      artifacts: [{
+        artifactId: "art_browser_risk_review_001",
+        missionId: reviewerTask.missionId,
+        taskId: reviewerTask.taskId,
+        artifactType: "risk_verification_result",
+        contentHash: reviewerTask.outputHash,
+        createdAt: finishedAt,
+      }],
+      traceRows: [{
+        traceId: "trace_browser_risk_review_001",
+        eventType: "risk_verification_passed",
+        agentId: "risk-auditor",
+        missionId: reviewerTask.missionId,
+        createdAt: finishedAt,
+        details: {
+          targetTaskId: "tsk_browser_specialist_target",
+          reviewerTaskId: reviewerTask.taskId,
+          reviewerRunId: reviewerRun.runId,
+          verificationId: "verification_browser_risk_review_001",
+        },
+      }],
+    }),
+    now: () => new Date(finishedAt),
+  }).project();
+
+  assert.equal(result.executionReceipts.length, 1);
+  const receipt = result.executionReceipts[0];
+  assert.equal(validateExecutionReceiptEnvelope(receipt), true);
+  assert.equal(receipt.taskRef.id, reviewerTask.taskId);
+  assert.equal(receipt.runRef.id, reviewerRun.runId);
+  assert.equal(receipt.agentId, "risk-auditor");
+  assert.equal(receipt.outcome, "completed");
+  assert.equal(receipt.verificationStatus, "not_recorded",
+    "The Risk review is its own completed job; its target's verification is not a second review of the Risk task.");
+  assert.deepEqual(receipt.resultRef, {
+    runtime: "browser-agent-os", kind: "artifact", id: "art_browser_risk_review_001",
+  });
+  assert.equal(result.skipped.executionReceipts.length, 1);
+  assert.equal(result.skipped.executionReceipts[0].sourceRef, unrelatedReviewerRun.runId);
+  assert.equal(result.skipped.executionReceipts[0].reasonCode, "outcome_not_recorded",
+    "A verification trace for a different reviewer task/run must not establish this run's completion.");
+});
+
 test("Browser Agent OS records distinct failed and waiting-child outcomes but never emits an active run", async () => {
   const taskRow = task({ status: "waiting_children" });
   const runs = [

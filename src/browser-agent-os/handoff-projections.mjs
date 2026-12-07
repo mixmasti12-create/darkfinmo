@@ -300,8 +300,25 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
   const startedAtUtc = sourceTimestamp(run.startedAt);
   const endedAtUtc = sourceTimestamp(run.finishedAt);
   if (!startedAtUtc || !endedAtUtc) fail("invalid_source_timestamp", "Run start/end timestamps are missing or invalid.");
-  const runTraces = traces.filter((item) => item.details?.taskId === taskId
-    && item.details?.runId === runId && item.agentId === agentId);
+  const isRiskReviewTask = agentId === "risk-auditor" && task.taskType === "risk_review";
+  const riskReviewTerminalTraceMatches = (item) => {
+    const traceAt = sourceTimestamp(item.createdAt);
+    return isRiskReviewTask
+      && ["risk_verification_passed", "risk_verification_failed"].includes(item.eventType)
+      && item.agentId === agentId
+      && item.details?.reviewerTaskId === taskId
+      && item.details?.reviewerRunId === runId
+      && typeof item.details?.verificationId === "string"
+      && Boolean(item.details.verificationId.trim())
+      && Boolean(traceAt)
+      && Date.parse(traceAt) >= Date.parse(startedAtUtc)
+      && Date.parse(traceAt) <= Date.parse(endedAtUtc);
+  };
+  const runTraces = traces.filter((item) => item.agentId === agentId && (
+    (item.details?.taskId === taskId && item.details?.runId === runId)
+    || riskReviewTerminalTraceMatches(item)
+  ));
+  const riskReviewCompletionTrace = runTraces.find(riskReviewTerminalTraceMatches) ?? null;
   let outcome;
   let errorCode;
   if (run.status === "failed") {
@@ -317,7 +334,10 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, tool
     outcome = "waiting_for_children";
   } else if (run.status === "completed" && task.status === "completed"
     && task.completedAt === run.finishedAt
-    && runTraces.some((item) => item.eventType === "task_completed")) {
+    && (runTraces.some((item) => item.eventType === "task_completed") || riskReviewCompletionTrace)) {
+    // Risk Auditor review completion is recorded by verifyTask's exact
+    // reviewerTaskId/reviewerRunId-correlated verification trace, not by the
+    // generic task_completed event used by specialist tool executions.
     outcome = "completed";
   } else {
     fail("outcome_not_recorded", "Source trace does not establish this run's terminal outcome.");
