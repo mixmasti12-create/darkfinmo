@@ -166,6 +166,63 @@ try {
     }
 
     const duplicateAfterAcceptance = await right.sendMessage(draft);
+
+    const pendingExpiry = await left.sendMessage({
+      ...draft,
+      subject: "Expiring pending Commander handoff",
+      entityTaskRef: "entity-task-expired-pending",
+      expiresAtUtc: "2001-01-01T00:00:00.000Z",
+    });
+    const readExpiry = await left.sendMessage({
+      ...draft,
+      subject: "Expiring read Commander handoff",
+      entityTaskRef: "entity-task-expired-read",
+      expiresAtUtc: "2099-01-01T00:00:00.000Z",
+    });
+    await left.updateMessageStatus({
+      messageId: readExpiry.messageId,
+      status: "read",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    await page.evaluate(async (messageId) => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("darkfinmo-coordination-bus", 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const transaction = db.transaction("messages", "readwrite");
+      const store = transaction.objectStore("messages");
+      const request = store.get(messageId);
+      request.onsuccess = () => store.put({
+        ...request.result,
+        expiresAtUtc: "2001-01-01T00:00:00.000Z",
+      });
+      await new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      });
+      db.close();
+    }, readExpiry.messageId);
+
+    const expiryMessages = await left.listMessages("entity-core");
+    const expiredPending = expiryMessages.find((item) => item.messageId === pendingExpiry.messageId);
+    const expiredRead = expiryMessages.find((item) => item.messageId === readExpiry.messageId);
+    let expiredDecisionMutationRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: pendingExpiry.messageId,
+        status: "completed",
+        actorSystem: "agent-os",
+        actorId: "commander",
+        missionRef: "must-not-create-mission",
+      });
+    } catch (error) {
+      expiredDecisionMutationRejected = /terminal coordination message cannot change status/.test(String(error?.message ?? error));
+    }
+    const repeatExpiryRead = await right.listMessages("entity-core");
+    const expiredAfterRepeat = repeatExpiryRead.find((item) => item.messageId === pendingExpiry.messageId);
     const messages = await left.listMessages("entity-core");
     const persisted = messages.find((item) => item.messageId === first.messageId);
     return {
@@ -183,6 +240,13 @@ try {
       persistedStatus: persisted?.status,
       persistedMissionRef: persisted?.missionRef,
       messageCount: messages.length,
+      expiredPendingStatus: expiredPending?.status,
+      expiredReadStatus: expiredRead?.status,
+      expiredDecisionMutationRejected,
+      expiryIsIdempotent: expiredAfterRepeat?.status === "expired"
+        && expiredAfterRepeat.updatedAt === expiredPending?.updatedAt,
+      expiredPendingUpdatedAt: expiredPending?.updatedAt,
+      expiredPendingExpiresAt: expiredPending?.expiresAtUtc,
     };
   });
 
@@ -199,6 +263,11 @@ try {
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
   assert.equal(firstPass.messageCount, 2, "The legacy message and one idempotent handoff must remain.");
+  assert.equal(firstPass.expiredPendingStatus, "expired", "A due pending handoff must persist an expired terminal status.");
+  assert.equal(firstPass.expiredReadStatus, "expired", "A due read handoff must also expire.");
+  assert.equal(firstPass.expiredDecisionMutationRejected, true, "An expired handoff cannot later create an accepted mission.");
+  assert.equal(firstPass.expiryIsIdempotent, true, "Repeated inbox reads must not rewrite an existing expiry receipt.");
+  assert.equal(firstPass.expiredPendingExpiresAt, "2001-01-01T00:00:00.000Z");
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
@@ -224,6 +293,8 @@ try {
       missionRef: message?.missionRef,
       retryMessageId: duplicate.messageId,
       retryStatus: duplicate.status,
+      expiredStatuses: messages.filter((item) => item.entityTaskRef === "entity-task-expired-pending"
+        || item.entityTaskRef === "entity-task-expired-read").map((item) => item.status),
     };
   });
 
@@ -233,8 +304,10 @@ try {
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
   assert.equal(afterReload.retryMessageId, firstPass.firstMessageId);
   assert.equal(afterReload.retryStatus, "completed");
+  assert.deepEqual(afterReload.expiredStatuses, ["expired", "expired"],
+    "Pending and read expiry outcomes must survive a full page reload.");
   assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
-  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, concurrent retry, Commander-only acceptance and reload persistence.");
+  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, concurrent retry, Commander-only acceptance, pending/read expiry, terminal immutability and reload persistence.");
   console.log(JSON.stringify({ firstPass, afterReload }));
 } finally {
   await context.close();
