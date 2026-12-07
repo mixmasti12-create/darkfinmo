@@ -1037,7 +1037,7 @@ export function transitionEntityTaskRecord(
     if (handoffDecisionReceipt.outcome === "accepted"
       ? (handoffDecisionReceipt.missionId !== null
         || (nextStatus === "waiting-for-approval"
-          ? (updates.linkedMissionId ?? current.linkedMissionId) !== null
+          ? (updates.linkedMissionId ?? current.linkedMissionId ?? null) !== null
           : nextStatus !== "delegated" || !(updates.linkedMissionId ?? current.linkedMissionId)))
       : handoffDecisionReceipt.missionId !== null || nextStatus !== "failed") {
       throw new Error("Entity Core handoff decision receipt outcome does not match the task transition.");
