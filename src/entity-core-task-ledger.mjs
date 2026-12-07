@@ -44,6 +44,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     ? options.listModelInvocations : async () => [];
   const listTaskVerifications = typeof options.listTaskVerifications === "function"
     ? options.listTaskVerifications : async () => [];
+  const listTaskToolInvocations = typeof options.listTaskToolInvocations === "function"
+    ? options.listTaskToolInvocations : async () => [];
 
   if (typeof getSession !== "function" || typeof rpc !== "function" || typeof makeId !== "function") {
     throw new Error("The canonical task ledger adapter requires session, RPC and UUID providers.");
@@ -318,9 +320,12 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       const verificationTaskIds = [...new Set([task.taskId, task.clientTaskId])];
       const verifications = [];
       const invocationRows = [];
+      const toolInvocationRows = [];
       for (const verificationTaskId of verificationTaskIds) {
         const rows = await listModelInvocations({ taskId: verificationTaskId, limit: 500 });
         if (Array.isArray(rows)) invocationRows.push(...rows);
+        const toolRows = await listTaskToolInvocations({ taskId: verificationTaskId, limit: 1_000 });
+        if (Array.isArray(toolRows)) toolInvocationRows.push(...toolRows);
       }
       const invocationsById = new Map(evidence.records.map((item) => [item.invocationId, null]));
       for (const row of invocationRows) {
@@ -328,6 +333,9 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
           invocationsById.set(row.invocationId, row);
         }
       }
+      const toolInvocationsById = new Map(toolInvocationRows
+        .filter((row) => row && typeof row.invocationId === "string")
+        .map((row) => [row.invocationId, row]));
       for (const verificationTaskId of verificationTaskIds) {
         const rows = await listTaskVerifications({ taskId: verificationTaskId, limit: 500 });
         if (Array.isArray(rows)) verifications.push(...rows);
@@ -342,7 +350,10 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
         const sourceStepId = record.sourceStepId;
         const sourceInvocation = invocationsById.get(record.invocationId);
         const matchingReview = verifications.find((review) => {
-          if (!review || review.reviewerAgentId !== "risk-auditor"
+          if (!review) return false;
+          const reviewedTool = toolInvocationsById.get(review.reviewedToolInvocationId);
+          const reviewerTool = toolInvocationsById.get(review.reviewerToolInvocationId);
+          if (review.reviewerAgentId !== "risk-auditor"
             || review.reviewedAgentId !== agentId
             || review.verificationStatus !== "passed"
             || review.claimsIndependentlyVerified !== false
@@ -350,9 +361,31 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || review.traceId !== task.traceId
             || !sourceStepId || review.reviewedStepId !== sourceStepId
             || review.reviewedInvocationId !== record.invocationId
-            || !sourceInvocation || review.reviewedModelOutputHash !== sourceInvocation.outputHash
+            || !sourceInvocation || sourceInvocation.accountId !== listed.accountId
+            || review.reviewedModelOutputHash !== sourceInvocation.outputHash
             || !/^sha256:[a-f0-9]{64}$/.test(review.reviewedOutputHash ?? "")
             || !/^sha256:[a-f0-9]{64}$/.test(review.reviewOutputHash ?? "")
+            || review.accountId !== listed.accountId
+            || !review.reviewedToolInvocationId || !review.reviewerToolInvocationId || !review.reviewerStepId
+            || !reviewerTool || reviewerTool.taskId !== review.taskId
+            || reviewerTool.traceId !== review.traceId
+            || reviewerTool.executionRunId !== review.executionRunId
+            || reviewerTool.stepId !== review.reviewerStepId
+            || reviewerTool.agentId !== "risk-auditor"
+            || reviewerTool.status !== "succeeded"
+            || reviewerTool.resultDisposition !== "completed"
+            || reviewerTool.accountId !== listed.accountId
+            || reviewerTool.outputHash !== review.reviewerToolOutputHash
+            || !reviewedTool || reviewedTool.taskId !== review.taskId
+            || reviewedTool.traceId !== review.traceId
+            || reviewedTool.executionRunId !== review.executionRunId
+            || reviewedTool.stepId !== review.reviewedStepId
+            || reviewedTool.agentId !== review.reviewedAgentId
+            || reviewedTool.status !== "succeeded"
+            || reviewedTool.resultDisposition !== "completed"
+            || reviewedTool.accountId !== listed.accountId
+            || !review.reviewedToolOutputHash
+            || reviewedTool.outputHash !== review.reviewedToolOutputHash
             || typeof review.recordedAtUtc !== "string"
             || !Number.isFinite(Date.parse(review.recordedAtUtc))
             || Date.parse(review.recordedAtUtc) > nowTimestamp

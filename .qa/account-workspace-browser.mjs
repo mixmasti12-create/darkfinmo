@@ -11,6 +11,9 @@ const dataApiPath = "/mock-rest/v1";
 const users = new Map();
 const profiles = new Map();
 const watchlists = new Map();
+const canonicalTasksByUser = new Map();
+const canonicalTaskIdempotency = new Map();
+const canonicalTaskClaimsByUser = new Map();
 const privateExportRows = new Map();
 const privateExportTables = new Set([
   "agent_os_cloud_snapshots", "agent_os_job_events", "agent_os_job_queue",
@@ -23,6 +26,10 @@ const retiredOrderLedgerTables = [
 ];
 let currentUser = null;
 let nextUserNumber = 1;
+
+function testUserId(number) {
+  return "00000000-0000-4000-8000-" + String(number).padStart(12, "0");
+}
 
 const authRequests = [];
 const dataRequests = [];
@@ -145,12 +152,14 @@ async function handleAuth(route) {
       return;
     }
     const user = {
-      id: "test-user-" + nextUserNumber++,
+      id: testUserId(nextUserNumber++),
       email,
       name,
       password,
       createdAt: new Date().toISOString(),
     };
+    assert.match(user.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      "mock-auth account IDs must follow the production canonical UUID contract");
     users.set(email, user);
     currentUser = user;
     await jsonReply(route, 200, {
@@ -235,6 +244,178 @@ async function handleDataApi(route) {
       hint: null,
     });
     return;
+  }
+
+  if (url.pathname.includes("/rpc/") && method === "POST") {
+    const body = requestJson(request);
+    const userTasks = canonicalTasksByUser.get(currentUser.id) || [];
+    const userClaims = canonicalTaskClaimsByUser.get(currentUser.id) || new Map();
+    const ownedTask = (taskId) => userTasks.find((item) => item.task_id === taskId) ?? null;
+    const persistTask = (task) => {
+      canonicalTasksByUser.set(currentUser.id, userTasks.map((item) => item.task_id === task.task_id ? task : item));
+      return task;
+    };
+    const claimMatches = (taskId, claimantId, generation) => {
+      const claim = userClaims.get(taskId);
+      return Boolean(claim && claim.claimantId === claimantId && claim.generation === generation);
+    };
+
+    if (table === "list_entity_core_tasks") {
+      await jsonReply(route, 200, userTasks.slice(0, Math.max(1, Math.min(100, Number(body.p_limit) || 30))));
+      return;
+    }
+    if (table === "create_entity_core_task") {
+      const idempotencyKey = String(body.p_idempotency_key || "");
+      if (!idempotencyKey) {
+        await jsonReply(route, 400, { message: "An idempotency key is required.", code: "BAD_REQUEST" });
+        return;
+      }
+      const scopedKey = currentUser.id + ":" + idempotencyKey;
+      let task = canonicalTaskIdempotency.get(scopedKey);
+      const duplicate = Boolean(task);
+      if (!task) {
+        const createdAt = new Date().toISOString();
+        task = {
+          task_id: randomUUID(),
+          client_task_id: String(body.p_client_task_id || ""),
+          trace_id: String(body.p_trace_id || ""),
+          conversation_id: body.p_conversation_id == null ? null : String(body.p_conversation_id),
+          source_surface: String(body.p_source_surface || "entity_core_web"),
+          capability_id: String(body.p_capability_id || ""),
+          objective: String(body.p_objective || ""),
+          status: "planned",
+          version: 1,
+          event_sequence: 1,
+          checkpoint_sequence: 0,
+          execution_policy: String(body.p_execution_policy || "foreground_user_initiated"),
+          complexity: String(body.p_complexity || "unclassified"),
+          assigned_agent_ids: Array.isArray(body.p_assigned_agent_ids) ? body.p_assigned_agent_ids : [],
+          summary: null,
+          created_at: createdAt,
+          updated_at: createdAt,
+        };
+        canonicalTaskIdempotency.set(scopedKey, task);
+        canonicalTasksByUser.set(currentUser.id, [...userTasks, task]);
+      }
+      await jsonReply(route, 200, {
+        taskId: task.task_id,
+        version: task.version,
+        eventSequence: task.event_sequence,
+        status: task.status,
+        createdAt: task.created_at,
+        duplicate,
+      });
+      return;
+    }
+    if (table === "get_entity_core_task") {
+      const task = ownedTask(body.p_task_id);
+      await jsonReply(route, task ? 200 : 404, task ? [task] : {
+        message: "Canonical task not found for this account.",
+        code: "NOT_FOUND",
+      });
+      return;
+    }
+    if (table === "claim_entity_core_task_execution") {
+      const task = ownedTask(body.p_task_id);
+      if (!task) {
+        await jsonReply(route, 200, { acquired: false, reason: "not_runnable", taskId: body.p_task_id, status: "missing", version: 0 });
+        return;
+      }
+      const claimantId = String(body.p_claimant_id || "");
+      const existing = userClaims.get(task.task_id);
+      if (existing && existing.claimantId !== claimantId) {
+        await jsonReply(route, 200, { acquired: false, reason: "already_claimed", taskId: task.task_id, status: task.status, version: task.version });
+        return;
+      }
+      const generation = existing?.generation ?? 1;
+      const leaseExpiresAt = new Date(Date.now() + Math.max(30, Math.min(180, Number(body.p_lease_seconds) || 90)) * 1000).toISOString();
+      userClaims.set(task.task_id, { claimantId, generation, leaseExpiresAt });
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      const claimedTask = persistTask({ ...task, status: "running", version: task.version + 1, updated_at: new Date().toISOString() });
+      await jsonReply(route, 200, {
+        acquired: true,
+        taskId: claimedTask.task_id,
+        claimantId,
+        generation,
+        leaseExpiresAt,
+        status: claimedTask.status,
+        version: claimedTask.version,
+      });
+      return;
+    }
+    if (table === "record_entity_core_task_event") {
+      const task = ownedTask(body.p_task_id);
+      if (!task || !claimMatches(body.p_task_id, body.p_claimant_id, body.p_claim_generation)) {
+        await jsonReply(route, 409, { message: "Canonical task event claim mismatch.", code: "CLAIM_MISMATCH" });
+        return;
+      }
+      const updated = persistTask({
+        ...task,
+        status: body.p_status || task.status,
+        version: task.version + 1,
+        event_sequence: task.event_sequence + 1,
+        summary: body.p_summary == null ? task.summary : String(body.p_summary).slice(0, 500),
+        updated_at: new Date().toISOString(),
+      });
+      await jsonReply(route, 200, {
+        taskId: updated.task_id,
+        version: updated.version,
+        sequence: updated.event_sequence,
+        status: updated.status,
+        duplicate: false,
+      });
+      return;
+    }
+    if (table === "save_entity_core_task_checkpoint") {
+      const task = ownedTask(body.p_task_id);
+      if (!task || !claimMatches(body.p_task_id, body.p_claimant_id, body.p_claim_generation)) {
+        await jsonReply(route, 409, { message: "Canonical task checkpoint claim mismatch.", code: "CLAIM_MISMATCH" });
+        return;
+      }
+      const updated = persistTask({
+        ...task,
+        version: task.version + 1,
+        checkpoint_sequence: (task.checkpoint_sequence || 0) + 1,
+        updated_at: new Date().toISOString(),
+      });
+      await jsonReply(route, 200, {
+        taskId: updated.task_id,
+        version: updated.version,
+        sequence: updated.checkpoint_sequence,
+        eventSequence: updated.event_sequence,
+        duplicate: false,
+      });
+      return;
+    }
+    if (table === "renew_entity_core_task_execution_claim") {
+      const task = ownedTask(body.p_task_id);
+      const claim = userClaims.get(body.p_task_id);
+      const renewed = Boolean(task && claimMatches(body.p_task_id, body.p_claimant_id, body.p_generation));
+      const leaseExpiresAt = renewed
+        ? new Date(Date.now() + Math.max(30, Math.min(180, Number(body.p_lease_seconds) || 90)) * 1000).toISOString()
+        : null;
+      if (renewed) userClaims.set(body.p_task_id, { ...claim, leaseExpiresAt });
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      await jsonReply(route, 200, {
+        taskId: body.p_task_id,
+        generation: body.p_generation,
+        renewed,
+        leaseExpiresAt,
+      });
+      return;
+    }
+    if (table === "release_entity_core_task_execution_claim") {
+      const task = ownedTask(body.p_task_id);
+      const released = Boolean(task && claimMatches(body.p_task_id, body.p_claimant_id, body.p_generation));
+      if (released) userClaims.delete(body.p_task_id);
+      canonicalTaskClaimsByUser.set(currentUser.id, userClaims);
+      await jsonReply(route, 200, {
+        taskId: body.p_task_id,
+        generation: body.p_generation,
+        released,
+      });
+      return;
+    }
   }
 
   if (table === "user_profiles" && method === "GET") {
@@ -322,7 +503,7 @@ async function handleDataApi(route) {
     return;
   }
 
-  unexpectedDataRequests.push(method + " " + table);
+  unexpectedDataRequests.push(method + " " + table + " " + url.pathname + url.search);
   await jsonReply(route, 404, { message: "Unexpected mock Data API table", code: "NOT_FOUND" });
 }
 
@@ -771,7 +952,20 @@ async function submitPublicResearchChat(page, prompt) {
 
   const answer = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
-  await answer.waitFor({ state: "visible" });
+  try {
+    await answer.waitFor({ state: "visible", timeout: 30000 });
+  } catch (error) {
+    const assistantMessages = await page.locator(".entity-chat-message.is-assistant").allInnerTexts().catch(() => []);
+    const userMessages = await page.locator(".entity-chat-message.is-user").allInnerTexts().catch(() => []);
+    console.error("Public research chat did not reach the expected local-model wait state.", JSON.stringify({
+      assistantMessages,
+      userMessages,
+      unexpectedDataRequests: [...unexpectedDataRequests],
+      recentDataRequests: dataRequests.slice(-40),
+      unexpectedAuthRequests: [...unexpectedAuthRequests],
+    }));
+    throw error;
+  }
   const responseText = await answer.innerText();
   assert.match(responseText, /I have not invented an answer/);
   assert.match(responseText, /Fixture public research source/);
@@ -1403,13 +1597,13 @@ try {
   assert.equal(accountAArchive.recordCounts.agent_os_job_events, 1);
   assert.equal(accountAArchive.recordCounts.agent_os_job_queue, 1);
   assert.equal(accountAArchive.recordCounts.workspace_records, 1);
-  assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, testUserId(1));
   for (const table of retiredOrderLedgerTables) {
     assert.equal(Object.hasOwn(accountAArchive.data, table), false, table + " must not be included in account exports");
     assert.equal(dataRequests.includes("GET " + table), false, table + " must never be requested by the export");
   }
-  assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, "test-user-1");
-  assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, testUserId(1));
+  assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, testUserId(1));
   for (const rows of Object.values(accountAArchive.data)) {
     for (const row of rows) assert.equal(row.user_id, undefined, "Exported rows must omit the internal owner ID.");
   }
@@ -1459,7 +1653,7 @@ try {
   await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
   await page.locator(".account-watchlist-list").getByRole("button", { name: "Remove NIFTY 50", exact: true }).click();
   await page.getByText("NIFTY 50 removed from your account watchlist.", { exact: true }).waitFor();
-  assert.equal((watchlists.get("test-user-1") || []).length, 0, "the remove action should update account A's saved list");
+  assert.equal((watchlists.get(testUserId(1)) || []).length, 0, "the remove action should update account A's saved list");
   await page.locator(".account-watchlist-form input").fill("NIFTY 50");
   await page.getByRole("button", { name: "Add to account", exact: true }).click();
   await page.getByText("NIFTY 50 added to your account watchlist.", { exact: true }).waitFor();
@@ -1489,8 +1683,8 @@ try {
 
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Your account watchlist is empty.", { exact: true }).waitFor();
-  assert.equal((watchlists.get("test-user-1") || []).length, 1, "account A should retain its own watchlist item");
-  assert.equal((watchlists.get("test-user-2") || []).length, 0, "account B should have no access to account A's watchlist");
+  assert.equal((watchlists.get(testUserId(1)) || []).length, 1, "account A should retain its own watchlist item");
+  assert.equal((watchlists.get(testUserId(2)) || []).length, 0, "account B should have no access to account A's watchlist");
 
   await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByText("Signed out. Sign in again to load your account watchlist.", { exact: true }).waitFor();

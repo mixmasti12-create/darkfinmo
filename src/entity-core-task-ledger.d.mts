@@ -120,6 +120,7 @@ export function createEntityCoreTaskLedgerAdapter(options?: {
   makeId?: () => string | undefined;
   listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]>;
   listTaskVerifications?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]>;
+  listTaskToolInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]>;
 }): {
   createTask(input: EntityCoreTaskDraftInput): Promise<EntityCoreTaskLedgerLinked | EntityCoreTaskLedgerUnavailable>;
   getTask(taskId: string): Promise<EntityCoreTaskLedgerTaskFetched | EntityCoreTaskLedgerUnavailable>;

@@ -376,6 +376,7 @@ export interface EntityCoreToolInvocation {
   agentId: EntityCoreAgentId;
   toolId: string;
   capabilityId: string;
+  accountId?: string | null;
   contractId?: string | null;
   permissionKeys: string[];
   inputHash: string;
@@ -401,6 +402,12 @@ export interface EntityCoreExecutionVerification {
   reviewerAgentId: "risk-auditor";
   reviewedAgentId: EntityCoreAgentId;
   reviewedStepId: string;
+  reviewerStepId?: string;
+  reviewedToolInvocationId?: string | null;
+  reviewedToolOutputHash?: string;
+  reviewerToolInvocationId?: string;
+  reviewerToolOutputHash?: string;
+  accountId?: string | null;
   reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
@@ -504,6 +511,7 @@ export interface EntityModelInvocationRecord {
   taskId?: string | null;
   stepId?: string | null;
   executionRunId?: string | null;
+  accountId?: string | null;
   promptTemplateId: string;
   promptHash: string;
   inputContractId: string;

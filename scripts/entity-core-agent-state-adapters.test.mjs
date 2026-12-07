@@ -168,52 +168,129 @@ test("state adapters surface non-persistent storage failures instead of reportin
 });
 
 
-test("verification adapter stores distinct source-provenance and Quant integrity records without retaining review payloads", async () => {
+test("verification adapter stores distinct source-provenance and Quant integrity reviews bound to exact tool and model invocations", async () => {
   let state = createInitialEntityState();
   let id = 0;
+  const modelInvocations = [
+    {
+      invocationId: "entity-model-invocation-1",
+      agentId: "data-scout",
+      taskId: "finance-task-1",
+      stepId: "collect-finance-evidence",
+      executionRunId: "finance-run-1",
+      accountId: null,
+      status: "succeeded",
+      outputHash: "sha256:" + "e".repeat(64),
+    },
+    {
+      invocationId: "quant-commentary-invocation-1",
+      agentId: "quant-strategist",
+      taskId: "finance-task-1",
+      stepId: "analyze-finance-instrument",
+      executionRunId: "finance-run-1",
+      accountId: null,
+      status: "succeeded",
+      outputHash: "sha256:" + "f".repeat(64),
+    },
+  ];
   const adapters = createEntityCoreAgentStateAdapters({
     loadState: async () => state,
     saveState: async (next) => {
       state = next;
       return { supported: true, backend: "indexeddb" };
     },
+    listModelInvocations: async ({ taskId }) => modelInvocations.filter((item) => item.taskId === taskId),
     now: () => new Date("2026-12-07T08:15:00.000Z"),
     makeId: (prefix) => prefix + "-verification-" + (++id),
   });
+  async function recordToolInvocation(agentId, stepId, output) {
+    const started = await adapters.toolInvocations.start({
+      taskId: "finance-task-1",
+      traceId: "finance-trace-1",
+      executionRunId: "finance-run-1",
+      stepId,
+      agentId,
+      toolId: "entity-core:" + agentId,
+      capabilityId: "finance.news.direct-research",
+      accountId: null,
+      permissionKeys: ["entity.evidence.read"],
+      inputManifest: { stepId },
+    });
+    const saved = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return saved.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
 
-  await adapters.verifications.record({
+  const dataScoutOutput = {
+    summary: "Collected timestamped finance sources.",
+    evidenceRefs: ["memory-1"],
+    modelInvocation: {
+      invocationId: "entity-model-invocation-1",
+      outputHash: "sha256:" + "e".repeat(64),
+    },
+    dataScoutSynthesis: {
+      status: "completed",
+      summary: "Private Data Scout model finding must be hashed, not retained.",
+      summarySourceRefs: ["S1"],
+      findings: [{ claim: "PRIVATE DATA SCOUT CLAIM", sourceRefs: ["S1"] }],
+      gaps: [],
+      reportText: "PRIVATE DATA SCOUT REPORT",
+    },
+  };
+  const quantitativeMaterial = {
+    materialVersion: 1,
+    symbol: "AAPL",
+    privateClaim: "PRIVATE NUMERIC CLAIM MUST NOT BE STORED",
+  };
+  const quantOutput = {
+    summary: "Quant Strategist returned structured instrument research.",
+    evidenceRefs: [],
+    quantitativeReviewMaterial: quantitativeMaterial,
+    quantitativeSynthesis: {
+      status: "completed",
+      summary: "Bounded supplemental commentary.",
+      summaryRefs: ["Q1"],
+      observations: [{ text: "The supplied metadata shows its own evidence-coverage status.", refs: ["Q1"] }],
+      gaps: ["No independent issuer verification was performed."],
+      reportText: "Supplemental Quant commentary linked to Q1.",
+      modelInvocation: {
+        invocationId: "quant-commentary-invocation-1",
+        outputHash: "sha256:" + "f".repeat(64),
+      },
+    },
+    modelInvocation: {
+      invocationId: "quant-commentary-invocation-1",
+      outputHash: "sha256:" + "f".repeat(64),
+    },
+  };
+  const dataScoutTool = await recordToolInvocation("data-scout", "collect-finance-evidence", dataScoutOutput);
+  const quantTool = await recordToolInvocation("quant-strategist", "analyze-finance-instrument", quantOutput);
+  const riskTool = await recordToolInvocation("risk-auditor", "audit-finance-evidence", {
+    summary: "Risk Auditor completed deterministic checks.",
+    taskDisposition: "completed",
+  });
+
+  const sourceInput = {
     taskId: "finance-task-1",
     traceId: "finance-trace-1",
     executionRunId: "finance-run-1",
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "data-scout",
     reviewedStepId: "collect-finance-evidence",
+    reviewerStepId: "audit-finance-evidence",
+    reviewedToolInvocationId: dataScoutTool.invocationId,
+    reviewedToolOutputHash: dataScoutTool.outputHash,
+    reviewerToolInvocationId: riskTool.invocationId,
     reviewScope: "source-provenance",
-    reviewedOutput: {
-      summary: "Collected timestamped finance sources.",
-      evidenceRefs: ["memory-1"],
-      modelInvocation: {
-        invocationId: "entity-model-invocation-1",
-        outputHash: "sha256:" + "e".repeat(64),
-      },
-      dataScoutSynthesis: {
-        status: "completed",
-        summary: "Private Data Scout model finding must be hashed, not retained.",
-        summarySourceRefs: ["S1"],
-        findings: [{ claim: "PRIVATE DATA SCOUT CLAIM", sourceRefs: ["S1"] }],
-        gaps: [],
-        reportText: "PRIVATE DATA SCOUT REPORT",
-      },
-    },
+    reviewedOutput: dataScoutOutput,
     reviewSummary: "HTTPS URL, retrieval timestamps and duplicates checked.",
     evidenceRefs: ["memory-1"],
     verificationStatus: "passed",
-  });
-  const quantitativeMaterial = {
-    materialVersion: 1,
-    symbol: "AAPL",
-    privateClaim: "PRIVATE NUMERIC CLAIM MUST NOT BE STORED",
   };
+  await adapters.verifications.record(sourceInput);
   const quantInput = {
     taskId: "finance-task-1",
     traceId: "finance-trace-1",
@@ -221,28 +298,12 @@ test("verification adapter stores distinct source-provenance and Quant integrity
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "quant-strategist",
     reviewedStepId: "analyze-finance-instrument",
+    reviewerStepId: "audit-finance-evidence",
+    reviewedToolInvocationId: quantTool.invocationId,
+    reviewedToolOutputHash: quantTool.outputHash,
+    reviewerToolInvocationId: riskTool.invocationId,
     reviewScope: "quantitative-output-integrity",
-    reviewedOutput: {
-      summary: "Quant Strategist returned structured instrument research.",
-      evidenceRefs: [],
-      quantitativeReviewMaterial: quantitativeMaterial,
-      quantitativeSynthesis: {
-        status: "completed",
-        summary: "Bounded supplemental commentary.",
-        summaryRefs: ["Q1"],
-        observations: [{ text: "The supplied metadata shows its own evidence-coverage status.", refs: ["Q1"] }],
-        gaps: ["No independent issuer verification was performed."],
-        reportText: "Supplemental Quant commentary linked to Q1.",
-        modelInvocation: {
-          invocationId: "quant-commentary-invocation-1",
-          outputHash: "sha256:" + "f".repeat(64),
-        },
-      },
-      modelInvocation: {
-        invocationId: "quant-commentary-invocation-1",
-        outputHash: "sha256:" + "f".repeat(64),
-      },
-    },
+    reviewedOutput: quantOutput,
     reviewSummary: "Deterministic integrity checks passed; underlying source claims remain unverified.",
     reviewChecks: [
       { checkId: "review_material_present", status: "passed" },
@@ -259,12 +320,18 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   assert.equal(state.executionVerifications[0].reviewScope, "source-provenance");
   assert.equal(state.executionVerifications[0].reviewedInvocationId, "entity-model-invocation-1");
   assert.equal(state.executionVerifications[0].reviewedModelOutputHash, "sha256:" + "e".repeat(64));
+  assert.equal(state.executionVerifications[0].reviewedToolInvocationId, dataScoutTool.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolInvocationId, riskTool.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolOutputHash, riskTool.outputHash);
+  assert.equal(state.executionVerifications[0].accountId, undefined);
   assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE DATA SCOUT CLAIM"), false);
   assert.equal(JSON.stringify(state.executionVerifications).includes("PRIVATE DATA SCOUT REPORT"), false);
   assert.equal(state.executionVerifications[1].reviewScope, "quantitative-output-integrity");
   assert.equal(state.executionVerifications[1].reviewedAgentId, "quant-strategist");
   assert.equal(state.executionVerifications[1].reviewedInvocationId, "quant-commentary-invocation-1");
   assert.equal(state.executionVerifications[1].reviewedModelOutputHash, "sha256:" + "f".repeat(64));
+  assert.equal(state.executionVerifications[1].reviewedToolInvocationId, quantTool.invocationId);
+  assert.equal(state.executionVerifications[1].reviewedToolOutputHash, quantTool.outputHash);
   assert.equal(state.executionVerifications[1].verificationStatus, "passed");
   assert.deepEqual(state.executionVerifications[1].reviewChecks, quantInput.reviewChecks);
   assert.match(state.executionVerifications[1].reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
@@ -283,7 +350,7 @@ test("verification adapter stores distinct source-provenance and Quant integrity
       },
     }),
     /conflicting independent-verification retry/,
-    "Risk's reviewed-output hash must cover the normalized Quant synthesis itself, not only its input and model invocation",
+    "Risk's reviewed-output hash must cover the full observed Quant synthesis",
   );
   await assert.rejects(
     () => adapters.verifications.record({
@@ -294,7 +361,6 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   );
   assert.equal(state.executionVerifications.length, afterFirstQuant);
 });
-
 test("verification adapter rejects malformed reviewed model invocation references", async () => {
   let state = createInitialEntityState();
   const adapters = createEntityCoreAgentStateAdapters({
@@ -309,6 +375,8 @@ test("verification adapter rejects malformed reviewed model invocation reference
       reviewerAgentId: "risk-auditor",
       reviewedAgentId: "data-scout",
       reviewedStepId: "collect-finance-evidence",
+      reviewerStepId: "audit-finance-evidence",
+      reviewerToolInvocationId: "risk-invocation-4",
       reviewScope: "source-provenance",
       reviewedOutput: {
         summary: "Data Scout result.",
@@ -338,6 +406,8 @@ test("verification adapter rejects a Quant integrity record without deterministi
       reviewerAgentId: "risk-auditor",
       reviewedAgentId: "quant-strategist",
       reviewedStepId: "analyze-finance-instrument",
+      reviewerStepId: "audit-finance-evidence",
+      reviewerToolInvocationId: "risk-invocation-2",
       reviewScope: "quantitative-output-integrity",
       reviewedOutput: { summary: "Quant result.", evidenceRefs: [] },
       reviewSummary: "No checks.",
@@ -364,6 +434,8 @@ test("verification adapter refuses a passed Quant review containing a failed int
       reviewerAgentId: "risk-auditor",
       reviewedAgentId: "quant-strategist",
       reviewedStepId: "analyze-finance-instrument",
+      reviewerStepId: "audit-finance-evidence",
+      reviewerToolInvocationId: "risk-invocation-3",
       reviewScope: "quantitative-output-integrity",
       reviewedOutput: { summary: "Quant output.", evidenceRefs: [] },
       reviewSummary: "Failed one check.",
@@ -374,4 +446,110 @@ test("verification adapter refuses a passed Quant review containing a failed int
     /passed verification with failed deterministic checks/,
   );
   assert.deepEqual(state.executionVerifications, []);
+});
+
+
+test("verification adapter rejects mismatched task, run, step, invocation, output hash, reviewer and account lineage", async () => {
+  let state = createInitialEntityState();
+  let sequence = 0;
+  const ownerAccountId = "11111111-1111-4111-8111-111111111111";
+  const foreignAccountId = "22222222-2222-4222-8222-222222222222";
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    now: () => new Date("2026-12-08T08:15:00.000Z"),
+    makeId: (prefix) => prefix + "-bound-" + (++sequence),
+  });
+  const task = {
+    taskId: "task-lineage-1",
+    traceId: "trace-lineage-1",
+    executionRunId: "run-lineage-1",
+  };
+  const targetOutput = { summary: "Data Scout result.", evidenceRefs: ["source-1"] };
+  const riskOutput = { summary: "Risk review completed.", taskDisposition: "completed" };
+  async function recordTool(agentId, stepId, output, accountId = ownerAccountId) {
+    const started = await adapters.toolInvocations.start({
+      ...task,
+      stepId,
+      agentId,
+      toolId: "entity-core:" + agentId,
+      capabilityId: "general.public-web-research",
+      accountId,
+      permissionKeys: ["entity.evidence.read"],
+      inputManifest: { stepId },
+    });
+    const saved = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return saved.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const target = await recordTool("data-scout", "collect", targetOutput);
+  const reviewer = await recordTool("risk-auditor", "audit", riskOutput);
+  const valid = {
+    ...task,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect",
+    reviewerStepId: "audit",
+    reviewedToolInvocationId: target.invocationId,
+    reviewedToolOutputHash: target.outputHash,
+    reviewerToolInvocationId: reviewer.invocationId,
+    accountId: ownerAccountId,
+    reviewScope: "source-provenance",
+    reviewedOutput: targetOutput,
+    reviewSummary: "Risk matched the report to the exact tool output.",
+    evidenceRefs: ["source-1"],
+    verificationStatus: "passed",
+  };
+
+  const invalidCases = [
+    [{ taskId: "different-task" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ executionRunId: "different-run" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ reviewerStepId: "different-review-step" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ reviewedStepId: "different-target-step" }, /exact successful target tool invocation/],
+    [{ reviewedToolInvocationId: "missing-target-invocation" }, /exact successful target tool invocation/],
+    [{ reviewedToolOutputHash: "sha256:" + "f".repeat(64) }, /exact successful target tool invocation/],
+    [{ reviewerAgentId: "commander" }, /requires Risk Auditor/],
+    [{ accountId: foreignAccountId }, /exact successful, account-bound Risk Auditor tool invocation/],
+  ];
+  for (const [overrides, error] of invalidCases) {
+    await assert.rejects(
+      () => adapters.verifications.record({ ...valid, ...overrides }),
+      error,
+    );
+  }
+  assert.deepEqual(state.executionVerifications, [], "invalid lineage must never create a review receipt");
+
+  const completedToolRows = state.executionToolInvocations;
+  state = {
+    ...state,
+    executionToolInvocations: completedToolRows.map((item) => item.invocationId === reviewer.invocationId
+      ? { ...item, resultDisposition: "blocked" } : item),
+  };
+  await assert.rejects(
+    () => adapters.verifications.record(valid),
+    /completed disposition/,
+    "a successful but blocked Risk Auditor tool must not produce a passing review",
+  );
+  state = {
+    ...state,
+    executionToolInvocations: completedToolRows.map((item) => item.invocationId === target.invocationId
+      ? { ...item, resultDisposition: "blocked" } : item),
+  };
+  await assert.rejects(
+    () => adapters.verifications.record(valid),
+    /completed disposition/,
+    "a successful but blocked target tool must not be treated as a completed reviewed result",
+  );
+  state = { ...state, executionToolInvocations: completedToolRows };
+
+  await adapters.verifications.record(valid);
+  const savedReview = state.executionVerifications[0];
+  assert.equal(savedReview.reviewedToolInvocationId, target.invocationId);
+  assert.equal(savedReview.reviewedToolOutputHash, target.outputHash);
+  assert.equal(savedReview.reviewerToolInvocationId, reviewer.invocationId);
+  assert.equal(savedReview.reviewerToolOutputHash, reviewer.outputHash);
+  assert.equal(savedReview.accountId, ownerAccountId);
 });

@@ -67,6 +67,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
   const stateAdapters = createEntityCoreAgentStateAdapters({
     loadState: options.loadState,
     saveState: options.saveState,
+    ...(typeof options.listModelInvocations === "function" ? { listModelInvocations: options.listModelInvocations } : {}),
     ...(typeof options.now === "function" ? { now: options.now } : {}),
   });
 
@@ -100,6 +101,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           executionRunId: input.task.executionRunId,
           stepId: input.step.stepId,
           agentId,
+          accountId: typeof userContext.entityCoreCanonicalAccountId === "string" ? userContext.entityCoreCanonicalAccountId : null,
           toolId: binding.executorId,
           capabilityId,
           contractId: typeof toolContract?.contractId === "string" ? toolContract.contractId : null,
@@ -115,6 +117,19 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         })
       : null;
     let invocationFinished = false;
+    const pendingVerifications = [];
+    const accountId = typeof userContext.entityCoreCanonicalAccountId === "string"
+      ? userContext.entityCoreCanonicalAccountId : null;
+    const queueVerification = async (verification) => {
+      const receipt = verification.reviewedOutput?.entityCoreToolInvocation;
+      pendingVerifications.push({
+        ...verification,
+        reviewedToolInvocationId: typeof receipt?.invocationId === "string" ? receipt.invocationId : null,
+        reviewedToolOutputHash: typeof receipt?.outputHash === "string" ? receipt.outputHash : null,
+        reviewerStepId: input.step.stepId,
+        accountId,
+      });
+    };
     try {
       const output = await capabilityExecutor({
         task: input.task,
@@ -147,7 +162,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -158,7 +173,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewedOutput: reviewed.output,
           reviewSummary: output.summary,
           evidenceRefs,
-          verificationStatus: evidenceRefs.length ? "passed" : "failed",
+          verificationStatus: output?.taskDisposition === "completed" && evidenceRefs.length ? "passed" : "failed",
         });
       }
 
@@ -187,7 +202,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         ];
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -245,7 +260,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const uxVerified = riskStepCompleted
           && Boolean(reviewedUx)
           && review.verificationStatus === "passed";
-        await stateAdapters.verifications.record({
+        await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
           executionRunId: input.task.executionRunId,
@@ -283,13 +298,44 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
       }
 
+      let finishedInvocation = null;
       if (invocation) {
-        await stateAdapters.toolInvocations.finish({
+        const savedState = await stateAdapters.toolInvocations.finish({
           invocationId: invocation.invocationId,
           status: "succeeded",
           output: finalOutput,
         });
         invocationFinished = true;
+        finishedInvocation = (savedState.executionToolInvocations ?? [])
+          .find((item) => item.invocationId === invocation.invocationId) ?? null;
+        if (!finishedInvocation || finishedInvocation.status !== "succeeded" || !finishedInvocation.outputHash) {
+          throw new Error("Entity Core could not confirm the completed tool invocation receipt.");
+        }
+        finalOutput = {
+          ...finalOutput,
+          entityCoreToolInvocation: {
+            invocationId: finishedInvocation.invocationId,
+            outputHash: finishedInvocation.outputHash,
+          },
+        };
+      }
+      if (pendingVerifications.length && (!invocation || !invocationFinished || !finishedInvocation)) {
+        throw new Error("Risk verification cannot be persisted without the completed Risk Auditor tool invocation.");
+      }
+      for (const verification of pendingVerifications) {
+        const finalizedVerification = finalOutput?.taskDisposition === "completed"
+          || verification.verificationStatus !== "passed"
+          ? verification
+          : {
+              ...verification,
+              verificationStatus: "failed",
+              reviewSummary: (typeof verification.reviewSummary === "string" ? verification.reviewSummary + " " : "")
+                + "Risk Auditor's final tool disposition was not completed; this review is retained as failed and is not eligible for a passing evidence cohort.",
+            };
+        await stateAdapters.verifications.record({
+          ...finalizedVerification,
+          reviewerToolInvocationId: finishedInvocation.invocationId,
+        });
       }
       return finalOutput;
     } catch (error) {

@@ -129,6 +129,7 @@ function normalizeGenerateOptions(options = {}) {
     sourceTaskId: optionalText(options.sourceTaskId, "Source task ID", 240),
     sourceStepId: optionalText(options.sourceStepId, "Source step ID", 240),
     sourceExecutionRunId: optionalText(options.sourceExecutionRunId, "Source execution run ID", 240),
+    sourceAccountId: optionalText(options.sourceAccountId, "Source account ID", 80),
     promptTemplateId: optionalText(options.promptTemplateId, "Prompt template ID", 180)
       ?? "entity-core.model-centre.generic.v1",
     inputContractId: optionalText(options.inputContractId, "Input contract ID", 180)
@@ -320,6 +321,7 @@ export function createEntityCoreModelCentre(options = {}) {
         ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
         ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
         ...(generateOptions.sourceExecutionRunId ? { executionRunId: generateOptions.sourceExecutionRunId } : {}),
+        ...(generateOptions.sourceAccountId ? { accountId: generateOptions.sourceAccountId } : {}),
         promptTemplateId: generateOptions.promptTemplateId,
         promptHash,
         inputContractId: generateOptions.inputContractId,

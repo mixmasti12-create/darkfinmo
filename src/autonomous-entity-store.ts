@@ -1,5 +1,5 @@
 import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from "./autonomous-entity-core";
-import type { EntityCoreExecutionVerification, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
+import type { EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 3;
@@ -126,6 +126,7 @@ const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
+const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENSITIVE_INVOCATION_TEXT = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+ PRIVATE KEY-----)/i;
 
 function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityModelInvocationRecord {
@@ -149,6 +150,8 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   const taskId = input.taskId == null ? null : text(input.taskId, "taskId", 240);
   const stepId = input.stepId == null ? null : text(input.stepId, "stepId", 240);
   const executionRunId = input.executionRunId == null ? null : text(input.executionRunId, "executionRunId", 240);
+  const accountId = input.accountId == null ? null : text(input.accountId, "accountId", 80);
+  if (accountId && !ACCOUNT_UUID.test(accountId)) throw new Error("Model invocation accountId must be a canonical UUID.");
   if (stepId && !taskId) throw new Error("Model step reference requires its source task reference.");
   if (executionRunId && !taskId) throw new Error("Model execution-run reference requires its source task reference.");
   if (input.status !== "succeeded" && input.status !== "failed") throw new Error("Model invocation status is invalid.");
@@ -177,6 +180,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     ...(taskId ? { taskId } : {}),
     ...(stepId ? { stepId } : {}),
     ...(executionRunId ? { executionRunId } : {}),
+    ...(accountId ? { accountId: accountId.toLowerCase() } : {}),
     promptTemplateId,
     promptHash,
     inputContractId,
@@ -372,6 +376,27 @@ export async function listEntityModelBenchmarks(input: {
       resolve(rows);
     };
     request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core model readiness history."));
+  });
+}
+
+export async function listEntityExecutionToolInvocations(input: { taskId: string; limit?: number }): Promise<EntityCoreToolInvocation[]> {
+  if (typeof input?.taskId !== "string" || !input.taskId.trim() || input.taskId.length > 240) {
+    throw new TypeError("Entity Core tool-invocation lookup requires a bounded task identity.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).get(PRIMARY_KEY);
+    request.onsuccess = () => {
+      const state = (request.result as { state?: EntityState } | undefined)?.state;
+      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(1_000, Number(input.limit))) : 500;
+      const rows = (Array.isArray(state?.executionToolInvocations) ? state.executionToolInvocations : [])
+        .filter((item) => item && item.taskId === input.taskId)
+        .sort((a, b) => b.startedAtUtc.localeCompare(a.startedAtUtc))
+        .slice(0, limit);
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core tool-invocation records."));
   });
 }
 

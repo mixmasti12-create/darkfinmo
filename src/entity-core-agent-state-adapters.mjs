@@ -10,6 +10,7 @@ import {
 
 const MAX_EXECUTION_TOOL_INVOCATIONS = 1_000;
 const MAX_EXECUTION_VERIFICATIONS = 500;
+const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -57,6 +58,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
   }
   const now = options.now ?? (() => new Date());
   const makeId = options.makeId ?? ((prefix) => prefix + "_" + Math.random().toString(36).slice(2));
+  const listModelInvocations = typeof options.listModelInvocations === "function"
+    ? options.listModelInvocations : null;
   let writeQueue = Promise.resolve();
 
   async function readConsistentState() {
@@ -67,7 +70,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
   function updateState(transform) {
     const operation = writeQueue.then(async () => {
       const current = (await options.loadState()) ?? createInitialEntityState();
-      const next = transform(current);
+      const next = await transform(current);
       if (next === current) return current;
       const persistence = await options.saveState(next);
       if (persistence && typeof persistence === "object" && persistence.supported === false) {
@@ -133,6 +136,8 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const agentId = requiredText(input.agentId, "Agent ID", 80);
         const toolId = requiredText(input.toolId, "Tool ID", 120);
         const capabilityId = requiredText(input.capabilityId, "Capability ID", 160);
+        const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
+        if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Tool invocation account ID must be a canonical UUID.");
         const contractId = typeof input.contractId === "string" && input.contractId.trim()
           ? input.contractId.trim().slice(0, 200) : null;
         const permissionKeys = [...new Set((Array.isArray(input.permissionKeys) ? input.permissionKeys : [])
@@ -140,13 +145,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const startedAtUtc = now().toISOString();
         if (!Number.isFinite(Date.parse(startedAtUtc))) throw new Error("Tool invocation start timestamp is invalid.");
         const inputHash = await sha256(stableJson({
-          taskId, traceId, executionRunId, stepId, agentId, toolId, capabilityId,
+          taskId, traceId, executionRunId, stepId, agentId, toolId, capabilityId, accountId,
           contractId, permissionKeys,
           inputManifest: input.inputManifest ?? {},
         }), "tool input");
         const record = {
           invocationId: makeId("entity-tool-invocation"),
           taskId, traceId, executionRunId, stepId, agentId, toolId, capabilityId,
+          ...(accountId ? { accountId } : {}),
           ...(contractId ? { contractId } : {}),
           permissionKeys,
           inputHash,
@@ -209,6 +215,28 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           return { ...state, executionToolInvocations: next };
         });
       },
+      async find(input) {
+        const taskId = requiredText(input.taskId, "Task ID");
+        const traceId = requiredText(input.traceId, "Trace ID");
+        const executionRunId = requiredText(input.executionRunId, "Execution run ID");
+        const stepId = requiredText(input.stepId, "Step ID", 120);
+        const agentId = requiredText(input.agentId, "Agent ID", 80);
+        const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
+        if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Tool invocation account ID must be a canonical UUID.");
+        const outputHash = await sha256(stableJson(input.output ?? {}), "reviewed tool output");
+        const state = await readConsistentState();
+        const rows = (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [])
+          .filter((item) => item.taskId === taskId
+            && item.traceId === traceId
+            && item.executionRunId === executionRunId
+            && item.stepId === stepId
+            && item.agentId === agentId
+            && (item.accountId ?? null) === accountId
+            && item.status === "succeeded"
+            && item.outputHash === outputHash)
+          .sort((a, b) => Date.parse(b.endedAtUtc ?? b.startedAtUtc) - Date.parse(a.endedAtUtc ?? a.startedAtUtc));
+        return rows.length ? JSON.parse(JSON.stringify(rows[0])) : null;
+      },
     }),
     verifications: Object.freeze({
       async record(input) {
@@ -218,6 +246,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const reviewerAgentId = requiredText(input.reviewerAgentId, "Reviewer agent ID", 80);
         const reviewedAgentId = requiredText(input.reviewedAgentId, "Reviewed agent ID", 80);
         const reviewedStepId = requiredText(input.reviewedStepId, "Reviewed step ID", 120);
+        const reviewerStepId = requiredText(input.reviewerStepId, "Reviewer step ID", 120);
+        const reviewerToolInvocationId = requiredText(input.reviewerToolInvocationId, "Reviewer tool invocation ID", 200);
+        const reviewedToolInvocationId = input.reviewedToolInvocationId == null
+          ? null : requiredText(input.reviewedToolInvocationId, "Reviewed tool invocation ID", 200);
+        const reviewedToolOutputHash = input.reviewedToolOutputHash == null ? null : requiredText(input.reviewedToolOutputHash, "Reviewed tool output hash", 80);
+        if (reviewedToolOutputHash && !/^sha256:[a-f0-9]{64}$/.test(reviewedToolOutputHash)) throw new TypeError("Reviewed tool output hash must be a SHA-256 digest.");
+        const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
+        if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Verification account ID must be a canonical UUID.");
         const reviewScope = input.reviewScope ?? "source-provenance";
         if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
@@ -243,7 +279,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         const verificationStatus = input.verificationStatus ?? "passed";
         const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
-        const rawModelInvocation = input.reviewedOutput?.modelInvocation;
+        const rawModelInvocation = input.reviewedOutput?.modelInvocation
+          ?? input.reviewedOutput?.dataScoutSynthesis?.modelInvocation
+          ?? input.reviewedOutput?.quantitativeSynthesis?.modelInvocation;
         let reviewedModelInvocation = null;
         if (rawModelInvocation !== undefined && rawModelInvocation !== null) {
           if (!rawModelInvocation || typeof rawModelInvocation !== "object" || Array.isArray(rawModelInvocation)
@@ -284,31 +322,22 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
         }
-        const reviewedOutputHash = await sha256(stableJson({
-          stepId: reviewedStepId,
-          agentId: reviewedAgentId,
-          summary: typeof input.reviewedOutput?.summary === "string" ? input.reviewedOutput.summary : "",
-          evidenceRefs: normalizedEvidenceRefs(input.reviewedOutput?.evidenceRefs),
-          quantitativeReviewMaterial: reviewScope === "quantitative-output-integrity"
-            ? input.reviewedOutput?.quantitativeReviewMaterial ?? null : null,
-          quantitativeSynthesis: reviewScope === "quantitative-output-integrity"
-            ? input.reviewedOutput?.quantitativeSynthesis ?? null : null,
-          dataScoutSynthesis: reviewScope === "source-provenance"
-            ? input.reviewedOutput?.dataScoutSynthesis ?? null : null,
-          experienceReviewMaterial: reviewScope === "experience-report-integrity"
-            ? input.reviewedOutput?.experienceReviewMaterial ?? null : null,
-          modelInvocation: reviewedModelInvocation,
-        }), "reviewed output");
-        const reviewOutputHash = await sha256(stableJson({
+        const reviewedOutputHash = await sha256(stableJson(input.reviewedOutput ?? {}), "reviewed output");
+        const reviewOutputBaseHash = await sha256(stableJson({
           summary: typeof input.reviewSummary === "string" ? input.reviewSummary : "",
           evidenceRefs,
           verificationStatus,
           reviewScope,
           reviewChecks,
           reviewedModelInvocation,
+          reviewedToolInvocationId,
+          reviewedToolOutputHash,
+          reviewerToolInvocationId,
+          reviewerStepId,
+          accountId,
           claimsIndependentlyVerified: false,
         }), "verification output");
-        const record = {
+        const recordBase = {
           verificationId: makeId("entity-verification"),
           taskId, traceId, executionRunId,
           reviewerAgentId: "risk-auditor",
@@ -317,27 +346,109 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           reviewScope,
           verificationStatus,
           reviewedOutputHash,
-          reviewOutputHash,
+          reviewOutputHash: reviewOutputBaseHash,
           ...(reviewedModelInvocation ? {
             reviewedInvocationId: reviewedModelInvocation.invocationId,
             reviewedModelOutputHash: reviewedModelInvocation.outputHash,
           } : {}),
+          reviewerStepId,
+          ...(reviewedToolInvocationId ? { reviewedToolInvocationId } : { reviewedToolInvocationId: null }),
+          ...(reviewedToolOutputHash ? { reviewedToolOutputHash } : {}),
+          reviewerToolInvocationId,
+          ...(accountId ? { accountId } : {}),
           ...(reviewChecks.length ? { reviewChecks } : {}),
           claimsIndependentlyVerified: false,
           evidenceRefs,
           recordedAtUtc: now().toISOString(),
         };
-        return updateState((state) => {
+        return updateState(async (state) => {
+          const toolRows = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
+          const accountMatches = (row) => (row?.accountId ?? null) === accountId;
+          const reviewerInvocation = toolRows.find((item) => item.invocationId === reviewerToolInvocationId);
+          if (!reviewerInvocation
+            || reviewerInvocation.taskId !== taskId
+            || reviewerInvocation.traceId !== traceId
+            || reviewerInvocation.executionRunId !== executionRunId
+            || reviewerInvocation.stepId !== reviewerStepId
+            || reviewerInvocation.agentId !== "risk-auditor"
+            || reviewerInvocation.status !== "succeeded"
+            || !/^sha256:[a-f0-9]{64}$/.test(reviewerInvocation.outputHash ?? "")
+            || !accountMatches(reviewerInvocation)) {
+            throw new Error("Risk verification must reference the exact successful, account-bound Risk Auditor tool invocation.");
+          }
+          if (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed") {
+            throw new Error("A passing Risk verification requires a completed disposition for the Risk Auditor tool invocation.");
+          }
+          if (reviewerToolInvocationId === reviewedToolInvocationId) {
+            throw new Error("Risk Auditor cannot review its own tool invocation.");
+          }
+          let reviewedToolInvocation = null;
+          if (reviewedToolInvocationId) {
+            reviewedToolInvocation = toolRows.find((item) => item.invocationId === reviewedToolInvocationId) ?? null;
+            if (!reviewedToolInvocation
+              || reviewedToolInvocation.taskId !== taskId
+              || reviewedToolInvocation.traceId !== traceId
+              || reviewedToolInvocation.executionRunId !== executionRunId
+              || reviewedToolInvocation.stepId !== reviewedStepId
+              || reviewedToolInvocation.agentId !== reviewedAgentId
+              || reviewedToolInvocation.status !== "succeeded"
+              || !reviewedToolOutputHash
+              || reviewedToolInvocation.outputHash !== reviewedToolOutputHash
+              || !/^sha256:[a-f0-9]{64}$/.test(reviewedToolInvocation.outputHash ?? "")
+              || !accountMatches(reviewedToolInvocation)) {
+              throw new Error("Risk verification does not match the exact successful target tool invocation, task, run, step, output hash, or account.");
+            }
+            if (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed") {
+              throw new Error("A passing Risk verification requires a completed disposition for the reviewed target tool invocation.");
+            }
+          } else if (verificationStatus === "passed") {
+            throw new Error("A passing Risk verification requires the exact successful target tool invocation.");
+          }
+
+          if (reviewedModelInvocation) {
+            if (!listModelInvocations) {
+              throw new Error("Risk verification cannot validate a model invocation because the persisted Model Centre ledger is unavailable.");
+            }
+            const modelRows = await listModelInvocations({ taskId, limit: 500 });
+            const modelInvocation = Array.isArray(modelRows)
+              ? modelRows.find((item) => item?.invocationId === reviewedModelInvocation.invocationId)
+              : null;
+            if (!modelInvocation
+              || modelInvocation.status !== "succeeded"
+              || modelInvocation.agentId !== reviewedAgentId
+              || modelInvocation.taskId !== taskId
+              || modelInvocation.stepId !== reviewedStepId
+              || modelInvocation.executionRunId !== executionRunId
+              || modelInvocation.outputHash !== reviewedModelInvocation.outputHash
+              || (modelInvocation.accountId ?? null) !== accountId) {
+              throw new Error("Risk verification does not match the persisted Model Centre invocation, task, run, step, role, output hash, or account.");
+            }
+          }
+
+          const reviewOutputHash = await sha256(stableJson({
+            reviewOutputBaseHash,
+            reviewerToolOutputHash: reviewerInvocation.outputHash,
+          }), "verified reviewer output");
+          const record = {
+            ...recordBase,
+            reviewOutputHash,
+            reviewerToolOutputHash: reviewerInvocation.outputHash,
+          };
           const current = Array.isArray(state.executionVerifications) ? state.executionVerifications : [];
           const duplicate = current.find((item) => item.taskId === taskId
             && item.executionRunId === executionRunId
             && item.reviewedStepId === reviewedStepId
             && item.reviewedAgentId === reviewedAgentId
             && item.reviewerAgentId === reviewerAgentId
-            && (item.reviewScope ?? "source-provenance") === reviewScope);
+            && (item.reviewScope ?? "source-provenance") === reviewScope
+            && (item.accountId ?? null) === accountId);
           if (duplicate) {
             if (duplicate.reviewedOutputHash === reviewedOutputHash
-              && duplicate.reviewOutputHash === reviewOutputHash) return state;
+              && duplicate.reviewOutputHash === reviewOutputHash
+              && duplicate.reviewedToolInvocationId === reviewedToolInvocationId
+              && duplicate.reviewedToolOutputHash === reviewedToolOutputHash
+              && duplicate.reviewerToolInvocationId === reviewerToolInvocationId
+              && (duplicate.accountId ?? null) === accountId) return state;
             throw new Error("Entity Core refuses a conflicting independent-verification retry.");
           }
           return {
