@@ -76,6 +76,7 @@ export interface CorrelatedEntityCoreMissionTerminalReceipt {
     readonly verificationStatus: CorrelatedBrowserMissionReceipt["verificationStatus"];
     readonly reviewerAgentId: "risk-auditor" | null;
     readonly verificationRef: { readonly runtime: "browser-agent-os"; readonly kind: "verification"; readonly id: string } | null;
+    readonly verificationAtUtc: string | null;
     readonly resultHash: string | null;
     readonly resultArtifactId: string | null;
   }[];
