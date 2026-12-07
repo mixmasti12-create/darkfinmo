@@ -149,3 +149,23 @@ test("explicit auto-run opt-in fails closed when browser storage cannot persist 
   assert.ok(method.indexOf("if (!optInPersisted)") < method.indexOf("window.setInterval"),
     "The runtime must reject an unpersisted opt-in before it starts a timer.");
 });
+
+test("research auto-enqueue retries mission-creation failures without duplicating in-flight or created missions", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  assert.match(runtime, /private inFlightResearchQueries = new Set<string>\(\)/);
+
+  const start = runtime.indexOf("private async queueResearchReport");
+  const end = runtime.indexOf("private async enqueueRiskReviews", start);
+  assert.ok(start >= 0 && end > start, "The bounded research enqueue method must exist.");
+  const method = runtime.slice(start, end);
+  assert.match(method, /this\.inFlightResearchQueries\.has\(key\)/);
+  assert.match(method, /this\.inFlightResearchQueries\.add\(key\)/);
+  assert.match(method, /this\.inFlightResearchQueries\.delete\(key\)/);
+
+  const missionCreated = method.indexOf('const mission = await api<{ missionId: string }>("\/missions"');
+  const cooldownStarted = method.indexOf("this.recentQueries.set(key, Date.now())");
+  assert.ok(missionCreated >= 0 && cooldownStarted > missionCreated,
+    "The duplicate-suppression cooldown must begin only after mission creation succeeds.");
+  assert.ok(method.indexOf("finally") > cooldownStarted,
+    "The in-flight reservation must always be released.");
+});

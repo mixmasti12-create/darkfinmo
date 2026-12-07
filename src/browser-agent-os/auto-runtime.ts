@@ -180,6 +180,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private stopped = false;
   private listeners = new Set<(status: BrowserAgentAutoStatus) => void>();
   private recentQueries = new Map<string, number>();
+  private inFlightResearchQueries = new Set<string>();
   private recentLearningAttempts = new Map<string, number>();
   private unsubscribeModel: (() => void) | null = null;
   private status: BrowserAgentAutoStatus = {
@@ -308,9 +309,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
       return;
     }
     const key = query.toLowerCase() + "|" + leads.map((item) => item.sourceLocation).sort().join("|");
+    if (this.inFlightResearchQueries.has(key)) return;
     const lastQueued = this.recentQueries.get(key) ?? 0;
-    if (Date.now() - lastQueued < 5 * 60_000) return;
-    this.recentQueries.set(key, Date.now());
+    if (lastQueued > 0 && Date.now() - lastQueued < 5 * 60_000) return;
+    this.inFlightResearchQueries.add(key);
     for (const [recentKey, timestamp] of this.recentQueries) {
       if (Date.now() - timestamp > 10 * 60_000) this.recentQueries.delete(recentKey);
     }
@@ -322,6 +324,8 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
         priority: 4,
         scope: "finance_only",
       });
+      // Start the cooldown only after mission creation succeeds. Failed creation requests remain retryable.
+      this.recentQueries.set(key, Date.now());
       const officialLeads = leads.filter((item) => item.sourceCategory === "official");
       const publisherLeads = leads.filter((item) => item.sourceCategory === "publisher");
       const taskRequests: Promise<unknown>[] = [];
@@ -369,6 +373,8 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not queue the research mission.";
       this.setState("error", message.slice(0, 400));
+    } finally {
+      this.inFlightResearchQueries.delete(key);
     }
   }
 
