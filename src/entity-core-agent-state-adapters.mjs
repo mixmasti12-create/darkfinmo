@@ -293,6 +293,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "public-research-output-integrity" && reviewedAgentId !== "commander") {
           throw new Error("Entity Core public-research-output-integrity records require a Commander deliverable.");
         }
+        if (reviewScope === "public-research-output-integrity"
+          && (reviewedStepId !== "synthesize-public-evidence" || reviewerStepId !== "audit-public-report")) {
+          throw new Error("Public-research-output-integrity verification requires the exact Commander synthesis and Risk Auditor review steps.");
+        }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
           throw new TypeError("Entity Core verification status is invalid.");
@@ -415,6 +419,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           if (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed") {
             throw new Error("A passing Risk verification requires a completed disposition for the Risk Auditor tool invocation.");
           }
+          if (reviewScope === "public-research-output-integrity"
+            && reviewerInvocation.toolId !== "entity-core-public-research-commander-risk-audit") {
+            throw new Error("Public-research-output-integrity verification requires the exact public-research Risk Auditor tool invocation.");
+          }
           if (reviewerToolInvocationId === reviewedToolInvocationId) {
             throw new Error("Risk Auditor cannot review its own tool invocation.");
           }
@@ -436,6 +444,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             }
             if (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed") {
               throw new Error("A passing Risk verification requires a completed disposition for the reviewed target tool invocation.");
+            }
+            if (reviewScope === "public-research-output-integrity"
+              && reviewedToolInvocation.toolId !== "entity-core-public-research-synthesis") {
+              throw new Error("Public-research-output-integrity verification requires the exact Commander public-research synthesis tool invocation.");
             }
           } else if (verificationStatus === "passed") {
             throw new Error("A passing Risk verification requires the exact successful target tool invocation.");

@@ -623,6 +623,36 @@ test("verification adapter accepts only the complete account-bound public-resear
     () => adapters.verifications.record({ ...valid, accountId: otherAccountId }),
     /exact successful, account-bound Risk Auditor tool invocation/,
   );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewedStepId: "another-commander-step" }),
+    /exact Commander synthesis and Risk Auditor review steps/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewerStepId: "another-risk-step" }),
+    /exact Commander synthesis and Risk Auditor review steps/,
+  );
+  const wrongTarget = await recordTool(
+    "commander", "synthesize-public-evidence", "different-commander-tool",
+    { taskDisposition: "completed", commanderReport: report, evidenceRefs: report.evidenceRefs },
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid,
+      reviewedToolInvocationId: wrongTarget.invocationId,
+      reviewedToolOutputHash: wrongTarget.outputHash,
+    }),
+    /exact Commander public-research synthesis tool invocation/,
+  );
+  const wrongReviewer = await recordTool(
+    "risk-auditor", "audit-public-report", "different-risk-tool", riskOutput,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid,
+      reviewerToolInvocationId: wrongReviewer.invocationId,
+    }),
+    /exact public-research Risk Auditor tool invocation/,
+  );
   assert.equal(state.executionVerifications.length, 0);
   await adapters.verifications.record(valid);
   assert.equal(state.executionVerifications.length, 1);
