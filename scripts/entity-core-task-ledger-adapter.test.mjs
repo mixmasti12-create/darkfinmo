@@ -500,3 +500,132 @@ test("Entity Core task evidence is restricted to reviewer identities and fails c
     /account changed while reading/,
   );
 });
+
+
+test("Entity Core v4 cohorts count only exact-capability tasks with same-run Risk Auditor approval", async () => {
+  const tasks = Array.from({ length: 6 }, (_, index) => ({
+    task_id: uuid(100 + index),
+    client_task_id: "entity-client-" + index,
+    trace_id: "entity-trace-" + index,
+    conversation_id: "conversation_" + index,
+    source_surface: "entity_core_web",
+    capability_id: "general.public-web-research",
+    objective: "Private objective " + index,
+    complexity: "routine",
+    status: "completed",
+    version: 4,
+    event_sequence: 8,
+    execution_policy: "foreground_user_initiated",
+    assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+    summary: "Completed.",
+    created_at: "2026-12-07T10:00:00.000Z",
+    updated_at: "2026-12-07T12:00:00.000Z",
+  }));
+  const invocations = tasks.map((task, index) => ({
+    invocationId: "entity-invocation-" + index,
+    agentId: "data-scout",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    executionLocation: "browser",
+    taskId: task.client_task_id,
+    stepId: "collect-public-evidence",
+    executionRunId: "entity-run-" + index,
+    promptTemplateId: "entity-core.research.v1",
+    promptHash: "sha256:" + "a".repeat(64),
+    inputContractId: "entity-core.research.input.v1",
+    status: "succeeded",
+    outputHash: "sha256:" + "b".repeat(64),
+    durationMs: 300 + index,
+    usage: {},
+    safetyDisposition: "permitted",
+    recordedAt: "2026-12-07T11:00:00.000Z",
+  }));
+  const verifications = tasks.slice(0, 5).map((task, index) => ({
+    verificationId: "verification-" + index,
+    taskId: task.client_task_id,
+    traceId: task.trace_id,
+    executionRunId: "entity-run-" + index,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-public-evidence",
+    reviewScope: "source-provenance",
+    verificationStatus: "passed",
+    claimsIndependentlyVerified: false,
+    reviewedOutputHash: "sha256:" + "c".repeat(64),
+    reviewOutputHash: "sha256:" + "d".repeat(64),
+    evidenceRefs: ["source-" + index],
+    recordedAtUtc: "2026-12-07T11:30:00.000Z",
+  }));
+  const sessionReads = { count: 0 };
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => { sessionReads.count += 1; return session(); },
+    rpc: async (name, args) => {
+      if (name === "list_entity_core_tasks") {
+        assert.equal(args.p_limit, 100);
+        return { data: tasks };
+      }
+      if (name === "get_entity_core_task") {
+        const task = tasks.find((item) => item.task_id === args.p_task_id);
+        assert.ok(task, "task reads must remain inside the signed-in account's list");
+        return { data: [task] };
+      }
+      throw new Error("Unexpected RPC " + name);
+    },
+    listModelInvocations: async ({ taskId: requestedTaskId }) =>
+      invocations.filter((item) => item.taskId === requestedTaskId),
+    listTaskVerifications: async ({ taskId: requestedTaskId }) =>
+      verifications.filter((item) => item.taskId === requestedTaskId),
+  });
+
+  const result = await adapter.listTaskModelEvidenceCohort({
+    agentId: "data-scout",
+    capabilityId: "general.public-web-research",
+    complexity: "routine",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    now: "2026-12-07T13:00:00.000Z",
+  });
+  assert.equal(result.status, "evidence");
+  assert.equal(result.sourceRuntime, "entity-core");
+  assert.equal(result.terminalTaskCount, 6);
+  assert.equal(result.verifiedInvocationCount, 5);
+  assert.equal(result.verificationRejectedCount, 1);
+  assert.equal(result.distinctTaskCount, 5);
+  assert.equal(result.records.length, 5);
+  assert.equal(result.records.every((item) => item.sourceRuntime === "entity-core"), true);
+  assert.equal(result.records.every((item) => item.taskProfileId === "entity-core-capability:general.public-web-research"), true);
+  assert.equal(result.records.every((item) => typeof item.sourceRunId === "string"), true);
+  assert.equal(JSON.stringify(result).includes("Private objective"), false);
+  assert.ok(sessionReads.count > 10, "owner session should be rechecked across canonical and local evidence reads");
+});
+
+test("Entity Core v4 evidence fails closed when the account changes during cohort collection", async () => {
+  let sessionCount = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(++sessionCount < 5 ? userId : otherUserId),
+    rpc: async (name) => {
+      if (name === "list_entity_core_tasks") return { data: [{
+        task_id: taskId, client_task_id: "entity-client-one", trace_id: "entity-trace-one",
+        conversation_id: null, source_surface: "entity_core_web", capability_id: "general.public-web-research",
+        objective: "Research.", complexity: "routine", status: "completed", version: 1, event_sequence: 2,
+        execution_policy: "foreground_user_initiated", assigned_agent_ids: ["data-scout"], summary: null,
+        created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T12:00:00.000Z",
+      }] };
+      return { data: [{
+        task_id: taskId, client_task_id: "entity-client-one", trace_id: "entity-trace-one",
+        conversation_id: null, source_surface: "entity_core_web", capability_id: "general.public-web-research",
+        objective: "Research.", complexity: "routine", status: "completed", version: 1, event_sequence: 2,
+        execution_policy: "foreground_user_initiated", assigned_agent_ids: ["data-scout"], summary: null,
+        created_at: "2026-12-07T10:00:00.000Z", updated_at: "2026-12-07T12:00:00.000Z",
+      }] };
+    },
+    listModelInvocations: async () => [],
+    listTaskVerifications: async () => [],
+  });
+  await assert.rejects(() => adapter.listTaskModelEvidenceCohort({
+    agentId: "data-scout",
+    capabilityId: "general.public-web-research",
+    complexity: "routine",
+  }), /active account changed/);
+});
