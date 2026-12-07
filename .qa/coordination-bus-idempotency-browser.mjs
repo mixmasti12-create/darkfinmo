@@ -146,6 +146,34 @@ try {
       wrongRecipientRejected = /addressed recipient/.test(String(error?.message ?? error));
     }
 
+    let directCompletionRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: first.messageId,
+        status: "completed",
+        actorSystem: "agent-os",
+        actorId: "commander",
+        missionRef: "must-not-skip-approval-checkpoint",
+      });
+    } catch (error) {
+      directCompletionRejected = /must persist the Commander acceptance decision/.test(String(error?.message ?? error));
+    }
+    const acceptedCheckpoint = await left.updateMessageStatus({
+      messageId: first.messageId,
+      status: "accepted",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    const firstDecisionRecordedAtUtc = (await left.listMessages("entity-core"))
+      .find((item) => item.messageId === first.messageId)?.decisionRecordedAtUtc ?? null;
+    await left.updateMessageStatus({
+      messageId: first.messageId,
+      status: "accepted",
+      actorSystem: "agent-os",
+      actorId: "commander",
+    });
+    const repeatedDecisionRecordedAtUtc = (await left.listMessages("entity-core"))
+      .find((item) => item.messageId === first.messageId)?.decisionRecordedAtUtc ?? null;
     const accepted = await left.updateMessageStatus({
       messageId: first.messageId,
       status: "completed",
@@ -247,6 +275,10 @@ try {
         && expiredAfterRepeat.updatedAt === expiredPending?.updatedAt,
       expiredPendingUpdatedAt: expiredPending?.updatedAt,
       expiredPendingExpiresAt: expiredPending?.expiresAtUtc,
+      directCompletionRejected,
+      acceptedCheckpointStatus: acceptedCheckpoint.status,
+      firstDecisionRecordedAtUtc,
+      repeatedDecisionRecordedAtUtc,
     };
   });
 
@@ -259,6 +291,11 @@ try {
   assert.equal(firstPass.wrongRecipientRejected, true, "Only the addressed Commander may accept this handoff.");
   assert.equal(firstPass.terminalDecisionMutationRejected, true, "A completed handoff decision must be immutable.");
   assert.equal(firstPass.acceptedStatus, "completed");
+  assert.equal(firstPass.directCompletionRejected, true, "Commander acceptance must be persisted before mission linking.");
+  assert.equal(firstPass.acceptedCheckpointStatus, "accepted");
+  assert.ok(firstPass.firstDecisionRecordedAtUtc, "The human approval decision timestamp must be persisted.");
+  assert.equal(firstPass.repeatedDecisionRecordedAtUtc, firstPass.firstDecisionRecordedAtUtc,
+    "Retrying the acceptance checkpoint must preserve its original decision timestamp.");
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
@@ -293,6 +330,7 @@ try {
       missionRef: message?.missionRef,
       retryMessageId: duplicate.messageId,
       retryStatus: duplicate.status,
+      decisionRecordedAtUtc: message?.decisionRecordedAtUtc ?? null,
       expiredStatuses: messages.filter((item) => item.entityTaskRef === "entity-task-expired-pending"
         || item.entityTaskRef === "entity-task-expired-read").map((item) => item.status),
     };
@@ -304,10 +342,12 @@ try {
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
   assert.equal(afterReload.retryMessageId, firstPass.firstMessageId);
   assert.equal(afterReload.retryStatus, "completed");
+  assert.equal(afterReload.decisionRecordedAtUtc, firstPass.firstDecisionRecordedAtUtc,
+    "The acceptance decision checkpoint must survive the final mission-link update and page reload.");
   assert.deepEqual(afterReload.expiredStatuses, ["expired", "expired"],
     "Pending and read expiry outcomes must survive a full page reload.");
   assert.deepEqual(pageErrors, [], "Coordination idempotency acceptance must not produce browser errors.");
-  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, concurrent retry, Commander-only acceptance, pending/read expiry, terminal immutability and reload persistence.");
+  console.log("PASS: coordination bus schema v1→v2 migration, unique IndexedDB idempotency, Commander approval checkpoint, resumable mission link, pending/read expiry, terminal immutability and reload persistence.");
   console.log(JSON.stringify({ firstPass, afterReload }));
 } finally {
   await context.close();
