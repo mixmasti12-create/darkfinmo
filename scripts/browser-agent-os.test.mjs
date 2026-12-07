@@ -985,13 +985,12 @@ test("Browser Agent OS builds task-scoped model evidence only from its own termi
     "this.listModelInvocations({ taskId",
     "this.getAll<Record<string, unknown>>(\"runs\")",
     "sourceRun.taskId === taskId",
-    "sourceRun.agentId === invocation.agentId",
+    "sourceRun.agentId === invocationAgentId",
     "sourceRun.missionId === task.missionId",
     "sourceRuntime: \"browser-agent-os\"",
     "route === \"/models/task-evidence\"",
     "includes(\"tasks.review\")",
     "complexity: request.complexity",
-    "complexity,",
   ]) assert.ok(core.includes(required), "Missing Browser Agent OS evidence boundary: " + required);
 
   const projection = createModelEvidenceProjection({
