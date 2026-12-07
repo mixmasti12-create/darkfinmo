@@ -1,3 +1,4 @@
+import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
 export const ENTITY_SCHEMA_VERSION = 1 as const;
 export const ENTITY_MAX_GOALS = 60;
 export const ENTITY_MAX_MEMORIES = 160;
@@ -1292,6 +1293,13 @@ function sanitizeCapabilityCheckpointOutput(
     && (!quantInvocation || !quantSummaryRefs.length || !quantSummary)) {
     throw new Error("Completed Quant Strategist synthesis must retain its exact invocation and cited, non-directional summary.");
   }
+  const quantitativeReviewMaterial = value.quantitativeReviewMaterial
+    && typeof value.quantitativeReviewMaterial === "object" && !Array.isArray(value.quantitativeReviewMaterial)
+    ? createEntityCoreQuantitativeReviewMaterial(value.quantitativeReviewMaterial)
+    : null;
+  const quantReviewMaterialWithinLimit = quantitativeReviewMaterial
+    && JSON.stringify(quantitativeReviewMaterial).length <= 20_000
+    ? quantitativeReviewMaterial : null;
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1321,6 +1329,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
+    ...(quantReviewMaterialWithinLimit ? { quantitativeReviewMaterial: quantReviewMaterialWithinLimit } : {}),
     ...(audit ? { audit } : {}),
   };
 }
