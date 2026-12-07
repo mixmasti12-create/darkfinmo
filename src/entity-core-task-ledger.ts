@@ -71,7 +71,7 @@ export async function listCanonicalEntityCoreTaskModelEvidence(
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
   const listed = await current.listTasks(100);
-  if (listed.status !== "listed") return listed;
+  if (listed.status !== "listed" || !Array.isArray(listed.tasks)) return { ...listed };
   const task = listed.tasks.find((item) => item.taskId === taskId);
   if (!task) return { status: "not_found", reason: "task_not_in_active_account" };
   try {
