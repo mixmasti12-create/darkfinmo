@@ -1680,7 +1680,11 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("runs"),
     ]);
     if (!task) throw new Error("The requested Browser Agent OS task was not found.");
-    if (!requester || requester.status === "paused" || !Array.isArray(requester.permissions) || !(requester.permissions as string[]).includes("tasks.review")) {
+    const reviewerPermissions = Array.isArray(requester?.permissions) ? requester.permissions as string[] : [];
+    const reviewerAllowed = requestedByAgentId === "commander"
+      ? reviewerPermissions.includes("tasks.review")
+      : requestedByAgentId === "risk-auditor" && reviewerPermissions.includes("audit.verify");
+    if (!requester || requester.status === "paused" || !reviewerAllowed) {
       throw new Error("Task-scoped model evidence requires an active Commander or Risk Auditor reviewer.");
     }
     const taskAgentId = cleanText(task.agentId, "task agentId", 80);
