@@ -8,9 +8,9 @@ import {
   reconcileEntityCoreMissionTerminalReceipt,
 } from "../src/entity-core-mission-terminal-reconciliation.mjs";
 
-const startedAt = "2026-12-07T10:00:00.000Z";
-const endedAt = "2026-12-07T10:05:00.000Z";
-const recordedAt = "2026-12-07T10:06:00.000Z";
+const startedAt = "2026-12-06T10:00:00.000Z";
+const endedAt = "2026-12-06T10:05:00.000Z";
+const recordedAt = "2026-12-06T10:06:00.000Z";
 
 function sourceTask(overrides = {}) {
   return {
@@ -48,7 +48,7 @@ function dispatchReceipt(overrides = {}) {
     outcome: "accepted",
     targetMissionRef: { runtime: "browser-agent-os", kind: "mission", id: "browser-mission-01" },
     decidedAt: recordedAt,
-    expiresAt: "2026-12-14T10:00:00.000Z",
+    expiresAt: "2026-12-13T10:00:00.000Z",
     ...overrides,
   };
 }
