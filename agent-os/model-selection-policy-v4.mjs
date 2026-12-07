@@ -189,6 +189,7 @@ function resultEnvelope(agentId, taskProfile, nowIso) {
     scopeLimitations: [
       "Task evidence is observational and does not establish that a model caused a task outcome.",
       "Latency and invocation reliability are aggregated with one equal-weight sample per distinct task; repeated calls within a task do not increase the task sample count.",
+      "Role-readiness benchmark receipts must be owned by the same source runtime and agent; unscoped or foreign-runtime history is not reused.",
       "The role-level readiness suite is only a safety and structured-response precondition, not proof of task-specific factual accuracy or financial skill.",
       "Standard and complex profiles remain blocked until a matching versioned task benchmark and review receipt are commissioned.",
       "Recommendations do not assign models, load or download models, start inference, or enable provider failover.",
@@ -243,10 +244,20 @@ export function recommendTaskModelsV4(input = {}) {
   const models = input.models
     .filter((item) => item && item.installed === true && typeof item.modelName === "string" && item.modelName.trim())
     .sort((left, right) => left.modelName.localeCompare(right.modelName));
+  // Readiness receipts are runtime-private too. Do not let a benchmark
+  // retrieved for one runtime or role unlock another runtime's task cohort.
+  const scopedBenchmarksByModel = Object.fromEntries(models.map((model) => {
+    const history = Array.isArray(input.benchmarksByModel?.[model.modelName])
+      ? input.benchmarksByModel[model.modelName] : [];
+    return [model.modelName, history.filter((benchmark) =>
+      benchmark && benchmark.sourceRuntime === profile.sourceRuntime
+      && benchmark.agentId === profile.agentId
+    )];
+  }));
   const roleReadiness = recommendLocalModels({
     agentId: profile.agentId,
     models,
-    benchmarksByModel: input.benchmarksByModel ?? {},
+    benchmarksByModel: scopedBenchmarksByModel,
     invocations: [],
     taskProfile: {
       ...(profile.taskType ? { taskType: profile.taskType } : {}),
