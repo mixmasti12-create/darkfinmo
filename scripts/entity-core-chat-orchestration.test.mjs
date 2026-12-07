@@ -437,7 +437,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
   assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
   assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);\s*await flushOrchestrationEvents\(\);/);
-  assert.match(chat, /entityCoreUxObservation: uxReviewForDispatch\.observation/);
+  assert.match(chat, /entityCoreUxObservation: uxObservationForExecution/);
 });
 
 
