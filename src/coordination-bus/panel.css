@@ -34,6 +34,7 @@
 .coordination-status.status-pending,.coordination-status.status-unverified{color:var(--warning,#e3b65e)}
 .coordination-status.status-read,.coordination-status.status-accepted,.coordination-status.status-completed{color:var(--success,#7eabd8)}
 .coordination-status.status-rejected{color:var(--danger,#e28181)}.coordination-status.status-expired{color:var(--muted,#99a8bd);border-style:dashed}
+.coordination-decision-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .coordination-secondary{padding:6px 9px;font-size:10px}
 .coordination-empty{margin:0;padding:20px 8px;color:var(--muted,#99a8bd);font-size:11px;text-align:center}
 .coordination-alert,.coordination-notice{margin:0;border-radius:7px;padding:9px 10px;font-size:11px;line-height:1.4}
