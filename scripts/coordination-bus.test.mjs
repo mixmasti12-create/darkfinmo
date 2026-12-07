@@ -118,6 +118,37 @@ test("Message content and type have hard bounds", () => {
   assert.throws(() => normalizeMessageDraft({ ...validEntityMessage, messageType: "execute" }), /Unsupported cross-system/);
 });
 
+test("Finance handoff expiry is bounded, explicit and restricted to Commander inbox handoffs", () => {
+  const expiresAtUtc = "2026-12-14T12:00:00+05:30";
+  const draft = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "commander",
+    entityTaskRef: "entity-expiry-task",
+    expiresAtUtc,
+  });
+  assert.equal(draft.expiresAtUtc, "2026-12-14T06:30:00.000Z");
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    expiresAtUtc,
+  }), /Only an Entity Core to Commander handoff/);
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "commander",
+    messageType: "status",
+    expiresAtUtc,
+  }), /Only an Entity Core to Commander handoff/);
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "risk-auditor",
+    expiresAtUtc,
+  }), /Only an Entity Core to Commander handoff/);
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "commander",
+    expiresAtUtc: "2026-12-14 12:00:00",
+  }), /timezone-qualified ISO 8601/);
+});
+
 test("Shared knowledge is always unverified and keeps only explicit references", () => {
   const entry = normalizeKnowledgeDraft({
     authorSystem: "agent-os",
@@ -182,6 +213,11 @@ test("The UI and worker share a separate persistent coordination database", asyn
   assert.match(core, /createIndex\("idempotencyKey", "idempotencyKey", \{ unique: true \}\)/);
   assert.match(core, /findMessageByIdempotencyKey/);
   assert.match(core, /assertSameIdempotentMessage/);
+  assert.match(core, /private async expireDueMessages/);
+  assert.match(core, /expiresAtUtc/);
+  assert.match(core, /item.status === "expired"/);
+  assert.match(core, /existing.status === "expired"/);
+
   assert.match(core, /A terminal coordination message cannot change status/);
   assert.match(core, /durability: "strict"/);
   assert.match(worker, /BrowserCoordinationBusCore/);
