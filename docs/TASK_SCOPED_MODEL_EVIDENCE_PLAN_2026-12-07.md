@@ -1,0 +1,118 @@
+# Task-Scoped Model Evidence and Complexity Benchmarks
+
+**Status:** Architecture plan; implementation not started  
+**Date:** 7 December 2026  
+**Baseline:** `b345a29ddecf53b6bc25b894c9443972dc5bf320`
+
+## Objective
+
+Add task-specific model telemetry and complexity-specific benchmark evidence to Node Agent OS, Browser Agent OS/Mission Control, and Entity Core. Each runtime continues to own its own task records, invocation history and benchmark history. A shared pure policy may consume a normalized, runtime-scoped projection, but the underlying private ledgers are never copied or merged.
+
+Evidence capture comes first. Advisory policy v3 remains unchanged; v4 is a later gate after exact task/complexity evidence exists.
+
+## Source audit
+
+| Runtime | Task owner record | Existing task identity | Invocation lineage | Missing evidence |
+|---|---|---|---|---|
+| Node Agent OS | Local SQLite `agent_tasks` | `task_type` | `model_inference_runs.source_runtime/source_task_id/source_step_id` | No task complexity; task-scoped query does not yet verify the complete cohort |
+| Browser Agent OS | Its own IndexedDB task store | `taskType` | `missionId/taskId/taskRunId/stepId` in its own invocation store | No task complexity; Commander planning may have only mission scope |
+| Entity Core | `EntityTaskRecord` in its private IndexedDB state | `capabilityId` | Private `model-invocations` store has task/step IDs | No explicit complexity; Entity Core capability IDs are not Agent OS task types |
+
+Node-side calls made by Entity Core already carry `sourceRuntime: entity-core`; they must not be counted as Node Agent OS task evidence. Entity Core browser-local invocations are restricted to its own WebGPU provider. Browser Agent OS has a separate IndexedDB ledger.
+
+## Evidence contract
+
+Each eligible record must resolve to an authoritative task in the same source runtime and role. The bounded projection contains:
+
+- contract version and source runtime (`node-agent-os`, `browser-agent-os`, `entity-core`);
+- agent ID, provider ID/kind, model ID and verified artifact identity where available;
+- source task ID plus optional run/step ID;
+- task type/profile namespace and explicit complexity;
+- settled status, finite measured duration and UTC timestamp.
+
+The cohort key is:
+
+`sourceRuntime + agentId + taskType + complexity + providerId + modelId`
+
+A task ID alone is not enough. Verify task ownership and task type in the owning runtime. Never resolve a foreign task ID against another runtime's task table. Entity Core capability IDs stay in an Entity Core namespace; they must not be silently relabelled as Agent OS finance workloads.
+
+### Complexity is explicit
+
+Allowed values: `routine`, `standard`, `complex`. Missing or invalid values remain `unclassified`, never default to `standard`.
+
+Complexity is an explicit, validated attribute on the authoritative task record. Do not infer it from prompts, objective wording, model output, token counts, task duration or selected model. A Commander-generated plan may propose a label later, but it is not measured complexity until it passes an explicit approval/confirmation step. Historical tasks and invocations stay unclassified; no retroactive backfill.
+
+### Runtime-private evidence
+
+No replication or merging of Node, Browser Agent OS and Entity Core invocation or benchmark records. Each adapter reads only its own task and evidence stores. The paired-local Node endpoint may retain explicitly Entity Core-originated invocation metadata under `sourceRuntime=entity-core`, but must not mix it with Node Agent OS cohorts. The projection excludes prompts, responses, objectives, task inputs, source excerpts, credentials, raw errors and model output. Hashes are for audit, not a quality score.
+
+### Preserve v3
+
+Do not change `advisory-local-model-selection-v3` semantics or old receipts. Introduce v4 separately. Missing task lineage, unknown task type, unclassified complexity, stale benchmark, insufficient samples, provider/runtime mismatch or invalid artifact identity must fail closed for workload-specific ranking. Agent-wide measurements must never be substituted silently for task-specific performance.
+
+## Workload benchmark design
+
+The existing seven-case suite is role-level readiness evidence, not a task-type/complexity benchmark.
+
+A separate receipt binds to suite ID/version, runtime, agent, exact task type/profile, complexity, provider/model/artifact identity, bounded case IDs, expected assertions, critical-case markers, outcomes, quality score, evaluator, UTC time and immutable receipt hash. Risk Auditor review status is recorded where required.
+
+Start with deterministic synthetic fixtures. They can measure structured-output compliance, evidence discipline, calculation reproducibility, abstention, permission boundaries, uncertainty reporting and task-process quality. They do not prove factual market accuracy, profitability or live research effectiveness. Those require separate time-stamped, permitted real-source acceptance runs.
+
+No scoring threshold is chosen here. Each suite must publish its cases, rubric, sample minima, critical failures, freshness window and reviewer requirements before its profile is eligible for v4.
+
+## Staged implementation
+
+### Stage 0 — Shared contract and pure policy
+Define runtime IDs, task-profile namespaces, complexity labels, settled statuses, normalizer and v4 cohort key. Add tests for ID collisions, owner/role mismatch, invalid complexity, stale/duplicate records and missing lineage. Keep v3 unchanged.
+
+**Exit:** Contract tests pass; runtime stores and recommendation behavior are unchanged.
+
+### Stage 1 — Node Agent OS
+Add nullable `task_complexity` to SQLite tasks with an additive migration and no backfill. For `sourceRuntime=node-agent-os`, derive task type/complexity from the local task row and require task/agent ownership match. For external callers, accept only a registered runtime profile and validated metadata; never resolve foreign task IDs locally. Add filters/indexes for runtime, role, type, complexity, provider, model and bounded time range.
+
+**Exit:** SQLite migration/restart tests and runtime-isolation tests pass.
+
+### Stage 2 — Browser Agent OS
+Add optional complexity to browser-owned tasks; legacy rows remain unclassified. Record task type/complexity from the active task/run in the Browser Agent OS invocation transaction. Mission-only Commander planning calls remain outside task-specific cohorts. Add browser-local filters and migration-safe indexes.
+
+**Exit:** IndexedDB upgrade, active-run ownership, reload persistence and isolation tests pass.
+
+### Stage 3 — Entity Core
+Add optional complexity to Entity Core task records, retaining `capabilityId` as its own namespace. For browser WebGPU, resolve the source task from Entity Core's own state and record only capability/profile ID plus explicit complexity. For paired-local inference, pass validated Entity Core-originated metadata through the companion route; keep it separate from Node Agent OS cohorts. Preserve Entity Core's browser-local provider restriction.
+
+**Exit:** Entity Core IndexedDB reload/migration, companion source-runtime and private-ledger boundary tests pass.
+
+### Stage 4 — Workload benchmark commissioning and policy v4
+Author versioned synthetic benchmark suites for explicit runtime/role/type/complexity profiles and store receipts in each owner runtime. Routine latency ranking initially requires at least five recent settled samples in the exact cohort; the minimum remains subject to suite validation. Standard and complex quality gates must be specified by the workload suite. Complex profiles cannot inherit standard or generic readiness results. Expose evidence scope, freshness, sample count, median latency and blocking reasons. Recommendation remains advisory: no assignment, loading or inference.
+
+**Exit:** v4 fails closed without exact matching receipts/samples; v3 remains separately available.
+
+### Stage 5 — Cross-runtime acceptance
+Test all six roles where supported; mark unsupported combinations as unsupported. Prove no cross-runtime/type/complexity borrowing, reload/restart persistence per local store, and explicit unclassified-history behavior. Test factual live-source quality separately from synthetic receipts. Physical Android acceptance and production worker commissioning remain independent gates.
+
+## Required tests
+
+1. Task ID resolves only in its owner runtime; same-valued IDs in another store never match.
+2. Agent, task owner, type, runtime, provider and complexity agree.
+3. Missing/invalid/unapproved complexity is unclassified and excluded from cohorts.
+4. Historical rows remain unclassified after additive migrations.
+5. Failed invocations affect reliability only within their exact cohort; only valid durations affect latency.
+6. Duplicate/replayed IDs and stale timestamps cannot inflate samples.
+7. No prompt, response, source excerpt, objective, raw input or raw provider error enters the projection.
+8. Recommendation cannot assign, load, download, infer or enable cloud fallback.
+9. A runtime's evidence cannot satisfy another runtime's gate.
+10. Synthetic benchmark success is never represented as factual market accuracy or investment performance.
+
+## Parallel work split
+
+After Stage 0 is merged, Node, Browser Agent OS and Entity Core adapters can be developed on separate branches against the frozen contract. Policy v4 and workload benchmark commissioning depend on those adapters and should follow them. Cross-runtime acceptance runs last.
+
+## Current limits
+
+- v3 routine latency samples are agent-wide, not task-specific.
+- v3 standard ranking is quality-first against general readiness evidence.
+- Complex v3 requests remain intentionally unbenchmarked.
+- Monetary inference cost is unmeasured.
+- Historical invocation records have no trustworthy complexity label.
+- Current Android checks validate bridge boundaries and APK compilation, not a physical device session.
+- No production worker, schedule, trigger, credential or permission commissioning is included.
