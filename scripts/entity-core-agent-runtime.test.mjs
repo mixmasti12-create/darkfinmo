@@ -15,6 +15,11 @@ import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
+import {
+  buildEntityCoreLocalDocumentReportText,
+  createEntityCoreLocalDocumentManifest,
+  verifyEntityCoreLocalDocumentReport,
+} from "../src/entity-core-local-document-report-audit.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -1732,3 +1737,63 @@ test("public-research Commander output is withheld until its exact Risk verifica
   assert.equal(failedReview.verificationStatus, "failed");
   assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
 });
+
+
+test("local-document report integrity binds extracted-text digests and the exact Data Scout manifest", async () => {
+  const files = [
+    {
+      fileName: "quarterly-notes.md",
+      kind: "markdown",
+      fileSize: 82,
+      chunks: [{ title: "quarterly-notes.md · excerpt 1/1", content: "Quarterly note: operating costs increased." }],
+      warnings: [],
+    },
+    {
+      // Same basename is allowed; the digest distinguishes the selected file content.
+      fileName: "quarterly-notes.md",
+      kind: "markdown",
+      fileSize: 86,
+      chunks: [{ title: "quarterly-notes.md · excerpt 1/1", content: "Quarterly note: cash conversion improved." }],
+      warnings: ["The parser truncated a long table."],
+    },
+  ];
+  const manifest = await createEntityCoreLocalDocumentManifest(files);
+  assert.equal(manifest.length, 2);
+  assert.match(manifest[0].extractedTextSha256, /^sha256:[a-f0-9]{64}$/);
+  assert.notEqual(manifest[0].extractedTextSha256, manifest[1].extractedTextSha256);
+  assert.deepEqual(Object.keys(manifest[0]), [
+    "fileName", "kind", "fileSize", "extractedCharacters", "chunkCount", "parserWarningCount", "extractedTextSha256",
+  ]);
+
+  const draftAnswer = "The selected notes describe higher operating costs and improved cash conversion.";
+  const reportText = buildEntityCoreLocalDocumentReportText(draftAnswer, manifest);
+  const valid = verifyEntityCoreLocalDocumentReport({
+    commanderReport: {
+      reportText,
+      draftAnswer,
+      evidenceRefs: [],
+      localDocumentManifest: manifest,
+    },
+    expectedManifest: manifest,
+  });
+  assert.equal(valid.verificationStatus, "passed");
+  assert.ok(valid.checks.every((item) => item.status === "passed"));
+
+  const tamperedManifest = manifest.map((item, index) => index === 0
+    ? { ...item, extractedTextSha256: "sha256:" + "0".repeat(64) } : item);
+  const tampered = verifyEntityCoreLocalDocumentReport({
+    commanderReport: {
+      reportText: reportText.replace(manifest[0].extractedTextSha256, tamperedManifest[0].extractedTextSha256),
+      draftAnswer,
+      evidenceRefs: ["unexpected-memory-reference"],
+      localDocumentManifest: tamperedManifest,
+    },
+    expectedManifest: manifest,
+  });
+  assert.equal(tampered.verificationStatus, "failed");
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "local_document_manifest_matches_intake" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_local_manifest" && item.status === "failed"));
+  assert.throws(() => buildEntityCoreLocalDocumentReportText(draftAnswer, []), /one to 3 selected file manifests/);
+});
+
