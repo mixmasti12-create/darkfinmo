@@ -7,6 +7,7 @@ import {
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
+  type EntityCapabilityCheckpointDataScoutSynthesis,
 } from "./autonomous-entity-core";
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
@@ -72,6 +73,10 @@ import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import {
+  createDataScoutSynthesisRequest,
+  normalizeDataScoutSynthesis,
+} from "./entity-core-data-scout-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import {
   hasNativeLocalAgentOSPairing,
@@ -273,6 +278,7 @@ const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
 const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
   "public-search": 10,
+  "data-scout-synthesis": 15,
   "instrument-research": 20,
   "macro-data": 30,
   "selected-connector-read": 40,
@@ -412,6 +418,7 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis | null;
 };
 
 type BrowserSpeechAlternative = { transcript: string };
@@ -2829,6 +2836,150 @@ export function EntityCoreChat() {
         // restore a stale pre-checkpoint snapshot.
         taskState = activeState;
         setStreamingText(summary);
+      };
+
+      const runDataScoutModelSynthesis = async (
+        input: UniversalEntityExecutorInput,
+        query: string,
+        sources: EntityChatSource[],
+      ): Promise<EntityCapabilityCheckpointDataScoutSynthesis> => {
+        const saved = getSavedCheckpoint("data-scout-synthesis")?.output?.dataScoutSynthesis;
+        if (saved?.status === "completed" || saved?.status === "no_sources") {
+          return saved;
+        }
+        const recordResult = async (
+          result: EntityCapabilityCheckpointDataScoutSynthesis,
+          stageStatus: EntityCapabilityCheckpointStatus,
+        ) => {
+          await recordCapabilityProgress(
+            "data-scout-synthesis",
+            "data-scout",
+            input.step.executorId,
+            result.message,
+            [],
+            stageStatus,
+            { dataScoutSynthesis: result },
+          );
+          return result;
+        };
+
+        if (!sources.length) {
+          return recordResult({
+            status: "no_sources",
+            message: "Data Scout found no eligible source leads for local-model synthesis.",
+          }, "completed");
+        }
+
+        const context = input.context && typeof input.context === "object" && !Array.isArray(input.context)
+          ? input.context as Record<string, unknown>
+          : {};
+        const entityAgent = context.entityAgent && typeof context.entityAgent === "object" && !Array.isArray(context.entityAgent)
+          ? context.entityAgent as Record<string, unknown>
+          : {};
+        const modelCentre = entityAgent.modelCentre && typeof entityAgent.modelCentre === "object"
+          && !Array.isArray(entityAgent.modelCentre)
+          ? entityAgent.modelCentre as {
+              defaultProviderId?: unknown;
+              getStatus?: () => Promise<Record<string, unknown>>;
+              generate?: (messages: Array<{ role: "system" | "user"; content: string }>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
+            }
+          : null;
+
+        if (!modelCentre || typeof modelCentre.getStatus !== "function" || typeof modelCentre.generate !== "function") {
+          return recordResult({
+            status: "not_available",
+            message: "Data Scout retrieval completed; its role-scoped Model Centre is unavailable, so model synthesis was not run.",
+          }, "waiting");
+        }
+
+        let modelStatus: Record<string, unknown>;
+        try {
+          modelStatus = await modelCentre.getStatus();
+        } catch {
+          return recordResult({
+            status: "not_available",
+            message: "Data Scout retrieval completed; browser-local model status could not be confirmed, so model synthesis was not run.",
+          }, "waiting");
+        }
+        if (modelStatus.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+          || modelStatus.providerKind !== "browser-local"
+          || modelStatus.executionLocation !== "browser"
+          || modelStatus.loaded !== true) {
+          return recordResult({
+            status: "not_available",
+            message: "Data Scout retrieval completed; no loaded browser-local WebGPU model was active, so model synthesis was not run.",
+          }, "waiting");
+        }
+        if (typeof input.task?.executionRunId !== "string" || !input.task.executionRunId.trim()) {
+          return recordResult({
+            status: "failed",
+            message: "Data Scout model synthesis was withheld because the task has no auditable execution-run identity.",
+          }, "failed");
+        }
+
+        try {
+          const request = createDataScoutSynthesisRequest({ query, sources });
+          const generated = await modelCentre.generate(request.messages, {
+            temperature: 0.1,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "data-scout",
+            responseSchema: request.responseSchema,
+            promptTemplateId: "entity-core.data-scout-synthesis.v1",
+            inputContractId: "entity-core.data-scout-synthesis.input.v1",
+            outputContractId: "entity-core.data-scout-synthesis.output.v1",
+            safetyDisposition: "requires_review",
+          });
+          if (generated.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+            || generated.providerKind !== "browser-local"
+            || generated.executionLocation !== "browser"
+            || generated.cloudFallbackUsed === true
+            || generated.invocationRecorded !== true
+            || typeof generated.invocationId !== "string"
+            || !generated.invocationId.trim()
+            || typeof generated.invocationOutputHash !== "string"
+            || !/^sha256:[a-f0-9]{64}$/.test(generated.invocationOutputHash)) {
+            return recordResult({
+              status: "failed",
+              message: "Data Scout's local model returned a report without a confirmed, persisted invocation identity; the synthesis was not accepted.",
+            }, "failed");
+          }
+          if (typeof generated.content !== "string") {
+            return recordResult({
+              status: "failed",
+              message: "Data Scout's local model returned no structured synthesis content.",
+            }, "failed");
+          }
+          const normalized = normalizeDataScoutSynthesis(
+            JSON.parse(generated.content),
+            request.sourceRefs,
+          );
+          const result: EntityCapabilityCheckpointDataScoutSynthesis = {
+            status: "completed",
+            message: "Data Scout completed a source-linked local-model synthesis. The findings remain unverified publisher claims pending Risk review.",
+            summary: normalized.summary,
+            findings: normalized.findings.map((item) => ({
+              claim: item.claim,
+              sourceRefs: [...item.sourceRefs],
+            })),
+            gaps: [...normalized.gaps],
+            reportText: normalized.reportText,
+            modelId: typeof generated.modelId === "string" ? generated.modelId.slice(0, 180) : null,
+            modelInvocation: {
+              invocationId: generated.invocationId,
+              outputHash: generated.invocationOutputHash,
+            },
+          };
+          return recordResult(result, "completed");
+        } catch (caught) {
+          const reason = caught instanceof Error
+            ? caught.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 280)
+            : "The local synthesis could not be validated.";
+          return recordResult({
+            status: "failed",
+            message: "Data Scout retrieval is retained, but local synthesis failed closed: " + reason,
+          }, "failed");
+        }
       };
 
       const recordConnectorNeedsInput = async (needs: string[]) => {
