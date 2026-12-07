@@ -1193,7 +1193,7 @@ test("source-owned handoff decision receipts correlate accepted, rejected and ex
     coordinationMessageId: acceptedMessage.messageId,
     handoffDecisionReceipt: acceptedReceipt,
     linkedMissionId: "a-different-mission",
-  }), /mission|correlation/i);
+  }), /outcome does not match the task transition/);
 });
 
 test("Entity Core task ledger accepts connector and local activity capability identities", () => {
