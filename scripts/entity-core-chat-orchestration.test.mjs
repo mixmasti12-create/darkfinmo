@@ -263,13 +263,19 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
 
   for (const item of [
-    "safePublicUrl(source.url)",
-    "Date.parse(source.retrievedAt)",
-    "seenUrls.has(canonicalUrl)",
+    "normalizeFinanceNewsSources(financeResearchResult.sources)",
     "sourceClaimsIndependentlyVerified: false",
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
   ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
+  const sourceNormalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
+  const sourceNormalizerEnd = chat.indexOf("\\nfunction titleFromQuery", sourceNormalizerStart);
+  const sourceNormalizer = chat.slice(sourceNormalizerStart, sourceNormalizerEnd);
+  for (const item of [
+    "safePublicUrl(source.url)",
+    "Date.parse(source.retrievedAt)",
+    "seenUrls.has(canonicalUrl)",
+  ]) assert.ok(sourceNormalizer.includes(item), "Shared source normalizer must own " + item);
 
   for (const item of [
     "researchAuditResult",
