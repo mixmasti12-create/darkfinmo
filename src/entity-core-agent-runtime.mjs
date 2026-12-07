@@ -195,6 +195,10 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step, contex
       ...fixedIdentity,
       sourceExecutionRunId: cleanText(executionRunId, "Model invocation execution-run ID", 180),
     };
+    if (input.sourceAccountId !== undefined
+      && input.sourceAccountId !== expected.sourceAccountId) {
+      throw new Error("Agent model invocation account identity must come from the authenticated task context.");
+    }
     for (const [key, value] of Object.entries(expected)) {
       if (input[key] !== undefined && input[key] !== null && input[key] !== value) {
         throw new Error("Agent model invocation cannot override its immutable " + key + " binding.");
