@@ -255,7 +255,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
         if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Verification account ID must be a canonical UUID.");
         const reviewScope = input.reviewScope ?? "source-provenance";
-        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity"].includes(reviewScope)) {
+        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
@@ -272,6 +272,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         if (reviewScope === "experience-report-integrity" && reviewedAgentId !== "ux-intelligence") {
           throw new Error("Entity Core experience-report-integrity records require a UX Intelligence output.");
+        }
+        if (reviewScope === "commander-output-integrity" && reviewedAgentId !== "commander") {
+          throw new Error("Entity Core commander-output-integrity records require a Commander deliverable.");
         }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
@@ -318,6 +321,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         if (reviewScope === "experience-report-integrity" && !reviewChecks.length) {
           throw new Error("Experience-report-integrity verification requires deterministic review checks.");
+        }
+        if (reviewScope === "commander-output-integrity" && !reviewChecks.length) {
+          throw new Error("Commander-output-integrity verification requires deterministic review checks.");
         }
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {
           throw new Error("Entity Core cannot persist a passed verification with failed deterministic checks.");
