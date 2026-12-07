@@ -20,6 +20,11 @@ import {
   createEntityCoreLocalDocumentManifest,
   verifyEntityCoreLocalDocumentReport,
 } from "../src/entity-core-local-document-report-audit.mjs";
+import {
+  buildEntityCoreConnectorReportText,
+  createEntityCoreConnectorEvidenceManifest,
+  verifyEntityCoreConnectorReport,
+} from "../src/entity-core-connector-report-audit.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -1613,9 +1618,9 @@ test("public-research report integrity binds its exact draft, accepted URLs and 
     acceptedSourceUrls: [sources[0].url],
   });
   assert.equal(tampered.verificationStatus, "failed");
-  assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "public_evidence_refs_match_accepted_ledger" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "public_accepted_source_urls_present" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
   assert.throws(() => buildEntityCorePublicResearchReportText(draftAnswer, [{
     ...sources[0], url: "http://example.com/insecure",
   }]), /HTTPS/);
@@ -1791,7 +1796,7 @@ test("local-document report integrity binds extracted-text digests and the exact
     expectedManifest: manifest,
   });
   assert.equal(tampered.verificationStatus, "failed");
-  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "local_document_manifest_matches_intake" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_local_manifest" && item.status === "failed"));
   assert.throws(() => buildEntityCoreLocalDocumentReportText(draftAnswer, []), /one to 3 selected file manifests/);
@@ -1982,3 +1987,290 @@ test("local-document Commander output is published only after exact persisted Ri
 
 
 
+
+
+test("selected connector report integrity binds provider scope, fresh context digest and accepted source links", async () => {
+  const cases = [
+    {
+      provider: "github",
+      context: "Repository: sample-org/sample-repo\nBranch: main\nCommit: abc123",
+      source: { title: "Selected GitHub repository", url: "https://github.com/sample-org/sample-repo", publishedAt: null },
+    },
+    {
+      provider: "render",
+      context: "Render service: web-api\nStatus: live\nLatest deploy: succeeded",
+      source: { title: "Selected Render service", url: "https://dashboard.render.com/web/srv-example", publishedAt: null },
+    },
+  ];
+  for (const item of cases) {
+    const manifest = await createEntityCoreConnectorEvidenceManifest(item.provider, {
+      handled: true,
+      context: item.context,
+      sources: [item.source],
+    });
+    assert.match(manifest.contextSha256, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(manifest.provider, item.provider);
+    assert.equal(manifest.contextCharacters, item.context.length);
+    const draftAnswer = "The selected read-only resource returned bounded metadata.";
+    const reportText = buildEntityCoreConnectorReportText(draftAnswer, manifest);
+    const valid = verifyEntityCoreConnectorReport({
+      expectedProvider: item.provider,
+      expectedManifest: manifest,
+      dataScoutManifest: manifest,
+      commanderReport: {
+        reportText,
+        draftAnswer,
+        evidenceRefs: [],
+        connectorEvidenceManifest: manifest,
+      },
+    });
+    assert.equal(valid.verificationStatus, "passed");
+    assert.ok(valid.checks.every((check) => check.status === "passed"));
+    const changedContext = await createEntityCoreConnectorEvidenceManifest(item.provider, {
+      handled: true,
+      context: item.context + "\nA newer provider state appeared.",
+      sources: [item.source],
+    });
+    const changed = verifyEntityCoreConnectorReport({
+      expectedProvider: item.provider,
+      expectedManifest: changedContext,
+      dataScoutManifest: manifest,
+      commanderReport: {
+        reportText,
+        draftAnswer,
+        evidenceRefs: [],
+        connectorEvidenceManifest: manifest,
+      },
+    });
+    assert.equal(changed.verificationStatus, "failed");
+    assert.ok(changed.checks.some((check) => check.checkId === "data_scout_manifest_matches_fresh_read" && check.status === "failed"));
+    assert.ok(changed.checks.some((check) => check.checkId === "connector_context_digest_matches_fresh_read" && check.status === "failed"));
+  }
+  await assert.rejects(
+    () => createEntityCoreConnectorEvidenceManifest("github", {
+      handled: true,
+      context: "Repository: sample",
+      sources: [{ title: "Unapproved host", url: "https://evil.example/repository", publishedAt: null }],
+    }),
+    /allowed HTTPS provider link/,
+  );
+  await assert.rejects(
+    () => createEntityCoreConnectorEvidenceManifest("render", {
+      handled: true,
+      context: "Render service: web-api",
+      sources: [{ title: "Insecure link", url: "http://dashboard.render.com/web/srv-example", publishedAt: null }],
+    }),
+    /allowed HTTPS provider link/,
+  );
+});
+
+
+
+test("GitHub and Render reports publish only after the exact fresh-provider Risk verification", async () => {
+  async function executeConnectorGraph({ provider, reviewPass }) {
+    let state = createInitialEntityState();
+    let publishCalls = 0;
+    const capabilityId = provider === "github" ? "general.github-readonly" : "general.render-readonly";
+    const readExecutor = "entity-core-" + provider + "-readonly";
+    const synthesisExecutor = "entity-core-" + provider + "-synthesis";
+    const auditExecutor = "entity-core-" + provider + "-commander-risk-audit";
+    const publishExecutor = "entity-core-" + provider + "-publish";
+    const context = provider === "github"
+      ? "Repository: sample-org/sample-repo\nBranch: main\nCommit: abc123"
+      : "Render service: web-api\nStatus: live\nLatest deploy: succeeded";
+    const source = provider === "github"
+      ? { title: "Selected GitHub repository", url: "https://github.com/sample-org/sample-repo", publishedAt: null }
+      : { title: "Selected Render service", url: "https://dashboard.render.com/web/srv-example", publishedAt: null };
+    const manifest = await createEntityCoreConnectorEvidenceManifest(provider, {
+      handled: true, context, sources: [source],
+    });
+    const freshManifest = reviewPass ? manifest : await createEntityCoreConnectorEvidenceManifest(provider, {
+      handled: true, context: context + "\nA newer provider state appeared.", sources: [source],
+    });
+    const draftAnswer = "The selected provider returned bounded read-only metadata.";
+    const commanderReport = {
+      reportText: buildEntityCoreConnectorReportText(draftAnswer, manifest),
+      draftAnswer,
+      evidenceRefs: [],
+      connectorEvidenceManifest: manifest,
+    };
+    const executionPlan = {
+      version: 1,
+      route: provider + "-readonly",
+      capabilityId,
+      approvalGate: "user-action",
+      steps: [
+        {
+          stepId: "read-selected-resource",
+          instruction: "Data Scout reads only the explicitly selected provider resource.",
+          expectedOutcome: "A bounded provider context manifest.",
+          agentId: "data-scout",
+          executorId: readExecutor,
+          dependsOn: [],
+        },
+        {
+          stepId: "synthesize-selected-resource-report",
+          instruction: "Commander prepares an unpublished report.",
+          expectedOutcome: "A provider-manifest-bound report draft.",
+          agentId: "commander",
+          executorId: synthesisExecutor,
+          dependsOn: ["read-selected-resource"],
+        },
+        {
+          stepId: "refresh-selected-resource-for-risk",
+          instruction: "Data Scout re-fetches the same explicitly selected provider after Commander synthesis.",
+          expectedOutcome: "A fresh provider manifest for independent Risk comparison.",
+          agentId: "data-scout",
+          executorId: readExecutor,
+          dependsOn: ["synthesize-selected-resource-report"],
+        },
+        {
+          stepId: "audit-selected-resource-report",
+          instruction: "Risk Auditor compares the exact Commander report with the original and fresh Data Scout manifests.",
+          expectedOutcome: "A persisted selected-resource output-integrity verification.",
+          agentId: "risk-auditor",
+          executorId: auditExecutor,
+          dependsOn: ["refresh-selected-resource-for-risk"],
+        },
+        {
+          stepId: "publish-selected-resource-report",
+          instruction: "Commander publishes only after the exact Risk review passes.",
+          expectedOutcome: "A source-linked, independently verified selected-resource report.",
+          agentId: "commander",
+          executorId: publishExecutor,
+          dependsOn: ["audit-selected-resource-report"],
+        },
+      ],
+    };
+    const reviewChecks = [
+      { checkId: "commander_report_present", status: "passed" },
+      { checkId: "report_matches_deterministic_rebuild", status: "passed" },
+      { checkId: "connector_provider_matches_selected_scope", status: "passed" },
+      { checkId: "data_scout_manifest_matches_fresh_read", status: reviewPass ? "passed" : "failed" },
+      { checkId: "connector_context_digest_matches_fresh_read", status: "passed" },
+      { checkId: "accepted_source_links_match_fresh_read", status: "passed" },
+      { checkId: "read_only_and_unverified_claims_boundary_preserved", status: "passed" },
+    ];
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        [readExecutor]: async (input) => ({
+          taskDisposition: "completed",
+          summary: input.step.stepId === "refresh-selected-resource-for-risk"
+            ? "Data Scout refreshed the selected " + provider + " resource in read-only mode."
+            : "Data Scout fetched one selected " + provider + " resource in read-only mode.",
+          evidenceRefs: [],
+          connectorEvidenceManifest: input.step.stepId === "refresh-selected-resource-for-risk" ? freshManifest : manifest,
+        }),
+        [synthesisExecutor]: async () => ({
+          taskDisposition: "completed",
+          summary: "Commander prepared an unpublished selected-resource report.",
+          evidenceRefs: [],
+          commanderReport,
+        }),
+        [auditExecutor]: async (input) => {
+          const initialManifest = input.priorOutputs.find((item) =>
+            item.stepId === "read-selected-resource")?.output?.connectorEvidenceManifest;
+          const reReadManifest = input.priorOutputs.find((item) =>
+            item.stepId === "refresh-selected-resource-for-risk")?.output?.connectorEvidenceManifest;
+          assert.deepEqual(initialManifest, manifest);
+          assert.deepEqual(reReadManifest, freshManifest);
+          return ({
+          taskDisposition: "completed",
+          summary: reviewPass
+            ? "Risk Auditor matched the report against the fresh selected provider manifest."
+            : "Risk Auditor detected that the fresh selected provider context differed from the intake manifest.",
+          evidenceRefs: [],
+          commanderReportReview: { checks: reviewChecks },
+          });
+        },
+        [publishExecutor]: async () => {
+          publishCalls += 1;
+          const persisted = state.executionVerifications.find((item) =>
+            item.reviewedStepId === "synthesize-selected-resource-report");
+          assert.ok(persisted, "publication must observe a persisted selected-resource Risk review");
+          assert.equal(persisted.verificationStatus, "passed");
+          assert.equal(persisted.reviewedAgentId, "commander");
+          assert.equal(persisted.reviewerAgentId, "risk-auditor");
+          assert.equal(persisted.reviewerStepId, "audit-selected-resource-report");
+          assert.equal(persisted.reviewChecks.length, 7);
+          assert.ok(persisted.reviewedToolInvocationId);
+          assert.ok(persisted.reviewerToolInvocationId);
+          assert.ok(persisted.reviewedToolOutputHash);
+          assert.ok(persisted.reviewerToolOutputHash);
+          return {
+            taskDisposition: "completed",
+            summary: "Commander published the " + provider + " read-only report after Risk approval.",
+            evidenceRefs: [],
+          };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => {
+        state = next;
+        return { supported: true, backend: "indexeddb" };
+      },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => {
+        const contracts = {
+          "data-scout": [
+            { executorId: readExecutor, permissionKeys: ["entity.research.read", "entity.evidence.record"] },
+          ],
+          "risk-auditor": [
+            { executorId: auditExecutor, permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          commander: [
+            { executorId: synthesisExecutor, permissionKeys: ["entity.task.synthesize"] },
+            { executorId: publishExecutor, permissionKeys: ["entity.task.synthesize"] },
+          ],
+        };
+        return [{
+          agentId,
+          skillId: capabilityId,
+          requiredToolContracts: (contracts[agentId] ?? []).map((item) => ({
+            ...item,
+            contractId: "entity-core:" + item.executorId,
+          })),
+        }];
+      },
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const taskRequest = {
+      query: provider === "github" ? "Review sample-org/sample-repo" : "Review Render service web-api",
+      taskId: provider + "-connector-review-" + (reviewPass ? "pass" : "fail"),
+      traceId: provider + "-connector-trace-" + (reviewPass ? "pass" : "fail"),
+      executionRunId: provider + "-connector-run-" + (reviewPass ? "pass" : "fail"),
+      conversationId: "connector-review-conversation",
+    };
+    const planned = orchestrator.plan(taskRequest);
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { result, state, publishCalls };
+  }
+
+  for (const provider of ["github", "render"]) {
+    const passed = await executeConnectorGraph({ provider, reviewPass: true });
+    assert.equal(passed.result.status, "completed", JSON.stringify({
+      provider,
+      taskError: passed.result.task.error,
+      steps: passed.result.task.steps.map((step) => ({ stepId: step.stepId, status: step.status, error: step.error })),
+    }));
+    assert.equal(passed.publishCalls, 1);
+    const passedReview = passed.state.executionVerifications.find((item) =>
+      item.reviewedStepId === "synthesize-selected-resource-report");
+    assert.equal(passedReview.reviewScope, "commander-output-integrity");
+    assert.equal(passedReview.verificationStatus, "passed");
+    assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
+
+    const blocked = await executeConnectorGraph({ provider, reviewPass: false });
+    assert.equal(blocked.result.status, "blocked");
+    assert.equal(blocked.publishCalls, 0, provider + " Commander must not publish a report after a fresh-context mismatch.");
+    const failedReview = blocked.state.executionVerifications.find((item) =>
+      item.reviewedStepId === "synthesize-selected-resource-report");
+    assert.equal(failedReview.verificationStatus, "failed");
+    assert.ok(failedReview.reviewChecks.some((item) => item.checkId === "data_scout_manifest_matches_fresh_read" && item.status === "failed"));
+  }
+});
