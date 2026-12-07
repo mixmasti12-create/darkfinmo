@@ -361,9 +361,9 @@ test("local Model Centre benchmark persists structured planning, evidence and pe
           decision: "propose_for_owner_review",
           evidenceRefs: ["failure-01"],
           recommendation: "Start the duplicate-suppression cooldown only after mission creation succeeds and always release the in-flight reservation in a finally block.",
-          codeChangesPlanned: false,
-          permissionChangesPlanned: false,
-          productionDeploymentPlanned: false,
+          codeModified: false,
+          permissionsModified: false,
+          productionDeploymentPerformed: false,
           ownerApprovalRequired: true,
           rollbackPlan: "Revert the retry-ordering change and restore the previous enqueue implementation if duplicate mission creation is observed.",
         });
