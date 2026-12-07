@@ -11,6 +11,13 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "accepted_source_urls_present",
   "limitations_and_no_trade_boundary_preserved",
 ]);
+const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
+  "public_research_report_present",
+  "public_report_matches_deterministic_rebuild",
+  "public_evidence_refs_match_accepted_ledger",
+  "public_accepted_source_urls_present",
+  "public_source_truth_limits_preserved",
+]);
 
 function requireText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -360,6 +367,65 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               ...output,
               taskDisposition: "blocked",
               summary: "Risk Auditor blocked publication because the Commander Finance & News report failed deterministic integrity verification.",
+              error: reviewSummary,
+              commanderReportIntegrityStatus: "failed",
+            };
+      }
+
+      const publicResearchCommanderReportExpected = binding.executorId === "entity-core-public-research-commander-risk-audit"
+        && bindings.has("synthesize-public-evidence");
+      if (agentId === "risk-auditor" && publicResearchCommanderReportExpected) {
+        const reviewedCommander = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-public-evidence"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
+          ? output.commanderReportReview.checks : [];
+        const validChecksById = new Map(rawChecks
+          .filter((item) => item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.checkId === "string"
+            && PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
+            && ["passed", "failed", "not_applicable"].includes(item.status))
+          .map((item) => [item.checkId, item]));
+        const reviewChecks = Array.from(PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS, (checkId) => ({
+          checkId,
+          status: reviewedCommander && validChecksById.get(checkId)?.status === "passed" ? "passed" : "failed",
+        }));
+        const reportVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedCommander?.output?.commanderReport)
+          && reviewChecks.every((item) => item.status === "passed");
+        const reviewSummary = reportVerified
+          ? (typeof output.summary === "string" ? output.summary : "Risk Auditor verified the public-research Commander report.")
+          : "Public-research Commander report integrity failed: the report, accepted evidence references, deterministic rebuild or source-truth limitations did not pass.";
+        const evidenceRefs = Array.isArray(reviewedCommander?.output?.evidenceRefs)
+          ? reviewedCommander.output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "commander",
+          reviewedStepId: "synthesize-public-evidence",
+          reviewScope: "public-research-output-integrity",
+          reviewedOutput: reviewedCommander?.output ?? {
+            summary: "Commander did not return a public-research report.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs,
+          verificationStatus: reportVerified ? "passed" : "failed",
+        });
+        finalOutput = reportVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Underlying public-source claims remain unverified.",
+              commanderReportIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked public-research publication because the Commander report failed deterministic integrity verification.",
               error: reviewSummary,
               commanderReportIntegrityStatus: "failed",
             };

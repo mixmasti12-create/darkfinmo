@@ -18,6 +18,13 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "accepted_source_urls_present",
   "limitations_and_no_trade_boundary_preserved",
 ]);
+const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
+  "public_research_report_present",
+  "public_report_matches_deterministic_rebuild",
+  "public_evidence_refs_match_accepted_ledger",
+  "public_accepted_source_urls_present",
+  "public_source_truth_limits_preserved",
+]);
 
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -262,7 +269,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         const accountId = input.accountId == null ? null : requiredText(input.accountId, "Account ID", 80).toLowerCase();
         if (accountId && !ACCOUNT_UUID.test(accountId)) throw new TypeError("Verification account ID must be a canonical UUID.");
         const reviewScope = input.reviewScope ?? "source-provenance";
-        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity"].includes(reviewScope)) {
+        if (!["source-provenance", "quantitative-output-integrity", "experience-report-integrity", "commander-output-integrity", "public-research-output-integrity"].includes(reviewScope)) {
           throw new TypeError("Entity Core verification scope is invalid.");
         }
         if (reviewerAgentId !== "risk-auditor" || reviewerAgentId === reviewedAgentId) {
@@ -282,6 +289,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         }
         if (reviewScope === "commander-output-integrity" && reviewedAgentId !== "commander") {
           throw new Error("Entity Core commander-output-integrity records require a Commander deliverable.");
+        }
+        if (reviewScope === "public-research-output-integrity" && reviewedAgentId !== "commander") {
+          throw new Error("Entity Core public-research-output-integrity records require a Commander deliverable.");
         }
         if (input.verificationStatus !== undefined
           && !["passed", "failed"].includes(input.verificationStatus)) {
@@ -335,6 +345,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             || new Set(commanderCheckIds).size !== COMMANDER_REPORT_REVIEW_CHECK_IDS.size
             || commanderCheckIds.some((checkId) => !COMMANDER_REPORT_REVIEW_CHECK_IDS.has(checkId))) {
             throw new Error("Commander-output-integrity verification requires the complete unique deterministic report-check suite.");
+          }
+        }
+        if (reviewScope === "public-research-output-integrity") {
+          const publicResearchCheckIds = reviewChecks.map((item) => item.checkId);
+          if (publicResearchCheckIds.length !== PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS.size
+            || new Set(publicResearchCheckIds).size !== PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS.size
+            || publicResearchCheckIds.some((checkId) => !PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS.has(checkId))) {
+            throw new Error("Public-research-output-integrity verification requires the complete unique deterministic report-check suite.");
           }
         }
         if (verificationStatus === "passed" && reviewChecks.some((item) => item.status === "failed")) {

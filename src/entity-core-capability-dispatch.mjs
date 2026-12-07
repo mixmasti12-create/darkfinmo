@@ -119,6 +119,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "model-synthesis",
   },
   {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.local-document-analysis",
     executorId: "entity-core-local-documents-synthesis",
     agentId: "commander",
@@ -294,11 +306,27 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
         },
         {
           stepId: "synthesize-public-evidence",
-          instruction: "Commander synthesizes only the Risk Auditor-reviewed evidence and reports the limits of unverified source content.",
-          expectedOutcome: "A cited answer or an explicit wait state when the local model is unavailable.",
+          instruction: "Commander prepares an unpublished report from only the Risk Auditor-reviewed evidence, with an explicit source-truth limitation.",
+          expectedOutcome: "A bounded report draft and exact accepted evidence references; it is not exposed to the user before review.",
           agentId: "commander",
           executorId: "entity-core-public-research-synthesis",
           dependsOn: ["audit-public-evidence"],
+        },
+        {
+          stepId: "audit-public-report",
+          instruction: "Risk Auditor reconstructs the Commander report from the exact draft answer, accepted source set and evidence ledger, and rejects missing, changed or unsupported source references.",
+          expectedOutcome: "A persisted task/run/step/invocation-bound public-research-output-integrity verification. It does not verify underlying factual truth.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-public-research-commander-risk-audit",
+          dependsOn: ["synthesize-public-evidence"],
+        },
+        {
+          stepId: "publish-public-report",
+          instruction: "Commander publishes and closes only after the exact persisted Risk Auditor verification passes.",
+          expectedOutcome: "A published public-research report with accepted sources and explicit unverified-claim limitations.",
+          agentId: "commander",
+          executorId: "entity-core-public-research-publish",
+          dependsOn: ["audit-public-report"],
         },
       ]
     : isLocalDocumentAnalysis
@@ -518,6 +546,8 @@ function capabilityOutput(outcome) {
     commanderReport = {
       reportText: rawCommanderReport.reportText,
       evidenceRefs: [...new Set(rawCommanderReport.evidenceRefs.map((item) => item.trim()))],
+      ...(typeof rawCommanderReport.draftAnswer === "string" && rawCommanderReport.draftAnswer.length <= 6_000
+        ? { draftAnswer: rawCommanderReport.draftAnswer } : {}),
     };
   }
   const rawCommanderReportReview = outcome.commanderReportReview;
