@@ -92,7 +92,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "submitEntityTask",
     requiredExecutorIds: ["entity-core-public-research","entity-core-public-research-risk-audit","entity-core-public-research-synthesis","entity-core-public-research-commander-risk-audit","entity-core-public-research-publish"],
     approvalGate: "user-action",
-    dataBoundary: "Public search leads only; HTTPS links are checked; no private account data.",
+    dataBoundary: "Public search leads only; HTTPS links and retrieval timestamps are checked; Commander reports are independently rebuilt against the accepted evidence ledger before publication. Publisher and underlying factual claims remain unverified; no private account data.",
   },
   {
     skillId: "general.local-document-analysis",

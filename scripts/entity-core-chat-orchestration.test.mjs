@@ -735,3 +735,31 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
   assert.match(sync, /receiptSummary/);
   assert.match(sync, /A mismatched or incomplete cross-runtime link is not promoted to a verified receipt/);
 });
+
+
+test("public research Commander output remains unpublished until exact Risk Auditor review and receipt-bound publish", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const publicStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
+  const handlersStart = chat.indexOf("const restorePublicResearchExecutionState", publicStart);
+  const finalRiskStart = chat.indexOf("const executePublicResearchCommanderRiskAuditCapability = async", handlersStart);
+  const publishStart = chat.indexOf("const executePublicResearchPublishCapability = async", finalRiskStart);
+  const handlersEnd = chat.indexOf("const executeTaskHistoryCapability = async", publishStart);
+  assert.ok(pipelineStart >= 0 && publicStart > pipelineStart && handlersStart > publicStart
+    && finalRiskStart > handlersStart && publishStart > finalRiskStart && handlersEnd > publishStart);
+  const pipeline = chat.slice(pipelineStart, publicStart);
+  const risk = chat.slice(finalRiskStart, publishStart);
+  const publish = chat.slice(publishStart, handlersEnd);
+  assert.match(pipeline, /if \(taskCapability === "general\.public-web-research"\)[\s\S]*?Commander prepared an unpublished public-research report/);
+  assert.match(pipeline, /if \(taskCapability !== "general\.public-web-research"\) setStreamingText\(partial\)/);
+  assert.match(risk, /verifyEntityCorePublicResearchReport/);
+  assert.match(risk, /public-research-commander-risk-review/);
+  assert.match(publish, /reviewScope === "public-research-output-integrity"/);
+  assert.match(publish, /verificationMatchesReceipts/);
+  assert.match(publish, /reviewedToolInvocationId === draftReceipt\.invocationId/);
+  assert.match(publish, /reviewerToolInvocationId === riskReceipt\.invocationId/);
+  assert.match(publish, /Risk-approved public-research report was saved to the originating conversation/);
+  assert.match(dispatch, /stepId: "audit-public-report"/);
+  assert.match(dispatch, /stepId: "publish-public-report"/);
+});

@@ -10,6 +10,7 @@ import {
   getEntityCoreCapabilityExecutorId,
   getEntityCoreToolContracts,
 } from "../src/entity-core-capability-dispatch.mjs";
+import { buildEntityCorePublicResearchReport, verifyEntityCorePublicResearchReport } from "../src/entity-core-public-research-report-audit.mjs";
 
 const routes = [
   ["general.conversation-assistance", "conversation-assistance", "entity-core-general-assistance", "commander"],
@@ -122,6 +123,8 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-public-evidence", "data-scout", "entity-core-public-research", []],
         ["audit-public-evidence", "risk-auditor", "entity-core-public-research-risk-audit", ["collect-public-evidence"]],
         ["synthesize-public-evidence", "commander", "entity-core-public-research-synthesis", ["audit-public-evidence"]],
+        ["audit-public-report", "risk-auditor", "entity-core-public-research-commander-risk-audit", ["synthesize-public-evidence"]],
+        ["publish-public-report", "commander", "entity-core-public-research-publish", ["audit-public-report"]],
       ]);
       assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
     } else if (capabilityId === "general.local-document-analysis") {
@@ -521,4 +524,49 @@ test("finance Quant capability output preserves only bounded versioned integrity
     },
   });
   assert.equal(Object.hasOwn(bounded, "quantitativeReviewMaterial"), false);
+});
+
+
+test("public-research report is deterministically rebuilt from accepted sources and exact evidence references", () => {
+  const acceptedSources = [{
+    title: "Central bank policy statement",
+    url: "https://www.centralbank.example/policy",
+    publishedAt: "2026-12-07",
+    retrievedAt: "2026-12-08T03:30:00.000Z",
+  }];
+  const evidenceRefs = ["public-evidence-1", "public-evidence-2"];
+  const draftAnswer = "The central bank announced a policy update. [S1]";
+  const commanderReport = buildEntityCorePublicResearchReport({
+    draftAnswer,
+    sources: acceptedSources,
+    evidenceRefs,
+  });
+  const reviewed = verifyEntityCorePublicResearchReport({
+    commanderReport,
+    draftAnswer,
+    acceptedSources,
+    expectedEvidenceRefs: evidenceRefs,
+  });
+  assert.equal(reviewed.verificationStatus, "passed");
+  assert.equal(reviewed.checks.length, 5);
+  assert.ok(reviewed.checks.every((item) => item.status === "passed"));
+  assert.match(commanderReport.reportText, /https:\/\/www\.centralbank\.example\/policy/);
+  assert.match(commanderReport.reportText, /underlying factual claims have not been independently verified/i);
+
+  const changedReport = verifyEntityCorePublicResearchReport({
+    commanderReport: { ...commanderReport, reportText: commanderReport.reportText + "\\nInvented citation: https://unreviewed.example/fact" },
+    draftAnswer,
+    acceptedSources,
+    expectedEvidenceRefs: evidenceRefs,
+  });
+  assert.equal(changedReport.verificationStatus, "failed");
+  assert.equal(changedReport.checks.find((item) => item.checkId === "public_report_matches_deterministic_rebuild")?.status, "failed");
+
+  const noSource = verifyEntityCorePublicResearchReport({
+    commanderReport: buildEntityCorePublicResearchReport({ draftAnswer, sources: [], evidenceRefs: [] }),
+    draftAnswer,
+    acceptedSources: [],
+    expectedEvidenceRefs: [],
+  });
+  assert.equal(noSource.verificationStatus, "failed", "A report with no accepted sources/evidence must not be published.");
 });
