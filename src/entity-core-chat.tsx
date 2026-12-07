@@ -4689,7 +4689,7 @@ export function EntityCoreChat() {
           evidenceRefs: researchAuditResult.evidenceMemoryIds,
         });
         publicResearchSynthesisResult = {
-          draftAnswer: reply.answer,
+          draftAnswer: commanderReport.draftAnswer,
           commanderReport,
           needs: reply.needs,
           followUpQuestion: reply.followUpQuestion,
@@ -4704,7 +4704,7 @@ export function EntityCoreChat() {
           {
             commanderReport: {
               reportText: commanderReport.reportText,
-              draftAnswer: reply.answer,
+              draftAnswer: commanderReport.draftAnswer,
               evidenceRefs: commanderReport.evidenceRefs,
               acceptedSourceUrls: commanderReport.acceptedSourceUrls,
             },

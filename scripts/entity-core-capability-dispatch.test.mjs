@@ -571,4 +571,19 @@ test("public-research report is deterministically rebuilt from accepted sources 
     expectedEvidenceRefs: [],
   });
   assert.equal(noSource.verificationStatus, "failed", "A report with no accepted sources/evidence must not be published.");
+
+  const boundedSources = Array.from({ length: 6 }, (_, index) => ({
+    title: "Accepted source " + (index + 1),
+    url: "https://research.example/source-" + (index + 1),
+    publishedAt: "2026-12-07",
+    retrievedAt: "2026-12-08T03:30:00.000Z",
+  }));
+  const bounded = buildEntityCorePublicResearchReport({
+    draftAnswer: "A".repeat(5_000),
+    sources: boundedSources,
+    evidenceRefs: Array.from({ length: 6 }, (_, index) => "evidence-" + (index + 1)),
+  });
+  assert.equal(bounded.draftAnswer.length, 3_500);
+  assert.equal(bounded.acceptedSourceUrls.length, 6);
+  assert.ok(bounded.reportText.length <= 10_000, "reports must fit the bounded persistent checkpoint schema");
 });

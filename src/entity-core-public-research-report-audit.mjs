@@ -11,13 +11,13 @@ function text(value, max) {
 }
 
 function normalizedSources(value) {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, 12).flatMap((source) => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 6) return [];
+  const sources = value.flatMap((source) => {
     if (!source || typeof source !== "object" || Array.isArray(source)) return [];
     let url;
     try { url = new URL(source.url); } catch { return []; }
-    if (url.protocol !== "https:" || url.username || url.password) return [];
-    const title = text(source.title, 220).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ");
+    if (url.protocol !== "https:" || url.username || url.password || url.href.length > 500) return [];
+    const title = text(source.title, 120).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ");
     const retrievedAt = Number.isFinite(Date.parse(source.retrievedAt))
       ? new Date(source.retrievedAt).toISOString() : "";
     if (!title || !retrievedAt) return [];
@@ -28,17 +28,20 @@ function normalizedSources(value) {
       retrievedAt,
     }];
   });
+  return sources.length === value.length ? sources : [];
 }
 
 function normalizedEvidenceRefs(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.slice(0, 40)
-    .filter((item) => typeof item === "string" && item.trim().length > 0 && item.trim().length <= 180)
-    .map((item) => item.trim()))];
+  if (!Array.isArray(value) || value.length === 0 || value.length > 6) return [];
+  const refs = value.filter((item) => typeof item === "string"
+    && item.trim().length > 0 && item.trim().length <= 100)
+    .map((item) => item.trim());
+  if (refs.length !== value.length) return [];
+  return [...new Set(refs)];
 }
 
 export function buildEntityCorePublicResearchReport(input = {}) {
-  const draftAnswer = text(input.draftAnswer, 6_000);
+  const draftAnswer = text(input.draftAnswer, 3_500);
   const sources = normalizedSources(input.sources);
   const evidenceRefs = normalizedEvidenceRefs(input.evidenceRefs);
   const sourceLines = sources.map((source, index) => [
