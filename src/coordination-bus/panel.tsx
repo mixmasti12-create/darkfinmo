@@ -234,6 +234,45 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
     }
   }, [agentIdentity, client, refresh, system]);
 
+  const rejectFinanceHandoff = useCallback(async (message: CoordinationMessage) => {
+    if (system !== "agent-os" || agentIdentity !== "commander"
+      || message.senderSystem !== "entity-core" || message.recipientSystem !== "agent-os"
+      || message.recipientId !== "commander" || message.messageType !== "handoff"
+      || !message.entityTaskRef || (message.status !== "pending" && message.status !== "read")) return;
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const freshInbox = await client.request<{ messages: CoordinationMessage[] }>(
+        "/messages?system=agent-os&limit=250",
+      );
+      const current = freshInbox.messages.find((item) => item.messageId === message.messageId);
+      if (!current) throw new Error("The original Entity Core handoff is no longer in the Commander inbox.");
+      if (current.status === "expired") {
+        setNotice("The approval window expired before this handoff was rejected. No mission was created.");
+        await refresh();
+        return;
+      }
+      if (current.status === "accepted" || current.status === "completed") {
+        throw new Error("This handoff has already been accepted. Resume its mission setup instead of rejecting it.");
+      }
+      if (current.status !== "pending" && current.status !== "read") {
+        throw new Error("The handoff is no longer awaiting a Commander decision.");
+      }
+      await client.request("/messages/status", "POST", {
+        messageId: current.messageId,
+        status: "rejected",
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+      setNotice("Handoff rejected. No Agent OS mission was created and no specialist task was started.");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agentIdentity, client, refresh, system]);
+
   const markRead = useCallback(async (message: CoordinationMessage) => {
     if (message.recipientSystem !== system) return;
     if (system === "agent-os" && message.recipientId !== agentIdentity) {
@@ -412,9 +451,19 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                       && item.senderSystem === "entity-core" && item.recipientId === "commander"
                       && item.messageType === "handoff" && item.entityTaskRef
                       && (item.status === "pending" || item.status === "read" || item.status === "accepted")
-                      ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
-                          {busy ? "Saving…" : item.status === "accepted" ? "Resume accepted mission setup" : "Accept & create Finance mission"}
-                        </button> : null}
+                      ? (
+                        <div className="coordination-decision-actions">
+                          <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
+                            {busy ? "Saving…" : item.status === "accepted" ? "Resume accepted mission setup" : "Accept & create Finance mission"}
+                          </button>
+                          {item.status === "pending" || item.status === "read" ? (
+                            <button type="button" className="coordination-secondary"
+                              onClick={() => void rejectFinanceHandoff(item)} disabled={busy}>
+                              Reject handoff
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     {canRead ? <button type="button" className="coordination-secondary" onClick={() => void markRead(item)} disabled={busy}>Mark as read</button> : null}
                     {incoming && item.status === "pending" && system === "agent-os" && item.recipientId !== agentIdentity
                       ? <small>Select {actorName("agent-os", item.recipientId)} above to acknowledge this message.</small> : null}
