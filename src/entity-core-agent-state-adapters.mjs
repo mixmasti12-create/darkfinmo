@@ -372,10 +372,12 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             || reviewerInvocation.stepId !== reviewerStepId
             || reviewerInvocation.agentId !== "risk-auditor"
             || reviewerInvocation.status !== "succeeded"
-            || (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed")
             || !/^sha256:[a-f0-9]{64}$/.test(reviewerInvocation.outputHash ?? "")
             || !accountMatches(reviewerInvocation)) {
             throw new Error("Risk verification must reference the exact successful, account-bound Risk Auditor tool invocation.");
+          }
+          if (verificationStatus === "passed" && reviewerInvocation.resultDisposition !== "completed") {
+            throw new Error("A passing Risk verification requires a completed Risk Auditor tool disposition.");
           }
           if (reviewerToolInvocationId === reviewedToolInvocationId) {
             throw new Error("Risk Auditor cannot review its own tool invocation.");
@@ -390,12 +392,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
               || reviewedToolInvocation.stepId !== reviewedStepId
               || reviewedToolInvocation.agentId !== reviewedAgentId
               || reviewedToolInvocation.status !== "succeeded"
-              || (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed")
               || !reviewedToolOutputHash
               || reviewedToolInvocation.outputHash !== reviewedToolOutputHash
               || !/^sha256:[a-f0-9]{64}$/.test(reviewedToolInvocation.outputHash ?? "")
               || !accountMatches(reviewedToolInvocation)) {
               throw new Error("Risk verification does not match the exact successful target tool invocation, task, run, step, output hash, or account.");
+            }
+            if (verificationStatus === "passed" && reviewedToolInvocation.resultDisposition !== "completed") {
+              throw new Error("A passing Risk verification requires a completed target tool disposition.");
             }
           } else if (verificationStatus === "passed") {
             throw new Error("A passing Risk verification requires the exact successful target tool invocation.");
