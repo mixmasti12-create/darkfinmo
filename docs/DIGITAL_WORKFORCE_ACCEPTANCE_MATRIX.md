@@ -1,8 +1,8 @@
 # Digital Workforce Employee Acceptance Matrix
 
-**Status:** Phase 3A.10b.5 accepted-handoff and exact task-origin pre-claim dispatch gate merged (PR #249); durable dispatch receipts, restart-safe cross-runtime recovery and full six-role operational acceptance remain open  
-**Baseline main commit:** `3421416971595e19a056ba824d5b78ee3a2a4be1`  
-**Runtime verification commit:** `3421416971595e19a056ba824d5b78ee3a2a4be1`  
+**Status:** Phase 3A.10b.5 accepted-handoff pre-claim gate merged (PR #249); Phase 3A.10b.6 durable Commander decision receipts and expiry are in progress; full cross-runtime dispatch recovery and six-role operational acceptance remain open  
+**Baseline main commit:** `016ce3fc6f7baf7513140fc0c673daf613c8f9f7`  
+**Runtime verification commit:** `016ce3fc6f7baf7513140c0c673daf613c8f9f7`  
 **Updated:** 7 December 2026
 
 ## Purpose and acceptance rule
@@ -353,6 +353,22 @@ PR #233 was merged as `a4915bc86f0ebe676660227e9dd1117a47be6f14` from exact vali
 **Exact-head / PR validation:** GitHub CI [47717223642](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717223642) passed (TypeScript, 1,369 tests, production build, server smoke and full Playwright); extended browser/account-isolation [47717148097](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717148097) passed; CircleCI passed. PR-triggered GitHub CI [47717454975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717454975), extended browser/account-isolation [47717454915](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717454915) and CircleCI all passed. The isolated Agent OS Function bundle/standalone entry-point check passed and was published as a build artifact only.
 
 **Post-merge validation on `main`:** GitHub CI [47717781236](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717781236) passed (TypeScript, 1,369 tests, production build, built-server/API smoke and full Playwright); extended browser/account-isolation [47717781168](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47717781168) passed, including Mission Control/Entity Core and mock-auth account isolation; CircleCI passed. The optional isolated Agent OS Function bundle and standalone entry-point check also passed and was published as a build artifact only—not deployed or activated.
+
+## Phase 3A.10b.6 — durable Commander decision receipts and approval expiry [IN PROGRESS]
+
+**Active branch:** `feat/entity-core-handoff-outcome-receipts`  
+**Base main:** `016ce3fc6f7baf7513140fc0c673daf613c8f9f7`
+
+- Entity Core-origin Commander handoffs carry a seven-day UTC approval deadline on the original Coordination Bus message. The expiry is processed lazily on inbox reads, message sends and decision attempts; no timer, paid worker or always-on process is required.
+- The Coordination Bus persists explicit `accepted` as an intermediate approval checkpoint before Agent OS mission creation. The final `completed` state is reserved for linking the idempotently created Finance & News mission. If the tab closes after approval but before mission creation/linkage, the accepted message remains available as **Resume accepted mission setup**.
+- `rejected` and `expired` are terminal outcomes. Expiry is recorded at the deadline itself. Mission linking cannot bypass the accepted checkpoint, and an accepted decision cannot be changed to rejected.
+- Expiry and decision updates use serialized IndexedDB read/write transactions. Concurrent Commander decisions are first-write-wins; a delayed expiry cannot overwrite an accepted/rejected result, and an approval attempt cannot overwrite a deadline that has already expired.
+- Entity Core stores a deterministic, source-owned decision receipt keyed by the original Coordination Bus message ID. The receipt retains source task ID, decision outcome, recorded timestamp, deadline and reason code. Mission linkage remains a separate task field so the immutable accepted decision can be saved before a mission exists.
+- On restart, the source task can show the accepted decision while remaining `waiting-for-approval`; after the Commander resumes mission setup and the mission link is committed, the task transitions to `delegated`. Rejection/expiry fail the source task without creating a target mission or starting specialist work.
+- The Commander inbox exposes explicit **Accept & create Finance mission**, **Resume accepted mission setup** and **Reject handoff** actions. The human approval remains required; no specialist runs as a side effect of accepting.
+- Regression coverage includes expiry normalization, idempotent retry, accepted-before-completed ordering, source receipt immutability, pending/read expiry, reload persistence, concurrent accept/reject and expiry/accept races.
+- **Not delivered by this slice:** an unattended coordinator, automatic mission/worker activation, a complete restart-safe specialist execution receipt chain, or full six-role cross-runtime acceptance. The specialist path remains governed by the separate Phase 3A.10b.5 pre-claim gate and existing foreground approval.
+- **Validation:** exact-head GitHub CI is pending. No database migration, Render deployment, worker activation, secret/permission change, paid provider or trading capability is included.
 
 **Operating rule:** an agent is not accepted as operational because it can describe a job, has a registered skill, or appears in a UI. Acceptance requires evidence that it executed permitted work, verified the result and produced a source-owned receipt.
 
