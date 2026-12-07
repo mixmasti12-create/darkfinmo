@@ -63,11 +63,11 @@ export function verifyEntityCorePublicResearchReport(input = {}) {
     ? input.acceptedSourceUrls.filter((url) => typeof url === "string" && normalizedHttpsUrl(url) === url)
     : [];
   const checks = [
-    { checkId: "commander_report_present", status: reportText.length > 0 && reportText.length <= MAX_REPORT_CHARS && draftAnswer.trim().length > 0 ? "passed" : "failed" },
-    { checkId: "report_matches_deterministic_rebuild", status: expectedReportText.length > 0 && reportText === expectedReportText ? "passed" : "failed" },
-    { checkId: "evidence_references_match_accepted_ledger", status: sameStrings(reportRefs, expectedRefs) ? "passed" : "failed" },
-    { checkId: "accepted_source_urls_present", status: acceptedSourceUrls.every((url) => reportText.includes(url)) ? "passed" : "failed" },
-    { checkId: "limitations_and_uncertainty_preserved", status: reportText.includes(PUBLIC_RESEARCH_REPORT_LIMITATIONS) ? "passed" : "failed" },
+    { checkId: "public_research_report_present", status: reportText.length > 0 && reportText.length <= MAX_REPORT_CHARS && draftAnswer.trim().length > 0 ? "passed" : "failed" },
+    { checkId: "public_report_matches_deterministic_rebuild", status: expectedReportText.length > 0 && reportText === expectedReportText ? "passed" : "failed" },
+    { checkId: "public_evidence_refs_match_accepted_ledger", status: sameStrings(reportRefs, expectedRefs) ? "passed" : "failed" },
+    { checkId: "public_accepted_source_urls_present", status: acceptedSourceUrls.every((url) => reportText.includes(url)) ? "passed" : "failed" },
+    { checkId: "public_source_truth_limits_preserved", status: reportText.includes(PUBLIC_RESEARCH_REPORT_LIMITATIONS) ? "passed" : "failed" },
   ];
   const verificationStatus = checks.every((item) => item.status === "passed") ? "passed" : "failed";
   return Object.freeze({
