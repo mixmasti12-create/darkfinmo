@@ -13,10 +13,13 @@ test("global page startup initializes a bounded Agent OS runtime in Assist mode 
   assert.match(main, /import\(["']\.\/browser-agent-os\/auto-runtime["']\)/);
   assert.match(runtime, /startBrowserAgentAutoRuntime/);
   assert.match(runtime, /TICK_INTERVAL_MS = 60_000/);
+  assert.match(runtime, /createBrowserAgentAutoRuntime/);
+  assert.match(runtime, /autoStart\?: boolean/);
+  assert.match(runtime, /this\.dependencies\.getModelStatus\(\)/);
   assert.match(runtime, /document\.visibilityState !== "visible"/);
   assert.match(runtime, /navigator\.locks\?\.request/);
   assert.match(runtime, /ifAvailable: true/);
-  assert.match(runtime, /runBrowserAgentTask\(/);
+  assert.match(runtime, /this\.dependencies\.runAgentTask\(/);
   assert.match(runtime, /await import\(["']\.\.\/browser-model-kernel["']\)/);
   assert.doesNotMatch(runtime, /\.load\(modelStatus|kernel\.load\(/, "Automatic runtime must not download or initialise a model.");
   assert.match(runtime, /stop\(\): void/);
