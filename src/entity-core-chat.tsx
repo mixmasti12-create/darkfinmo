@@ -2098,30 +2098,37 @@ export function EntityCoreChat() {
         markEntityStateReady();
       }
     })();
-    void listEntityChatConversations().then(async (rows) => {
+    void listEntityChatConversations().then(async (initialRows) => {
       if (!mounted) return;
-      setConversations(rows);
       // Conversation and task persistence hydrate independently. Wait for
       // startup recovery before selecting a conversation, or a resumable task
       // in another chat can remain hidden behind the newest history row.
       await entityStateReady;
       if (!mounted) return;
+      // Re-read the conversation index after recovery. Then load the exact
+      // task conversation directly instead of requiring it to appear in the
+      // earlier history snapshot.
+      const rows = await listEntityChatConversations().catch(() => initialRows);
+      if (!mounted) return;
+      setConversations(rows);
       if (rows.length) {
         const recoveredState = await loadEntityState().catch(() => null);
         const resumableTasks = (recoveredState?.tasks ?? [])
           .filter((task) => task.status === "interrupted"
-            && Boolean(task.conversationId)
+            && typeof task.conversationId === "string"
+            && Boolean(task.conversationId.trim())
             && Boolean(task.executionPlan)
             && task.capabilityId !== "finance-news.commander-handoff"
             && !task.coordinationMessageId
             && !task.linkedMissionId
             && (task.resumeAttempts ?? 0) < 3)
           .sort((left, right) => String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? "")));
-        const recoveryConversationId = resumableTasks
-          .find((task) => rows.some((row) => row.conversationId === task.conversationId))
-          ?.conversationId;
-        const initialConversation = rows.find((row) => row.conversationId === recoveryConversationId) ?? rows[0];
-        const first = await loadEntityChatConversation(initialConversation.conversationId);
+        let first: EntityChatConversation | null = null;
+        for (const task of resumableTasks) {
+          first = await loadEntityChatConversation(task.conversationId!).catch(() => null);
+          if (first) break;
+        }
+        if (!first) first = await loadEntityChatConversation(rows[0].conversationId);
         if (mounted && first) setCurrent(first);
       } else {
         const created = createEntityChatConversation();
