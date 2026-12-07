@@ -159,6 +159,7 @@ export interface EntityLinkedMissionReceiptSummary {
   sourceTaskId: string;
   coordinationMessageId: string;
   missionId: string;
+  targetTaskIds?: readonly string[];
   targetTaskCount: number;
   correlatedTaskCount: number;
   taskCoverage: "complete" | "partial";
