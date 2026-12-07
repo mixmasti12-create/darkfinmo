@@ -10,6 +10,7 @@ import { createEntityCoreAgentCapabilityExecutors } from "../src/entity-core-age
 import { reviewFirstPartyExperience } from "../src/entity-core-experience-review.ts";
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
+import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -1332,4 +1333,216 @@ test("Risk Auditor independently verifies the UX Intelligence report and fail-cl
     item.agentId === "risk-auditor" && item.stepId === "audit-first-party-experience");
   assert.equal(riskInvocation.status, "succeeded");
   assert.equal(riskInvocation.resultDisposition, "blocked");
+});
+
+
+test("Commander Finance & News report integrity checks exact reconstruction, accepted evidence and limitation language", () => {
+  const expectedReportText = [
+    "Finance & News research report",
+    "",
+    "Public source leads (not yet independently verified)",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts.",
+    "No broker order, real-money trade or paper trade was placed.",
+  ].join("\\n");
+  const valid = verifyEntityCoreFinanceReport({
+    commanderReport: {
+      reportText: expectedReportText,
+      evidenceRefs: ["memory-1"],
+    },
+    expectedReportText,
+    expectedEvidenceRefs: ["memory-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+  });
+  assert.equal(valid.verificationStatus, "passed");
+  assert.ok(valid.checks.every((item) => item.status === "passed"));
+  assert.equal(valid.summary.includes("claims remain unverified"), true);
+
+  const tampered = verifyEntityCoreFinanceReport({
+    commanderReport: {
+      reportText: expectedReportText.replace("not verified facts", "verified market facts"),
+      evidenceRefs: ["foreign-memory"],
+    },
+    expectedReportText,
+    expectedEvidenceRefs: ["memory-1"],
+    acceptedSourceUrls: ["https://example.com/filing", "https://example.com/second"],
+  });
+  assert.equal(tampered.verificationStatus, "failed");
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
+});
+
+test("Commander Finance & News report is published only after a persisted exact Risk Auditor review", async () => {
+  async function executeFinanceGraph({ reviewPass }) {
+    let state = createInitialEntityState();
+    let publishCalls = 0;
+    const commanderReport = {
+      reportText: "A deterministic Finance & News draft tied to the accepted evidence ledger.",
+      evidenceRefs: ["memory-finance-1"],
+    };
+    const executionPlan = {
+      version: 1,
+      route: "finance-news-direct-research",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "user-action",
+      steps: [
+        {
+          stepId: "collect-finance-evidence",
+          instruction: "Collect timestamped public finance evidence.",
+          expectedOutcome: "A bounded source set.",
+          agentId: "data-scout",
+          executorId: "entity-core-finance-news",
+          dependsOn: [],
+        },
+        {
+          stepId: "audit-finance-evidence",
+          instruction: "Review Data Scout source provenance.",
+          expectedOutcome: "A source-provenance verification.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-finance-news-risk-audit",
+          dependsOn: ["collect-finance-evidence"],
+        },
+        {
+          stepId: "synthesize-finance-report",
+          instruction: "Commander creates an unpublished evidence-linked report draft.",
+          expectedOutcome: "A bounded draft with accepted evidence references.",
+          agentId: "commander",
+          executorId: "entity-core-finance-news-synthesis",
+          dependsOn: ["audit-finance-evidence"],
+        },
+        {
+          stepId: "audit-finance-report",
+          instruction: "Risk Auditor independently rebuilds and checks the Commander draft.",
+          expectedOutcome: "A task/run/step/invocation-bound commander-output-integrity verification.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-finance-news-commander-risk-audit",
+          dependsOn: ["synthesize-finance-report"],
+        },
+        {
+          stepId: "publish-finance-report",
+          instruction: "Commander publishes and closes only after the persisted Risk verification passes.",
+          expectedOutcome: "A published, independently reviewed Finance & News report.",
+          agentId: "commander",
+          executorId: "entity-core-finance-news-publish",
+          dependsOn: ["audit-finance-report"],
+        },
+      ],
+    };
+    const bridge = createEntityCoreAgentCapabilityExecutors({
+      executionPlan,
+      capabilityExecutors: {
+        "entity-core-finance-news": async () => ({
+          taskDisposition: "completed",
+          summary: "Data Scout collected one timestamped source lead.",
+          evidenceRefs: ["memory-finance-1"],
+        }),
+        "entity-core-finance-news-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: "Risk Auditor checked source URL and retrieval metadata.",
+          evidenceRefs: ["memory-finance-1"],
+        }),
+        "entity-core-finance-news-synthesis": async () => ({
+          taskDisposition: "completed",
+          summary: "Commander prepared an unpublished report draft.",
+          evidenceRefs: ["memory-finance-1"],
+          commanderReport,
+        }),
+        "entity-core-finance-news-commander-risk-audit": async () => ({
+          taskDisposition: "completed",
+          summary: reviewPass
+            ? "Commander report matched the deterministic rebuild and accepted evidence ledger."
+            : "Commander report failed deterministic reconstruction.",
+          evidenceRefs: ["memory-finance-1"],
+          commanderReportReview: {
+            checks: [
+              { checkId: "commander_report_present", status: "passed" },
+              { checkId: "report_matches_deterministic_rebuild", status: reviewPass ? "passed" : "failed" },
+              { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
+            ],
+          },
+        }),
+        "entity-core-finance-news-publish": async () => {
+          publishCalls += 1;
+          const persisted = state.executionVerifications.find((item) =>
+            item.reviewScope === "commander-output-integrity");
+          assert.ok(persisted, "Commander publish must observe the persisted Risk verification");
+          assert.equal(persisted.verificationStatus, "passed");
+          assert.ok(persisted.reviewedToolInvocationId);
+          assert.ok(persisted.reviewerToolInvocationId);
+          assert.ok(persisted.reviewedToolOutputHash);
+          assert.ok(persisted.reviewerToolOutputHash);
+          return {
+            taskDisposition: "completed",
+            summary: "Commander published the Risk-approved report.",
+            evidenceRefs: ["memory-finance-1"],
+          };
+        },
+      },
+      loadState: async () => state,
+      saveState: async (next) => {
+        state = next;
+        return { supported: true, backend: "indexeddb" };
+      },
+      authorize: async () => true,
+      loadSkills: async ({ agentId }) => {
+        const contracts = {
+          "data-scout": [
+            { executorId: "entity-core-finance-news", permissionKeys: ["entity.research.read", "entity.evidence.record"] },
+          ],
+          "risk-auditor": [
+            { executorId: "entity-core-finance-news-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+            { executorId: "entity-core-finance-news-commander-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          commander: [
+            { executorId: "entity-core-finance-news-synthesis", permissionKeys: ["entity.task.synthesize"] },
+            { executorId: "entity-core-finance-news-publish", permissionKeys: ["entity.task.synthesize"] },
+          ],
+        };
+        return [{
+          agentId,
+          skillId: "finance-news.direct-research",
+          requiredToolContracts: (contracts[agentId] ?? []).map((item) => ({
+            ...item,
+            contractId: "entity-core:" + item.executorId,
+          })),
+        }];
+      },
+    });
+    const orchestrator = createUniversalEntityOrchestrator({
+      planner: () => executionPlan,
+      executors: bridge.executors,
+      authorize: async () => true,
+    });
+    const planned = orchestrator.plan({
+      query: "Research the requested company and produce a finance report.",
+      taskId: reviewPass ? "finance-commander-review-pass" : "finance-commander-review-fail",
+      traceId: reviewPass ? "finance-commander-trace-pass" : "finance-commander-trace-fail",
+      executionRunId: reviewPass ? "finance-commander-run-pass" : "finance-commander-run-fail",
+      conversationId: "finance-commander-conversation",
+    });
+    const result = await orchestrator.execute(planned.task, { userInitiated: true });
+    return { result, state, publishCalls };
+  }
+
+  const passed = await executeFinanceGraph({ reviewPass: true });
+  assert.equal(passed.result.status, "completed");
+  assert.equal(passed.publishCalls, 1);
+  const passedReview = passed.state.executionVerifications.find((item) =>
+    item.reviewScope === "commander-output-integrity");
+  assert.equal(passedReview.reviewedAgentId, "commander");
+  assert.equal(passedReview.reviewedStepId, "synthesize-finance-report");
+  assert.equal(passedReview.reviewerStepId, "audit-finance-report");
+  assert.equal(passedReview.verificationStatus, "passed");
+  assert.ok(passedReview.reviewChecks.every((item) => item.status === "passed"));
+
+  const blocked = await executeFinanceGraph({ reviewPass: false });
+  assert.equal(blocked.result.status, "blocked");
+  assert.equal(blocked.publishCalls, 0, "Commander must not publish a failed report.");
+  const failedReview = blocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "commander-output-integrity");
+  assert.equal(failedReview.verificationStatus, "failed");
+  assert.ok(failedReview.reviewChecks.some((item) => item.status === "failed"));
 });
