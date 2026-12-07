@@ -307,7 +307,9 @@ export function createEntityCoreModelCentre(options = {}) {
           ? providerStatus.modelId.trim() : null;
       // Never create an invocation with a placeholder model identity. A missing
       // provider identity is a missing observation, not an invitation to infer one.
-      if (!actualModelId || actualModelId === "browser-model-not-reported") return false;
+      if (!actualModelId || actualModelId === "browser-model-not-reported") {
+        return { invocationRecorded: false };
+      }
       const record = {
         invocationId: makeInvocationId(),
         agentId: generateOptions.agentId,
@@ -393,14 +395,14 @@ export function createEntityCoreModelCentre(options = {}) {
       await writeBrowserInvocation(safeMessages, generateOptions, provider, null, "failed", startedAt);
       throw error;
     }
-    const invocationRecorded = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
     return {
       ...result,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
       cloudFallbackUsed: false,
-      ...(provider.kind === "browser-local" ? { invocationRecorded } : {}),
+      ...(provider.kind === "browser-local" ? invocationMetadata : {}),
     };
   }
 
