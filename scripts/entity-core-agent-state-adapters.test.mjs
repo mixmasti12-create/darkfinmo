@@ -522,6 +522,29 @@ test("verification adapter rejects mismatched task, run, step, invocation, outpu
   }
   assert.deepEqual(state.executionVerifications, [], "invalid lineage must never create a review receipt");
 
+  const completedToolRows = state.executionToolInvocations;
+  state = {
+    ...state,
+    executionToolInvocations: completedToolRows.map((item) => item.invocationId === reviewer.invocationId
+      ? { ...item, resultDisposition: "blocked" } : item),
+  };
+  await assert.rejects(
+    () => adapters.verifications.record(valid),
+    /completed disposition/,
+    "a successful but blocked Risk Auditor tool must not produce a passing review",
+  );
+  state = {
+    ...state,
+    executionToolInvocations: completedToolRows.map((item) => item.invocationId === target.invocationId
+      ? { ...item, resultDisposition: "blocked" } : item),
+  };
+  await assert.rejects(
+    () => adapters.verifications.record(valid),
+    /completed disposition/,
+    "a successful but blocked target tool must not be treated as a completed reviewed result",
+  );
+  state = { ...state, executionToolInvocations: completedToolRows };
+
   await adapters.verifications.record(valid);
   const savedReview = state.executionVerifications[0];
   assert.equal(savedReview.reviewedToolInvocationId, target.invocationId);
