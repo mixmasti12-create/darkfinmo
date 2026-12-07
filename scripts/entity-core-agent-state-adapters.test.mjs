@@ -441,3 +441,86 @@ test("verification adapter refuses a passed Quant review containing a failed int
   );
   assert.deepEqual(state.executionVerifications, []);
 });
+
+
+test("verification adapter rejects mismatched task, run, step, invocation, output hash, reviewer and account lineage", async () => {
+  let state = createInitialEntityState();
+  let sequence = 0;
+  const ownerAccountId = "11111111-1111-4111-8111-111111111111";
+  const foreignAccountId = "22222222-2222-4222-8222-222222222222";
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    now: () => new Date("2026-12-08T08:15:00.000Z"),
+    makeId: (prefix) => prefix + "-bound-" + (++sequence),
+  });
+  const task = {
+    taskId: "task-lineage-1",
+    traceId: "trace-lineage-1",
+    executionRunId: "run-lineage-1",
+  };
+  const targetOutput = { summary: "Data Scout result.", evidenceRefs: ["source-1"] };
+  const riskOutput = { summary: "Risk review completed.", taskDisposition: "completed" };
+  async function recordTool(agentId, stepId, output, accountId = ownerAccountId) {
+    const started = await adapters.toolInvocations.start({
+      ...task,
+      stepId,
+      agentId,
+      toolId: "entity-core:" + agentId,
+      capabilityId: "general.public-web-research",
+      accountId,
+      permissionKeys: ["entity.evidence.read"],
+      inputManifest: { stepId },
+    });
+    const saved = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return saved.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const target = await recordTool("data-scout", "collect", targetOutput);
+  const reviewer = await recordTool("risk-auditor", "audit", riskOutput);
+  const valid = {
+    ...task,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect",
+    reviewerStepId: "audit",
+    reviewedToolInvocationId: target.invocationId,
+    reviewedToolOutputHash: target.outputHash,
+    reviewerToolInvocationId: reviewer.invocationId,
+    accountId: ownerAccountId,
+    reviewScope: "source-provenance",
+    reviewedOutput: targetOutput,
+    reviewSummary: "Risk matched the report to the exact tool output.",
+    evidenceRefs: ["source-1"],
+    verificationStatus: "passed",
+  };
+
+  const invalidCases = [
+    [{ taskId: "different-task" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ executionRunId: "different-run" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ reviewerStepId: "different-review-step" }, /exact successful, account-bound Risk Auditor tool invocation/],
+    [{ reviewedStepId: "different-target-step" }, /exact successful target tool invocation/],
+    [{ reviewedToolInvocationId: "missing-target-invocation" }, /exact successful target tool invocation/],
+    [{ reviewedToolOutputHash: "sha256:" + "f".repeat(64) }, /exact successful target tool invocation/],
+    [{ reviewerAgentId: "commander" }, /requires Risk Auditor/],
+    [{ accountId: foreignAccountId }, /exact successful, account-bound Risk Auditor tool invocation/],
+  ];
+  for (const [overrides, error] of invalidCases) {
+    await assert.rejects(
+      () => adapters.verifications.record({ ...valid, ...overrides }),
+      error,
+    );
+  }
+  assert.deepEqual(state.executionVerifications, [], "invalid lineage must never create a review receipt");
+
+  await adapters.verifications.record(valid);
+  const savedReview = state.executionVerifications[0];
+  assert.equal(savedReview.reviewedToolInvocationId, target.invocationId);
+  assert.equal(savedReview.reviewedToolOutputHash, target.outputHash);
+  assert.equal(savedReview.reviewerToolInvocationId, reviewer.invocationId);
+  assert.equal(savedReview.reviewerToolOutputHash, reviewer.outputHash);
+  assert.equal(savedReview.accountId, ownerAccountId);
+});
