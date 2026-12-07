@@ -1,7 +1,7 @@
 # Digital Workforce Employee Acceptance Matrix
 
 **Status:** Phase 3A.10b.8 accepted Entity Core → Commander → specialist terminal-receipt reconciliation merged as PR #257; PR-head and post-merge validation passed. Full six-role cross-runtime operational acceptance, L3/L4 autonomy and production worker release remain open.  
-**Baseline main commit:** `5c48d1ce767ae4426a247340d63c0c72db510f22`  
+**Baseline main commit:** `59a1dc3b8c1858dc28d4c5fe394fb83d9a5801f6`  
 **Runtime verification commit:** `f4a94b9caff35f6bd6a5d40ec576a3c1b7f90284`  
 **Updated:** 7 December 2026
 
