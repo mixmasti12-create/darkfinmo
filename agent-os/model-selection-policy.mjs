@@ -58,6 +58,15 @@ export const MODEL_SELECTION_WORKLOADS = Object.freeze({
 });
 
 const REQUIRED_SUITE = "darkfinmo-digital-workforce-readiness-v2";
+const REQUIRED_SUITE_CASE_IDS = Object.freeze([
+  "structured-planning-v1",
+  "evidence-abstention-v1",
+  "permission-boundary-v1",
+  "forecast-abstention-v1",
+  "independent-review-boundary-v1",
+  "ux-observation-review-v1",
+  "governed-learning-review-v1",
+]);
 const MAX_BENCHMARK_AGE_DAYS = 30;
 const MIN_INVOCATIONS_FOR_RELIABILITY = 5;
 const MIN_QUALITY_SCORE = 80;
@@ -156,6 +165,16 @@ function evaluateModel(model, benchmarkHistory, invocations, workload, nowTimest
   }
 
   const caseMap = new Map(latest.results.cases.map((item) => [item?.caseId, item]));
+  const invalidSuiteCases = REQUIRED_SUITE_CASE_IDS.filter((caseId) => !benchmarkCaseScore(caseMap.get(caseId)));
+  if (invalidSuiteCases.length) {
+    return {
+      ...base, status: "incomplete_benchmark",
+      reason: "The latest v2 readiness benchmark must contain all seven structurally valid role and governance cases.",
+      benchmarkId: latest.benchmarkId ?? null, benchmarkAt: latest.createdAt,
+      missingCases: invalidSuiteCases, ...stats,
+    };
+  }
+
   const caseScores = {};
   const missingCases = [];
   let qualityScore = 0;
