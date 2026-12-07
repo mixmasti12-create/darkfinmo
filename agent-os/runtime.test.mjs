@@ -670,6 +670,8 @@ test("UX Intelligence receives only the registered tools and contracts for its a
     toolExecutors: {
       "news.source.triage": async () => ({ summary: "news fixture", result: {}, evidenceFactIds: [] }),
       "ux.observation.review": async () => ({ summary: "ux fixture", result: {}, evidenceFactIds: [] }),
+      "agent.task.request": async () => ({ summary: "delegation fixture", result: {}, evidenceFactIds: [] }),
+      "agent.task.children.inspect": async () => ({ summary: "child inspection fixture", result: {}, evidenceFactIds: [] }),
     },
   });
 
