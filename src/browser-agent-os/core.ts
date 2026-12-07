@@ -1,3 +1,4 @@
+import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
@@ -731,6 +732,25 @@ export class BrowserAgentOSCore {
       }
     } else if (mission || targetMissionId) {
       throw new Error("A rejected or expired source handoff cannot be reconciled while its target mission exists.");
+    }
+
+    // Do not trust a caller-supplied receipt-shaped object. Read the authoritative
+    // receipt from the separate source Coordination Bus ledger before mirroring it.
+    const coordinationBus = new BrowserCoordinationBusCore();
+    await coordinationBus.health();
+    const sourceReceipt = await coordinationBus.getDispatchReceipt(receiptId);
+    if (!sourceReceipt
+      || sourceReceipt.sourceRuntime !== "entity-core"
+      || sourceReceipt.sourceTaskRef.runtime !== "entity-core"
+      || sourceReceipt.sourceTaskRef.id !== sourceEntityTaskId
+      || sourceReceipt.sourceMessageRef.runtime !== "entity-core"
+      || sourceReceipt.sourceMessageRef.id !== sourceCoordinationMessageId
+      || sourceReceipt.sourceMessageId !== sourceCoordinationMessageId
+      || sourceReceipt.targetRuntime !== "browser-agent-os"
+      || sourceReceipt.targetRecipientId !== "commander"
+      || sourceReceipt.outcome !== outcome
+      || (sourceReceipt.targetMissionRef?.id ?? null) !== targetMissionId) {
+      throw new Error("A matching source-owned dispatch receipt is required before target checkpoint reconciliation.");
     }
 
     if (existing) {
