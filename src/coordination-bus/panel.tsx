@@ -16,7 +16,9 @@ type CoordinationMessage = {
   body: string;
   missionRef: string | null;
   entityTaskRef?: string | null;
-  status: "pending" | "read" | "completed" | "rejected";
+  status: "pending" | "read" | "accepted" | "completed" | "rejected" | "expired";
+  expiresAtUtc?: string | null;
+  decisionRecordedAtUtc?: string | null;
   createdAt: string;
 };
 type KnowledgeEntry = {
@@ -160,10 +162,42 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
     if (system !== "agent-os" || agentIdentity !== "commander"
       || message.senderSystem !== "entity-core" || message.recipientSystem !== "agent-os"
       || message.recipientId !== "commander" || message.messageType !== "handoff"
-      || !message.entityTaskRef || (message.status !== "pending" && message.status !== "read")) return;
+      || !message.entityTaskRef
+      || !["pending", "read", "accepted"].includes(message.status)) return;
 
     setBusy(true); setError(""); setNotice("");
     try {
+      // Refresh the authoritative Coordination Bus record first. A stale inbox
+      // view must never create a target mission after the approval window expires.
+      const freshInbox = await client.request<{ messages: CoordinationMessage[] }>(
+        "/messages?system=agent-os&limit=250",
+      );
+      const current = freshInbox.messages.find((item) => item.messageId === message.messageId);
+      if (!current) throw new Error("The original Entity Core handoff is no longer in the Commander inbox.");
+      if (current.status === "expired" || current.status === "rejected") {
+        setNotice(current.status === "expired"
+          ? "This Finance & News handoff expired before Commander approval. No mission was created."
+          : "This Finance & News handoff was already rejected. No mission was created.");
+        await refresh();
+        return;
+      }
+      if (current.status === "completed" && current.missionRef) {
+        setNotice("This handoff is already linked to Finance & News mission " + current.missionRef + ".");
+        await refresh();
+        return;
+      }
+      if (current.status !== "accepted") {
+        if (current.status !== "pending" && current.status !== "read") {
+          throw new Error("The handoff is no longer awaiting Commander approval.");
+        }
+        await client.request("/messages/status", "POST", {
+          messageId: current.messageId,
+          status: "accepted",
+          actorSystem: "agent-os",
+          actorId: "commander",
+        });
+      }
+
       const agentClient = getBrowserAgentOSClient();
       await agentClient.health();
       const existing = await agentClient.request<{ missions: Array<{
@@ -376,9 +410,9 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                     {system === "agent-os" && agentIdentity === "commander" && incoming
                       && item.senderSystem === "entity-core" && item.recipientId === "commander"
                       && item.messageType === "handoff" && item.entityTaskRef
-                      && (item.status === "pending" || item.status === "read")
+                      && (item.status === "pending" || item.status === "read" || item.status === "accepted")
                       ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
-                          {busy ? "Accepting…" : "Accept & create Finance mission"}
+                          {busy ? "Saving…" : item.status === "accepted" ? "Resume accepted mission setup" : "Accept & create Finance mission"}
                         </button> : null}
                     {canRead ? <button type="button" className="coordination-secondary" onClick={() => void markRead(item)} disabled={busy}>Mark as read</button> : null}
                     {incoming && item.status === "pending" && system === "agent-os" && item.recipientId !== agentIdentity
