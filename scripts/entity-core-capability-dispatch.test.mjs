@@ -388,6 +388,7 @@ test("Data Scout specialist output preserves only validated synthesis and exact 
     status: "completed",
     message: "Data Scout returned a source-linked synthesis.",
     summary: "A concise source-backed summary.",
+    summarySourceRefs: ["S1"],
     findings: [{ claim: "A disclosed issuer statement appears in the source.", sourceRefs: ["S1"] }],
     gaps: ["The provided source does not establish audited status."],
     reportText: "Data Scout synthesis.",
