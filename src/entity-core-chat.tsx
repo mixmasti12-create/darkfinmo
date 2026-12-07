@@ -15,7 +15,7 @@ import {
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
 } from "./autonomous-entity-store";
-import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
@@ -4916,36 +4916,76 @@ export function EntityCoreChat() {
       if (selectedProviderId !== BROWSER_WEBLLM_PROVIDER_ID) {
         throw new Error("Select either the browser-local WebGPU provider or the explicitly paired local Agent OS provider before requesting a recommendation.");
       }
+      if (entityModelRecommendationAgentId === "evolution-agent") {
+        throw new Error("Evolution Agent remains governed and review-only; automatic model recommendations are not enabled for this role.");
+      }
+      if (!entityModelRecommendationCapabilityId) {
+        throw new Error("Select a registered Entity Core capability for this employee role.");
+      }
+      if (entityModelRecommendationMaxStorage.trim()) {
+        throw new Error("The Entity Core v4 policy does not use storage size as a cost estimate; clear the storage ceiling or use the paired local Agent OS v3 path.");
+      }
 
-      const browserAgentOS = getBrowserAgentOSClient();
-      const [modelResponse, benchmarkResponse, invocations] = await Promise.all([
-        browserAgentOS.request<{ models: Array<Record<string, unknown>> }>("/models"),
-        browserAgentOS.request<{ benchmarks: Array<Record<string, unknown>> }>("/models/benchmarks?limit=30"),
-        listEntityModelInvocations({ agentId: entityModelRecommendationAgentId, limit: 100 }),
+      const runtimeStatus = getBrowserModelKernelStatus();
+      if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
+        throw new Error("Load an approved browser-local model in Model Centre before requesting an Entity Core v4 recommendation.");
+      }
+      const [readinessRows, taskEvidence] = await Promise.all([
+        listEntityModelBenchmarks({
+          agentId: entityModelRecommendationAgentId,
+          modelName: runtimeStatus.modelId,
+          limit: 30,
+        }),
+        listCanonicalEntityCoreTaskModelEvidenceCohort({
+          agentId: entityModelRecommendationAgentId,
+          capabilityId: entityModelRecommendationCapabilityId,
+          complexity: entityModelRecommendationComplexity,
+          providerId: BROWSER_WEBLLM_PROVIDER_ID,
+          providerKind: "browser_webllm",
+          requestedByAgentId: "commander",
+          maxAgeDays: 30,
+          taskLimit: 100,
+          now: new Date(),
+        }),
       ]);
-      const models = (Array.isArray(modelResponse.models) ? modelResponse.models : [])
-        .filter((model) => model && model.installed === true
-          && typeof model.modelName === "string" && model.modelName.trim().length > 0);
-      const benchmarkRows = Array.isArray(benchmarkResponse.benchmarks) ? benchmarkResponse.benchmarks : [];
-      const benchmarksByModel = Object.fromEntries(models.map((model) => {
-        const modelName = String(model.modelName);
-        return [modelName, benchmarkRows.filter((item) => item && item.modelName === modelName)];
-      }));
-      const measuredInvocations = invocations.map((item) => ({
-        modelName: item.modelId,
-        status: item.status,
-        durationMs: item.durationMs,
-        createdAt: item.recordedAt,
-      }));
-      const recommendation = recommendLocalModels({
+      if (taskEvidence.status !== "evidence") {
+        throw new Error("Entity Core's signed-in canonical task ledger is unavailable: " + taskEvidence.reason + ".");
+      }
+      const modelCatalog = getBrowserModelCatalogEntry(runtimeStatus.modelId);
+      const models = [{
+        modelName: runtimeStatus.modelId,
+        installed: true,
+        sizeBytes: null,
+        family: modelCatalog?.family ?? null,
+        parameterSize: modelCatalog?.parameterSize ?? null,
+        quantizationLevel: modelCatalog?.quantizationLevel ?? null,
+      }];
+      const taskProfileV4 = {
+        sourceRuntime: "entity-core" as const,
+        capabilityId: entityModelRecommendationCapabilityId,
+        complexity: entityModelRecommendationComplexity,
+        providerId: BROWSER_WEBLLM_PROVIDER_ID,
+        providerKind: "browser_webllm",
+        ...(taskProfile.maxMedianLatencyMs !== undefined
+          ? { maxMedianLatencyMs: taskProfile.maxMedianLatencyMs } : {}),
+      };
+      const recommendation = recommendTaskModelsV4({
         agentId: entityModelRecommendationAgentId,
-        taskProfile,
+        taskProfile: taskProfileV4,
         models,
-        benchmarksByModel,
-        invocations: measuredInvocations,
+        benchmarksByModel: { [runtimeStatus.modelId]: readinessRows },
+        taskEvidenceRecords: taskEvidence.records,
         now: new Date(),
+        maxEvidenceAgeDays: 30,
       });
-      setEntityModelRecommendation(recommendation);
+      setEntityModelRecommendation({
+        ...recommendation,
+        scopeLimitations: [
+          ...recommendation.scopeLimitations,
+          "Entity Core readiness and invocation evidence is stored locally in this browser profile; it is not shared with Node Agent OS or Browser Agent OS.",
+          "A task counts only after a same-run Risk Auditor review of the same employee's output. This is not proof that the model caused the task outcome.",
+        ],
+      });
     } catch (caught) {
       setEntityModelRecommendationError(caught instanceof Error
         ? caught.message
@@ -4957,10 +4997,85 @@ export function EntityCoreChat() {
     activeModelCentreStatus,
     entityModelRecommendationAgentId,
     entityModelRecommendationBusy,
+    entityModelRecommendationCapabilityId,
     entityModelRecommendationComplexity,
     entityModelRecommendationMaxLatency,
     entityModelRecommendationMaxStorage,
     entityModelRecommendationTaskType,
+  ]);
+
+  const commissionEntityCoreModelReadiness = useCallback(async () => {
+    if (entityModelCommissioningBusy) return;
+    setEntityModelCommissioningBusy(true);
+    setEntityModelRecommendationError("");
+    setEntityModelCommissioningNotice("");
+    try {
+      if (activeModelCentreStatus?.providerId !== BROWSER_WEBLLM_PROVIDER_ID) {
+        throw new Error("Entity Core readiness commissioning runs only against its browser-local WebGPU model, not the paired Agent OS runtime.");
+      }
+      if (entityModelRecommendationAgentId === "evolution-agent") {
+        throw new Error("Evolution Agent is review-only and is not commissioned for model recommendation.");
+      }
+      const runtimeStatus = getBrowserModelKernelStatus();
+      if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
+        throw new Error("Load an approved browser-local model in Model Centre before commissioning it.");
+      }
+      const kernel = await loadEntityBrowserModelKernel();
+      const browserCapability = await inspectBrowserRuntime();
+      const localCommissioningApi = async <T = unknown>(
+        route: string,
+        method: "GET" | "POST" = "GET",
+        body?: unknown,
+      ): Promise<T> => {
+        if (route === "/models/benchmarks" && method === "POST") {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("The readiness runner returned an invalid benchmark payload.");
+          }
+          const payload = body as {
+            modelName: string;
+            tests: Array<{ testId: string; passed: boolean; outputHash: string; durationMs: number | null }>;
+            results: { suite: "darkfinmo-digital-workforce-readiness-v2"; cases: Array<{ caseId: string; checks: Record<string, boolean> }>; interpretation: string };
+          };
+          if (payload.modelName !== runtimeStatus.modelId) {
+            throw new Error("The readiness result model identity does not match the currently loaded Entity Core model.");
+          }
+          const saved = await recordEntityModelBenchmark({
+            agentId: entityModelRecommendationAgentId as Exclude<EntityCoreAgentId, "evolution-agent">,
+            modelName: payload.modelName,
+            status: payload.tests.length === 7 && payload.tests.every((item) => item.passed)
+              ? "workflow_observed" : "needs_review",
+            tests: payload.tests,
+            results: payload.results,
+          });
+          return saved as T;
+        }
+        if (route === "/commissioning/reports" && method === "POST") {
+          // The Entity Core-owned store retains only bounded checks and hashes,
+          // not raw model responses or the Browser Agent OS report history.
+          return body as T;
+        }
+        throw new Error("Entity Core readiness commissioning rejected an unsupported route.");
+      };
+      const result = await runBrowserModelCommissioning(
+        localCommissioningApi,
+        kernel,
+        browserCapability,
+      );
+      setEntityModelCommissioningNotice(
+        "Saved Entity Core-only " + result.status.replaceAll("_", " ")
+        + " readiness receipt for " + result.modelName + " and " + entityModelRecommendationAgentId + ".",
+      );
+    } catch (caught) {
+      setEntityModelRecommendationError(caught instanceof Error
+        ? caught.message
+        : "Entity Core model readiness commissioning failed.");
+    } finally {
+      setEntityModelCommissioningBusy(false);
+    }
+  }, [
+    activeModelCentreStatus,
+    entityModelCommissioningBusy,
+    entityModelRecommendationAgentId,
   ]);
 
   return (
