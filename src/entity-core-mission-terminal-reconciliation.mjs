@@ -41,21 +41,51 @@ function scopeProjection(projection, missionId, ids) {
     || !isPlainObject(projection.summary)) {
     fail("invalid_target_projection", "A read-only Browser Agent OS handoff projection is required.");
   }
-  const riskUnscoped = projection.riskVetoes.filter((row) =>
-    isPlainObject(row) && (row.taskId === null || row.taskId === undefined || row.taskId === ""));
-  const riskVetoes = projection.riskVetoes.filter((row) =>
-    isPlainObject(row) && typeof row.taskId === "string" && ids.has(row.taskId));
-  const skippedRiskVetoes = scopedSkipped(projection.skipped?.riskVetoes, ids);
-  if (riskUnscoped.length) {
-    skippedRiskVetoes.push(...riskUnscoped.map((row) => ({
-      sourceRef: null,
-      reasonCode: "mission_scope_unavailable",
-    })));
+  const riskVetoes = [];
+  const ambiguousRiskVetoes = [];
+  for (const row of projection.riskVetoes) {
+    if (!isPlainObject(row)) {
+      ambiguousRiskVetoes.push({ sourceRef: null, reasonCode: "malformed_risk_veto" });
+      continue;
+    }
+    const taskId = typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null;
+    if (row.missionRef !== undefined && row.missionRef !== null) {
+      if (!isPlainObject(row.missionRef)
+        || row.missionRef.runtime !== "browser-agent-os"
+        || row.missionRef.kind !== "mission"
+        || typeof row.missionRef.id !== "string"
+        || !row.missionRef.id.trim()) {
+        ambiguousRiskVetoes.push({ sourceRef: typeof row.vetoId === "string" ? row.vetoId : null, reasonCode: "invalid_risk_veto_mission_ref" });
+        continue;
+      }
+      if (row.missionRef.id !== missionId) continue;
+      if (taskId && !ids.has(taskId)) {
+        fail("risk_veto_task_mismatch", "A Risk Auditor veto for this exact mission references a task outside the target mission.");
+      }
+      riskVetoes.push(row);
+      continue;
+    }
+    // Backward compatibility for old task-scoped veto projections is safe because
+    // target task IDs are exact and globally identified. A mission-wide veto with
+    // no mission reference cannot be assigned to this mission or another one.
+    if (taskId && ids.has(taskId)) riskVetoes.push(row);
+    else if (!taskId) {
+      ambiguousRiskVetoes.push({ sourceRef: typeof row.vetoId === "string" ? row.vetoId : null, reasonCode: "mission_scope_unavailable" });
+    }
   }
+  const skippedRiskVetoes = [
+    ...(Array.isArray(projection.skipped?.riskVetoes) ? projection.skipped.riskVetoes : []),
+    ...ambiguousRiskVetoes,
+  ];
   const skipped = {
     ...(isPlainObject(projection.skipped) ? projection.skipped : {}),
     tasks: scopedSkipped(projection.skipped?.tasks, ids),
-    executionReceipts: scopedSkipped(projection.skipped?.executionReceipts, ids),
+    // A skipped receipt's sourceRef may be a run ID, not a task ID. Preserve all
+    // skips rather than accidentally discarding a missing latest target receipt.
+    executionReceipts: Array.isArray(projection.skipped?.executionReceipts)
+      ? [...projection.skipped.executionReceipts] : [],
+    // The same ambiguity applies to veto source references; only projected rows
+    // with an explicit missionRef or exact task ID are safely scopeable.
     riskVetoes: skippedRiskVetoes,
   };
   return {
