@@ -179,7 +179,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     linkedMissionId: missionId,
   };
   const scoped = scopeProjection(handoffProjection, missionId, ids);
-  const receiptSummary = correlateBrowserAgentMissionReceipts({
+  let receiptSummary = correlateBrowserAgentMissionReceipts({
     sourceTask: linkedSourceTask,
     message,
     mission,
