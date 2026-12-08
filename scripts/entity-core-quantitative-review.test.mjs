@@ -4,6 +4,10 @@ import {
   createEntityCoreQuantitativeReviewMaterial,
   reviewEntityCoreQuantitativeOutput,
 } from "../src/entity-core-quantitative-review.mjs";
+import {
+  deriveEntityCoreSourceSensitivity,
+  extractEntityCoreSourceCandidates,
+} from "../src/entity-core-source-candidate-sensitivity.mjs";
 
 function stockIntelligenceResponse(overrides = {}) {
   return {
@@ -185,4 +189,47 @@ test("Risk Auditor does not accept quantitative integrity when instrument resolu
   assert.equal(result.verificationStatus, "failed");
   assert.ok(result.checks.some((item) =>
     item.checkId === "instrument_resolution_unambiguous" && item.status === "failed"));
+});
+
+test("Risk Auditor verifies candidate-derived sensitivity only against the exact passing source Risk receipt", async () => {
+  const source = {
+    title: "Acme Corporation FY 2025 financial results",
+    url: "https://reports.example.test/acme/fy2025",
+    retrievedAt: "2026-12-09T00:00:00.000Z",
+    pageTitle: "Acme Corporation FY 2025 annual report",
+    pageRetrievedAt: "2026-12-09T00:00:01.000Z",
+    pageExcerpt: "Acme Corporation reported revenue of USD 500 million for FY 2025.",
+    pageStatus: "retrieved-unverified",
+  };
+  const [candidate] = await extractEntityCoreSourceCandidates([source], "finance-task-quant-risk");
+  const sensitivity = await deriveEntityCoreSourceSensitivity(candidate, { sourceRiskStatus: "passed" });
+  const material = createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse({
+    sourceBoundSensitivity: sensitivity,
+  }));
+  const accepted = reviewEntityCoreQuantitativeOutput(material, {
+    sourceCandidate: candidate,
+    sourceRiskStatus: "passed",
+    requireSourceBoundSensitivity: true,
+  });
+  assert.equal(accepted.verificationStatus, "passed");
+  assert.ok(accepted.checks.some((item) =>
+    item.checkId === "source_bound_sensitivity_review" && item.status === "passed"));
+
+  const mismatchedCandidate = { ...candidate, sourceContentHash: "f".repeat(64) };
+  const mismatch = reviewEntityCoreQuantitativeOutput(material, {
+    sourceCandidate: mismatchedCandidate,
+    sourceRiskStatus: "passed",
+    requireSourceBoundSensitivity: true,
+  });
+  assert.equal(mismatch.verificationStatus, "failed");
+  assert.ok(mismatch.checks.some((item) =>
+    item.checkId === "source_sensitivity_source_content_and_claim_hashes_match" && item.status === "failed"));
+
+  const missing = reviewEntityCoreQuantitativeOutput(
+    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    { sourceCandidate: candidate, sourceRiskStatus: "passed", requireSourceBoundSensitivity: true },
+  );
+  assert.equal(missing.verificationStatus, "failed");
+  assert.ok(missing.checks.some((item) =>
+    item.checkId === "source_bound_sensitivity_required" && item.status === "failed"));
 });
