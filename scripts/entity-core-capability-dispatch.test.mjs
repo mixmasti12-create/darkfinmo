@@ -194,6 +194,25 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
   assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
 });
 
+test("instrument query detection does not treat title-case country names as tickers", () => {
+  const macroQuery = "Compare GDP growth and inflation across India and the United States";
+  const macro = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: macroQuery,
+  });
+  assert.equal(macro.steps.some((step) => step.agentId === "quant-strategist"), false);
+  assert.equal(macro.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
+
+  const instrument = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "AAPL",
+  });
+  assert.equal(instrument.steps.some((step) => step.agentId === "quant-strategist"), true);
+  assert.equal(instrument.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), true);
+});
+
 test("unsupported or mismatched capability routes fail closed", () => {
   assert.throws(() => getEntityCoreCapabilityExecutorId("unknown.capability", "conversation-assistance"), /No registered Entity Core executor/);
   assert.throws(() => getEntityCoreCapabilityExecutorId("general.github-readonly", "render-readonly"), /No registered Entity Core executor/);
