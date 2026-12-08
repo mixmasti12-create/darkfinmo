@@ -76,3 +76,35 @@ test("Entity Core Risk review rejects altered sensitivity values and missing evi
   assert.equal(reviewEntityCoreQuantSourceBoundSensitivity(candidate, tampered, ["memory-source-1"], receipt).verificationStatus, "failed");
   assert.equal(reviewEntityCoreQuantSourceBoundSensitivity(candidate, sensitivity, [], receipt).verificationStatus, "failed");
 });
+
+
+test("Risk can compare the complete ordered candidate set and reject changed or incomplete sets", async () => {
+  const sources = [
+    source({
+      title: "Acme annual results",
+      url: "https://example.com/acme-results",
+      pageTitle: "Acme annual results",
+      pageExcerpt: "Acme Holdings Ltd reported revenue of INR 120 crore in FY2025-26 in its audited annual financial statements.",
+    }),
+    source({
+      title: "Beta annual results",
+      url: "https://example.org/beta-results",
+      pageTitle: "Beta annual results",
+      pageExcerpt: "Beta Industries Ltd reported net profit of INR 30 crore in FY2025-26 in its audited annual financial statements.",
+    }),
+  ];
+  const extracted = await extractEntityCoreQuantSourceCandidates(sources, "task-finance-set", { now: NOW });
+  assert.equal(extracted.length, 2);
+  const { matchEntityCoreQuantSourceCandidateSet } = await import("../src/entity-core-quant-source-candidates.mjs");
+  const reviewed = extracted.map((item, index) => ({
+    ...item,
+    sourceEvidenceRef: "entity-memory-" + (index + 1),
+  }));
+  assert.equal(matchEntityCoreQuantSourceCandidateSet(reviewed, extracted), true);
+  assert.equal(matchEntityCoreQuantSourceCandidateSet(reviewed.slice(0, 1), extracted), false);
+  assert.equal(matchEntityCoreQuantSourceCandidateSet(reviewed, extracted.slice(0, 1)), false);
+  const tampered = reviewed.map((item, index) => index === 0 ? { ...item, normalizedValue: 7 } : item);
+  assert.equal(matchEntityCoreQuantSourceCandidateSet(tampered, extracted), false);
+  const missingEvidence = reviewed.map((item, index) => index === 1 ? { ...item, sourceEvidenceRef: "" } : item);
+  assert.equal(matchEntityCoreQuantSourceCandidateSet(missingEvidence, extracted), false);
+});
