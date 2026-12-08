@@ -232,15 +232,18 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
   const riskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const quantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async");
   const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
   assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && riskStart > quantStart
-    && commanderStart > riskStart && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
-  "Finance & News specialists must be separate handlers before the shared completion pipeline.");
+    && quantRiskStart > riskStart && commanderStart > quantRiskStart
+    && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
+  "Finance & News specialists must run Data Scout → source Risk → Quant → Quant-output Risk → Commander.");
   const dataScout = chat.slice(dataScoutStart, quantStart);
   const quant = chat.slice(quantStart, riskStart);
-  const risk = chat.slice(riskStart, commanderStart);
+  const risk = chat.slice(riskStart, quantRiskStart);
+  const quantRisk = chat.slice(quantRiskStart, commanderStart);
   const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
@@ -248,7 +251,9 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
   assert.ok(chat.includes("const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);"));
   assert.ok(chat.includes("dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,"));
-  assert.match(chat, /const quantitativeSynthesis = await runQuantStrategistModelSynthesis\([\s\S]*?financeResearchResult\.quantitativeReviewMaterial \?\? null[\s\S]*?financeResearchResult\.sources/);
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"),
+    "Data Scout must own instrument and issuer source intake before Risk review.");
+  assert.match(chat, /const quantitativeSynthesis = await runQuantStrategistModelSynthesis\([\s\S]*?financeResearchResult\.quantitativeReviewMaterial[\s\S]*?financeResearchResult\.sources/);
   assert.match(chat, /generated\.invocationRecorded !== true/);
   assert.match(chat, /normalizeQuantStrategistSynthesis\(/);
   assert.match(chat, /agentId: "quant-strategist"/);
@@ -257,12 +262,15 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes("return executeFinanceNewsQuantCapability(input);"));
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability(input.priorOutputs);"));
+  assert.ok(chat.includes('"entity-core-finance-news-quant-risk-audit": (input) => {'));
+  assert.ok(chat.includes("return executeFinanceNewsQuantRiskAuditCapability(input.priorOutputs);"));
   assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability(input.priorOutputs);"));
   assert.ok(chat.includes("query: userText"));
   assert.ok(dispatch.includes('capabilityId: "finance-news.direct-research"'));
   assert.ok(dispatch.includes("entity-core-finance-news-quant"));
   assert.ok(dispatch.includes("entity-core-finance-news-risk-audit"));
+  assert.ok(dispatch.includes("entity-core-finance-news-quant-risk-audit"));
   assert.ok(dispatch.includes("entity-core-finance-news-synthesis"));
 
   for (const item of [
@@ -275,19 +283,25 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
 
   for (const item of [
     "isInstrumentResearchQuery(userText)",
-    "runStockIntelligenceResearch(userText)",
-    'getSavedCheckpoint("instrument-research")',
+    "researchAuditResult",
     "financeQuantCompleted = true",
     "runQuantStrategistModelSynthesis(",
     "quantitativeSynthesis",
   ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
 
   for (const item of [
     "normalizeFinanceNewsSources(financeResearchResult.sources)",
     "sourceClaimsIndependentlyVerified: false",
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
-  ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
+  ]) assert.ok(risk.includes(item), "Risk Auditor source stage must own " + item);
+  for (const item of [
+    "reviewEntityCoreQuantitativeOutput(",
+    "quantitative-integrity-review",
+    "verificationStatus !== \"passed\"",
+  ]) assert.ok(quantRisk.includes(item), "Risk Auditor Quant-output stage must own " + item);
   const sourceNormalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
   const sourceNormalizerEnd = chat.indexOf("\nfunction titleFromQuery", sourceNormalizerStart);
   const sourceNormalizer = chat.slice(sourceNormalizerStart, sourceNormalizerEnd);
