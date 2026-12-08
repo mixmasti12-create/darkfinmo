@@ -453,21 +453,22 @@ try {
 const scriptPath = fileURLToPath(import.meta.url);
 
 function processTree(rootPid) {
-  const raw = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8" });
+  const raw = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" });
   const children = new Map();
   for (const line of raw.split(/\r?\n/)) {
-    const match = line.trim().match(/^(\d+)\s+(\d+)$/);
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
     if (!match) continue;
     const pid = Number(match[1]);
     const ppid = Number(match[2]);
+    const entry = { pid, command: match[3] };
     const list = children.get(ppid) ?? [];
-    list.push(pid);
+    list.push(entry);
     children.set(ppid, list);
   }
   const result = [];
   const visit = (pid) => {
     for (const child of children.get(pid) ?? []) {
-      visit(child);
+      visit(child.pid);
       result.push(child);
     }
   };
@@ -540,8 +541,11 @@ function waitForWorkerExit(child, timeoutMs = 15_000) {
 
 async function killWorkerProcessTree(child) {
   assert.ok(Number.isInteger(child.pid), "The worker must have a process ID.");
-  for (const pid of processTree(child.pid)) {
-    try { process.kill(pid, "SIGKILL"); } catch (error) {
+  const descendants = processTree(child.pid);
+  assert.ok(descendants.some((item) => /(?:chrome|chromium|headless_shell)/i.test(item.command)),
+    "The prepare worker must own a real Chromium descendant before the test claims to perform an OS browser-process kill.");
+  for (const item of descendants) {
+    try { process.kill(item.pid, "SIGKILL"); } catch (error) {
       if (error?.code !== "ESRCH") throw error;
     }
   }
