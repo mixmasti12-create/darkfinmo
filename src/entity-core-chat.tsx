@@ -3635,6 +3635,70 @@ export function EntityCoreChat() {
             }
           }
 
+          if (isInstrumentResearchQuery(userText)) {
+            const savedInstrument = getSavedCheckpoint("instrument-research");
+            let instrument: ResearchResponse;
+            if (savedInstrument?.status === "completed"
+              && Array.isArray(savedInstrument.output?.sources)
+              && savedInstrument.output?.quantitativeReviewMaterial) {
+              instrument = {
+                sources: savedInstrument.output.sources as EntityChatSource[],
+                warning: savedInstrument.output.warning ?? null,
+                analysis: savedInstrument.output.analysis ?? null,
+                quantitativeReviewMaterial: savedInstrument.output.quantitativeReviewMaterial as Record<string, unknown>,
+              };
+              await recordCapabilityProgress(
+                "instrument-research",
+                "data-scout",
+                "instrument-intelligence-search",
+                "Data Scout reused its saved instrument and issuer evidence checkpoint.",
+                savedInstrument.evidenceMemoryIds,
+                "completed",
+                savedInstrument.output,
+              );
+            } else {
+              await recordCapabilityProgress(
+                "instrument-research",
+                "data-scout",
+                "instrument-intelligence-search",
+                "Data Scout is collecting instrument, issuer and structured quantitative source material.",
+              );
+              try {
+                instrument = await runStockIntelligenceResearch(userText);
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "data-scout",
+                  "instrument-intelligence-search",
+                  "Data Scout collected " + instrument.sources.length + " instrument source lead(s) and bounded quantitative review material.",
+                  [],
+                  "completed",
+                  instrument,
+                );
+              } catch (caught) {
+                instrument = {
+                  sources: [],
+                  warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
+                  analysis: null,
+                  quantitativeReviewMaterial: null,
+                };
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "data-scout",
+                  "instrument-intelligence-search",
+                  instrument.warning ?? "Instrument and issuer research is unavailable.",
+                  [],
+                  "failed",
+                );
+              }
+            }
+            research = {
+              sources: [...instrument.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+              analysis: instrument.analysis ?? research.analysis,
+              quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            };
+          }
+
           if (isWorldBankMacroQuery(userText)) {
             const savedMacro = getSavedCheckpoint("macro-data");
             if (savedMacro?.status === "completed" && savedMacro.output?.sources) {
@@ -3642,6 +3706,7 @@ export function EntityCoreChat() {
                 sources: [...savedMacro.output.sources as EntityChatSource[], ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                 warning: [research.warning, savedMacro.output.warning].filter(Boolean).join(" ") || null,
                 analysis: research.analysis ?? savedMacro.output.analysis ?? null,
+                quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
               };
               await recordCapabilityProgress(
                 "macro-data",
@@ -3665,6 +3730,7 @@ export function EntityCoreChat() {
                   sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                   warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
                   analysis: research.analysis ?? structured.analysis,
+                  quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
                 };
                 await recordCapabilityProgress(
                   "macro-data",
@@ -3705,81 +3771,21 @@ export function EntityCoreChat() {
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !isInstrumentResearchQuery(userText)) {
-            throw new Error("Quant Strategist requires a completed Finance & News intake and an instrument-specific request.");
+            throw new Error("Quant Strategist requires a completed Data Scout instrument intake and an instrument-specific request.");
           }
           const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
             item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed") {
+          if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed" || !researchAuditResult) {
             throw new Error("Quant Strategist is blocked until the exact Data Scout source-provenance Risk review passes.");
           }
-
-          const savedInstrument = getSavedCheckpoint("instrument-research");
-          let instrument: ResearchResponse;
-          if (savedInstrument?.status === "completed"
-            && savedInstrument.output?.sources
-            && savedInstrument.output?.quantitativeReviewMaterial) {
-            instrument = {
-              sources: savedInstrument.output.sources as EntityChatSource[],
-              warning: savedInstrument.output.warning ?? null,
-              analysis: savedInstrument.output.analysis ?? null,
-              quantitativeReviewMaterial: savedInstrument.output.quantitativeReviewMaterial ?? null,
-            };
-            await recordCapabilityProgress(
-              "instrument-research",
-              "quant-strategist",
-              activeCapabilityExecutorId,
-              "Reused saved instrument research and quantitative evidence.",
-              savedInstrument.evidenceMemoryIds,
-              "completed",
-              savedInstrument.output,
-            );
-          } else {
-            await recordCapabilityProgress(
-              "instrument-research",
-              "quant-strategist",
-              activeCapabilityExecutorId,
-              "Quant Strategist is resolving the instrument and issuer evidence.",
-            );
-            try {
-              instrument = await runStockIntelligenceResearch(userText);
-              await recordCapabilityProgress(
-                "instrument-research",
-                "quant-strategist",
-                activeCapabilityExecutorId,
-                "Instrument research returned " + instrument.sources.length + " source lead(s).",
-                [],
-                "completed",
-                instrument,
-              );
-            } catch (caught) {
-              instrument = {
-                sources: [],
-                warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
-                analysis: null,
-                quantitativeReviewMaterial: null,
-              };
-              await recordCapabilityProgress(
-                "instrument-research",
-                "quant-strategist",
-                activeCapabilityExecutorId,
-                instrument.warning ?? "Instrument and issuer research is unavailable.",
-                [],
-                "failed",
-              );
-            }
+          if (!financeResearchResult.quantitativeReviewMaterial
+            || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
+            throw new Error("Quant Strategist is blocked because Data Scout did not supply versioned quantitative review material.");
           }
-
-          financeResearchResult = {
-            sources: [...instrument.sources, ...financeResearchResult.sources].slice(0, MAX_RESEARCH_SOURCES),
-            warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
-            analysis: instrument.analysis ?? financeResearchResult.analysis,
-            quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
-            dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
-          };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
             input,
             userText,
-            financeResearchResult.quantitativeReviewMaterial ?? null,
+            financeResearchResult.quantitativeReviewMaterial,
             financeResearchResult.sources,
           );
           financeResearchResult = { ...financeResearchResult, quantitativeSynthesis };
