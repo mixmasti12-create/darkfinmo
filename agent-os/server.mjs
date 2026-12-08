@@ -693,10 +693,19 @@ export function createLocalAgentOsServer(options = {}) {
             && task.agentId === "data-scout" && task.taskType === "finance_research"
             && task.status === "completed" && task.verificationStatus === "passed"
             && /^sha256:[a-f0-9]{64}$/.test(task.outputHash ?? ""));
+        const expectedInputKeys = body.agentId === "data-scout"
+          ? ["handoffDispatchKey", "limit", "query"]
+          : body.agentId === "quant-strategist"
+            ? ["calculation", "handoffDispatchKey", "targetTaskId"]
+            : ["handoffDispatchKey", "targetTaskId"];
+        const actualInputKeys = Object.keys(requestedTask.input ?? {}).sort();
+        const inputShapeValid = actualInputKeys.length === expectedInputKeys.length
+          && expectedInputKeys.every((key, index) => key === actualInputKeys[index]);
         let quantCalculationValid = false;
         if (body.agentId === "quant-strategist") {
           const calculation = requestedTask.input?.calculation;
-          if (calculation && ["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
+          if (calculation && Object.keys(calculation).sort().join(",") === "toolId,toolInput"
+            && ["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
             && calculation.toolInput && typeof calculation.toolInput === "object" && !Array.isArray(calculation.toolInput)) {
             try {
               validateToolInput(BUILTIN_TOOL_SCHEMAS[calculation.toolId], calculation.toolInput);
@@ -717,6 +726,7 @@ export function createLocalAgentOsServer(options = {}) {
           && sourceMessageId
           && sourceMission.sourceDispatchReceiptId === "dispatch_receipt_" + sourceMessageId
           && requestedTask.requestedByAgentId === "commander"
+          && inputShapeValid
           && requestedTask.input?.handoffDispatchKey === expectedDispatchKey
           && (body.agentId === "data-scout"
             ? requestedTask.agentId === "data-scout" && requestedTask.taskType === "finance_research"
