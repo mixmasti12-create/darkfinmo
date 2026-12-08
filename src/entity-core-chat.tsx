@@ -74,7 +74,10 @@ import {
 import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
-import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import {
+  createEntityCoreQuantitativeReviewMaterial,
+  reviewEntityCoreQuantitativeOutput,
+} from "./entity-core-quantitative-review.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -312,6 +315,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "local-document-analysis": 45,
   "risk-review": 50,
   "evidence-ledger": 55,
+  "quantitative-integrity-review": 58,
   "finance-synthesis": 60,
   "commander-handoff": 60,
   "task-history": 60,
@@ -2875,6 +2879,7 @@ export function EntityCoreChat() {
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
+      let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
       let researchAuditResult: {
         summary: string;
         reviewedSourceCount: number;
@@ -2962,6 +2967,8 @@ export function EntityCoreChat() {
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
         const sourceRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+        const quantRiskOutput = priorOutputs.find((item) =>
+          item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
 
@@ -3014,6 +3021,15 @@ export function EntityCoreChat() {
           };
         }
         if (quantOutput) financeQuantCompleted = true;
+        const savedQuantitativeReview = getSavedCheckpoint("quantitative-integrity-review")?.output?.quantitativeReview;
+        const rawQuantitativeReview = quantRiskOutput?.output?.quantitativeReview ?? savedQuantitativeReview;
+        if (rawQuantitativeReview && typeof rawQuantitativeReview === "object"
+          && !Array.isArray(rawQuantitativeReview)
+          && ["passed", "failed"].includes((rawQuantitativeReview as Record<string, unknown>).verificationStatus as string)
+          && typeof (rawQuantitativeReview as Record<string, unknown>).summary === "string"
+          && Array.isArray((rawQuantitativeReview as Record<string, unknown>).checks)) {
+          financeQuantReviewResult = rawQuantitativeReview as ReturnType<typeof reviewEntityCoreQuantitativeOutput>;
+        }
 
         if (!researchAuditResult) {
           const savedReview = getSavedCheckpoint("risk-review");
@@ -3627,6 +3643,70 @@ export function EntityCoreChat() {
             }
           }
 
+          if (isInstrumentResearchQuery(userText)) {
+            const savedInstrument = getSavedCheckpoint("instrument-research");
+            let instrument: ResearchResponse;
+            if (savedInstrument?.status === "completed"
+              && Array.isArray(savedInstrument.output?.sources)
+              && savedInstrument.output?.quantitativeReviewMaterial) {
+              instrument = {
+                sources: savedInstrument.output.sources as EntityChatSource[],
+                warning: savedInstrument.output.warning ?? null,
+                analysis: savedInstrument.output.analysis ?? null,
+                quantitativeReviewMaterial: savedInstrument.output.quantitativeReviewMaterial as Record<string, unknown>,
+              };
+              await recordCapabilityProgress(
+                "instrument-research",
+                "data-scout",
+                "instrument-intelligence-search",
+                "Data Scout reused its saved instrument and issuer evidence checkpoint.",
+                savedInstrument.evidenceMemoryIds,
+                "completed",
+                savedInstrument.output,
+              );
+            } else {
+              await recordCapabilityProgress(
+                "instrument-research",
+                "data-scout",
+                "instrument-intelligence-search",
+                "Data Scout is collecting instrument, issuer and structured quantitative source material.",
+              );
+              try {
+                instrument = await runStockIntelligenceResearch(userText);
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "data-scout",
+                  "instrument-intelligence-search",
+                  "Data Scout collected " + instrument.sources.length + " instrument source lead(s) and bounded quantitative review material.",
+                  [],
+                  "completed",
+                  instrument,
+                );
+              } catch (caught) {
+                instrument = {
+                  sources: [],
+                  warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
+                  analysis: null,
+                  quantitativeReviewMaterial: null,
+                };
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "data-scout",
+                  "instrument-intelligence-search",
+                  instrument.warning ?? "Instrument and issuer research is unavailable.",
+                  [],
+                  "failed",
+                );
+              }
+            }
+            research = {
+              sources: [...instrument.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+              analysis: instrument.analysis ?? research.analysis,
+              quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            };
+          }
+
           if (isWorldBankMacroQuery(userText)) {
             const savedMacro = getSavedCheckpoint("macro-data");
             if (savedMacro?.status === "completed" && savedMacro.output?.sources) {
@@ -3697,76 +3777,20 @@ export function EntityCoreChat() {
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !isInstrumentResearchQuery(userText)) {
-            throw new Error("Quant Strategist requires a completed Finance & News intake and an instrument-specific request.");
+            throw new Error("Quant Strategist requires a completed Data Scout instrument intake and an instrument-specific request.");
+          }
+          if (!researchAuditResult) {
+            throw new Error("Quant Strategist is blocked until Risk Auditor has completed the source-provenance review for this exact intake.");
+          }
+          if (!financeResearchResult.quantitativeReviewMaterial
+            || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
+            throw new Error("Quant Strategist is blocked because Data Scout did not supply versioned quantitative review material.");
           }
 
-          const savedInstrument = getSavedCheckpoint("instrument-research");
-          let instrument: ResearchResponse;
-          if (savedInstrument?.status === "completed"
-            && savedInstrument.output?.sources
-            && savedInstrument.output?.quantitativeReviewMaterial) {
-            instrument = {
-              sources: savedInstrument.output.sources as EntityChatSource[],
-              warning: savedInstrument.output.warning ?? null,
-              analysis: savedInstrument.output.analysis ?? null,
-              quantitativeReviewMaterial: savedInstrument.output.quantitativeReviewMaterial ?? null,
-            };
-            await recordCapabilityProgress(
-              "instrument-research",
-              "quant-strategist",
-              activeCapabilityExecutorId,
-              "Reused saved instrument research and quantitative evidence.",
-              savedInstrument.evidenceMemoryIds,
-              "completed",
-              savedInstrument.output,
-            );
-          } else {
-            await recordCapabilityProgress(
-              "instrument-research",
-              "quant-strategist",
-              activeCapabilityExecutorId,
-              "Quant Strategist is resolving the instrument and issuer evidence.",
-            );
-            try {
-              instrument = await runStockIntelligenceResearch(userText);
-              await recordCapabilityProgress(
-                "instrument-research",
-                "quant-strategist",
-                activeCapabilityExecutorId,
-                "Instrument research returned " + instrument.sources.length + " source lead(s).",
-                [],
-                "completed",
-                instrument,
-              );
-            } catch (caught) {
-              instrument = {
-                sources: [],
-                warning: caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable.",
-                analysis: null,
-                quantitativeReviewMaterial: null,
-              };
-              await recordCapabilityProgress(
-                "instrument-research",
-                "quant-strategist",
-                activeCapabilityExecutorId,
-                instrument.warning ?? "Instrument and issuer research is unavailable.",
-                [],
-                "failed",
-              );
-            }
-          }
-
-          financeResearchResult = {
-            sources: [...instrument.sources, ...financeResearchResult.sources].slice(0, MAX_RESEARCH_SOURCES),
-            warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
-            analysis: instrument.analysis ?? financeResearchResult.analysis,
-            quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
-            dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
-          };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
             input,
             userText,
-            financeResearchResult.quantitativeReviewMaterial ?? null,
+            financeResearchResult.quantitativeReviewMaterial,
             financeResearchResult.sources,
           );
           financeResearchResult = { ...financeResearchResult, quantitativeSynthesis };
@@ -3866,14 +3890,48 @@ export function EntityCoreChat() {
         }
       };
 
+      const executeFinanceNewsQuantRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeQuantCompleted) {
+            throw new Error("Risk Auditor cannot review Quant output until the exact Data Scout, source Risk and Quant steps have completed.");
+          }
+          const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
+            financeResearchResult.quantitativeReviewMaterial ?? null,
+          );
+          financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(reviewMaterial);
+          await recordCapabilityProgress(
+            "quantitative-integrity-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            financeQuantReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            financeQuantReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+            { quantitativeReview: financeQuantReviewResult },
+          );
+          if (financeQuantReviewResult.verificationStatus !== "passed") {
+            throw new Error("Risk Auditor rejected the Quant output. Commander synthesis and publication are blocked.");
+          }
+          taskState = activeState;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsSynthesisCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
-          if (taskCapability !== "finance-news.direct-research" || !financeResearchResult || !researchAuditResult) {
-            throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
+          if (taskCapability !== "finance-news.direct-research" || !financeResearchResult || !researchAuditResult
+            || (isInstrumentResearchQuery(userText)
+              && (!financeQuantCompleted || financeQuantReviewResult?.verificationStatus !== "passed"))) {
+            throw new Error("Commander synthesis requires Risk-reviewed Data Scout evidence and, for instrument requests, a separately Risk-passed Quant output.");
           }
           const research = financeResearchResult;
           const researchEvidence = { state: activeState, memoryIds: researchAuditResult.evidenceMemoryIds };
@@ -3961,11 +4019,8 @@ export function EntityCoreChat() {
             "finance-report-builder",
             "Commander is synthesizing the Risk Auditor-reviewed Finance & News evidence.",
           );
-          const riskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          const quantitativeReviewSummary = riskOutput?.output?.quantitativeReviewStatus === "passed"
-            && typeof riskOutput.output.summary === "string"
-            ? riskOutput.output.summary : null;
+          const quantitativeReviewSummary = financeQuantReviewResult?.verificationStatus === "passed"
+            ? financeQuantReviewResult.summary : null;
           const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
           financeSynthesisResult = {
             answer,
@@ -3997,9 +4052,8 @@ export function EntityCoreChat() {
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
           const sourceRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          const quantitativeReviewSummary = sourceRiskOutput?.output?.quantitativeReviewStatus === "passed"
-            && typeof sourceRiskOutput.output.summary === "string"
-            ? sourceRiskOutput.output.summary : null;
+          const quantitativeReviewSummary = financeQuantReviewResult?.verificationStatus === "passed"
+            ? financeQuantReviewResult.summary : null;
           const expectedReportText = buildFinanceResearchAnswer(
             userText,
             financeResearchResult,
@@ -4034,8 +4088,10 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
-            || !financeSynthesisResult || !researchAuditResult) {
-            throw new Error("Commander cannot publish because the Finance & News draft or accepted evidence ledger is missing.");
+            || !financeSynthesisResult || !researchAuditResult
+            || (isInstrumentResearchQuery(userText)
+              && financeQuantReviewResult?.verificationStatus !== "passed")) {
+            throw new Error("Commander cannot publish without a Risk-passed report and, for instrument requests, the separate Quant-output review.");
           }
           const riskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
@@ -6115,6 +6171,10 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
+            "entity-core-finance-news-quant-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsQuantRiskAuditCapability(input.priorOutputs);
+            },
             "entity-core-finance-news-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
@@ -6356,6 +6416,7 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: "Data Scout collected " + financeResearchResult.sources.length
                     + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
+                  quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
                   ...(financeResearchResult.dataScoutSynthesis
                     ? {
                         dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
@@ -6384,6 +6445,14 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-quant-risk-audit" && financeQuantReviewResult) {
+                return {
+                  status: "completed",
+                  summary: financeQuantReviewResult.summary,
+                  evidenceMemoryIds: researchAuditResult?.evidenceMemoryIds ?? [],
+                  quantitativeReview: financeQuantReviewResult,
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
