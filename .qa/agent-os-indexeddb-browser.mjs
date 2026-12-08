@@ -1106,10 +1106,202 @@ try {
       throw new Error("Entity Core accepted an attempted mutation of its persisted terminal mission receipt.");
     }
 
+    // Persist a source-bound Quant candidate, source-owned evidence, completed
+    // Data Scout/Risk tasks, the exact Risk run and invocation, and the receipt
+    // directly to the production IndexedDB stores. The following page reload
+    // must rebuild eligibility from these durable records, not from page state.
+    const quantSourceRecovery = await (async () => {
+      const missionId = "mission-browser-quant-restart-fixture";
+      const sourceTaskId = "task-browser-quant-restart-scout";
+      const reviewerTaskId = "task-browser-quant-restart-risk";
+      const sourceRunId = "run-browser-quant-restart-scout";
+      const reviewerRunId = "run-browser-quant-restart-risk";
+      const sourceArtifactId = "artifact-browser-quant-restart-scout";
+      const reviewerArtifactId = "artifact-browser-quant-restart-risk";
+      const verificationId = "verification-browser-quant-restart";
+      const reviewerInvocationId = "invocation-browser-quant-restart-risk";
+      const sourceCompletedAt = new Date(Date.now() - 5_000).toISOString();
+      const reviewerCompletedAt = new Date(Date.now() - 1_000).toISOString();
+      const retrievedAtUtc = new Date(Date.now() - 30_000).toISOString();
+      const sourceLocation = "https://issuer.example/investors/annual-report";
+      const claim = "Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26.";
+      const hashJson = async (value) => {
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+        return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      };
+      const sourceFact = {
+        factId: "fact-browser-quant-restart-source",
+        missionId,
+        taskId: sourceTaskId,
+        agentId: "data-scout",
+        sourceName: "Synthetic issuer filing capture",
+        publicationDate: "2026-12-08",
+        eventDate: "2026-12-08",
+        claim,
+        sourceLocation,
+        retrievedAtUtc,
+        freshness: { status: "fresh", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), ageSeconds: 30 },
+        content: claim,
+        idempotencyKey: sourceTaskId + ":source:0",
+      };
+      sourceFact.contentSha256 = await hashJson({
+        sourceName: sourceFact.sourceName,
+        publicationDate: sourceFact.publicationDate,
+        eventDate: sourceFact.eventDate,
+        claim: sourceFact.claim,
+        sourceLocation: sourceFact.sourceLocation,
+        retrievedAtUtc: sourceFact.retrievedAtUtc,
+        content: sourceFact.content,
+      });
+      const sourceOutput = {
+        schemaVersion: 1,
+        missionId,
+        taskId: sourceTaskId,
+        agentId: "data-scout",
+        status: "COMPLETED",
+        summary: "Stored one synthetic issuer source capture with provenance.",
+        findings: ["One explicitly supplied synthetic source capture was recorded."],
+        limitations: ["The publisher claim remains unverified and is used only as an acceptance fixture."],
+        toolOutput: {
+          retrievalMode: "user_supplied_local_import",
+          sourceCount: 1,
+          networkRequests: 0,
+        },
+        evidenceFactIds: [sourceFact.factId],
+        calculationIds: [],
+        runId: sourceRunId,
+      };
+      const sourceOutputHash = await hashJson(sourceOutput);
+      const sourceTask = {
+        taskId: sourceTaskId,
+        missionId,
+        agentId: "data-scout",
+        taskType: "finance_research",
+        status: "completed",
+        verificationStatus: "passed",
+        output: sourceOutput,
+        outputHash: sourceOutputHash,
+        completedAt: sourceCompletedAt,
+        createdAt: new Date(Date.now() - 10_000).toISOString(),
+        updatedAt: sourceCompletedAt,
+        input: { sources: [{ sourceName: sourceFact.sourceName }] },
+      };
+      const sourceRun = {
+        runId: sourceRunId, missionId, taskId: sourceTaskId, agentId: "data-scout",
+        status: "completed", startedAt: new Date(Date.now() - 8_000).toISOString(), finishedAt: sourceCompletedAt,
+      };
+      const sourceArtifact = {
+        artifactId: sourceArtifactId, missionId, taskId: sourceTaskId,
+        artifactType: "agent_runtime_result", content: sourceOutput,
+        contentHash: sourceOutputHash, outputHash: sourceOutputHash, createdAt: sourceCompletedAt,
+      };
+      const reviewerInput = {
+        targetTaskId: sourceTaskId,
+        targetRunId: sourceRunId,
+        targetArtifactId: sourceArtifactId,
+        targetArtifactHash: sourceOutputHash,
+        reviewerTaskId,
+        reviewerRunId,
+        reviewerAgentId: "risk-auditor",
+        toolId: "evidence-validator",
+      };
+      const reviewerInputHash = await hashJson(reviewerInput);
+      const reviewerContent = {
+        verificationId,
+        missionId,
+        taskId: sourceTaskId,
+        targetTaskId: sourceTaskId,
+        targetRunId: sourceRunId,
+        targetArtifactId: sourceArtifactId,
+        targetArtifactHash: sourceOutputHash,
+        reviewerTaskId,
+        reviewerRunId,
+        reviewerAgentId: "risk-auditor",
+        reviewerInvocationId,
+        reviewerInputHash,
+        passed: true,
+        critical: false,
+        checks: { artifactHashMatchesTask: true, evidenceLinksExist: true, evidenceFresh: true },
+      };
+      const reviewerOutputHash = await hashJson(reviewerContent);
+      const reviewerTask = {
+        taskId: reviewerTaskId, missionId, agentId: "risk-auditor", taskType: "risk_review",
+        status: "completed", verificationStatus: "pending", output: reviewerContent,
+        outputHash: reviewerOutputHash, completedAt: reviewerCompletedAt,
+        createdAt: sourceCompletedAt, updatedAt: reviewerCompletedAt, input: { targetTaskId: sourceTaskId },
+      };
+      const reviewerRun = {
+        runId: reviewerRunId, missionId, taskId: reviewerTaskId, agentId: "risk-auditor",
+        status: "completed", startedAt: sourceCompletedAt, finishedAt: reviewerCompletedAt,
+      };
+      const reviewerArtifact = {
+        artifactId: reviewerArtifactId, missionId, taskId: reviewerTaskId,
+        artifactType: "risk_verification_result", content: reviewerContent,
+        contentHash: reviewerOutputHash, outputHash: reviewerOutputHash, createdAt: reviewerCompletedAt,
+      };
+      const verification = {
+        verificationId, missionId, taskId: sourceTaskId, targetTaskId: sourceTaskId,
+        targetRunId: sourceRunId, targetArtifactId: sourceArtifactId, targetArtifactHash: sourceOutputHash,
+        reviewerAgentId: "risk-auditor", reviewerTaskId, reviewerRunId, reviewerInvocationId,
+        reviewerInputHash, reviewerOutputHash, passed: true, critical: false,
+        checks: { artifactHashMatchesTask: true, evidenceLinksExist: true, evidenceFresh: true },
+      };
+      const reviewerInvocation = {
+        invocationId: reviewerInvocationId, missionId, taskId: reviewerTaskId, runId: reviewerRunId,
+        agentId: "risk-auditor", toolId: "evidence-validator", status: "succeeded",
+        inputHash: reviewerInputHash, outputHash: reviewerOutputHash, createdAt: reviewerCompletedAt,
+      };
+      const databaseOpening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
+      const database = await new Promise((resolve, reject) => {
+        databaseOpening.onsuccess = () => resolve(databaseOpening.result);
+        databaseOpening.onerror = () => reject(databaseOpening.error ?? new Error("Could not reopen Browser Agent OS IndexedDB for the Quant recovery fixture."));
+      });
+      const records = {
+        missions: [{
+          missionId, scope: "finance_only", objective: "Synthetic source-bound Quant IndexedDB restart acceptance.",
+          priority: 3, status: "completed", createdAt: sourceTask.createdAt, updatedAt: reviewerCompletedAt,
+        }],
+        tasks: [sourceTask, reviewerTask],
+        evidence: [sourceFact],
+        artifacts: [sourceArtifact, reviewerArtifact],
+        runs: [sourceRun, reviewerRun],
+        verifications: [verification],
+        toolInvocations: [reviewerInvocation],
+      };
+      const transaction = database.transaction(Object.keys(records), "readwrite");
+      for (const [storeName, items] of Object.entries(records)) {
+        const store = transaction.objectStore(storeName);
+        for (const item of items) store.put(item);
+      }
+      await new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error ?? new Error("Quant recovery fixture transaction failed."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Quant recovery fixture transaction was aborted."));
+      });
+      database.close();
+
+      const projection = await api("/quant-source-candidates?missionId=" + encodeURIComponent(missionId));
+      const candidate = projection.candidates?.[0];
+      if (projection.readiness !== "risk_passed_unverified_candidates_available"
+        || projection.candidates?.length !== 1 || candidate?.sourceTaskId !== sourceTaskId
+        || candidate?.sourceFactId !== sourceFact.factId || candidate?.normalizedValue !== 1_200_000_000
+        || candidate?.claimTruthStatus !== "not_assessed") {
+        throw new Error("The persisted Browser Agent OS source/Risk chain did not produce its expected unverified Quant candidate before reload: "
+          + JSON.stringify({ readiness: projection.readiness, candidates: projection.candidates }));
+      }
+      return {
+        missionId, sourceTaskId, sourceFactId: sourceFact.factId,
+        candidateId: candidate.candidateId, normalizedValue: candidate.normalizedValue,
+        metricKey: candidate.metricKey, retrievedAtUtc,
+        reviewerTaskId, reviewerRunId, reviewerInvocationId, verificationId,
+      };
+    })();
+
     await client.dispose();
     return {
       missionId: mission.missionId,
       modelId,
+      quantSourceRecovery,
       taskIds: expectedTaskIds,
       specialistExecutionHandoff: {
         sourceEntityTaskId: executionSourceTaskId,
@@ -1349,7 +1541,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle, quantSourceRecovery, browserAgentOsSchemaVersion }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -1380,6 +1572,38 @@ try {
       request("/dispatch-checkpoints?limit=100"),
       request("/learning/research-followups?missionId=" + encodeURIComponent(researchFollowupLifecycle.missionId)),
     ]);
+    const quantSourceProjectionAfterReload = await request(
+      "/quant-source-candidates?missionId=" + encodeURIComponent(quantSourceRecovery.missionId),
+    );
+    const recoveredQuantCandidate = quantSourceProjectionAfterReload.candidates?.find((item) =>
+      item.candidateId === quantSourceRecovery.candidateId
+        && item.sourceTaskId === quantSourceRecovery.sourceTaskId
+        && item.sourceFactId === quantSourceRecovery.sourceFactId
+    );
+    const quantRecoveryDatabaseOpening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
+    const quantRecoveryDatabase = await new Promise((resolve, reject) => {
+      quantRecoveryDatabaseOpening.onsuccess = () => resolve(quantRecoveryDatabaseOpening.result);
+      quantRecoveryDatabaseOpening.onerror = () => reject(quantRecoveryDatabaseOpening.error ?? new Error("Could not reopen the Quant source recovery ledger for tamper testing."));
+    });
+    const quantTamperTransaction = quantRecoveryDatabase.transaction(["toolInvocations"], "readwrite");
+    const quantInvocationStore = quantTamperTransaction.objectStore("toolInvocations");
+    const quantInvocationRead = quantInvocationStore.get(quantSourceRecovery.reviewerInvocationId);
+    quantInvocationRead.onsuccess = () => {
+      if (!quantInvocationRead.result) {
+        try { quantTamperTransaction.abort(); } catch {}
+        return;
+      }
+      quantInvocationStore.put({ ...quantInvocationRead.result, inputHash: "sha256:forged-after-reload" });
+    };
+    await new Promise((resolve, reject) => {
+      quantTamperTransaction.oncomplete = resolve;
+      quantTamperTransaction.onerror = () => reject(quantTamperTransaction.error ?? new Error("Could not persist the tampered Quant Risk invocation."));
+      quantTamperTransaction.onabort = () => reject(quantTamperTransaction.error ?? new Error("Quant Risk invocation tamper transaction was aborted."));
+    });
+    quantRecoveryDatabase.close();
+    const quantProjectionAfterTamper = await request(
+      "/quant-source-candidates?missionId=" + encodeURIComponent(quantSourceRecovery.missionId),
+    );
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
     const researchMission = missionList.missions.find((item) => item.missionId === researchFollowupLifecycle.missionId);
@@ -1497,6 +1721,17 @@ try {
         && researchTask.input?.autoDispatch === false
         && researchTask.input?.researchFollowupId === researchFollowupLifecycle.proposalId,
       sourceStillUnverified: evidence.evidence.length === 1 && evidence.evidence[0].verificationStatus === "unverified_search_lead",
+      quantSourceCandidateAndInvocationLineageSurvivedPageReload:
+        quantSourceProjectionAfterReload.readiness === "risk_passed_unverified_candidates_available"
+        && quantSourceProjectionAfterReload.candidates.length === 1
+        && recoveredQuantCandidate?.candidateId === quantSourceRecovery.candidateId
+        && recoveredQuantCandidate?.sourceTaskId === quantSourceRecovery.sourceTaskId
+        && recoveredQuantCandidate?.sourceFactId === quantSourceRecovery.sourceFactId
+        && recoveredQuantCandidate?.normalizedValue === quantSourceRecovery.normalizedValue
+        && recoveredQuantCandidate?.claimTruthStatus === "not_assessed",
+      tamperedQuantRiskInvocationIsSuppressedAfterReload:
+        quantProjectionAfterTamper.readiness === "exact_invocation_bound_risk_receipt_missing"
+        && quantProjectionAfterTamper.candidates.length === 0,
       deterministicCalculationStillPresent: calculations.calculations.length === 1
         && calculations.calculations[0].result.percentChange === 5,
       allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
@@ -1530,6 +1765,8 @@ try {
     dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
     terminalCloseout: firstPass.terminalCloseout,
     researchFollowupLifecycle,
+    quantSourceRecovery: firstPass.quantSourceRecovery,
+    browserAgentOsSchemaVersion,
   });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
@@ -1644,7 +1881,7 @@ try {
   assert.equal(recoveryResult.repeatedCheckpointId, reloadResult.crossRuntimeFixture.checkpointId);
   assert.equal(recoveryResult.repeatedReceiptId, reloadResult.crossRuntimeReceipt.receiptId);
   assert.deepEqual(pageErrors, [], "Real cross-runtime dispatch recovery must not produce browser errors.");
-  console.log("PASS: exact auto-dispatch claims ignored a higher-priority manual task, rejected missing task identity and preserved the manual queue; real Chromium acceptance recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads and both IndexedDB ledgers. The target mission and checkpoint committed first, the source accepted receipt committed second, and a second restart reconciled the target checkpoint from that exact receipt without duplicating either record. Synthetic model fixtures remain separate; no real model or remote API was invoked.");
+  console.log("PASS: exact auto-dispatch claims ignored a higher-priority manual task, rejected missing task identity and preserved the manual queue; Browser Agent OS reconstructed the same source-bound Quant candidate and Risk invocation lineage after a full page reload; Chromium also recovered one Entity Core → Coordination Bus → Browser Agent OS handoff across two page reloads without duplicate records. All publisher content in the Quant persistence fixture is synthetic; no real model or remote API was invoked.");
   console.log(JSON.stringify({ firstPass, reload: reloadResult, crossRuntimeRecovery: recoveryResult }));
 } finally {
   await context.close();
