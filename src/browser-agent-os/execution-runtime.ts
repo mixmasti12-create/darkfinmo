@@ -338,23 +338,114 @@ async function executeLocalTool(
   }
 
   if (agentId === "quant-strategist") {
-    const calculationInput = asObject(input.calculation, "Calculation input");
+    const requestedCalculation = asObject(input.calculation, "Calculation input");
+    const rawBinding = input.sourceBinding;
+    let calculationInput: JsonObject = requestedCalculation;
+    let evidenceFactIds: string[] = [];
+    let sourceCandidateReview: JsonObject | null = null;
+    if (rawBinding !== undefined) {
+      const binding = asObject(rawBinding, "Quant source binding");
+      const sourceTaskId = safeSummary(binding.sourceTaskId, "Source Data Scout task ID", 120);
+      const candidateId = safeSummary(binding.candidateId, "Source candidate ID", 120);
+      const sourceFactId = safeSummary(binding.sourceFactId, "Source evidence fact ID", 120);
+      if (requestedCalculation.operation !== "scenario_sensitivity"
+        || Object.prototype.hasOwnProperty.call(requestedCalculation, "baseValue")) {
+        throw new Error("Source-bound Quant must request scenario_sensitivity without a caller-supplied baseValue.");
+      }
+      const projection = await api<{
+        sourceTaskId?: string | null;
+        candidates?: Array<JsonObject>;
+        readiness?: string;
+      }>(
+        "/quant-source-candidates?missionId=" + encodeURIComponent(task.missionId)
+          + "&sourceTaskId=" + encodeURIComponent(sourceTaskId),
+      );
+      const matches = (projection.candidates ?? []).filter((candidate) =>
+        candidate.candidateId === candidateId
+          && candidate.sourceTaskId === sourceTaskId
+          && candidate.sourceFactId === sourceFactId
+      );
+      if (projection.sourceTaskId !== sourceTaskId || matches.length !== 1) {
+        throw new Error("Quant source candidate is no longer available from the exact latest Risk-passed Data Scout task. Refresh the mission and select a current candidate.");
+      }
+      const candidate = matches[0];
+      const baseValue = Number(candidate.normalizedValue);
+      if (!Number.isFinite(baseValue) || baseValue <= 0 || baseValue > 1e15
+        || typeof candidate.unitKey !== "string" || typeof candidate.metricKey !== "string"
+        || typeof candidate.reportingPeriodKey !== "string") {
+        throw new Error("The selected source candidate does not contain a safe comparable numeric value.");
+      }
+      calculationInput = { ...requestedCalculation, baseValue };
+      sourceCandidateReview = {
+        sourceTaskId,
+        candidateId,
+        sourceFactId,
+        entityKey: candidate.entityKey,
+        entityLabel: candidate.entityLabel,
+        metricKey: candidate.metricKey,
+        reportingPeriod: candidate.reportingPeriod,
+        reportingPeriodKey: candidate.reportingPeriodKey,
+        displayValue: candidate.displayValue,
+        displayUnit: candidate.displayUnit,
+        normalizedValue: baseValue,
+        unitKey: candidate.unitKey,
+        sourceHost: candidate.sourceHost,
+        sourceUrl: candidate.sourceUrl,
+        retrievedAtUtc: candidate.retrievedAtUtc,
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+        interpretation: "illustrative_sensitivity_not_forecast",
+      };
+      evidenceFactIds = [sourceFactId];
+    }
     const calculation = calculateFinance(calculationInput);
+    const storedInputs: JsonObject = sourceCandidateReview
+      ? {
+          ...calculation.inputs,
+          sourceBinding: {
+            sourceTaskId: sourceCandidateReview.sourceTaskId,
+            candidateId: sourceCandidateReview.candidateId,
+            sourceFactId: sourceCandidateReview.sourceFactId,
+          },
+          sourceCandidateSnapshot: {
+            candidateId: sourceCandidateReview.candidateId,
+            sourceFactId: sourceCandidateReview.sourceFactId,
+            entityKey: sourceCandidateReview.entityKey,
+            metricKey: sourceCandidateReview.metricKey,
+            reportingPeriodKey: sourceCandidateReview.reportingPeriodKey,
+            normalizedValue: sourceCandidateReview.normalizedValue,
+            unitKey: sourceCandidateReview.unitKey,
+            retrievedAtUtc: sourceCandidateReview.retrievedAtUtc,
+          },
+        }
+      : calculation.inputs;
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
       runId,
       operation: calculation.operation,
       formula: calculation.formula,
-      inputs: calculation.inputs,
+      inputs: storedInputs,
       result: calculation.result,
       idempotencyKey: task.taskId + ":calculation:result",
     });
     return {
       toolId,
-      arguments: { operation: calculation.operation, inputs: calculation.inputs },
-      result: { operation: calculation.operation, formula: calculation.formula, inputs: calculation.inputs, result: calculation.result, calcId: record.calcId, inputHash: record.inputHash, resultHash: record.resultHash, note: "Deterministic arithmetic only; no market forecast or trade probability is inferred." },
-      evidenceFactIds: [],
+      arguments: { operation: calculation.operation, inputs: storedInputs },
+      result: {
+        operation: calculation.operation,
+        formula: calculation.formula,
+        inputs: storedInputs,
+        result: calculation.result,
+        calcId: record.calcId,
+        inputHash: record.inputHash,
+        resultHash: record.resultHash,
+        ...(sourceCandidateReview ? { quantSourceCandidateReview: sourceCandidateReview } : {}),
+        note: sourceCandidateReview
+          ? "The base value was re-derived from one exact Risk-passed Data Scout candidate. Candidate truth and source independence remain unassessed; this is a hypothetical sensitivity, not a forecast."
+          : "Deterministic arithmetic only; no market forecast or trade probability is inferred.",
+      },
+      evidenceFactIds,
       calculationIds: [String(record.calcId)],
     };
   }
@@ -530,6 +621,9 @@ async function restoreToolFromCheckpoint(
   context: RuntimeContext,
   expectedToolId: string,
 ): Promise<LocalToolResult | null> {
+  // A source-bound sensitivity must resolve the exact current candidate again.
+  // Never reuse a cached tool result when source freshness or Risk status may have changed.
+  if (agentId === "quant-strategist" && isObject(task.input?.sourceBinding)) return null;
   if (!isObject(value)
     || value.taskId !== task.taskId
     || value.agentId !== agentId
