@@ -300,4 +300,31 @@ test("Node Agent OS handoff requires an explicit native owner confirmation and p
   );
   assert.doesNotMatch(pageAccessibleDispatcher, /"\/missions"/);
   assert.doesNotMatch(nativeApi, /localAgentBearerToken|localAgentToken\s*=/);
+  assert.match(coordinationPanel, /dispatchNativeNodeAgentHandoffTask/);
+  assert.match(coordinationPanel, /Approve & run Data Scout/);
+  assert.match(coordinationPanel, /Approve & run Risk Auditor review/);
+  assert.match(coordinationPanel, /nodeMissionSnapshots/);
+  assert.match(nativeApi, /local-agent\.dispatch-handoff-task/);
+  assert.match(nativeApi, /missionId: input\.missionId/);
+  assert.match(nativeApi, /sourceDispatchReceiptId: input\.sourceDispatchReceiptId/);
+  assert.match(activity, /case "local-agent\.dispatch-handoff-task"/);
+  assert.match(activity, /setPositiveButton\("Approve & run exact task"/);
+  assert.match(activity, /isExactNodeHandoffOrigin/);
+  assert.match(activity, /isNodeRiskTargetReady/);
+  assert.match(activity, /\/missions\/\[A-Za-z0-9_-\]\{1,180\}\/handoff-tasks\$/);
+  assert.match(activity, /\/tasks\/\[A-Za-z0-9_-\]\{1,180\}\/run\$/);
+  assert.match(activity, /The exact Node task is missing from the final mission snapshot/);
+  assert.match(activity, /Only this exact assigned task may be run/);
+  const nativeInternalDispatcher = activity.slice(
+    activity.indexOf("private JSONObject requestLocalAgentOs("),
+    activity.indexOf("private void postLocalAgentReply("),
+  );
+  assert.match(nativeInternalDispatcher, /nodeHandoffTaskCreate/);
+  assert.match(nativeInternalDispatcher, /nodeHandoffTaskRun/);
+  const pageAccessibleDispatcher = activity.slice(
+    activity.indexOf("private void dispatchLocalAgentRequest("),
+    activity.indexOf("private static void validateLocalAgentChatBody("),
+  );
+  assert.doesNotMatch(pageAccessibleDispatcher, /handoff-tasks|\/tasks\//,
+    "Node task creation and execution must never be exposed through the generic page-to-local-agent route.");
 });
