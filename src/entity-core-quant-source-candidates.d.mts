@@ -72,17 +72,17 @@ export interface EntityCoreQuantSourceSensitivityReview {
 
 export function sha256EntityCoreSourceText(value: string): Promise<string | null>;
 export function extractEntityCoreQuantSourceCandidates(
-  sources: readonly Record<string, unknown>[],
+  sources: readonly unknown[],
 ): Promise<EntityCoreQuantSourceCandidate[]>;
 export function assessEntityCoreQuantSourceCandidates(
-  sources: readonly Record<string, unknown>[],
+  sources: readonly unknown[],
 ): Promise<EntityCoreQuantSourceCandidateReview>;
 export function createEntityCoreQuantSourceSensitivity(
   candidate: EntityCoreQuantSourceCandidate,
   assumptions?: EntityCoreQuantSourceSensitivityAssumptions,
 ): Promise<EntityCoreQuantSourceSensitivity>;
 export function reviewEntityCoreQuantSourceSensitivity(input: {
-  sources: readonly Record<string, unknown>[];
+  sources: readonly unknown[];
   candidateReview: EntityCoreQuantSourceCandidateReview | null;
   sensitivity: EntityCoreQuantSourceSensitivity | null;
 }): Promise<EntityCoreQuantSourceSensitivityReview>;
