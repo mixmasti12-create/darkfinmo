@@ -313,7 +313,6 @@ function getEntityChatExecutionSessionId(): string {
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
 const MAX_RESEARCH_PAGE_FETCHES = 2;
-const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
 
 const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
