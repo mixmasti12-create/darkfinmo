@@ -3902,13 +3902,28 @@ export function EntityCoreChat() {
             ].filter(Boolean).join(" ") || null,
           };
 
-          const savedReview = getSavedCheckpoint("risk-review");
+          const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
+          activeState = await persistSharedEntityState(evidence.state);
+          const evidenceMemoryIds = evidence.memoryIds;
+          const extractedCandidates = isInstrumentResearchQuery(userText)
+            ? await extractEntityCoreQuantSourceCandidates(
+                acceptedSources.slice(0, 6) as unknown as Record<string, unknown>[],
+                activeTask.taskId,
+              )
+            : [];
+          const sourceCandidates: EntityCoreQuantSourceCandidate[] = extractedCandidates.map((candidate) => ({
+            ...candidate,
+            sourceEvidenceRef: evidence.sourceEvidenceRefsByUrl[candidate.sourceUrl] ?? "",
+          })).filter((candidate) => Boolean(candidate.sourceEvidenceRef));
+          if (sourceCandidates.length !== extractedCandidates.length) {
+            throw new Error("Risk Auditor could not bind every eligible source candidate to its exact Entity Core evidence-memory reference.");
+          }
           await recordCapabilityProgress(
             "risk-review",
             "risk-auditor",
             activeCapabilityExecutorId,
             auditSummary,
-            [],
+            evidenceMemoryIds,
             "completed",
             {
               audit: {
@@ -3917,17 +3932,9 @@ export function EntityCoreChat() {
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
               },
+              sourceCandidates,
             },
           );
-
-          const savedEvidence = getSavedCheckpoint("evidence-ledger");
-          const canReuseEvidence = savedReview?.status === "completed" && savedEvidence?.status === "completed";
-          let evidenceMemoryIds = canReuseEvidence ? [...savedEvidence!.evidenceMemoryIds] : [];
-          if (!canReuseEvidence) {
-            const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
-            activeState = await persistSharedEntityState(evidence.state);
-            evidenceMemoryIds = evidence.memoryIds;
-          }
 
           researchAuditResult = {
             summary: auditSummary,
@@ -3935,12 +3942,13 @@ export function EntityCoreChat() {
             acceptedSourceCount: acceptedSources.length,
             rejectedSourceCount,
             evidenceMemoryIds,
+            sourceCandidates,
           };
           await recordCapabilityProgress(
             "evidence-ledger",
             "risk-auditor",
             "entity-evidence-ledger",
-            "Risk Auditor saved " + evidenceMemoryIds.length + " source-linked evidence item(s) after provenance review.",
+            "Risk Auditor saved " + evidenceMemoryIds.length + " source-linked evidence item(s) and bound " + sourceCandidates.length + " unverified numeric candidate(s) after provenance review.",
             evidenceMemoryIds,
             "completed",
             {
@@ -3951,6 +3959,7 @@ export function EntityCoreChat() {
                 sourceClaimsIndependentlyVerified: false,
               },
               evidenceMemoryIds,
+              sourceCandidates,
             },
           );
           taskState = activeState;
