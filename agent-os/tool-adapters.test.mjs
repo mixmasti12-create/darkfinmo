@@ -150,7 +150,7 @@ test("Commander mission readiness requires the exact invocation-bound Risk recei
     reviewerRunId: "run_risk",
     reviewerAgentId: "risk-auditor",
     reviewerInvocationId: "invocation_risk",
-    reviewerOutputHash: "sha256:" + "c".repeat(64),
+    reviewerOutputHash: "sha256:" + "b".repeat(64),
     checks: { exactTargetArtifact: true, completedTargetRun: true, sourceEvidenceIntegrity: true },
     passed: true,
   };
