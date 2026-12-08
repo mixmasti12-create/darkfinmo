@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
-import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { BUILTIN_TOOL_SCHEMAS, validateToolInput } from "./tool-contracts.mjs";
 import {
   hashFirstPartyExperienceObservation,
@@ -331,6 +331,19 @@ export function createLocalAgentOsServer(options = {}) {
           ? listRiskPassedDataScoutCandidates(core, missionId, latestDataScoutTask.taskId)
             .map(candidate => ({ ...candidate, sourceTaskId: latestDataScoutTask.taskId }))
           : [];
+        const missionEvidence = core.listEvidence(missionId, 100);
+        const riskReviewTasks = sourceMission.tasks.filter(task => task.agentId === "risk-auditor");
+        const toolInvocations = riskReviewTasks
+          .flatMap(task => core.listToolInvocations({ taskId: task.taskId, limit: 500 }));
+        const closeoutReadiness = buildCommanderMissionReadiness({
+          ...sourceMission,
+          staleEvidenceCount: missionEvidence.filter(item => item.freshness.status === "stale").length,
+        }, {
+          artifacts: core.listArtifacts(missionId),
+          verificationReceipts: core.listTaskVerificationReceipts({ missionId, limit: 200 }),
+          toolInvocations,
+          criticalVetoOpen: core.hasCriticalVeto(missionId),
+        });
         const responseBody = {
           mission: {
             missionId: sourceMission.missionId,
@@ -341,6 +354,7 @@ export function createLocalAgentOsServer(options = {}) {
             sourceCoordinationMessageId: sourceMission.sourceCoordinationMessageId,
             sourceDispatchReceiptId: sourceMission.sourceDispatchReceiptId,
             quantSourceCandidates,
+            closeoutReadiness,
             tasks: sourceMission.tasks.map((task) => ({
               taskId: task.taskId,
               agentId: task.agentId,

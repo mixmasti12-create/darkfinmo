@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
-import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -78,6 +79,8 @@ test("Commander can inspect a mission, create another finance mission and assign
   const inspection = await tools["commander.mission.inspect"]({}, context);
   assert.equal(inspection.result.missionId, mission.missionId);
   assert.equal(inspection.result.status, "queued");
+  assert.equal(inspection.result.closeoutReadiness.status, "no_deliverables");
+  assert.equal(inspection.result.closeoutReadiness.missionCompletionChanged, false);
   const assigned = await tools["commander.assign.specialist"]({
     agentId: "quant-strategist", taskType: "finance_calculation",
     objective: "Calculate a hypothetical annual loan repayment scenario.",
@@ -85,6 +88,9 @@ test("Commander can inspect a mission, create another finance mission and assign
   }, context);
   assert.equal(assigned.result.agentId, "quant-strategist");
   assert.equal(assigned.result.status, "queued");
+  const afterAssignment = await tools["commander.mission.inspect"]({}, context);
+  assert.equal(afterAssignment.result.closeoutReadiness.status, "work_in_progress");
+  assert.equal(afterAssignment.result.closeoutReadiness.pendingTaskCount, 1);
   const created = await tools["commander.mission.create"]({ objective: "Evaluate a new finance calculator using deterministic assumptions." }, context);
   assert.equal(created.result.scope, "finance_only");
   assert.equal(core.getMission(created.result.missionId).objective, "Evaluate a new finance calculator using deterministic assumptions.");
@@ -92,6 +98,132 @@ test("Commander can inspect a mission, create another finance mission and assign
     tools["commander.assign.specialist"]({ agentId: "commander", objective: "Self-assign an invalid specialist target." }, context),
     error => error.code === "specialist_target_invalid",
   );
+});
+
+test("Commander mission readiness binds the exact Risk invocation and never closes the mission", () => {
+  const hash = value => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const mission = {
+    missionId: "mission_readiness",
+    status: "running",
+    staleEvidenceCount: 1,
+    tasks: [
+      {
+        taskId: "task_scout", agentId: "data-scout", taskType: "finance_research",
+        status: "completed", verificationStatus: "passed",
+      },
+      {
+        taskId: "task_risk", agentId: "risk-auditor", taskType: "risk_review",
+        status: "completed", verificationStatus: "pending",
+      },
+    ],
+  };
+  const checks = { exactTargetArtifact: true, completedTargetRun: true, sourceEvidenceIntegrity: true };
+  const targetContent = { runId: "run_scout", summary: "Collected the approved official-source captures." };
+  const targetHash = hash(targetContent);
+  const invocationOutputHash = "sha256:" + "c".repeat(64);
+  const reviewerContent = {
+    runId: "run_risk",
+    toolResults: [{
+      toolId: "risk.artifact.verify",
+      toolInvocationId: "invocation_risk",
+      result: {
+        verificationId: "verification_risk",
+        targetTaskId: "task_scout",
+        targetRunId: "run_scout",
+        targetArtifactId: "artifact_scout",
+        targetArtifactHash: targetHash,
+        verificationPassed: true,
+        checks,
+      },
+    }],
+  };
+  const reviewerArtifactHash = hash(reviewerContent);
+  mission.tasks[0].outputHash = targetHash;
+  mission.tasks[1].outputHash = reviewerArtifactHash;
+  const artifacts = [
+    {
+      artifactId: "artifact_scout", taskId: "task_scout",
+      contentHash: targetHash, content: targetContent,
+    },
+    {
+      artifactId: "artifact_risk", taskId: "task_risk",
+      contentHash: reviewerArtifactHash, content: reviewerContent,
+    },
+  ];
+  const receipt = {
+    verificationId: "verification_risk",
+    missionId: "mission_readiness",
+    targetTaskId: "task_scout",
+    targetRunId: "run_scout",
+    targetArtifactId: "artifact_scout",
+    targetArtifactHash: targetHash,
+    reviewerTaskId: "task_risk",
+    reviewerRunId: "run_risk",
+    reviewerAgentId: "risk-auditor",
+    reviewerInvocationId: "invocation_risk",
+    reviewerOutputHash: invocationOutputHash,
+    checks,
+    passed: true,
+  };
+  const toolInvocations = [{
+    invocationId: "invocation_risk",
+    missionId: "mission_readiness",
+    taskId: "task_risk",
+    runId: "run_risk",
+    agentId: "risk-auditor",
+    toolId: "risk.artifact.verify",
+    inputHash: "sha256:" + "d".repeat(64),
+    outputHash: invocationOutputHash,
+    status: "succeeded",
+  }];
+  const common = { artifacts, verificationReceipts: [receipt], toolInvocations };
+
+  const waiting = buildCommanderMissionReadiness(mission, {
+    artifacts, verificationReceipts: [], toolInvocations,
+  });
+  assert.equal(waiting.status, "awaiting_independent_risk_review");
+  assert.equal(waiting.verifiedDeliverableCount, 0);
+  assert.equal(waiting.unverifiedCompletedDeliverableCount, 1);
+
+  const ready = buildCommanderMissionReadiness(mission, common);
+  assert.equal(ready.status, "ready_for_commander_review");
+  assert.equal(ready.readyForCommanderReview, true);
+  assert.deepEqual(ready.verifiedDeliverableTaskIds, ["task_scout"]);
+  assert.equal(ready.staleEvidenceCount, 1, "stale evidence remains visible as a warning count");
+  assert.equal(ready.missionCompletionChanged, false, "readiness must never mutate mission status");
+
+  const missingInvocation = buildCommanderMissionReadiness(mission, {
+    artifacts, verificationReceipts: [receipt], toolInvocations: [],
+  });
+  assert.equal(missingInvocation.status, "awaiting_independent_risk_review");
+
+  const mismatchedInvocation = buildCommanderMissionReadiness(mission, {
+    artifacts,
+    verificationReceipts: [receipt],
+    toolInvocations: [{ ...toolInvocations[0], outputHash: "sha256:" + "e".repeat(64) }],
+  });
+  assert.equal(mismatchedInvocation.status, "awaiting_independent_risk_review");
+
+  const mismatchedArtifact = buildCommanderMissionReadiness(mission, {
+    ...common,
+    artifacts: artifacts.map(item => item.artifactId === "artifact_risk"
+      ? { ...item, contentHash: "sha256:" + "f".repeat(64) } : item),
+  });
+  assert.equal(mismatchedArtifact.status, "awaiting_independent_risk_review");
+
+  const vetoed = buildCommanderMissionReadiness(mission, { ...common, criticalVetoOpen: true });
+  assert.equal(vetoed.status, "blocked_critical_veto");
+  assert.equal(vetoed.readyForCommanderReview, false);
+
+  const failed = buildCommanderMissionReadiness({
+    ...mission,
+    tasks: [
+      ...mission.tasks,
+      { taskId: "task_failed", agentId: "quant-strategist", status: "failed", verificationStatus: "failed" },
+    ],
+  }, { ...common, criticalVetoOpen: false });
+  assert.equal(failed.failedTaskCount, 1, "one failed task is counted once even if its verification also failed");
+  assert.equal(failed.pendingDeliverableCount, 0, "failed deliverables are not reported as pending");
 });
 
 test("specialists request child tasks and inspect only independently verified child artifacts", async (t) => {
