@@ -173,6 +173,12 @@ test("Commander mission readiness requires the exact invocation-bound Risk recei
   });
   assert.equal(mismatched.status, "awaiting_independent_risk_review");
 
+  const mismatchedReviewerHash = buildCommanderMissionReadiness(mission, {
+    artifacts,
+    verificationReceipts: [{ ...receipt, reviewerOutputHash: "sha256:" + "e".repeat(64) }],
+  });
+  assert.equal(mismatchedReviewerHash.status, "awaiting_independent_risk_review");
+
   const vetoed = buildCommanderMissionReadiness(mission, {
     artifacts, verificationReceipts: [receipt], criticalVetoOpen: true,
   });
