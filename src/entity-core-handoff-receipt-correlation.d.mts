@@ -1,3 +1,5 @@
+export type CorrelatedAgentRuntime = "browser-agent-os" | "node-agent-os";
+
 export interface CorrelatedBrowserMissionReceipt {
   readonly targetTaskId: string;
   readonly receiptId: string;
