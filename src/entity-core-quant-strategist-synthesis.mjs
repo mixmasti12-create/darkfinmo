@@ -120,7 +120,7 @@ export function createQuantStrategistSynthesisRequest(input = {}) {
         "Use no outside knowledge, do not browse or fetch URLs, do not calculate or restate numeric values, percentages, prices, returns, ratios or dates.",
         "Do not give a direction, market outlook, forecast, valuation, buy/sell/hold view, price target, trade or transaction instruction.",
         "Do not infer that a publisher claim, issuer disclosure or market observation is true just because it appears in the supplied records.",
-        "Every summary and observation must cite one or more supplied refs. Describe missing evidence as a gap rather than filling it in.",
+        "Every summary must cite Q1 and may also cite relevant S1–S6 records. Every observation must cite its exact supplied refs. Describe missing evidence as a gap rather than filling it in.",
         "Keep the commentary non-directional and suitable for independent Risk Auditor review. Return only the requested JSON object.",
       ].join("\n"),
     },
@@ -154,6 +154,9 @@ export function normalizeQuantStrategistSynthesis(value, allowedSourceRefs) {
     }
     return ref;
   }))];
+  if (!summaryRefs.includes("Q1")) {
+    throw new Error("Quant Strategist summary must cite deterministic quantitative review reference Q1.");
+  }
   if (!Array.isArray(value.observations) || value.observations.length > 4
     || !Array.isArray(value.gaps) || value.gaps.length > 5) {
     throw new Error("Quant Strategist observations or gaps exceed their bounded limits.");
