@@ -416,11 +416,15 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   const calculation = input.calculation;
   const observation = (input.observation ?? "").trim();
   const calculationJson = calculation ? JSON.stringify(calculation) : "";
+  const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
+    const code = character.charCodeAt(0);
+    return code <= 31 || code === 127;
+  });
   const validUxObservation = observation.length >= 20 && observation.length <= 5_000
-    && !/[\\r\\n\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(observation)
-    && !/\\b(?:password|passcode|api[\\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\\b/i.test(observation)
-    && !/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/i.test(observation)
-    && !/\\b(?:\\+?\\d[\\d ()-]{8,}\\d)\\b/.test(observation);
+    && !hasUnsafeControls(observation)
+    && !/\b(?:password|passcode|api[\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\b/i.test(observation)
+    && !/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(observation)
+    && !/\b(?:\+?\d[\d ()-]{8,}\d)\b/.test(observation);
   const validQuantCalculation = Boolean(calculation
     && ["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
     && calculation.toolInput && typeof calculation.toolInput === "object"
@@ -436,8 +440,8 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation || observation.length > 0))
     || (input.agentId === "ux-intelligence" && (!validUxObservation || query.length > 0 || targetTaskId.length > 0 || calculation !== undefined))
     || subject.length === 0 || subject.length > 160
-    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(subject)
-    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(query)) {
+    || hasUnsafeControls(subject)
+    || hasUnsafeControls(query)) {
     throw new Error("The Node specialist task request is invalid or exceeds its bounded fields.");
   }
   const { accountId, accessToken } = await currentAccountSession();
