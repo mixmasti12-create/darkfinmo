@@ -451,7 +451,7 @@ test("the optional tools console does not interrupt a task owned by the active c
     read("src/entity-core-chat.tsx"),
   ]);
   assert.doesNotMatch(consoleSource, /interruptUnfinishedEntityTasks/);
-  assert.match(chatSource, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
+  assert.match(chatSource, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, true\)/);
   assert.match(chatSource, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
 });
 
