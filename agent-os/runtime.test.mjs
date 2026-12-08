@@ -134,6 +134,62 @@ test("one specialist independently plans, calls only its enabled tool and produc
   assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
 });
 
+test("runTask claims and executes only the exact owner-approved specialist task", async (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Collect official finance-source information." });
+  const unrelated = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "An unrelated higher-priority Data Scout task.",
+    priority: 5, input: { query: "unrelated queue item" },
+  });
+  const approved = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Run the exact owner-approved Data Scout task.",
+    priority: 1, input: { query: "approved query" },
+  });
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
+      { agentId: "quant-strategist", modelName: "local-test-model", modelAvailable: true },
+    ],
+    async generate() {
+      return modelCalls++ === 0
+        ? { modelName: "local-test-model", output: action("call_tool", {
+            toolId: "finance.public_search",
+            toolInput: { query: "approved query", limit: 2 },
+          }) }
+        : { modelName: "local-test-model", output: action("complete") };
+    },
+  };
+  let modelCalls = 0;
+  const executed = [];
+  const runtime = createAgentRuntime({
+    core, modelCentre,
+    toolExecutors: {
+      "finance.public_search": async (input, context) => {
+        executed.push({ input, context });
+        return { summary: "One bounded official-source lead was recorded.", result: { resultCount: 1 }, evidenceFactIds: [] };
+      },
+    },
+  });
+
+  const wrongOwner = await runtime.runTask("quant-strategist", approved.taskId);
+  assert.equal(wrongOwner.status, "blocked");
+  assert.equal(wrongOwner.reasonCode, "task_not_claimable");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === approved.taskId).status, "queued");
+
+  const result = await runtime.runTask("data-scout", approved.taskId);
+  assert.equal(result.status, "completed");
+  assert.equal(result.taskId, approved.taskId);
+  assert.equal(result.artifact.agentId, "data-scout");
+  assert.equal(modelCalls, 2);
+  assert.equal(executed.length, 1);
+  assert.equal(executed[0].context.taskId, approved.taskId);
+  const persisted = core.getMission(mission.missionId).tasks;
+  assert.equal(persisted.find(task => task.taskId === approved.taskId).status, "completed");
+  assert.equal(persisted.find(task => task.taskId === unrelated.taskId).status, "queued");
+});
+
 test("failed trusted executors produce failed tool invocation records without raw diagnostics", async (t) => {
   const { core } = fixture(t);
   const { mission, task } = missionAndTask(core);

@@ -298,6 +298,12 @@ export function createLocalAgentOsServer(options = {}) {
               agentId: task.agentId,
               taskType: task.taskType,
               status: task.status,
+              verificationStatus: task.verificationStatus,
+              outputHash: task.outputHash ?? null,
+              attempts: task.attempts,
+              ...(task.agentId === "risk-auditor" && task.taskType === "risk_review"
+                && typeof task.input?.targetTaskId === "string"
+                ? { targetTaskId: task.input.targetTaskId } : {}),
             })),
           },
           handoffProjection: projected,
@@ -514,6 +520,158 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
+      const handoffTaskMatch = path.match(/^\/missions\/([A-Za-z0-9_-]{1,180})\/handoff-tasks$/);
+      if (req.method === "POST" && handoffTaskMatch) {
+        const body = await readBody(req);
+        const mission = core.getMission(handoffTaskMatch[1]);
+        if (mission.scope !== "finance_only" || mission.targetRuntime !== "node-agent-os"
+          || !mission.sourceEntityTaskId || !mission.sourceCoordinationMessageId
+          || mission.sourceDispatchReceiptId !== "dispatch_receipt_" + mission.sourceCoordinationMessageId) {
+          send(res, 409, { error: "mission_origin_not_reconcilable", message: "Only an exact Entity Core-origin Node finance mission accepts governed handoff tasks." });
+          return;
+        }
+        const agentId = body.agentId;
+        let taskType;
+        let objective;
+        let taskInput;
+        let dispatchKey;
+        if (agentId === "data-scout") {
+          if (Object.keys(body).some(key => !["agentId", "query"].includes(key))) {
+            send(res, 400, { error: "invalid_handoff_task_request", message: "Data Scout handoff accepts only agentId and a bounded search query." });
+            return;
+          }
+          const query = typeof body.query === "string" ? body.query.trim() : "";
+          if (!query || query.length > 240 || /[\u0000-\u001f\u007f]/.test(query)) {
+            send(res, 400, { error: "invalid_handoff_task_query", message: "Data Scout query must contain 1–240 safe characters." });
+            return;
+          }
+          taskType = "finance_research";
+          objective = "Research permitted public finance sources and record timestamped leads for: " + query;
+          if (objective.length > 500) objective = objective.slice(0, 500);
+          dispatchKey = mission.sourceCoordinationMessageId + ":data-scout:finance_research";
+          taskInput = { query, limit: 3, handoffDispatchKey: dispatchKey };
+        } else if (agentId === "risk-auditor") {
+          if (Object.keys(body).some(key => !["agentId", "targetTaskId"].includes(key))) {
+            send(res, 400, { error: "invalid_handoff_task_request", message: "Risk Auditor handoff accepts only agentId and the exact targetTaskId." });
+            return;
+          }
+          const targetTaskId = typeof body.targetTaskId === "string" ? body.targetTaskId.trim() : "";
+          if (!/^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId)) {
+            send(res, 400, { error: "invalid_risk_target", message: "Risk Auditor requires one exact target task ID." });
+            return;
+          }
+          const targetTask = mission.tasks.find(task => task.taskId === targetTaskId);
+          if (!targetTask || targetTask.agentId !== "data-scout" || targetTask.taskType !== "finance_research") {
+            send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only a Data Scout finance-research task in this handoff slice." });
+            return;
+          }
+          taskType = "risk_review";
+          objective = "Independently verify the completed Data Scout finance-research deliverable, exact run, artifact and linked evidence.";
+          dispatchKey = mission.sourceCoordinationMessageId + ":risk-auditor:risk_review:" + targetTaskId;
+          taskInput = { targetTaskId, handoffDispatchKey: dispatchKey };
+        } else {
+          send(res, 400, { error: "specialist_target_not_supported", message: "This Node handoff slice supports Data Scout execution and a separate Risk Auditor review only." });
+          return;
+        }
+        const existing = mission.tasks.find(task => task.input?.handoffDispatchKey === dispatchKey);
+        if (existing) {
+          if (existing.agentId !== agentId || existing.taskType !== taskType
+            || existing.objective !== objective || JSON.stringify(existing.input) !== JSON.stringify(taskInput)) {
+            send(res, 409, { error: "handoff_task_conflict", message: "This source handoff already owns a different task with the same dispatch key." });
+            return;
+          }
+          send(res, 200, {
+            reused: true,
+            task: {
+              taskId: existing.taskId, missionId: existing.missionId, agentId: existing.agentId,
+              taskType: existing.taskType, status: existing.status, verificationStatus: existing.verificationStatus,
+              outputHash: existing.outputHash ?? null, attempts: existing.attempts,
+            },
+          });
+          return;
+        }
+        if (agentId === "risk-auditor") {
+          const targetTask = mission.tasks.find(task => task.taskId === taskInput.targetTaskId);
+          if (targetTask.status !== "completed" || targetTask.verificationStatus !== "pending" || !targetTask.outputHash) {
+            send(res, 409, { error: "risk_target_not_reviewable", message: "Risk Auditor review becomes available only after the exact Data Scout task has a completed, unverified artifact." });
+            return;
+          }
+        } else if (mission.tasks.some(task => task.agentId === "data-scout" && task.taskType === "finance_research")) {
+          send(res, 409, { error: "data_scout_task_already_exists", message: "This Node mission already has a Data Scout research task; recover that exact task instead of creating another." });
+          return;
+        }
+        const task = core.enqueueTask({
+          missionId: mission.missionId, agentId, requestedByAgentId: "commander",
+          taskType, objective, input: taskInput,
+        });
+        send(res, 201, {
+          reused: false,
+          task: {
+            taskId: task.taskId, missionId: task.missionId, agentId: task.agentId,
+            taskType: task.taskType, status: task.status, verificationStatus: task.verificationStatus,
+            outputHash: task.outputHash ?? null, attempts: task.attempts,
+          },
+        });
+        return;
+      }
+      const exactTaskRunMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]{1,180})\/run$/);
+      if (req.method === "POST" && exactTaskRunMatch) {
+        const body = await readBody(req);
+        if (Object.keys(body).some(key => key !== "agentId")
+          || typeof body.agentId !== "string" || !["data-scout", "risk-auditor"].includes(body.agentId)) {
+          send(res, 400, { error: "invalid_exact_task_run", message: "Exact Node handoff execution requires one approved specialist agent ID." });
+          return;
+        }
+        const requestedTaskId = exactTaskRunMatch[1];
+        const requestedTask = core.getTask(requestedTaskId);
+        if (!requestedTask) {
+          send(res, 404, { error: "task_not_found", message: "The exact Node Agent OS task was not found." });
+          return;
+        }
+        const sourceMission = core.getMission(requestedTask.missionId);
+        const sourceMessageId = sourceMission.sourceCoordinationMessageId;
+        const expectedDispatchKey = body.agentId === "data-scout"
+          ? sourceMessageId + ":data-scout:finance_research"
+          : sourceMessageId + ":risk-auditor:risk_review:" + String(requestedTask.input?.targetTaskId ?? "");
+        const exactHandoffTask = sourceMission.scope === "finance_only"
+          && sourceMission.targetRuntime === "node-agent-os"
+          && sourceMission.sourceEntityTaskId
+          && sourceMessageId
+          && sourceMission.sourceDispatchReceiptId === "dispatch_receipt_" + sourceMessageId
+          && requestedTask.requestedByAgentId === "commander"
+          && requestedTask.input?.handoffDispatchKey === expectedDispatchKey
+          && (body.agentId === "data-scout"
+            ? requestedTask.agentId === "data-scout" && requestedTask.taskType === "finance_research"
+              && typeof requestedTask.input?.query === "string" && requestedTask.input.query.trim().length > 0
+            : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
+              && /^[A-Za-z0-9_-]{1,180}$/.test(String(requestedTask.input?.targetTaskId ?? ""))
+              && sourceMission.tasks.some(task => task.taskId === requestedTask.input.targetTaskId
+                && task.agentId === "data-scout" && task.taskType === "finance_research"
+                && task.status === "completed" && task.verificationStatus === "pending"
+                && Boolean(task.outputHash)));
+        if (!exactHandoffTask) {
+          send(res, 409, { error: "task_not_owner_approved_handoff_work", message: "Exact task execution is limited to valid, source-linked Node handoff tasks." });
+          return;
+        }
+        if (typeof agentRuntime.runTask !== "function") {
+          send(res, 503, { error: "exact_task_run_unavailable", message: "The Node Agent Runtime does not expose exact-task execution." });
+          return;
+        }
+        const result = await agentRuntime.runTask(body.agentId, requestedTaskId);
+        send(res, 200, {
+          status: result.status,
+          agentId: body.agentId,
+          taskId: result.taskId ?? exactTaskRunMatch[1],
+          runId: result.runId ?? null,
+          outputHash: result.outputHash ?? null,
+          errorCode: result.errorCode ?? result.reasonCode ?? null,
+          verificationStatus: result.verificationStatus ?? null,
+          steps: Array.isArray(result.steps) ? result.steps.map(step => ({
+            stepNumber: step.stepNumber, toolId: step.toolId, status: step.status,
+          })) : [],
+        });
+        return;
+      }
       const missionTaskMatch = path.match(/^\/missions\/([A-Za-z0-9_-]+)\/tasks$/);
       if (req.method === "POST" && missionTaskMatch) {
         const body = await readBody(req);

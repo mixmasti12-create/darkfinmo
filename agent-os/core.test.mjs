@@ -351,6 +351,99 @@ test("task bus enforces the assigned agent, one active lease and structured outp
   assert.equal(core.getSnapshot().metrics.runs, 1);
 });
 
+test("exact task claims never claim another queued task for the same specialist", (t) => {
+  const { core } = fixture(t);
+  const { mission, task: earlierTask } = createQueuedTask(core, "data-scout");
+  const exactTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Run only this explicitly approved source-research task.",
+    priority: 1,
+    input: { query: "official central bank release" },
+  });
+
+  const claimed = core.claimTask("data-scout", exactTask.taskId);
+  assert.equal(claimed.taskId, exactTask.taskId);
+  assert.equal(claimed.status, "running");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === earlierTask.taskId).status, "queued");
+  assert.equal(core.claimTask("quant-strategist", exactTask.taskId), null);
+  assert.equal(core.claimTask("data-scout", exactTask.taskId), null);
+  assert.equal(core.claimNextTask("data-scout").taskId, earlierTask.taskId);
+});
+
+test("an exact task claim does not recover another expired same-agent lease", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-exact-claim-lease-"));
+  let clock = new Date("2026-12-08T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(clock),
+    leaseMs: 100,
+  });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Run exact task without disturbing an unrelated lease." });
+  const unrelated = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Unrelated task holding an expired lease.",
+  });
+  const firstClaim = core.claimNextTask("data-scout");
+  assert.equal(firstClaim.taskId, unrelated.taskId);
+  clock = new Date(clock.getTime() + 500);
+  const exact = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "The exact owner-approved task.",
+  });
+
+  const exactClaim = core.claimTask("data-scout", exact.taskId);
+  assert.equal(exactClaim.taskId, exact.taskId);
+  const unrelatedAfterExactClaim = core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId);
+  assert.equal(unrelatedAfterExactClaim.status, "running",
+    "An exact task claim must not recover or mutate another task's expired lease.");
+  assert.equal(core.listRuns({ taskId: unrelated.taskId })[0].status, "running");
+
+  const ordinaryClaim = core.claimNextTask("data-scout");
+  assert.equal(ordinaryClaim.taskId, unrelated.taskId);
+  assert.equal(ordinaryClaim.attempts, 2);
+  const unrelatedRuns = core.listRuns({ taskId: unrelated.taskId });
+  assert.equal(unrelatedRuns[0].status, "running");
+  assert.equal(unrelatedRuns[1].status, "recovered");
+});
+
+test("Node handoff dispatch keys make specialist task creation idempotent and reject contract reuse", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({
+    objective: "Research a public finance topic from an Entity Core handoff.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-handoff-01",
+    sourceCoordinationMessageId: "coord-message-handoff-01",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-handoff-01",
+  });
+  const taskInput = {
+    query: "official monetary policy statement",
+    limit: 3,
+    handoffDispatchKey: "coord-message-handoff-01:data-scout:finance_research",
+  };
+  const first = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Collect official finance-source leads.",
+    input: taskInput,
+  });
+  const retry = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Collect official finance-source leads.",
+    input: taskInput,
+  });
+  assert.equal(retry.taskId, first.taskId);
+  assert.equal(core.getMission(mission.missionId).tasks.length, 1);
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Collect different leads.",
+    input: { ...taskInput, query: "different query" },
+  }), error => error.code === "handoff_task_conflict");
+});
+
 test("Risk Auditor veto projection is bounded, mission-scoped and excludes private reasons", (t) => {
   const { core } = fixture(t);
   const first = createQueuedTask(core, "data-scout");

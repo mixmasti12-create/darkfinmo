@@ -545,10 +545,40 @@ export function createAgentRuntime(options = {}) {
     return executeClaimedTask(agentId, claimed);
   }
 
+  async function runTask(agentId, taskId) {
+    if (typeof taskId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(taskId)) {
+      throw fail("invalid_task_id", "An exact Node Agent OS task ID is required.", 400);
+    }
+    const agent = core.listAgents().find(item => item.agentId === agentId);
+    if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
+    if (agent.status === "paused") return { status: "blocked", agentId, taskId, reasonCode: "agent_paused", reason: "This agent is paused." };
+    if (!agent.permissions.includes("tasks.execute")) {
+      return { status: "blocked", agentId, taskId, reasonCode: "task_execution_not_permitted", reason: "This agent is not permitted to execute tasks." };
+    }
+    if (typeof modelCentre.listAssignments === "function") {
+      const assignment = modelCentre.listAssignments().find(item => item.agentId === agentId);
+      if (!assignment?.modelName || !assignment.modelAvailable) {
+        return { status: "blocked", agentId, taskId, reasonCode: "model_assignment_required", reason: "Assign an installed local model in the Model Centre before running this exact task." };
+      }
+    }
+    if (typeof core.claimTask !== "function") {
+      throw fail("exact_task_claim_unavailable", "The Node Agent OS core does not support exact task claims.", 503);
+    }
+    const claimed = core.claimTask(agentId, taskId);
+    if (!claimed) {
+      return {
+        status: "blocked", agentId, taskId, reasonCode: "task_not_claimable",
+        reason: "The exact task is missing, belongs to another agent, is already active, or is no longer queued.",
+      };
+    }
+    return executeClaimedTask(agentId, claimed);
+  }
+
   return {
     version: AGENT_RUNTIME_VERSION,
     maxSteps,
     runNext,
+    runTask,
     executeClaimedTask,
     listTools,
     listToolContracts,

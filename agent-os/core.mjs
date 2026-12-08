@@ -159,6 +159,7 @@ export function createAgentOS(options = {}) {
 
 
   ].join("\n"));
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_handoff_dispatch_key_idx ON agent_tasks(mission_id,json_extract(input_json, '$.handoffDispatchKey')) WHERE json_type(input_json, '$.handoffDispatchKey')='text'");
 
   const modelInvocationColumns = new Set(db.prepare("PRAGMA table_info(model_inference_runs)").all().map(column => column.name));
   const modelInvocationMigrations = [
@@ -1297,6 +1298,11 @@ export function createAgentOS(options = {}) {
       tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
     };
   }
+  function getTask(taskId) {
+    const requestedTaskId = clean(taskId, 100, "task_id");
+    const row = db.prepare("SELECT * FROM agent_tasks WHERE task_id=?").get(requestedTaskId);
+    return row ? parseTask(row) : null;
+  }
   function getMissionBySourceCoordinationMessageId(messageId) {
     const sourceId = clean(messageId, 180, "source_coordination_message_id");
     const row = db.prepare("SELECT mission_id FROM missions WHERE source_coordination_message_id=?")
@@ -1378,6 +1384,22 @@ export function createAgentOS(options = {}) {
     const priority = Number.isInteger(input.priority) ? input.priority : mission.priority;
     if (priority < 1 || priority > 5) throw fail("invalid_priority", "Task priority must be from 1 to 5.");
     const inputJson = objectJson(input.input ?? {}, "task_input");
+    const parsedTaskInput = json(inputJson) ?? {};
+    const handoffDispatchKey = typeof parsedTaskInput.handoffDispatchKey === "string"
+      ? clean(parsedTaskInput.handoffDispatchKey, 240, "handoff_dispatch_key") : null;
+    if (handoffDispatchKey) {
+      const existing = db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? AND json_extract(input_json,'$.handoffDispatchKey')=?")
+        .get(missionId, handoffDispatchKey);
+      if (existing) {
+        const task = parseTask(existing);
+        if (task.agentId !== targetAgentId || task.requestedByAgentId !== requestedByAgentId
+          || task.taskType !== taskType || task.objective !== objective || task.priority !== priority
+          || JSON.stringify(task.input) !== inputJson) {
+          throw fail("handoff_task_conflict", "This Node handoff dispatch key is already bound to a different task contract.", 409);
+        }
+        return task;
+      }
+    }
     const taskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
     let handoffMessage = null;
@@ -1452,13 +1474,16 @@ export function createAgentOS(options = {}) {
       };
     });
   }
-  function claimNextTask(agentId) {
+  function claimNextTask(agentId, exactTaskId = null) {
     hasPermission(agentId, "tasks.execute");
+    const requestedTaskId = exactTaskId == null ? null : clean(exactTaskId, 100, "task_id");
     const nowDate = options.now ? options.now() : new Date();
     const now = iso(nowDate, "now");
     const leaseUntil = new Date(nowDate.getTime() + (options.leaseMs ?? 120_000)).toISOString();
     return transaction(() => {
-      const expired = db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
+      const expired = requestedTaskId
+        ? db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND task_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, requestedTaskId, now)
+        : db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
       for (const abandoned of expired) {
         db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
         const expiredRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
@@ -1476,14 +1501,23 @@ export function createAgentOS(options = {}) {
           createdAt: now,
         });
       }
-      const row = db.prepare("SELECT * FROM agent_tasks WHERE agent_id=? AND status='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").get(agentId);
+      const row = requestedTaskId
+        ? db.prepare("SELECT * FROM agent_tasks WHERE task_id=? AND agent_id=? AND status='queued'").get(requestedTaskId, agentId)
+        : db.prepare("SELECT * FROM agent_tasks WHERE agent_id=? AND status='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").get(agentId);
       if (!row) return null;
       db.prepare("UPDATE agent_tasks SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE task_id=? AND status='queued'")
         .run(leaseUntil, now, row.task_id);
       const runId = id("run");
       db.prepare("INSERT INTO agent_runs(run_id,task_id,agent_id,status,started_at) VALUES(?,?,?,?,?)")
         .run(runId, row.task_id, agentId, "running", now);
-      writeTrace({ missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed", summary: "Agent claimed its next queued task and opened a run record.", details: { runId, attempt: row.attempts + 1, leaseUntil }, createdAt: now });
+      writeTrace({
+        missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed",
+        summary: requestedTaskId
+          ? "Agent claimed the exact explicitly requested task and opened a run record."
+          : "Agent claimed its next queued task and opened a run record.",
+        details: { runId, attempt: row.attempts + 1, leaseUntil, ...(requestedTaskId ? { exactTaskClaim: true } : {}) },
+        createdAt: now,
+      });
       return { ...parseTask(taskRow(row.task_id)), runId, latestCheckpoint: listCheckpoints({ taskId: row.task_id, limit: 1 })[0] ?? null };
     });
   }
@@ -2475,7 +2509,7 @@ export function createAgentOS(options = {}) {
   }
   return {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
-    completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
+    completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
     close() { db.close(); },

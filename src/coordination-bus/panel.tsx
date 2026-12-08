@@ -3,6 +3,7 @@ import { getBrowserCoordinationBusClient } from "./client";
 import { getBrowserAgentOSClient } from "../browser-agent-os/client";
 import {
   createNativeNodeAgentOSHandoffMission,
+  dispatchNativeNodeAgentHandoffTask,
   isNativeDeviceRunnerAvailable,
   requestNativeLocalAgentOS,
 } from "../device-runner-native";
@@ -46,6 +47,22 @@ type DispatchCheckpoint = {
   outcome: "awaiting_source_receipt" | "accepted" | "rejected" | "expired";
   sourceReceiptId: string | null;
   stage: string;
+};
+type NodeHandoffTaskSummary = {
+  taskId: string;
+  agentId: string;
+  taskType: string;
+  status: string;
+  verificationStatus?: string;
+  outputHash?: string | null;
+  targetTaskId?: string | null;
+};
+type NodeHandoffMissionSnapshot = {
+  missionId: string;
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+  tasks: NodeHandoffTaskSummary[];
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -120,6 +137,7 @@ export function CoordinationPanel({
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [dispatchReceipts, setDispatchReceipts] = useState<DispatchOutcomeReceipt[]>([]);
   const [dispatchCheckpoints, setDispatchCheckpoints] = useState<DispatchCheckpoint[]>([]);
+  const [nodeMissionSnapshots, setNodeMissionSnapshots] = useState<Record<string, NodeHandoffMissionSnapshot>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("Checking local coordination storage…");
@@ -191,6 +209,78 @@ export function CoordinationPanel({
       unsubscribe();
     };
   }, [client, refresh]);
+
+  useEffect(() => {
+    if (system !== "entity-core" || !isNativeDeviceRunnerAvailable()) {
+      setNodeMissionSnapshots({});
+      return;
+    }
+    const accepted = messages.flatMap((message) => {
+      if (message.senderSystem !== "entity-core" || message.recipientSystem !== "node-agent-os"
+        || message.recipientId !== "commander" || message.messageType !== "handoff"
+        || message.status !== "completed" || !message.entityTaskRef || !message.missionRef) return [];
+      const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
+      if (!receipt || receipt.outcome !== "accepted" || receipt.targetRuntime !== "node-agent-os"
+        || receipt.targetMissionRef?.runtime !== "node-agent-os"
+        || receipt.targetMissionRef.id !== message.missionRef) return [];
+      return [{
+        missionId: receipt.targetMissionRef.id,
+        sourceEntityTaskId: message.entityTaskRef,
+        sourceCoordinationMessageId: message.messageId,
+        sourceDispatchReceiptId: receipt.receiptId,
+      }];
+    }).slice(-20);
+    if (accepted.length === 0) {
+      setNodeMissionSnapshots({});
+      return;
+    }
+    let active = true;
+    void Promise.all(accepted.map(async (origin) => {
+      try {
+        const response = await requestNativeLocalAgentOS(
+          ("/missions/" + origin.missionId + "/handoff") as `/missions/${string}/handoff`,
+          "GET",
+        );
+        const mission = response.mission as Record<string, unknown> | undefined;
+        if (!mission || mission.missionId !== origin.missionId
+          || mission.targetRuntime !== "node-agent-os"
+          || mission.sourceEntityTaskId !== origin.sourceEntityTaskId
+          || mission.sourceCoordinationMessageId !== origin.sourceCoordinationMessageId
+          || mission.sourceDispatchReceiptId !== origin.sourceDispatchReceiptId
+          || !Array.isArray(mission.tasks)) return null;
+        const tasks = mission.tasks.flatMap((value): NodeHandoffTaskSummary[] => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+          const task = value as Record<string, unknown>;
+          if (typeof task.taskId !== "string" || typeof task.agentId !== "string"
+            || typeof task.taskType !== "string" || typeof task.status !== "string") return [];
+          return [{
+            taskId: task.taskId,
+            agentId: task.agentId,
+            taskType: task.taskType,
+            status: task.status,
+            ...(typeof task.verificationStatus === "string" ? { verificationStatus: task.verificationStatus } : {}),
+            ...(typeof task.outputHash === "string" ? { outputHash: task.outputHash } : {}),
+            ...(typeof task.targetTaskId === "string" ? { targetTaskId: task.targetTaskId } : {}),
+          }];
+        });
+        return {
+          missionId: origin.missionId,
+          sourceEntityTaskId: origin.sourceEntityTaskId,
+          sourceCoordinationMessageId: origin.sourceCoordinationMessageId,
+          sourceDispatchReceiptId: origin.sourceDispatchReceiptId,
+          tasks,
+        } satisfies NodeHandoffMissionSnapshot;
+      } catch {
+        return null;
+      }
+    })).then((rows) => {
+      if (!active) return;
+      setNodeMissionSnapshots(Object.fromEntries(rows
+        .filter((row): row is NodeHandoffMissionSnapshot => row !== null)
+        .map((row) => [row.missionId, row])));
+    });
+    return () => { active = false; };
+  }, [dispatchReceipts, messages, system]);
 
   const sendMessage = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -480,6 +570,73 @@ export function CoordinationPanel({
       setBusy(false);
     }
   }, [client, dispatchReceipts, onNodeMissionHandoffAccepted, refresh, system]);
+
+  const dispatchNodeHandoffTask = useCallback(async (
+    message: CoordinationMessage,
+    sourceTask: EntityTaskRecord,
+    agentId: "data-scout" | "risk-auditor",
+    targetTaskId?: string,
+  ) => {
+    const missionId = message.missionRef ?? "";
+    const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
+    if (system !== "entity-core" || message.recipientSystem !== "node-agent-os"
+      || message.recipientId !== "commander" || message.status !== "completed"
+      || !message.entityTaskRef || sourceTask.taskId !== message.entityTaskRef
+      || sourceTask.status !== "delegated" || sourceTask.linkedMissionId !== missionId
+      || !receipt || receipt.outcome !== "accepted" || receipt.targetRuntime !== "node-agent-os"
+      || receipt.targetMissionRef?.id !== missionId
+      || receipt.receiptId !== "dispatch_receipt_" + message.messageId) {
+      throw new Error("This specialist action is not linked to the exact accepted Node mission and delegated Entity Core task.");
+    }
+    if (!isNativeDeviceRunnerAvailable()) {
+      throw new Error("Open this mission in the paired DarkFinMo Android companion to approve Node specialist work.");
+    }
+    const query = sourceTask.query.trim();
+    if (agentId === "data-scout" && (!query || query.length > 240)) {
+      throw new Error("The Data Scout query must contain 1–240 characters.");
+    }
+    if (agentId === "risk-auditor" && (!targetTaskId || !/^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId))) {
+      throw new Error("Risk Auditor requires the exact completed Data Scout task ID.");
+    }
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await dispatchNativeNodeAgentHandoffTask({
+        missionId,
+        sourceEntityTaskId: sourceTask.taskId,
+        sourceCoordinationMessageId: message.messageId,
+        sourceDispatchReceiptId: receipt.receiptId,
+        agentId,
+        ...(agentId === "data-scout" ? { query } : { targetTaskId }),
+        subject: message.subject,
+      });
+      if (result.cancelled) {
+        setNotice("Native approval cancelled. No Node specialist task was executed.");
+        return;
+      }
+      if (!result.approved || !result.taskId) {
+        throw new Error("The Android companion did not confirm the exact Node specialist task.");
+      }
+      const output = result.outputHash ? " · output " + result.outputHash.slice(0, 19) + "…" : "";
+      if (result.runStatus === "completed") {
+        setNotice("Node " + (agentId === "data-scout" ? "Data Scout" : "Risk Auditor")
+          + " completed exact task " + result.taskId + "." + output
+          + (agentId === "data-scout" ? " Evidence remains unverified until Risk Auditor review." : " Check the target task's independent verification status."));
+      } else if (result.taskStatus === "queued" && result.runStatus === "blocked") {
+        setNotice("Task " + result.taskId + " is safely queued but was not run (" + (result.errorCode ?? "prerequisite_missing")
+          + "). Assign an installed local model, then explicitly approve the task again.");
+      } else {
+        setNotice("Node task " + result.taskId + " status: " + (result.taskStatus ?? "unknown")
+          + " · run: " + (result.runStatus ?? "not_started")
+          + (result.errorCode ? " · " + result.errorCode : "") + output);
+      }
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [dispatchReceipts, refresh, system]);
 
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
     const isNodeHandoff = message.recipientSystem === "node-agent-os";
@@ -783,6 +940,25 @@ export function CoordinationPanel({
                         && nodeMissionReceipt && sourceTask?.status === "delegated"
                         && sourceTask.linkedMissionId === nodeMissionReceipt.targetMissionRef?.id
                         && !savedTerminalReceipt && onTerminalReceiptReconciled && isNativeDeviceRunnerAvailable());
+                      const nodeMissionId = nodeMissionReceipt?.targetMissionRef?.id ?? "";
+                      const nodeSnapshot = nodeMissionId ? nodeMissionSnapshots[nodeMissionId] : undefined;
+                      const nodeDataScoutTask = nodeSnapshot?.tasks.find(task =>
+                        task.agentId === "data-scout" && task.taskType === "finance_research");
+                      const nodeRiskTask = nodeDataScoutTask
+                        ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
+                          && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
+                        : undefined;
+                      const nodeSourceIsLinked = Boolean(sourceTask?.status === "delegated"
+                        && sourceTask.linkedMissionId === nodeMissionId);
+                      const canRunNodeDataScout = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable()
+                        && (!nodeDataScoutTask || nodeDataScoutTask.status === "queued"));
+                      const canRunNodeRiskReview = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable() && nodeDataScoutTask
+                        && nodeDataScoutTask.status === "completed"
+                        && nodeDataScoutTask.verificationStatus === "pending"
+                        && nodeDataScoutTask.outputHash
+                        && (!nodeRiskTask || nodeRiskTask.status === "queued"));
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -810,7 +986,7 @@ export function CoordinationPanel({
                             <>
                               {nodeMissionReceipt ? (
                                 <>
-                                  <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. The mission is queued; no specialist task has been created or started.</small>
+                                  <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. Specialist work requires a separate native owner approval for each task.</small>
                                   {sourceTask && (sourceTask.status !== "delegated"
                                     || sourceTask.linkedMissionId !== nodeMissionReceipt.targetMissionRef?.id)
                                     && onNodeMissionHandoffAccepted ? (
@@ -819,6 +995,33 @@ export function CoordinationPanel({
                                         {busy ? "Linking Entity Core task…" : "Sync Node mission to Entity Core task"}
                                       </button>
                                     ) : null}
+                                  {nodeMissionReceipt && nodeSourceIsLinked ? (
+                                    <>
+                                      {nodeDataScoutTask ? (
+                                        <small>Data Scout · {nodeDataScoutTask.status} · verification {nodeDataScoutTask.verificationStatus ?? "pending"}
+                                          {nodeDataScoutTask.outputHash ? " · " + nodeDataScoutTask.outputHash.slice(0, 19) + "…" : ""}</small>
+                                      ) : null}
+                                      {canRunNodeDataScout ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => sourceTask && void dispatchNodeHandoffTask(item, sourceTask, "data-scout")} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeDataScoutTask ? "Approve & run queued Data Scout task" : "Approve & run Data Scout"}
+                                        </button>
+                                      ) : null}
+                                      {canRunNodeRiskReview && nodeDataScoutTask ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => sourceTask && void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeDataScoutTask.taskId)} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeRiskTask ? "Approve & run queued Risk Auditor review" : "Approve & run Risk Auditor review"}
+                                        </button>
+                                      ) : null}
+                                      {nodeDataScoutTask?.verificationStatus === "passed" ? (
+                                        <small>Risk Auditor independently verified the Data Scout task. The original publisher claims remain subject to factual source validation.</small>
+                                      ) : null}
+                                      {nodeDataScoutTask && ["failed", "blocked"].includes(nodeDataScoutTask.status) ? (
+                                        <small>Data Scout work did not complete successfully. A new owner-reviewed recovery task is required; no automatic retry was started.</small>
+                                      ) : null}
+                                      {!nodeSnapshot ? <small>Loading the exact Node mission task status from the paired local companion…</small> : null}
+                                    </>
+                                  ) : null}
                                 </>
                               ) : canCreateOrRecoverNodeMission && sourceTask ? (
                                 <>
