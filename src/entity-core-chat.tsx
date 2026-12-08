@@ -3862,7 +3862,9 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
           const auditSummary = [
+            quantSourceCandidateReview.summary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
@@ -3873,6 +3875,7 @@ export function EntityCoreChat() {
           financeResearchResult = {
             ...financeResearchResult,
             sources: acceptedSources,
+            quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
               rejectedSourceCount
@@ -3896,6 +3899,7 @@ export function EntityCoreChat() {
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
               },
+              quantSourceCandidateReview,
             },
           );
 
