@@ -270,6 +270,8 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
   ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
+  assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
+    "The canonical Data Scout Risk step output must expose its passed provenance result.");
 
   for (const item of [
     "reviewEntityCoreQuantitativeOutput(",
