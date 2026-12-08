@@ -420,7 +420,7 @@ test("GitHub and Render use Data Scout intake, Commander draft, Risk review and 
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-chat-connectors.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(chat, /const executeSelectedConnectorCapability = async \(expectedKind: EntityCoreConnectorProvider\)/);
+  assert.match(chat, /const executeSelectedConnectorCapability = async \(\s*expectedKind: EntityCoreConnectorProvider,\s*input: UniversalEntityExecutorInput,/);
   assert.match(chat, /const readSelectedConnectorFresh = async/);
   assert.match(chat, /const restoreSelectedConnectorRead = async/);
   assert.match(chat, /const executeSelectedConnectorSynthesisCapability = async/);
