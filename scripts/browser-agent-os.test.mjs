@@ -1085,3 +1085,33 @@ test("Browser Agent OS cohort history uses verified terminal tasks and exact loc
   assert.equal(cohorts.length, 1);
   assert.equal(cohorts[0].records[0].sourceTaskId, task.taskId);
 });
+
+
+test("Browser Agent OS source-bound Quant candidate path stays browser-ledger-local and Risk-gated", async () => {
+  const [core, runtime, contract, mission, candidateHelper] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/runtime-contract.mjs"),
+    read("src/mission-control.tsx"),
+    read("src/browser-agent-os/quant-source-candidates.mjs"),
+  ]);
+  assert.match(core, /route === "\/quant-source-candidates"/);
+  assert.match(core, /listQuantSourceCandidates/);
+  assert.match(core, /reviewerInvocationId/);
+  assert.match(core, /sourceCandidateLineagePass/);
+  assert.match(core, /validateBrowserQuantSourceCandidateLineage/);
+  assert.match(core, /criticalVetoOpen/);
+  assert.match(runtime, /Quant source candidate is no longer available/);
+  assert.match(runtime, /sourceCandidateSnapshot/);
+  assert.match(runtime, /source-bound sensitivity/);
+  assert.match(runtime, /evidenceFactIds,/);
+  assert.match(runtime, /sourceFactId/);
+  assert.match(contract, /Source-bound Quant sensitivity must omit baseValue/);
+  assert.match(mission, /Risk-reviewed Data Scout source candidate/);
+  assert.match(mission, /Candidate truth and source independence are not assessed/);
+  assert.match(mission, /sourceBinding:/);
+  assert.match(candidateHelper, /claimTruthStatus: "not_assessed"/);
+  assert.match(candidateHelper, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(candidateHelper, /illustrative_sensitivity_not_forecast/);
+  assert.doesNotMatch(candidateHelper, /from ["']node:/);
+});
