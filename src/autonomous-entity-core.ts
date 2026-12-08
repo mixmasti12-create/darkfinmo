@@ -2129,7 +2129,8 @@ export function interruptUnfinishedEntityTasks(
   const nowMs = now.getTime();
   const pending = (state.tasks ?? []).filter((task) => {
     if (task.status !== "created" && task.status !== "running") return false;
-    if (!currentSessionId || interruptPriorDocumentImmediately) return true;
+    if (!currentSessionId) return true;
+    if (interruptPriorDocumentImmediately) return task.executionSessionId !== currentSessionId;
     const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
     const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
