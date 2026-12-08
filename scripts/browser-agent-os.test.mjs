@@ -1100,7 +1100,7 @@ test("Browser Agent OS source-bound Quant candidate path stays browser-ledger-lo
   assert.match(core, /reviewerInvocationId/);
   assert.match(core, /sourceCandidateLineagePass/);
   assert.match(core, /validateBrowserQuantSourceCandidateLineage/);
-  assert.match(core, /criticalVetoOpen/);
+  assert.match(core, /blocked_critical_veto/);
   assert.match(runtime, /Quant source candidate is no longer available/);
   assert.match(runtime, /sourceCandidateSnapshot/);
   assert.match(runtime, /source-bound sensitivity/);
