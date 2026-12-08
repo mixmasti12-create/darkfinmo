@@ -1059,7 +1059,7 @@ export function CoordinationPanel({
                                       {canRunNodeQuant ? (
                                         <>
                                           <label className="coordination-field">
-                                            Quant Strategist calculation · JSON
+                                            Quant Strategist calculation · JSON (example inputs — edit before approval)
                                             <textarea
                                               value={nodeQuantInputJson}
                                               onChange={(event) => setNodeQuantInputJson(event.target.value)}
