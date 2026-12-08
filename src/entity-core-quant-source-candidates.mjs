@@ -420,29 +420,34 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
       status: candidateMatches ? "passed" : "failed",
     });
     if (sensitivityPresent && candidateMatches) {
-      const expected = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate, sensitivity.assumptions);
-      const fieldsMatch = sensitivity.version === expected.version
-        && sensitivity.operation === expected.operation
-        && sensitivity.candidateId === expected.candidateId
-        && sensitivity.sourceUrl === expected.sourceUrl
-        && sensitivity.sourcePageHash === expected.sourcePageHash
-        && sensitivity.sourcePageRetrievedAt === expected.sourcePageRetrievedAt
-        && sensitivity.sentenceHash === expected.sentenceHash
-        && sensitivity.entityKey === expected.entityKey
-        && sensitivity.entityLabel === expected.entityLabel
-        && sensitivity.metricKey === expected.metricKey
-        && sensitivity.reportingPeriodKey === expected.reportingPeriodKey
-        && sensitivity.baseValue === expected.baseValue
-        && sensitivity.displayValue === expected.displayValue
-        && sensitivity.unitKey === expected.unitKey
-        && sensitivity.displayUnit === expected.displayUnit
-        && JSON.stringify(sensitivity.assumptions) === JSON.stringify(expected.assumptions)
-        && sensitivity.claimTruthStatus === "not_assessed"
-        && sensitivity.sourceIndependenceStatus === "not_assessed"
-        && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
-        && JSON.stringify(sensitivity.scenarios) === JSON.stringify(expected.scenarios)
-        && sensitivity.note === expected.note
-        && sensitivity.resultHash === expected.resultHash;
+      let fieldsMatch = false;
+      try {
+        const expected = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate, sensitivity.assumptions);
+        fieldsMatch = sensitivity.version === expected.version
+          && sensitivity.operation === expected.operation
+          && sensitivity.candidateId === expected.candidateId
+          && sensitivity.sourceUrl === expected.sourceUrl
+          && sensitivity.sourcePageHash === expected.sourcePageHash
+          && sensitivity.sourcePageRetrievedAt === expected.sourcePageRetrievedAt
+          && sensitivity.sentenceHash === expected.sentenceHash
+          && sensitivity.entityKey === expected.entityKey
+          && sensitivity.entityLabel === expected.entityLabel
+          && sensitivity.metricKey === expected.metricKey
+          && sensitivity.reportingPeriodKey === expected.reportingPeriodKey
+          && sensitivity.baseValue === expected.baseValue
+          && sensitivity.displayValue === expected.displayValue
+          && sensitivity.unitKey === expected.unitKey
+          && sensitivity.displayUnit === expected.displayUnit
+          && JSON.stringify(sensitivity.assumptions) === JSON.stringify(expected.assumptions)
+          && sensitivity.claimTruthStatus === "not_assessed"
+          && sensitivity.sourceIndependenceStatus === "not_assessed"
+          && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+          && JSON.stringify(sensitivity.scenarios) === JSON.stringify(expected.scenarios)
+          && sensitivity.note === expected.note
+          && sensitivity.resultHash === expected.resultHash;
+      } catch {
+        // Malformed Quant output is a failed review receipt, not an escaped Risk exception.
+      }
       checks.push({
         checkId: "source_candidate_sensitivity_formula_and_hash_match",
         status: fieldsMatch ? "passed" : "failed",
