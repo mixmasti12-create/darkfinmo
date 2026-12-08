@@ -399,9 +399,10 @@ async function executeLocalTool(
       evidenceFactIds = [sourceFactId];
     }
     const calculation = calculateFinance(calculationInput);
+    const calculatedInputs = asObject(calculation.inputs, "Calculated input snapshot");
     const storedInputs: JsonObject = sourceCandidateReview
       ? {
-          ...calculation.inputs,
+          ...calculatedInputs,
           sourceBinding: {
             sourceTaskId: sourceCandidateReview.sourceTaskId,
             candidateId: sourceCandidateReview.candidateId,
