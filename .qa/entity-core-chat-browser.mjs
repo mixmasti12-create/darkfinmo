@@ -42,14 +42,20 @@ await page.route("**/api/v1/intelligence/search*", async (route) => {
       generatedAt: retrievedAt,
       queryType: "stock",
       resolution: {
-        status: "not_found_in_reference_catalog",
+        status: "matched_reference_catalog",
         catalogStatus: "reference_only_unverified",
         pricesIncluded: false,
-        instrument: null,
+        instrument: {
+          symbol: "TATAMOTORS",
+          exchangeId: "NSE",
+          metadataStatus: "reference_only_unverified",
+          name: "Tata Motors Ltd",
+        },
       },
       research: {
         status: "evidence_found",
         retrievedAt,
+        resultCount: 1,
         publicationDatesVerified: false,
         results: [{
           title: "Tata Motors FY2025 revenue — synthetic browser fixture",
