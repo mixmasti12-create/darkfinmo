@@ -184,6 +184,57 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
   assert.equal(result.metadataCoverage.modelSafetyDisposition, "not_evaluated");
 });
 
+test("Node Agent OS task envelopes preserve exact Entity Core source task and accepted message references", () => {
+  const sourceEntityTaskId = "entity-task-origin-17";
+  const sourceCoordinationMessageId = "cbmsg_origin-17";
+  const core = fixtureCore({
+    missions: [{
+      missionId: "mis_private_001",
+      sourceEntityTaskId,
+      sourceCoordinationMessageId,
+      sourceDispatchReceiptId: "dispatch_receipt_" + sourceCoordinationMessageId,
+      tasks: [sourceTask()],
+    }],
+  });
+  const result = createNodeAgentOSHandoffProjection({
+    core,
+    now: () => new Date(createdAt),
+  }).project();
+
+  assert.equal(result.tasks.length, 1, JSON.stringify(result.skipped));
+  const task = result.tasks[0];
+  assert.equal(validateTaskHandoffEnvelope(task), true);
+  assert.deepEqual(task.originRef, {
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: sourceEntityTaskId },
+    coordinationMessageId: sourceCoordinationMessageId,
+  });
+  assert.equal(task.taskRef.runtime, "node-agent-os");
+  assert.equal(task.missionRef.runtime, "node-agent-os");
+  assert.equal(task.targetRuntime, undefined);
+  const serialized = JSON.stringify(task);
+  assert.equal(serialized.includes(sourceTask().objective), false);
+  assert.equal(serialized.includes("Do not export this task input"), false);
+});
+
+test("Node Agent OS projection skips an incomplete Entity Core source origin rather than exporting partial lineage", () => {
+  const core = fixtureCore({
+    missions: [{
+      missionId: "mis_private_001",
+      sourceEntityTaskId: "entity-task-origin-18",
+      sourceCoordinationMessageId: null,
+      tasks: [sourceTask()],
+    }],
+  });
+  const result = createNodeAgentOSHandoffProjection({
+    core,
+    now: () => new Date(createdAt),
+  }).project();
+
+  assert.equal(result.tasks.length, 0);
+  assert.equal(result.skipped.tasks.length, 1);
+  assert.equal(result.skipped.tasks[0].reason, "invalid_source_origin");
+});
+
 test("Node Agent OS model projection preserves explicit external caller task and step references", () => {
   const core = fixtureCore({
     invocations: [sourceInvocation({
