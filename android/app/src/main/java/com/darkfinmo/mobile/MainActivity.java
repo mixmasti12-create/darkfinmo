@@ -728,7 +728,7 @@ public final class MainActivity extends Activity {
                     throw new SecurityException("The Node mission does not match the exact accepted Entity Core source tuple.");
                 }
                 if (riskAuditor && !isNodeRiskTargetReady(mission, safeTarget)) {
-                    throw new SecurityException("Risk Auditor may review only an exact completed, unverified Data Scout or Quant Strategist task in this mission.");
+                    throw new SecurityException("Risk Auditor may review only an exact completed, unverified Data Scout, Quant Strategist or UX Intelligence task in this mission.");
                 }
                 if (quantStrategist && !isNodeQuantSourceReady(mission, safeTarget)) {
                     throw new SecurityException("Quant Strategist requires the exact Data Scout task to pass Risk Auditor verification first.");
