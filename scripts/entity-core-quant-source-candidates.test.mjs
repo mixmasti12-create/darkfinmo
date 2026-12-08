@@ -128,6 +128,17 @@ test("independent Risk review rejects altered arithmetic, result hashes and fabr
   });
   assert.equal(failedHash.verificationStatus, "failed");
 
+  const malformedAssumptions = {
+    ...sensitivity,
+    assumptions: { bullChangePercent: "not-a-number", baseChangePercent: 0, stressChangePercent: -10 },
+  };
+  const failedMalformed = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source], candidateReview: review, sensitivity: malformedAssumptions,
+  });
+  assert.equal(failedMalformed.verificationStatus, "failed");
+  assert.ok(failedMalformed.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "failed"));
+
   const noCandidate = await assessEntityCoreQuantSourceCandidates([]);
   const fabricated = await reviewEntityCoreQuantSourceSensitivity({
     sources: [], candidateReview: noCandidate, sensitivity,
