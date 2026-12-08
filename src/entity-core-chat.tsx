@@ -9,6 +9,8 @@ import {
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
   type EntityCapabilityCheckpointDataScoutSynthesis,
   type EntityCapabilityCheckpointQuantitativeSynthesis,
+  type EntityCapabilityCheckpointSourceCandidate,
+  type EntityCapabilityCheckpointSourceBoundSensitivity,
 } from "./autonomous-entity-core";
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
@@ -74,7 +76,13 @@ import {
 import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
-import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import { createEntityCoreQuantitativeReviewMaterial, reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
+import {
+  extractEntityCoreQuantSourceCandidates,
+  createEntityCoreQuantSourceBoundSensitivity,
+  reviewEntityCoreQuantSourceBoundSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
+import type { EntityCoreQuantSourceCandidate } from "./entity-core-quant-source-candidates.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -445,6 +453,8 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  sourceCandidates?: EntityCoreQuantSourceCandidate[];
+  sourceBoundSensitivity?: EntityCapabilityCheckpointSourceBoundSensitivity | null;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -2875,12 +2885,18 @@ export function EntityCoreChat() {
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
+      let financeQuantRiskReviewResult: {
+        summary: string;
+        verificationStatus: "passed" | "failed";
+        checks: Array<{ checkId: string; status: "passed" | "failed" | "not_applicable" }>;
+      } | null = null;
       let researchAuditResult: {
         summary: string;
         reviewedSourceCount: number;
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
+        sourceCandidates: EntityCapabilityCheckpointSourceCandidate[];
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -3005,6 +3021,12 @@ export function EntityCoreChat() {
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
               ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
               : null,
+            ...(Array.isArray(scoutOutput?.output?.sourceCandidates)
+              ? { sourceCandidates: scoutOutput.output.sourceCandidates as EntityCoreQuantSourceCandidate[] }
+              : {}),
+            ...(quantOutput?.output?.sourceBoundSensitivity
+              ? { sourceBoundSensitivity: quantOutput.output.sourceBoundSensitivity as EntityCapabilityCheckpointSourceBoundSensitivity }
+              : {}),
             ...(scoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),
@@ -3033,8 +3055,23 @@ export function EntityCoreChat() {
               acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : evidenceMemoryIds.length,
               rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
               evidenceMemoryIds,
+              sourceCandidates: Array.isArray(sourceRiskOutput?.output?.sourceCandidates)
+                ? sourceRiskOutput.output.sourceCandidates as EntityCapabilityCheckpointSourceCandidate[]
+                : Array.isArray(savedEvidence?.output?.sourceCandidates)
+                  ? savedEvidence.output.sourceCandidates as EntityCapabilityCheckpointSourceCandidate[]
+                  : [],
             };
           }
+        }
+        const quantRiskOutput = priorOutputs.find((item) =>
+          item.stepId === "audit-finance-quant" && item.agentId === "risk-auditor");
+        if (quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
+          && Array.isArray(quantRiskOutput.output.sourceBoundSensitivityReview?.checks)) {
+          financeQuantRiskReviewResult = {
+            summary: typeof quantRiskOutput.output.summary === "string" ? quantRiskOutput.output.summary : "Risk Auditor restored the Quant output review.",
+            verificationStatus: "passed",
+            checks: quantRiskOutput.output.sourceBoundSensitivityReview.checks,
+          };
         }
 
         if (!financeSynthesisResult) {
@@ -3684,7 +3721,13 @@ export function EntityCoreChat() {
 
           const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
           research = { ...research, dataScoutSynthesis };
-          financeResearchResult = research;
+          const sourceCandidates = isInstrumentResearchQuery(userText)
+            ? await extractEntityCoreQuantSourceCandidates(
+                research.sources.slice(0, 6) as unknown as Record<string, unknown>[],
+                activeTask.taskId,
+              )
+            : [];
+          financeResearchResult = { ...research, sourceCandidates };
           taskState = activeState;
         } finally {
           taskState = activeState;
