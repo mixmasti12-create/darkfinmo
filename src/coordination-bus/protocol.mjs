@@ -41,7 +41,7 @@ export function normalizeActor(systemInput, idInput) {
   const id = isAgentRuntime ? (LEGACY_AGENT_ID_ALIASES[requestedId] ?? requestedId) : requestedId;
   if (system === "entity-core" && id === "entity-core") return { system, id };
   if (isAgentRuntime && AGENT_ID_SET.has(id)) return { system, id };
-  throw new Error("The sender must be Entity Core or one registered Browser/Node Agent OS identity.");
+  throw new Error("The sender must be Entity Core or one registered Agent OS identity (Browser or Node).");
 }
 
 export function normalizeMessageDraft(input) {
