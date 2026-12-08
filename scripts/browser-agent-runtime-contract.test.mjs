@@ -55,7 +55,7 @@ test("Deterministic finance calculations cover basic operations without producin
 });
 
 test("Each agent task requires its own explicitly supplied input", () => {
-  assert.throws(() => validateTaskInputs("data-scout", {}), /user-supplied official source records/);
+  assert.throws(() => validateTaskInputs("data-scout", {}), /user-supplied official source records or an explicitly approved targeted re-research request/);
   assert.throws(() => validateTaskInputs("quant-strategist", {}), /calculation object/);
   assert.throws(() => validateTaskInputs("risk-auditor", {}), /exactly one completed task ID/);
   assert.deepEqual(validateTaskInputs("risk-auditor", { targetTaskId: "task-1" }), { toolId: "evidence-validator" });
@@ -77,4 +77,27 @@ test("Each agent task requires its own explicitly supplied input", () => {
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [{ area: "navigation" }] }, "ux_audit"), /observation field/);
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
+});
+
+
+test("targeted re-research accepts only explicit, source-linked, manual Data Scout requests", () => {
+  const taskInput = {
+    requestType: "targeted_research_followup",
+    targetAgentId: "data-scout",
+    researchFollowupId: "research-123",
+    proposalHash: "a".repeat(64),
+    query: "RBI policy circular official source update",
+    reason: "The prior source lead is stale and needs a fresh public search.",
+    expectedEvidence: "Find a current official RBI circular or an explicit no-results outcome.",
+    sourceReferences: [{ type: "evidence", id: "fact-123" }],
+    autoDispatch: false,
+  };
+  assert.deepEqual(validateTaskInputs("data-scout", taskInput, "finance_research"), { toolId: "public-web-search" });
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, autoDispatch: true }, "finance_research"), /excluded from automatic dispatch/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, targetAgentId: "commander" }, "finance_research"), /restricted to Data Scout/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, proposalHash: "not-a-hash" }, "finance_research"), /metadata is missing/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, sourceReferences: [] }, "finance_research"), /one to eight exact source references/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, sourceReferences: [{ type: "evidence", id: "fact-123" }, { type: "evidence", id: "fact-123" }] }, "finance_research"), /must be unique/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, requestType: "other" }, "finance_research"), /user-supplied official source records or an explicitly approved targeted re-research request/);
+  assert.throws(() => validateTaskInputs("data-scout", taskInput, "risk_review"), /only supports finance_research/);
 });
