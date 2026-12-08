@@ -8,6 +8,12 @@ DarkFinMo is one universal, chat-first AI operating system. Entity Core is the s
 
 The platform includes a strong Finance & News department but is not finance-only. Universal Entity Core and the specialist Agent OS are separate responsibilities connected through a shared Core, task contract and event bus.
 
+## Current implementation checkpoint — 9 December 2026
+
+GitHub `main` is `0c8b0410402a1f1c49711ba0be3348028b11dc71` (PR #407 squash merge). The six specialist identities, Entity Core, Universal Agent Runtime and Model Centre remain the architecture; the Node, Browser and Entity Core ledgers stay independent. PR #404 has accepted synthetic Entity Core Finance & News browser execution and IndexedDB page-reload recovery. PR #407 has accepted a separate Node Agent OS process-kill test across two Node processes on the same SQLite file, including lease reclaim, checkpoint restoration, interrupted-tool classification and new-run identity. This remains test-host evidence with synthetic data, not a live hosted worker or host power-loss guarantee. PR #405 is the distinct Entity Core process-kill/checkpoint-resume lane and remains under exact-head validation. L1 is substantially present; L2 remains selective rather than all-six-role acceptance; L3/L4 are not achieved. Real-source corroboration, qualified real Model Centre cohorts, cross-device recovery, physical Android acceptance and worker commissioning remain open. No autonomous real-money trading.
+
+The detailed historical sections below are retained; this checkpoint is the current source-of-truth status for continuation.
+
 ## Central design principle — governed Digital Workforce
 
 DarkFinMo is to evolve from an AI-powered finance application into a **governed digital organization**. The agents are operational AI employees, not chat personas. This is an operational capability target, not a claim that AI has human-equivalent judgment, accountability, or unrestricted authority. Finance and market intelligence remain DarkFinMo's primary product identity; the shared workforce infrastructure may also operate approved technology, data, operations, compliance, quality, product, and customer workflows.
