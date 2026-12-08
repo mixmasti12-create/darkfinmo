@@ -657,14 +657,15 @@ export function createLocalAgentOsServer(options = {}) {
           const targetTask = mission.tasks.find(task => task.taskId === targetTaskId);
           const supportedTarget = targetTask
             && ((targetTask.agentId === "data-scout" && targetTask.taskType === "finance_research")
-              || (targetTask.agentId === "quant-strategist" && targetTask.taskType === "quantitative_review"));
+              || (targetTask.agentId === "quant-strategist" && targetTask.taskType === "quantitative_review")
+              || (targetTask.agentId === "ux-intelligence" && targetTask.taskType === "first_party_experience_review"));
           if (!supportedTarget) {
             send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only an exact Data Scout or Quant Strategist deliverable in this handoff." });
             return;
           }
           taskType = "risk_review";
           objective = "Independently verify the completed " + targetTask.agentId
-            + " deliverable, exact run, artifact, calculations and linked evidence.";
+            + " deliverable, exact run, artifact, calculation lineage and role-specific integrity checks.";
           dispatchKey = mission.sourceCoordinationMessageId + ":risk-auditor:risk_review:" + targetTaskId;
           taskInput = { targetTaskId, handoffDispatchKey: dispatchKey };
         } else {
