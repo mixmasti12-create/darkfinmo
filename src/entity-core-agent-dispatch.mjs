@@ -3,6 +3,7 @@ import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-ad
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import {
   extractEntityCoreQuantSourceCandidates,
+  matchEntityCoreQuantSourceCandidateSet,
   reviewEntityCoreQuantSourceBoundSensitivity,
 } from "./entity-core-quant-source-candidates.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
@@ -255,14 +256,10 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           "unitKey", "displayUnit", "candidateStatus", "claimTruthStatus",
           "sourceIndependenceStatus", "interpretation",
         ];
-        const candidateSetMatchesRisk = candidates.length === recomputedCandidates.length
-          && candidates.every((riskItem, index) => {
-            const extractedItem = recomputedCandidates[index];
-            return Boolean(riskItem && extractedItem
-              && candidateFields.every((field) => riskItem[field] === extractedItem[field])
-              && typeof riskItem.sourceEvidenceRef === "string"
-              && Boolean(riskItem.sourceEvidenceRef.trim()));
-          });
+        const candidateSetMatchesRisk = matchEntityCoreQuantSourceCandidateSet(
+          candidates,
+          recomputedCandidates,
+        );
         const candidate = candidates.length === 1 && candidateSetMatchesRisk
           ? { ...recomputedCandidates[0], sourceEvidenceRef: candidates[0].sourceEvidenceRef }
           : null;
