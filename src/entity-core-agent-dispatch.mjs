@@ -231,20 +231,40 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
-        const review = reviewEntityCoreQuantitativeOutput(material);
+        const materialReview = reviewEntityCoreQuantitativeOutput(material);
+        const chatReview = output?.quantitativeReview && typeof output.quantitativeReview === "object"
+          && !Array.isArray(output.quantitativeReview) ? output.quantitativeReview : null;
+        const chatReviewChecks = Array.isArray(chatReview?.checks) ? chatReview.checks : [];
+        const chatReviewPassed = chatReview?.verificationStatus === "passed"
+          && chatReviewChecks.length > 0
+          && chatReviewChecks.every((item) => ["passed", "not_applicable"].includes(item?.status));
+        const quantCommentaryCompleted = reviewedQuant?.output?.quantitativeSynthesis?.status === "completed";
+        const persistedInvocationCheckPassed = chatReviewChecks.some((item) =>
+          item?.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step"
+          && item.status === "passed");
         const quantVerified = output?.taskDisposition === "completed"
           && Boolean(reviewedQuant)
-          && review.verificationStatus === "passed";
+          && materialReview.verificationStatus === "passed"
+          && chatReviewPassed
+          && (!quantCommentaryCompleted || persistedInvocationCheckPassed);
         const reviewSummary = !reviewedQuant
           ? "Quantitative-output integrity review failed: the planned Quant Strategist step output was missing from Risk Auditor's dependency evidence."
           : output?.taskDisposition !== "completed"
             ? "Quantitative-output integrity review failed because Risk Auditor's own source audit did not complete."
-            : review.summary;
+            : !chatReviewPassed
+              ? "Quantitative-output integrity review failed because the exact commentary review receipt was missing or invalid."
+              : chatReview.summary + " " + materialReview.summary;
         const reviewChecks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
-          ...(output?.taskDisposition === "completed" ? review.checks : [
+          ...(output?.taskDisposition === "completed" ? materialReview.checks : [
             { checkId: "risk_audit_step_completed", status: "failed" },
           ]),
+          ...(chatReviewChecks.length ? chatReviewChecks : [
+            { checkId: "quantitative_commentary_review_receipt_present", status: "failed" },
+          ]),
+          ...(quantCommentaryCompleted && !persistedInvocationCheckPassed ? [
+            { checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "failed" },
+          ] : []),
         ];
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
