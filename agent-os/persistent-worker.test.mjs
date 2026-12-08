@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createPersistentAgentOSWorker, executePersistentAgentOSTask } from "./persistent-worker.mjs";
@@ -509,7 +510,7 @@ test("Data Scout resumes a completed source step from a safe canonical checkpoin
     publicationDateStatus: "metadata_extracted_not_independently_verified",
     publicationDateSource: "article:published_time",
     text: "The Reserve Bank of India published its monetary policy statement. The policy rate was unchanged.",
-    sourceSha256: "b".repeat(64),
+    sourceSha256: createHash("sha256").update("The Reserve Bank of India published its monetary policy statement. The policy rate was unchanged.").digest("hex"),
   };
   let fetchCount = 0;
   const artifact = await executePersistentAgentOSTask({
@@ -527,7 +528,158 @@ test("Data Scout resumes a completed source step from a safe canonical checkpoin
   assert.equal(fetchCount, 0);
   assert.equal(artifact.source.url, source.url);
   assert.equal(artifact.source.text, source.text);
-  assert.equal(artifact.provenance.contentSha256, "b".repeat(64));
+  assert.equal(artifact.provenance.contentSha256, source.sourceSha256);
+});
+
+
+test("Data Scout ignores URL-mismatched, query-mismatched, or hash-invalid source checkpoints and refetches", async () => {
+  const sourceUrl = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx";
+  const query = "RBI monetary policy statement";
+  const checkpointSource = {
+    query,
+    url: sourceUrl,
+    contentType: "text/html",
+    title: "Old RBI statement",
+    retrievedAt: "2026-12-06T10:00:00.000Z",
+    publicationDate: "2026-12-05",
+    publicationDateStatus: "metadata_extracted_not_independently_verified",
+    publicationDateSource: "article:published_time",
+    text: "Old source text that must not be trusted after a checkpoint integrity mismatch.",
+    sourceSha256: "b".repeat(64),
+  };
+  const corruptedSources = [
+    { ...checkpointSource, url: "https://sebi.gov.in/another-source" },
+    { ...checkpointSource, query: "A different research query" },
+    { ...checkpointSource, text: checkpointSource.text + " altered after capture" },
+    { ...checkpointSource, sourceSha256: "c".repeat(64) },
+  ];
+
+  for (const corruptedSource of corruptedSources) {
+    let fetchCount = 0;
+    const artifact = await executePersistentAgentOSTask({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+      objective: "Research the RBI monetary policy statement.",
+      input_json: { query, sourceUrl },
+    }, () => new Date("2026-12-08T10:00:00.000Z"), async (url) => {
+      fetchCount += 1;
+      assert.equal(url, sourceUrl);
+      const html = "<html><head><title>Fresh RBI statement</title></head><body>" +
+        "The Reserve Bank of India published a fresh monetary policy statement with the latest official context. ".repeat(2) +
+        "</body></html>";
+      return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    }, { previousCheckpoints: [{
+      attempt_count: 1,
+      checkpoint_sequence: 2,
+      agent_id: "data-scout",
+      step_id: "research.source.1",
+      phase: "completed",
+      progress: 100,
+      state_json: { sourceUrl, resumable: true, source: corruptedSource },
+    }] });
+
+    assert.equal(fetchCount, 1, "an invalid saved source must be fetched again");
+    assert.equal(artifact.source.url, sourceUrl);
+    assert.equal(artifact.source.title, "Fresh RBI statement");
+    assert.notEqual(artifact.source.text, checkpointSource.text);
+    assert.match(artifact.source.sha256, /^[0-9a-f]{64}$/);
+  }
+});
+
+test("Data Scout resumes a partially completed official-source bundle without refetching verified checkpoint content", async () => {
+  const sourceUrls = [
+    "https://rbi.org.in/press-release",
+    "https://sebi.gov.in/legal/circular",
+  ];
+  const query = "official financial policy and market regulation";
+  const checkpoints = [];
+  let sequence = 0;
+  let resolveFirstSourceCheckpoint;
+  const firstSourceCheckpointSaved = new Promise(resolve => {
+    resolveFirstSourceCheckpoint = resolve;
+  });
+  const job = {
+    task_type: "finance_research",
+    requested_agent_id: "data-scout",
+    provider_class: "public_sources_only",
+    objective: "Research official financial policy and market regulation.",
+    input_json: { query, sourceUrls },
+  };
+  const htmlFor = title => "<html><head><title>" + title
+    + "</title><meta property=\"article:published_time\" content=\"2026-12-07T00:00:00Z\"></head><body>"
+    + ("Official source material for financial policy and market regulation. ").repeat(4)
+    + "</body></html>";
+
+  let firstAttemptRbiFetches = 0;
+  let firstAttemptSebiFetches = 0;
+  const firstAttempt = executePersistentAgentOSTask(job,
+    () => new Date("2026-12-08T10:00:00.000Z"),
+    async url => {
+      const host = new URL(url).hostname;
+      if (host === "rbi.org.in") {
+        firstAttemptRbiFetches += 1;
+        return new Response(htmlFor("RBI policy release"), {
+          status: 200, headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      if (host === "sebi.gov.in") {
+        firstAttemptSebiFetches += 1;
+        await firstSourceCheckpointSaved;
+        throw Object.assign(new Error("Synthetic interruption during the second source fetch."), { code: "source_timeout" });
+      }
+      throw new Error("Unexpected source host: " + host);
+    },
+    {
+      checkpoint: async (stepId, phase, progress, stateJson) => {
+        sequence += 1;
+        checkpoints.push({
+          attempt_count: 1,
+          checkpoint_sequence: sequence,
+          agent_id: "data-scout",
+          step_id: stepId,
+          phase,
+          progress,
+          state_json: stateJson,
+        });
+        if (stepId === "research.source.1" && phase === "completed") resolveFirstSourceCheckpoint();
+        return { saved: true, duplicate: false };
+      },
+    });
+
+  await assert.rejects(firstAttempt);
+  assert.equal(firstAttemptRbiFetches, 1);
+  assert.equal(firstAttemptSebiFetches, 1);
+  assert.ok(checkpoints.some(row => row.step_id === "research.source.1" && row.phase === "completed"));
+  assert.ok(checkpoints.some(row => row.step_id === "research.source.2" && row.phase === "started"));
+
+  let resumedRbiFetches = 0;
+  let resumedSebiFetches = 0;
+  const resumedArtifact = await executePersistentAgentOSTask(job,
+    () => new Date("2026-12-08T10:05:00.000Z"),
+    async url => {
+      const host = new URL(url).hostname;
+      if (host === "rbi.org.in") {
+        resumedRbiFetches += 1;
+        return new Response(htmlFor("Unexpected duplicate RBI fetch"), {
+          status: 200, headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      if (host === "sebi.gov.in") {
+        resumedSebiFetches += 1;
+        return new Response(htmlFor("SEBI circular"), {
+          status: 200, headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      throw new Error("Unexpected source host: " + host);
+    },
+    { previousCheckpoints: checkpoints });
+
+  assert.equal(resumedRbiFetches, 0, "the first source must be restored from its validated checkpoint");
+  assert.equal(resumedSebiFetches, 1, "only the unfinished source should be fetched on retry");
+  assert.equal(resumedArtifact.sourceCount, 2);
+  assert.deepEqual(resumedArtifact.sources.map(source => new URL(source.url).hostname), ["rbi.org.in", "sebi.gov.in"]);
+  assert.equal(resumedArtifact.reviewStatus, "source_collected_not_ai_summarized");
 });
 
 test("Quant Strategist reuses a completed deterministic calculation checkpoint", async () => {

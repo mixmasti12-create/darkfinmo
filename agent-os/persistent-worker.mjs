@@ -122,6 +122,20 @@ function latestCompletedCheckpoint(context, stepId) {
   return state?.resumable === true ? state : null;
 }
 
+
+function isValidResearchSourceCheckpoint(checkpoint, sourceUrl, query) {
+  if (!checkpoint || checkpoint.sourceUrl !== sourceUrl || !checkpoint.source || typeof checkpoint.source !== "object") return false;
+  const source = checkpoint.source;
+  if (source.url !== sourceUrl || source.query !== query
+    || typeof source.text !== "string" || source.text.length > 16_000
+    || typeof source.title !== "string" || !source.title.trim() || source.title.length > 240
+    || typeof source.contentType !== "string" || !source.contentType.trim() || source.contentType.length > 160
+    || typeof source.retrievedAt !== "string" || !Number.isFinite(Date.parse(source.retrievedAt))
+    || typeof source.sourceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(source.sourceSha256)) return false;
+  const actualHash = createHash("sha256").update(source.text, "utf8").digest("hex");
+  return actualHash === source.sourceSha256;
+}
+
 function sourceCheckpointState(source) {
   const snapshot = {
     query: source.query,
@@ -148,7 +162,7 @@ function sourceCheckpointState(source) {
 async function collectResearchSource(job, query, sourceUrl, index, fetchImpl, context) {
   const stepId = "research.source." + String(index + 1);
   const prior = latestCompletedCheckpoint(context, stepId);
-  if (prior?.sourceUrl === sourceUrl && prior.source) {
+  if (isValidResearchSourceCheckpoint(prior, sourceUrl, query)) {
     return { ...prior.source };
   }
 
