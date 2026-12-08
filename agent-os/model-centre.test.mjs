@@ -42,6 +42,72 @@ function fakeOllama(options = {}) {
   return { fetcher, calls };
 }
 
+function verifyWithInvocationBoundRisk(core, missionId, targetTaskId) {
+  const target = core.getMission(missionId)?.tasks.find(item => item.taskId === targetTaskId);
+  assert.ok(target, "target task must exist in the selected mission");
+  assert.equal(target.status, "completed");
+  const artifact = core.listArtifacts(missionId).find(item => item.taskId === targetTaskId);
+  assert.ok(artifact, "completed target task must have a persisted artifact");
+  const targetRunId = artifact.content?.runId;
+  assert.equal(typeof targetRunId, "string", "artifact must identify its exact completed run");
+
+  const reviewerTask = core.enqueueTask({
+    missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently verify the exact completed Data Scout artifact.",
+    input: { targetTaskId },
+  });
+  const reviewerClaim = core.claimNextTask("risk-auditor");
+  assert.equal(reviewerClaim?.taskId, reviewerTask.taskId);
+  const checks = { exactTargetArtifact: true, completedTargetRun: true, noUnsupportedSourceClaims: true };
+  const toolOutput = {
+    summary: "Risk Auditor completed the exact artifact integrity checks.",
+    result: { targetTaskId, checks, verificationPassed: true },
+    evidenceFactIds: [],
+    calculationIds: [],
+  };
+  const invocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    missionId,
+    runId: reviewerClaim.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId },
+  });
+  const completedInvocation = core.completeToolInvocation({
+    invocationId: invocation.invocationId,
+    agentId: "risk-auditor",
+    output: toolOutput,
+  });
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: targetTaskId,
+    passed: true,
+    reason: "The bounded synthetic fixture passed the invocation-bound integrity review; this is not a real source-truth attestation.",
+    receipt: {
+      reviewerTaskId: reviewerTask.taskId,
+      reviewerRunId: reviewerClaim.runId,
+      reviewerInvocationId: invocation.invocationId,
+      reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput: toolOutput,
+      targetRunId,
+      targetArtifactId: artifact.artifactId,
+      targetArtifactHash: artifact.contentHash,
+      checks,
+    },
+  });
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    output: { summary: "Completed invocation-bound Risk review.", runId: reviewerClaim.runId },
+  });
+  assert.ok(verification.verificationReceipt?.verificationId);
+  return verification;
+}
+
 test("Model Centre blocks remote and non-loopback Ollama origins before making requests", (t) => {
   const { core } = fixture(t);
   let calls = 0;
@@ -640,18 +706,13 @@ test("Node Agent OS Model Centre v4 recommends only from five independently veri
     core.completeTask({
       taskId: task.taskId,
       agentId: "data-scout",
-      output: { resultHash: inference.outputHash, status: "structured_evidence_request" },
+      output: { resultHash: inference.outputHash, status: "structured_evidence_request", runId: claimed.runId },
     });
     completedTaskIds.push(task.taskId);
     // The sixth completed task is intentionally not Risk Auditor verified and
     // must not contribute a terminal success sample to the recommender.
     if (index < 5) {
-      core.verifyTask({
-        taskId: task.taskId,
-        reviewerAgentId: "risk-auditor",
-        passed: true,
-        reason: "The test task contains a bounded structured result and no fabricated source claim.",
-      });
+      verifyWithInvocationBoundRisk(core, mission.missionId, task.taskId);
     }
   }
 
