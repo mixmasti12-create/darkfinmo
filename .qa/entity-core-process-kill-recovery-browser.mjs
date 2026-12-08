@@ -443,8 +443,8 @@ const scriptPath = fileURLToPath(import.meta.url);
 function processTree(rootPid) {
   const raw = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8" });
   const children = new Map();
-  for (const line of raw.split(/\\r?\\n/)) {
-    const match = line.trim().match(/^(\\d+)\\s+(\\d+)$/);
+  for (const line of raw.split(/\r?\n/)) {
+    const match = line.trim().match(/^(\d+)\s+(\d+)$/);
     if (!match) continue;
     const pid = Number(match[1]);
     const ppid = Number(match[2]);
