@@ -3979,8 +3979,17 @@ export function EntityCoreChat() {
           || !financeResearchResult) {
           throw new Error("Risk Auditor cannot review Quant until the source Risk receipt and completed Quant output are present.");
         }
+        const rawReviewResearch = financeResearchResult.quantitativeReviewMaterial?.research;
+        const acceptedResearchResultCount = rawReviewResearch && typeof rawReviewResearch === "object"
+          && !Array.isArray(rawReviewResearch)
+          && Number.isInteger((rawReviewResearch as Record<string, unknown>).resultCount)
+          && ((rawReviewResearch as Record<string, unknown>).resultCount as number) >= 0
+          && ((rawReviewResearch as Record<string, unknown>).resultCount as number) <= 100
+          ? (rawReviewResearch as Record<string, unknown>).resultCount as number
+          : undefined;
         const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
           financeResearchResult.quantitativeReviewMaterial ?? null,
+          acceptedResearchResultCount,
         );
         const acceptedQuantSourceRefs = [
           "Q1",
