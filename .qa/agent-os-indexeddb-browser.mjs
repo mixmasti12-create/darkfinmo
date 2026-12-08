@@ -1301,6 +1301,7 @@ try {
     return {
       missionId: mission.missionId,
       modelId,
+      quantSourceRecovery,
       taskIds: expectedTaskIds,
       specialistExecutionHandoff: {
         sourceEntityTaskId: executionSourceTaskId,
