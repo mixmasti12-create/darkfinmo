@@ -1,5 +1,23 @@
 export type EntityCoreQuantSourceCandidateStatus = "passed" | "not_available" | "ambiguous" | "invalid_capture";
 export type EntityCoreQuantSourceCheckStatus = "passed" | "failed" | "not_applicable";
+export type EntityCoreSourceDateStatus = "reported_unverified" | "not_reported" | "unparseable";
+
+export interface EntityCoreQuantSourceDateLineage {
+  sourceIndex: number;
+  sourceUrl: string;
+  sourcePageHash: string | null;
+  searchProviderPublicationDate: string | null;
+  searchProviderPublicationDateStatus: EntityCoreSourceDateStatus;
+  publisherPagePublicationDate: string | null;
+  publisherPagePublicationDateStatus: EntityCoreSourceDateStatus;
+  publicationDateBasis: "publisher_page_reported" | "search_provider_reported" | "not_reported";
+  retrievalTimestamp: string | null;
+  retrievalTimestampStatus: EntityCoreSourceDateStatus;
+  reportingPeriodKeys: string[];
+  eventDate: null;
+  eventDateStatus: "not_extracted";
+  sourceRightsStatus: "not_assessed";
+}
 
 export interface EntityCoreQuantSourceCandidate {
   candidateId: string;
@@ -29,6 +47,9 @@ export interface EntityCoreQuantSourceCandidateReview {
   capturedPageCount: number;
   candidateCount: number;
   candidate: EntityCoreQuantSourceCandidate | null;
+  /** Explicit source publication/retrieval chronology and rights-assessment boundary. */
+  sourceDateLineage?: EntityCoreQuantSourceDateLineage[];
+  sourceDateLineageHash?: string;
   checks: Array<{ checkId: string; status: EntityCoreQuantSourceCheckStatus }>;
   summary: string;
 }
