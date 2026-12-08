@@ -137,3 +137,74 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
     sourceIndependenceStatus: "not_assessed",
   });
 }
+
+
+/**
+ * Return the small, owner-visible candidate options for one exact Data Scout
+ * task. Each option is re-resolved through the same full lineage/freshness
+ * checks used by Quant execution. Raw publisher excerpts are never projected.
+ */
+export function listRiskPassedDataScoutCandidates(core, missionId, targetTaskId, limit = 3) {
+  const maximum = Number.isSafeInteger(limit) ? Math.max(1, Math.min(3, limit)) : 3;
+  const mission = core?.getMission?.(missionId);
+  const sourceTask = mission?.tasks?.find(task => task.taskId === targetTaskId);
+  if (!sourceTask || sourceTask.agentId !== "data-scout" || sourceTask.taskType !== "finance_research"
+    || sourceTask.status !== "completed" || sourceTask.verificationStatus !== "passed") return [];
+
+  const verification = core.listTaskVerificationReceipts({ missionId, taskId: targetTaskId, limit: 20 })
+    .find(item => item.passed === true && item.reviewerAgentId === "risk-auditor");
+  if (!verification?.reviewerTaskId || !verification.reviewerRunId || !verification.reviewerInvocationId) return [];
+  const reviewerTask = mission.tasks.find(task => task.taskId === verification.reviewerTaskId);
+  const reviewerArtifact = core.listArtifacts(missionId).find(item => item.taskId === verification.reviewerTaskId);
+  if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.taskType !== "risk_review"
+    || reviewerTask.status !== "completed" || reviewerArtifact?.contentHash !== reviewerTask.outputHash
+    || reviewerArtifact.content?.runId !== verification.reviewerRunId) return [];
+  const reviewCalls = (Array.isArray(reviewerArtifact.content?.toolResults) ? reviewerArtifact.content.toolResults : [])
+    .filter(item => item?.toolId === "risk.artifact.verify"
+      && item.toolInvocationId === verification.reviewerInvocationId
+      && item.result?.targetTaskId === targetTaskId);
+  if (reviewCalls.length !== 1) return [];
+  const claimReview = reviewCalls[0].result?.dataScoutFinancialClaimReview;
+  if (reviewCalls[0].result?.verificationPassed !== true
+    || claimReview?.claimTruthStatus !== "not_assessed"
+    || claimReview?.sourceIndependenceStatus !== "not_assessed"
+    || claimReview?.crossSourceConflicts !== "not_assessed"
+    || !Array.isArray(claimReview?.candidates) || !Array.isArray(claimReview?.sourceFactIds)) return [];
+
+  const options = [];
+  for (const candidate of claimReview.candidates) {
+    if (options.length >= maximum) break;
+    if (candidate?.status !== "candidate_unverified"
+      || !Number.isInteger(candidate.sourceIndex) || candidate.sourceIndex < 0
+      || candidate.sourceIndex >= claimReview.sourceFactIds.length) continue;
+    const sourceFactId = claimReview.sourceFactIds[candidate.sourceIndex];
+    try {
+      const resolved = resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskId, {
+        candidateId: candidate.candidateId, sourceFactId,
+      });
+      const fact = core.listEvidence(missionId, 500).find(item => item.factId === sourceFactId);
+      const sourceUrl = new URL(fact.sourceLocation);
+      if (sourceUrl.protocol !== "https:") continue;
+      options.push(Object.freeze({
+        candidateId: resolved.candidateId,
+        sourceFactId: resolved.sourceFactId,
+        entityKey: resolved.entityKey.slice(0, 120),
+        metricKey: resolved.metricKey.slice(0, 120),
+        metricPhrase: resolved.metricPhrase.slice(0, 160),
+        reportingPeriodKey: resolved.reportingPeriodKey.slice(0, 80),
+        baseValue: resolved.baseValue,
+        unitKey: resolved.unitKey.slice(0, 80),
+        sourceDomain: sourceUrl.hostname.slice(0, 120),
+        sourceUrl: sourceUrl.toString().slice(0, 1_000),
+        retrievedAtUtc: fact.retrievedAtUtc,
+        status: "candidate_unverified",
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+        interpretation: "illustrative_sensitivity_not_forecast",
+      }));
+    } catch {
+      // Invalid or expired candidates are deliberately absent from owner choices.
+    }
+  }
+  return options;
+}
