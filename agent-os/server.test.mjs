@@ -928,21 +928,22 @@ test("UX Intelligence runs a native-approved ephemeral observation, resumes afte
       throw new Error("Evolution learning is not part of this foreground UX acceptance test.");
     },
   };
-  const companion = createLocalAgentOsServer({
+  const companionOptions = {
     core,
     token: "test-agent-os-ux-ephemeral-token-abcdefghijklmnopqrstuvwxyz-0123456789",
     modelCentre,
     now: () => new Date(currentTime),
     schedulerIntervalMs: 60_000,
     webSearch: { search: async () => ({ results: [] }) },
-  });
+  };
+  let companion = createLocalAgentOsServer(companionOptions);
   t.after(async () => {
     await companion.close();
     core.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const bound = await companion.start(0);
-  const base = "http://127.0.0.1:" + bound.port;
+  let bound = await companion.start(0);
+  let base = "http://127.0.0.1:" + bound.port;
   const headers = {
     Authorization: "Bearer " + companion.token,
     "Content-Type": "application/json",
@@ -977,7 +978,24 @@ test("UX Intelligence runs a native-approved ephemeral observation, resumes afte
   assert.equal(projectedBody.mission.tasks.find(item => item.taskId === taskId).observationHash, observationHash);
   assert.equal(JSON.stringify(projectedBody).includes(rawObservation), false);
 
-  currentTime += 16 * 60 * 1000;
+  const interruptedClaim = core.claimTask("ux-intelligence", taskId);
+  assert.ok(interruptedClaim);
+  assert.equal(interruptedClaim.status, "running");
+  core.saveCheckpoint({
+    agentId: "ux-intelligence",
+    taskId,
+    runId: interruptedClaim.runId,
+    checkpointName: "before-process-restart",
+    state: { stepCount: 0, toolResults: [] },
+  });
+
+  // A new local companion instance has an empty process-memory observation map.
+  await companion.close();
+  currentTime += 16 * 60 * 1000; // The observation and exact task lease have both expired.
+  companion = createLocalAgentOsServer(companionOptions);
+  bound = await companion.start(0);
+  base = "http://127.0.0.1:" + bound.port;
+
   const expiredRun = await fetch(base + "/tasks/" + taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "ux-intelligence" }),
   });
@@ -991,7 +1009,10 @@ test("UX Intelligence runs a native-approved ephemeral observation, resumes afte
   const resumedTask = await resumed.json();
   assert.equal(resumedTask.reused, true);
   assert.equal(resumedTask.task.taskId, taskId);
+  assert.equal(resumedTask.task.status, "running");
 
+  // The companion requests the exact running task again. Node reclaims it only
+  // because its persisted lease expired, restoring the prior checkpoint.
   const run = await fetch(base + "/tasks/" + taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "ux-intelligence" }),
   });
@@ -1002,6 +1023,7 @@ test("UX Intelligence runs a native-approved ephemeral observation, resumes afte
   assert.match(runResult.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(uxCalls, 2);
   assert.equal(modelPrompts.some(prompt => prompt.includes(rawObservation)), false);
+  assert.equal(modelPrompts.some(prompt => prompt.includes("This is a resumed run.")), true);
 
   const artifact = core.listArtifacts(mission.missionId).find(item => item.taskId === taskId);
   assert.ok(artifact);
