@@ -180,10 +180,12 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         priorOutputs,
       });
       let finalOutput = output;
-      const reviewedStepId = ({
-        "entity-core-public-research-risk-audit": "collect-public-evidence",
-        "entity-core-finance-news-risk-audit": "collect-finance-evidence",
-      })[binding.executorId];
+      const reviewedStepId = binding.executorId === "entity-core-public-research-risk-audit"
+        ? "collect-public-evidence"
+        : binding.executorId === "entity-core-finance-news-risk-audit"
+          && input.step.stepId === "audit-finance-evidence"
+          ? "collect-finance-evidence"
+          : null;
       if (agentId === "risk-auditor" && reviewedStepId && output?.taskDisposition === "completed") {
         const reviewed = priorOutputs.find((item) =>
           item?.stepId === reviewedStepId && item?.agentId === "data-scout"
@@ -193,6 +195,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        const sourceVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewed)
+          && evidenceRefs.length > 0;
         await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
@@ -201,14 +206,24 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewedAgentId: "data-scout",
           reviewedStepId,
           reviewScope: "source-provenance",
-          reviewedOutput: reviewed.output,
+          reviewedOutput: reviewed?.output ?? { summary: "The planned Data Scout output was missing.", evidenceRefs: [] },
           reviewSummary: output.summary,
           evidenceRefs,
-          verificationStatus: output?.taskDisposition === "completed" && evidenceRefs.length ? "passed" : "failed",
+          verificationStatus: sourceVerified ? "passed" : "failed",
         });
+        finalOutput = sourceVerified
+          ? { ...output, sourceProvenanceStatus: "passed" }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked Quant because the Data Scout source-provenance review did not pass.",
+              error: "Source provenance evidence was missing or the Risk review did not complete.",
+              sourceProvenanceStatus: "failed",
+            };
       }
 
       const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+        && input.step.stepId === "audit-finance-quantitative-output"
         && bindings.has("analyze-finance-instrument");
       if (agentId === "risk-auditor" && quantStepExpected) {
         const reviewedQuant = priorOutputs.find((item) =>

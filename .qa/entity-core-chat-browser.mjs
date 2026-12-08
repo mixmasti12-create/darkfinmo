@@ -13,6 +13,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(15_000);
 const pageErrors = [];
 let researchSearchCalls = 0;
+let researchPageCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
 await page.route("**/api/v1/research/search*", async (route) => {
   researchSearchCalls += 1;
@@ -27,6 +28,19 @@ await page.route("**/api/v1/research/search*", async (route) => {
         snippet: "A mutex coordinates access to shared mutable state between concurrent tasks.",
         publishedAt: "2026-12-01",
       }],
+    }),
+  });
+});
+await page.route("**/api/v1/research/page", async (route) => {
+  researchPageCalls += 1;
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      title: "Mutex locks — programming guide",
+      publishedAt: "2026-12-01",
+      retrievedAt: "2026-12-05T12:01:00.000Z",
+      text: "A mutex coordinates access to shared mutable state between concurrent tasks. It prevents simultaneous updates from corrupting a shared resource. This captured page text is a deterministic test fixture, not a claim about a live publisher page.",
     }),
   });
 });
@@ -94,6 +108,7 @@ try {
   await trace.waitFor({ state: "visible" });
   await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
+  assert.equal(researchPageCalls, 1, "Data Scout retrieves the selected page through the deterministic page-reader fixture.");
   const publicResearchDispatch = await readLatestTaskDispatch("general.public-web-research");
   assert.ok(publicResearchDispatch?.events.some((event) =>
     event.eventType === "step_started"
@@ -111,6 +126,9 @@ try {
       && event.toolId === "entity-core-public-research-synthesis"
       && event.agentId === "commander"),
   "Commander must execute a separate synthesis step after Risk Auditor.");
+  const searchCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "public-search");
+  assert.equal(searchCheckpoint?.output?.sources?.[0]?.pageStatus, "retrieved-unverified",
+    "The browser test exercises captured page text, not a search-snippet-only record.");
   const riskCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "evidence-ledger");
   assert.equal(riskCheckpoint?.agentId, "risk-auditor",
     "The persisted public-research evidence ledger must retain Risk Auditor ownership.");
