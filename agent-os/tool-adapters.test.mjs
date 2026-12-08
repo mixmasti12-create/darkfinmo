@@ -138,6 +138,8 @@ test("Commander mission readiness binds the exact Risk invocation and never clos
     }],
   };
   const reviewerArtifactHash = hash(reviewerContent);
+  mission.tasks[0].outputHash = targetHash;
+  mission.tasks[1].outputHash = reviewerArtifactHash;
   const artifacts = [
     {
       artifactId: "artifact_scout", taskId: "task_scout",
