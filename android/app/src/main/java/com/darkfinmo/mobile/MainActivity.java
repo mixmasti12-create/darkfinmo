@@ -747,6 +747,7 @@ public final class MainActivity extends Activity {
             postLocalAgentReply(replyProxy, errorResponseObject(requestId, "Return to the trusted DarkFinMo page before approving Node specialist work."));
             return;
         }
+        boolean dataScout = "data-scout".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
         boolean quantStrategist = "quant-strategist".equals(agentId);
         String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
