@@ -449,7 +449,7 @@ try {
     if (!missionBefore || missionBefore.tasks.length !== 4
       || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1
       || missionBefore.tasks.filter((task) => task.status === "queued").length !== 3) {
-      throw new Error("The first specialist's completed task and both queued research/failure tasks did not persist across reload: "
+      throw new Error("The first specialist's completed task and three queued research/Quant tasks did not persist across reload: "
         + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
