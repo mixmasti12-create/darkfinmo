@@ -550,6 +550,21 @@ export function createLocalAgentOsServer(options = {}) {
           if (objective.length > 500) objective = objective.slice(0, 500);
           dispatchKey = mission.sourceCoordinationMessageId + ":data-scout:finance_research";
           taskInput = { query, limit: 3, handoffDispatchKey: dispatchKey };
+        } else if (agentId === "quant-strategist") {
+          if (Object.keys(body).some(key => !["agentId", "query"].includes(key))) {
+            send(res, 400, { error: "invalid_handoff_task_request", message: "Quant Strategist handoff accepts only agentId and a bounded quantitative request." });
+            return;
+          }
+          const query = typeof body.query === "string" ? body.query.trim() : "";
+          if (!query || query.length > 240 || /[\\u0000-\\u001f\\u007f]/.test(query)) {
+            send(res, 400, { error: "invalid_handoff_task_query", message: "Quant Strategist request must contain 1–240 safe characters." });
+            return;
+          }
+          taskType = "finance_calculation";
+          objective = "Perform deterministic, evidence-scoped quantitative analysis for: " + query;
+          if (objective.length > 500) objective = objective.slice(0, 500);
+          dispatchKey = mission.sourceCoordinationMessageId + ":quant-strategist:finance_calculation";
+          taskInput = { query, handoffDispatchKey: dispatchKey };
         } else if (agentId === "risk-auditor") {
           if (Object.keys(body).some(key => !["agentId", "targetTaskId"].includes(key))) {
             send(res, 400, { error: "invalid_handoff_task_request", message: "Risk Auditor handoff accepts only agentId and the exact targetTaskId." });
@@ -561,12 +576,16 @@ export function createLocalAgentOsServer(options = {}) {
             return;
           }
           const targetTask = mission.tasks.find(task => task.taskId === targetTaskId);
-          if (!targetTask || targetTask.agentId !== "data-scout" || targetTask.taskType !== "finance_research") {
-            send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only a Data Scout finance-research task in this handoff slice." });
+          const supportedDataTarget = targetTask?.agentId === "data-scout" && targetTask.taskType === "finance_research";
+          const supportedQuantTarget = targetTask?.agentId === "quant-strategist" && targetTask.taskType === "finance_calculation";
+          if (!targetTask || (!supportedDataTarget && !supportedQuantTarget)) {
+            send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only an exact Data Scout finance-research or Quant Strategist finance-calculation task in this handoff slice." });
             return;
           }
           taskType = "risk_review";
-          objective = "Independently verify the completed Data Scout finance-research deliverable, exact run, artifact and linked evidence.";
+          objective = supportedQuantTarget
+            ? "Independently verify the completed Quant Strategist deterministic calculation deliverable, exact run, artifact and calculation hashes."
+            : "Independently verify the completed Data Scout finance-research deliverable, exact run, artifact and linked evidence.";
           dispatchKey = mission.sourceCoordinationMessageId + ":risk-auditor:risk_review:" + targetTaskId;
           taskInput = { targetTaskId, handoffDispatchKey: dispatchKey };
         } else {
@@ -596,8 +615,11 @@ export function createLocalAgentOsServer(options = {}) {
             send(res, 409, { error: "risk_target_not_reviewable", message: "Risk Auditor review becomes available only after the exact Data Scout task has a completed, unverified artifact." });
             return;
           }
-        } else if (mission.tasks.some(task => task.agentId === "data-scout" && task.taskType === "finance_research")) {
+        } else if (agentId === "data-scout" && mission.tasks.some(task => task.agentId === "data-scout" && task.taskType === "finance_research")) {
           send(res, 409, { error: "data_scout_task_already_exists", message: "This Node mission already has a Data Scout research task; recover that exact task instead of creating another." });
+          return;
+        } else if (agentId === "quant-strategist" && mission.tasks.some(task => task.agentId === "quant-strategist" && task.taskType === "finance_calculation")) {
+          send(res, 409, { error: "quant_task_already_exists", message: "This Node mission already has a Quant Strategist calculation task; recover that exact task instead of creating another." });
           return;
         }
         const task = core.enqueueTask({
@@ -618,7 +640,7 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "POST" && exactTaskRunMatch) {
         const body = await readBody(req);
         if (Object.keys(body).some(key => key !== "agentId")
-          || typeof body.agentId !== "string" || !["data-scout", "risk-auditor"].includes(body.agentId)) {
+          || typeof body.agentId !== "string" || !["data-scout", "quant-strategist", "risk-auditor"].includes(body.agentId)) {
           send(res, 400, { error: "invalid_exact_task_run", message: "Exact Node handoff execution requires one approved specialist agent ID." });
           return;
         }
@@ -632,7 +654,9 @@ export function createLocalAgentOsServer(options = {}) {
         const sourceMessageId = sourceMission.sourceCoordinationMessageId;
         const expectedDispatchKey = body.agentId === "data-scout"
           ? sourceMessageId + ":data-scout:finance_research"
-          : sourceMessageId + ":risk-auditor:risk_review:" + String(requestedTask.input?.targetTaskId ?? "");
+          : body.agentId === "quant-strategist"
+            ? sourceMessageId + ":quant-strategist:finance_calculation"
+            : sourceMessageId + ":risk-auditor:risk_review:" + String(requestedTask.input?.targetTaskId ?? "");
         const exactHandoffTask = sourceMission.scope === "finance_only"
           && sourceMission.targetRuntime === "node-agent-os"
           && sourceMission.sourceEntityTaskId
@@ -643,10 +667,14 @@ export function createLocalAgentOsServer(options = {}) {
           && (body.agentId === "data-scout"
             ? requestedTask.agentId === "data-scout" && requestedTask.taskType === "finance_research"
               && typeof requestedTask.input?.query === "string" && requestedTask.input.query.trim().length > 0
+            : body.agentId === "quant-strategist"
+              ? requestedTask.agentId === "quant-strategist" && requestedTask.taskType === "finance_calculation"
+                && typeof requestedTask.input?.query === "string" && requestedTask.input.query.trim().length > 0
             : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
               && /^[A-Za-z0-9_-]{1,180}$/.test(String(requestedTask.input?.targetTaskId ?? ""))
               && sourceMission.tasks.some(task => task.taskId === requestedTask.input.targetTaskId
-                && task.agentId === "data-scout" && task.taskType === "finance_research"
+                && ((task.agentId === "data-scout" && task.taskType === "finance_research")
+                  || (task.agentId === "quant-strategist" && task.taskType === "finance_calculation"))
                 && task.status === "completed" && task.verificationStatus === "pending"
                 && Boolean(task.outputHash)));
         if (!exactHandoffTask) {
