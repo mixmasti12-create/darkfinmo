@@ -9,6 +9,7 @@ import {
   createEntityCoreCapabilityExecutors,
   getEntityCoreCapabilityExecutorId,
   getEntityCoreToolContracts,
+  isEntityCoreInstrumentResearchRequest,
 } from "../src/entity-core-capability-dispatch.mjs";
 
 const routes = [
@@ -189,6 +190,21 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
   ]);
   assert.ok(plan.selectedAgentIds.includes("quant-strategist"));
   assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+});
+
+test("instrument classification ignores capitalized country names and standalone macro terms", () => {
+  const macroQuery = "Compare GDP growth and inflation across India and the United States";
+  assert.equal(isEntityCoreInstrumentResearchRequest(macroQuery), false);
+  assert.equal(isEntityCoreInstrumentResearchRequest("GDP"), false);
+  assert.equal(isEntityCoreInstrumentResearchRequest("AAPL"), true);
+  assert.equal(isEntityCoreInstrumentResearchRequest("Analyze AAPL stock"), true);
+  const macroPlan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: macroQuery,
+  });
+  assert.equal(macroPlan.steps.some((step) => step.agentId === "quant-strategist"), false);
+  assert.equal(macroPlan.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
 });
 
 test("unsupported or mismatched capability routes fail closed", () => {
@@ -547,4 +563,74 @@ test("finance Quant capability output preserves only bounded versioned integrity
     },
   });
   assert.equal(Object.hasOwn(bounded, "quantitativeReviewMaterial"), false);
+});
+
+test("Finance Quant capability output carries a bounded exact commentary record for Risk", async () => {
+  const synthesis = {
+    status: "completed",
+    message: "Quant completed bounded commentary.",
+    summary: "The material describes evidence coverage and data limitations.",
+    summaryRefs: ["Q1", "S1"],
+    observations: [{ text: "The source record includes a retrieval timestamp.", refs: ["S1"] }],
+    gaps: ["Publisher claims remain unverified."],
+    reportText: [
+      "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+      "",
+      "The material describes evidence coverage and data limitations. [Q1, S1]",
+      "",
+      "Evidence-coverage observations",
+      "- The source record includes a retrieval timestamp. [S1]",
+      "",
+      "Evidence gaps",
+      "- Publisher claims remain unverified.",
+      "",
+      "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+    ].join("\n"),
+    modelInvocation: { invocationId: "quant-invocation", outputHash: "sha256:" + "b".repeat(64) },
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant completed.",
+      quantitativeReviewMaterial: { materialVersion: 1 },
+      quantitativeSynthesis: synthesis,
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: { stepId: "analyze-finance-instrument", executorId: "entity-core-finance-news-quant", agentId: "quant-strategist" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.quantitativeSynthesis, synthesis);
+});
+
+test("Finance Quant capability output blocks a malformed completed commentary artifact", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant completed.",
+      quantitativeSynthesis: {
+        status: "completed",
+        message: "Completed.",
+        summary: "Evidence summary.",
+        summaryRefs: ["Q1", "S7"],
+        observations: [],
+        gaps: [],
+        reportText: "not canonical",
+        modelInvocation: { invocationId: "quant-invocation", outputHash: "not-a-hash" },
+      },
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: { stepId: "analyze-finance-instrument", executorId: "entity-core-finance-news-quant", agentId: "quant-strategist" },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /commentary did not satisfy/i);
 });
