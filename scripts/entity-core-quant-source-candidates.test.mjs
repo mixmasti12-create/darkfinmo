@@ -231,4 +231,14 @@ test("rejects stale or implausibly future-dated page captures even when their ha
   assert.equal(oldReview.status, "invalid_capture");
   assert.equal(futureReview.status, "invalid_capture");
   assert.deepEqual(await extractEntityCoreQuantSourceCandidates([stale]), []);
+
+  const fresh = await capturedSource(oneClaim);
+  const approvedCandidate = (await assessEntityCoreQuantSourceCandidates([fresh])).candidate;
+  await assert.rejects(
+    createEntityCoreQuantSourceSensitivity({
+      ...approvedCandidate,
+      sourcePageRetrievedAt: "2026-10-01T00:00:00.000Z",
+    }),
+    /Risk-reviewed, unverified numeric source candidate is required/,
+  );
 });
