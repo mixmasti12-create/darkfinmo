@@ -658,7 +658,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
           return null;
         },
       },
-      text: async () => "<html><head><title>RBI monetary policy statement</title><meta name=\\"article:published_time\\" content=\\"2026-12-08T10:00:00Z\\"></head><body><p>" + officialSourceText + "</p></body></html>",
+      text: async () => "<html><head><title>RBI monetary policy statement</title><meta name=\"article:published_time\" content=\"2026-12-08T10:00:00Z\"></head><body><p>" + officialSourceText + "</p></body></html>",
     }),
   });
   const companion = createLocalAgentOsServer({
