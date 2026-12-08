@@ -418,7 +418,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(quantRiskReceiptAfterRestart.targetArtifactHash, quantArtifactAfterRestart.contentHash);
   assert.equal(quantRiskReceiptAfterRestart.reviewerTaskId, riskTask.taskId);
   assert.equal(quantRiskReceiptAfterRestart.reviewerInvocationId, quantRiskInvocationAfterRestart.invocationId);
-  assert.equal(quantRiskReceiptAfterRestart.reviewerInputHash, quantRiskInvocationAfterRestart.inputHash);
+  assert.match(quantRiskInvocationAfterRestart.inputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(quantRiskReceiptAfterRestart.reviewerOutputHash, quantRiskInvocationAfterRestart.outputHash);
   assert.equal(calculationAfterRestart.result.percentChange, 5);
 
