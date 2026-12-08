@@ -142,3 +142,32 @@ test("approval and queue revalidate a currently actionable source gap rather tha
   assert.match(core, /isActionableResearchGapRecord\(/);
   assert.match(learning, /sourceRecords\.some\(isActionableResearchGapRecord\)/);
 });
+
+
+test("Browser Agent OS Chromium acceptance uses the production IndexedDB schema version", async () => {
+  const [core, browserAcceptance] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read(".qa/agent-os-indexeddb-browser.mjs"),
+  ]);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION\\s*=\\s*\\d+/);
+  assert.match(browserAcceptance, /browserAgentOsSchemaVersion/);
+  assert.match(browserAcceptance, /readFile\\(resolve\\(process\.cwd\(\), "src\/browser-agent-os\/core\.ts"\)/);
+  assert.doesNotMatch(browserAcceptance, /indexedDB\.open\("darkfinmo-agent-os-browser",\\s*\\d+\\)/);
+});
+
+test("Research follow-up queue recovery cannot bypass approval or reuse a mismatched task", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const start = core.indexOf("async queueResearchFollowup(");
+  const end = core.indexOf("async decideDoctrine(", start);
+  assert.ok(start >= 0 && end > start, "Research follow-up queue handler must remain present.");
+  const queue = core.slice(start, end);
+  assert.ok(queue.indexOf("proposalStatus") < queue.indexOf("const existingTasks"),
+    "Approval state must be checked before an existing task can be recovered.");
+  assert.match(queue, /\["approved", "queueing", "queued"\]/);
+  assert.match(queue, /await this\.assertResearchFollowupIntegrity\(proposal\)/);
+  assert.match(queue, /existingInput\.proposalHash !== proposal\.proposalHash/);
+  assert.match(queue, /existingInput\.autoDispatch !== false/);
+  assert.match(queue, /JSON\.stringify\(existingInput\.sourceReferences\) === JSON\.stringify\(proposal\.sourceReferences\)/);
+  assert.match(queue, /An existing Data Scout task does not match the approved research proposal/);
+  assert.match(queue, /A queued research proposal has no matching Data Scout task/);
+});
