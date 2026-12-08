@@ -11,9 +11,11 @@ export function createEntityCoreQuantitativeReviewMaterial(value: unknown): Reco
 export function reviewEntityCoreQuantitativeSynthesis(
   value: unknown,
   allowedSourceRefs?: readonly string[],
+  persistedInvocationMatch?: boolean,
 ): EntityCoreQuantitativeReviewResult;
 export function reviewEntityCoreQuantitativeOutput(
   material: unknown,
   quantitativeSynthesis?: unknown,
   allowedSourceRefs?: readonly string[],
+  persistedInvocationMatch?: boolean,
 ): EntityCoreQuantitativeReviewResult;
