@@ -64,6 +64,7 @@ test("Finance & News browser runtime uses Data Scout → source Risk → Quant �
   assert.ok(risk.includes("sourceClaimsIndependentlyVerified: false"));
   assert.ok(risk.includes("appendRetrievedSourceEvidence(activeState, acceptedSources)"));
   assert.ok(risk.includes("researchAuditResult ="));
+  assert.ok(chat.includes('sourceProvenanceStatus: "passed"'));
 
   const normalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
   const normalizerEnd = chat.indexOf("\nfunction titleFromQuery", normalizerStart);
