@@ -968,9 +968,7 @@ public final class MainActivity extends Activity {
             if ("data-scout".equals(agentId) && "finance_research".equals(task.optString("taskType", ""))) return task;
             if ("quant-strategist".equals(agentId) && "quantitative_review".equals(task.optString("taskType", ""))
                     && targetTaskId.equals(task.optString("targetTaskId", ""))) {
-                JSONObject taskInput = task.optJSONObject("input");
-                JSONObject storedCandidate = taskInput == null ? null : taskInput.optJSONObject("sourceCandidate");
-                String storedCandidateId = storedCandidate == null ? "" : storedCandidate.optString("candidateId", "");
+                String storedCandidateId = task.optString("sourceCandidateId", "");
                 if (selectedCandidateId.equals(storedCandidateId)) return task;
             }
             if ("risk-auditor".equals(agentId) && "risk_review".equals(task.optString("taskType", ""))
