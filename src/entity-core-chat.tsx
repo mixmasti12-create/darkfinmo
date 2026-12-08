@@ -3893,7 +3893,6 @@ export function EntityCoreChat() {
           "Risk Auditor began an independent deterministic integrity review of the completed Quant output.",
           [],
           "completed",
-          { reviewedStepId: "analyze-finance-instrument", reviewScope: "quantitative-output-integrity" },
         );
         taskState = activeState;
       };
