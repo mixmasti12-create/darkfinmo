@@ -179,9 +179,8 @@ test("queued research validation route matches only the intended proposal execut
   const routeBlockEnd = core.indexOf("if (method === \"GET\" && queuedResearchValidation)", routeStart);
   assert.ok(routeStart >= 0 && routeBlockEnd > routeStart, "Queued research validation route must be registered.");
   const routeBlock = core.slice(routeStart, routeBlockEnd);
-  const usesExpectedMatcher = routeBlock.includes('new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$")')
-    || routeBlock.includes(String.raw`route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/)`);
-  assert.ok(usesExpectedMatcher, "The implementation must use the exact anchored proposal-validation route.");
+  assert.ok(routeBlock.includes('new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$")'),
+    "The implementation must use the exact anchored proposal-validation route.");
 
   const matcher = new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$");
   assert.equal("/learning/research-followups/proposal-123/validate-queued-task".match(matcher)?.[1], "proposal-123");
