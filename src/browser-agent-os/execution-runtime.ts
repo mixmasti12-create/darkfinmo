@@ -149,6 +149,30 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
     throw new Error("The selected agent does not have the active task and tool execution permissions required for a manual run.");
   }
 }
+
+function assertCurrentTaskToolAuthorization(
+  context: RuntimeContext,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  expectedTask: TaskRecord,
+  toolId: string,
+  kernel: RuntimeModelKernel,
+): void {
+  if (context.agent.agentId !== agentId || context.agent.status === "paused"
+    || context.task.taskId !== expectedTask.taskId
+    || context.task.missionId !== expectedTask.missionId
+    || context.task.agentId !== agentId || context.task.status !== "running") {
+    throw new Error("The active task or assigned agent changed before local tool execution.");
+  }
+  currentAssignmentMatches(context, kernel);
+  const permissions = Array.isArray(context.agent.permissions) ? context.agent.permissions : [];
+  const definition = context.allowedTools.find((item) => item.toolId === toolId);
+  if (!definition || definition.executable !== true || definition.status !== "enabled"
+    || !permissions.includes("tools.execute") || !permissions.includes(definition.permission)
+    || ((toolId === "public-web-search" || toolId === "news-source-triage")
+      && !permissions.includes("evidence.create"))) {
+    throw new Error("The selected specialist's tool permission was revoked or its tool was disabled before local execution.");
+  }
+}
 function validateOutputReferences(
   output: ReturnType<typeof normalizeAgentResponse>,
   evidenceIds: string[],
@@ -750,7 +774,7 @@ export async function runBrowserAgentTask(
       throw new Error("The persistent claim did not return a task with explicit automatic-dispatch approval.");
     }
     onStage?.("Loading private agent context");
-    const activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
+    let activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);
     const expectedTaskTypes: Record<Exclude<RuntimeAgentId, "commander">, readonly string[]> = {
       "data-scout": ["finance_research"],
@@ -766,6 +790,13 @@ export async function runBrowserAgentTask(
     if (!toolDefinition || toolDefinition.executable !== true || toolDefinition.status !== "enabled" || !activeContext.agent.permissions.includes("tools.execute") || !activeContext.agent.permissions.includes(toolDefinition.permission)) {
       throw new Error("The selected specialist does not have the active permission and enabled tool required for this task.");
     }
+
+    // Task context is a permission snapshot. Refresh it at the local execution
+    // boundary so a permission revocation, paused role, changed task lease or
+    // disabled tool after planning cannot authorize the already-selected call.
+    const executionContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
+    assertCurrentTaskToolAuthorization(executionContext, agentId, task, selectedToolId, modelKernel);
+    activeContext = executionContext;
 
     const restoredTool = await restoreToolFromCheckpoint(claim.latestCheckpoint, agentId, task, activeContext, selectedToolId);
     let tool: LocalToolResult;
