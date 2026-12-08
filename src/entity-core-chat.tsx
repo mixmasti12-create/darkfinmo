@@ -44,7 +44,7 @@ import {
 import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
+import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
   correlateBrowserAgentMissionReceipts,
@@ -7101,7 +7101,21 @@ export function EntityCoreChat() {
                         && workspace.traceId === task.traceId)?.artifacts.map((artifact) => (
                           <div key={artifact.id}>
                             <strong>{artifact.title}</strong>
-                            <pre>{artifact.content}</pre>
+                            <pre>{formatEntityCoreEvolutionProposalArtifact(artifact.content) ?? artifact.content}</pre>
+                            {buildEntityCoreEvolutionResearchPrompt(artifact.content) ? (
+                              <>
+                                <button type="button" className="entity-chat-evolution-review" onClick={() => {
+                                  const prompt = buildEntityCoreEvolutionResearchPrompt(artifact.content);
+                                  if (!prompt) return;
+                                  setDraft(prompt);
+                                  setResearchEnabled(true);
+                                  setError("");
+                                }} disabled={busy || loadingHistory || loadingEntityState}>
+                                  Prepare Data Scout follow-up
+                                </button>
+                                <small>Prepares a draft only; no task is created until you press Send.</small>
+                              </>
+                            ) : null}
                             {artifact.evidenceRefs.length ? <small>Task references: {artifact.evidenceRefs.join(", ")}</small> : null}
                           </div>
                         ))}

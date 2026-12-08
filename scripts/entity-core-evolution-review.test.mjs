@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runEntityCoreEvolutionReview } from "../src/entity-core-evolution-review.mjs";
+import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, parseEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "../src/entity-core-evolution-review.mjs";
 
 function fixture(overrides = {}) {
   const task = {
@@ -134,12 +134,44 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(result.recommendations[0].status, "awaiting-human-approval");
   assert.equal(result.artifacts.length, 2);
   assert.equal(result.artifacts[0].title, "Post-task diagnosis");
-  assert.ok(result.artifacts.some((item) => item.content.includes("Suggested re-research objective:")));
+  const proposalArtifact = result.artifacts.find((item) => item.title.startsWith("Improvement proposal"));
+  assert.ok(proposalArtifact);
+  const parsedProposal = parseEntityCoreEvolutionProposalArtifact(proposalArtifact.content);
+  assert.ok(parsedProposal);
+  assert.equal(parsedProposal.targetAgentId, "data-scout");
+  assert.equal(parsedProposal.riskReviewPassed, true);
+  assert.equal(parsedProposal.targetedResearchPlan.objective, "Recheck issuer filings with a verified public endpoint");
+  assert.match(formatEntityCoreEvolutionProposalArtifact(proposalArtifact.content), /Suggested re-research objective:/);
+  const preparedPrompt = buildEntityCoreEvolutionResearchPrompt(proposalArtifact.content);
+  assert.match(preparedPrompt, /Recheck issuer filings with a verified public endpoint/);
+  assert.match(preparedPrompt, /Review it before pressing Send/);
   assert.equal(result.followUpTasksCreated, 0);
   assert.equal(result.doctrineActivated, false);
   assert.equal(result.modelWeightsChanged, false);
   assert.ok(result.artifacts.length <= 4, "One review append must fit the existing workspace writer limit.");
   assert.ok(result.artifacts.every((item) => item.content.length <= 790));
+});
+
+test("Evolution re-research preparation requires a Risk-passed Data Scout brief and never creates a task", async () => {
+  const approved = JSON.stringify({
+    v: 1, k: "entity-core-evolution-proposal",
+    t: "Retry issuer research", o: "The previous source endpoint was unavailable.",
+    r: "Use a verified public filing source and report missing evidence.",
+    a: "data-scout", ok: true,
+    p: ["Recheck issuer filings", ["Does the official filing page respond?"], ["HTTPS status and capture timestamp"], ["At least one timestamped official source"]],
+  });
+  const prompt = buildEntityCoreEvolutionResearchPrompt(approved);
+  assert.ok(prompt);
+  assert.match(prompt, /Data Scout/);
+  assert.match(prompt, /HTTPS status and capture timestamp/);
+  assert.match(prompt, /Keep publisher claims unverified/);
+  assert.match(prompt, /pressing Send/);
+
+  const riskPending = approved.replace('"ok":true', '"ok":false');
+  assert.equal(buildEntityCoreEvolutionResearchPrompt(riskPending), null);
+  const wrongAgent = approved.replace('"a":"data-scout"', '"a":"quant-strategist"');
+  assert.equal(buildEntityCoreEvolutionResearchPrompt(wrongAgent), null);
+  assert.equal(buildEntityCoreEvolutionResearchPrompt(approved.slice(0, -2)), null);
 });
 
 test("unsupported references drop the candidate rather than preserving a cross-task claim", async () => {
@@ -354,6 +386,10 @@ test("Entity Core chat exposes review only as an explicit local-model action and
   const { readFile } = await import("node:fs/promises");
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /Review with Evolution Agent/);
+  assert.match(chat, /Prepare Data Scout follow-up/);
+  assert.match(chat, /setDraft\(prompt\)/);
+  assert.match(chat, /setResearchEnabled\(true\)/);
+  assert.match(chat, /no task is created until you press Send/);
   assert.match(chat, /runEntityCoreEvolutionReview\(\{/);
   assert.match(chat, /linkedMissionSnapshot: linkedMission\.snapshot/);
   assert.match(chat, /sourceCoordinationMessageId !== task\.coordinationMessageId/);
