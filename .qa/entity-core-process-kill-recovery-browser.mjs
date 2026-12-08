@@ -282,7 +282,13 @@ try {
   // failure instead of hiding the executor's actual disposition behind a UI timeout.
   const workflowDeadline = Date.now() + (mode === "resume" ? 70_000 : 35_000);
   let currentFinanceTask = await readFinanceTask();
-  while (!currentFinanceTask || ["created", "running"].includes(currentFinanceTask.status)) {
+  while (!currentFinanceTask
+    || ["created", "running"].includes(currentFinanceTask.status)
+    // Resume begins asynchronously after the click: the task remains interrupted
+    // while submit reacquires the profile lock and commits the new execution run.
+    // Do not mistake that short-lived ledger state for a terminal disposition.
+    || (mode === "resume" && currentFinanceTask.status === "interrupted"
+      && (currentFinanceTask.resumeAttempts ?? 0) === (interruptedBeforeResume?.resumeAttempts ?? 0))) {
     if (Date.now() >= workflowDeadline) break;
     await page.waitForTimeout(250);
     currentFinanceTask = await readFinanceTask();
