@@ -698,12 +698,7 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
-    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial({
-      ...data,
-      // Keep the bounded search-result count aligned with the same rows used
-      // to build Data Scout's source list.
-      research: { ...research, results: rows },
-    }),
+    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial(data, sources.length),
   };
 }
 
