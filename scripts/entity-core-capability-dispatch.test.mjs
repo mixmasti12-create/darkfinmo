@@ -385,6 +385,30 @@ test("local-document Commander synthesis executor is capability-scoped and retai
   assert.match(result.summary, /synthesize-local-document-analysis/);
 });
 
+test("Finance Quant Risk executor preserves its bounded independent review record", async () => {
+  const review = {
+    verificationStatus: "passed",
+    summary: "Quantitative-output integrity review passed structural checks.",
+    checks: [{ checkId: "review_material_present", status: "passed" }],
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant-risk-audit",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: review.summary,
+      quantitativeReview: review,
+    }),
+  });
+  const result = await executor(invocation(
+    "finance-news.direct-research",
+    "entity-core-finance-news-quant-risk-audit",
+  ));
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.quantitativeReview, review);
+});
+
 test("capability executors preserve waiting and delegation states", async () => {
   for (const [status, expected] of [
     ["waiting-for-input", "waiting-for-input"],
