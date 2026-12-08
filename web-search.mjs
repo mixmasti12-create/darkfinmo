@@ -450,9 +450,9 @@ export function createFreeWebSearchService(options = {}) {
       retrievedAt,
       timeRange: timeRange || null,
       timeRangeFiltering: timeRange
-        ? selected.newsOnly
+        ? newsOnlyFallback
           ? "Google News RSS query included a requested time operator; verify each item's publication date."
-          : "Requested from the metasearch node; actual filtering depends on enabled engines. Check each source's publication date."
+          : "Requested from each available public search source; actual filtering depends on enabled engines. Check each source's publication date."
         : "No time-range filter requested.",
       newsOnlyFallback,
       searchSources,
