@@ -408,6 +408,7 @@ async function executeLocalTool(
             sourceFactId: sourceCandidateReview.sourceFactId,
           },
           sourceCandidateSnapshot: {
+            sourceTaskId: sourceCandidateReview.sourceTaskId,
             candidateId: sourceCandidateReview.candidateId,
             sourceFactId: sourceCandidateReview.sourceFactId,
             entityKey: sourceCandidateReview.entityKey,
