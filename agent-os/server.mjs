@@ -353,6 +353,9 @@ export function createLocalAgentOsServer(options = {}) {
                 || task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
                 && typeof task.input?.targetTaskId === "string"
                 ? { targetTaskId: task.input.targetTaskId } : {}),
+              ...(task.agentId === "quant-strategist" && task.taskType === "quantitative_review"
+                && /^claim_[a-f0-9]{20}$/.test(task.input?.sourceCandidate?.candidateId ?? "")
+                ? { sourceCandidateId: task.input.sourceCandidate.candidateId } : {}),
               ...(task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"
                 && /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
                 ? { observationHash: task.input.observationHash } : {}),
