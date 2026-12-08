@@ -684,7 +684,7 @@ public final class MainActivity extends Activity {
         String safeObservation = observation == null ? "" : observation.trim();
         boolean validUxObservation = uxIntelligence && safeObservation.length() >= 20
                 && safeObservation.length() <= 5000
-                && !safeObservation.matches("(?s).*[\\u0000-\\u001f\\u007f].*")
+                && !safeObservation.matches("(?s).*[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f].*")
                 && !Pattern.compile("(?i)\\b(?:password|passcode|api[\\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\\b").matcher(safeObservation).find()
                 && !Pattern.compile("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b").matcher(safeObservation).find()
                 && !Pattern.compile("\\b(?:\\+?\\d[\\d ()-]{8,}\\d)\\b").matcher(safeObservation).find();
