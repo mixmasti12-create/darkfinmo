@@ -1004,6 +1004,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
       reviewerTaskId: reviewerTask.taskId, reviewerRunId: reviewerClaim.runId,
       reviewerInvocationId: reviewerInvocation.invocationId,
       reviewerOutputHash: completedReviewerInvocation.outputHash,
+      reviewerOutput: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks }, evidenceFactIds: [], calculationIds: [] },
       targetRunId: claimed.runId, targetArtifactId: artifact.artifactId,
       targetArtifactHash: artifact.contentHash, checks,
     },
