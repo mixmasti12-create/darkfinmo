@@ -102,7 +102,7 @@ async function sendNativeRequest(
     timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
     }, type === "runner.complete" || type === "runner.fail" ? 30_000
-      : type === "local-agent.create-handoff-mission" ? 300_000
+      : type === "local-agent.create-handoff-mission" || type === "local-agent.dispatch-handoff-task" ? 300_000
         : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
           : type === "local-agent.request" && payload.path === "/models/recommend" ? 20_000
             : type === "local-agent.request" && typeof payload.path === "string"
@@ -366,6 +366,105 @@ export async function createNativeNodeAgentOSHandoffMission(input: {
     sourceEntityTaskId,
     sourceCoordinationMessageId,
     sourceDispatchReceiptId,
+  };
+}
+
+export type NativeNodeAgentHandoffTaskResult = {
+  approved: boolean;
+  cancelled: boolean;
+  reused: boolean;
+  missionId: string;
+  taskId: string;
+  agentId: "data-scout" | "risk-auditor";
+  taskStatus: string;
+  runStatus: string;
+  runId: string | null;
+  outputHash: string | null;
+  errorCode: string | null;
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+};
+
+/**
+ * Creates or recovers one constrained Node handoff task after a native Android
+ * confirmation, then runs only that exact task in the local Node Agent OS.
+ * The local bearer never enters browser storage or the JavaScript payload.
+ */
+export async function dispatchNativeNodeAgentHandoffTask(input: {
+  missionId: string;
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+  agentId: "data-scout" | "risk-auditor";
+  query?: string;
+  targetTaskId?: string;
+  subject: string;
+}): Promise<NativeNodeAgentHandoffTaskResult> {
+  if (!nativeBridge()) {
+    throw new Error("Node Agent OS task approval and execution are available only inside the DarkFinMo Android companion.");
+  }
+  const idPattern = /^[A-Za-z0-9_-]{1,180}$/;
+  const query = (input.query ?? "").trim();
+  const targetTaskId = (input.targetTaskId ?? "").trim();
+  const subject = input.subject.trim();
+  if (!idPattern.test(input.missionId)
+    || !idPattern.test(input.sourceEntityTaskId)
+    || !idPattern.test(input.sourceCoordinationMessageId)
+    || input.sourceDispatchReceiptId !== "dispatch_receipt_" + input.sourceCoordinationMessageId
+    || !["data-scout", "risk-auditor"].includes(input.agentId)
+    || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0))
+    || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0))
+    || subject.length === 0 || subject.length > 160
+    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(subject)
+    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(query)) {
+    throw new Error("The Node specialist task request is invalid or exceeds its bounded fields.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.dispatch-handoff-task", {
+    accountId,
+    missionId: input.missionId,
+    sourceEntityTaskId: input.sourceEntityTaskId,
+    sourceCoordinationMessageId: input.sourceCoordinationMessageId,
+    sourceDispatchReceiptId: input.sourceDispatchReceiptId,
+    agentId: input.agentId,
+    ...(input.agentId === "data-scout" ? { query } : { targetTaskId }),
+    subject,
+  });
+  const result = response.result;
+  if (!result || typeof result !== "object"
+    || result.missionId !== input.missionId
+    || result.sourceEntityTaskId !== input.sourceEntityTaskId
+    || result.sourceCoordinationMessageId !== input.sourceCoordinationMessageId
+    || result.sourceDispatchReceiptId !== input.sourceDispatchReceiptId
+    || result.agentId !== input.agentId
+    || typeof result.approved !== "boolean"
+    || typeof result.cancelled !== "boolean"
+    || typeof result.reused !== "boolean"
+    || typeof result.taskId !== "string" || !idPattern.test(result.taskId)
+    || typeof result.taskStatus !== "string"
+    || typeof result.runStatus !== "string"
+    || !(result.runId === null || typeof result.runId === "string")
+    || !(result.outputHash === null || typeof result.outputHash === "string")
+    || !(result.errorCode === null || typeof result.errorCode === "string")) {
+    throw new Error("The Android companion returned an invalid Node handoff execution result.");
+  }
+  return {
+    approved: result.approved,
+    cancelled: result.cancelled,
+    reused: result.reused,
+    missionId: input.missionId,
+    taskId: result.taskId,
+    agentId: input.agentId,
+    taskStatus: result.taskStatus,
+    runStatus: result.runStatus,
+    runId: result.runId,
+    outputHash: result.outputHash,
+    errorCode: result.errorCode,
+    sourceEntityTaskId: input.sourceEntityTaskId,
+    sourceCoordinationMessageId: input.sourceCoordinationMessageId,
+    sourceDispatchReceiptId: input.sourceDispatchReceiptId,
   };
 }
 
