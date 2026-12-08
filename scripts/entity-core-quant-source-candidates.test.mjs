@@ -222,3 +222,13 @@ test("checkpoint normalizers preserve only bounded source and calculation fields
     candidateCount: 2,
   }), null);
 });
+
+test("rejects stale or implausibly future-dated page captures even when their hash matches", async () => {
+  const stale = await capturedSource(oneClaim, { pageRetrievedAt: "2026-10-01T00:00:00.000Z" });
+  const future = await capturedSource(oneClaim, { pageRetrievedAt: "2027-01-01T00:00:00.000Z" });
+  const oldReview = await assessEntityCoreQuantSourceCandidates([stale]);
+  const futureReview = await assessEntityCoreQuantSourceCandidates([future]);
+  assert.equal(oldReview.status, "invalid_capture");
+  assert.equal(futureReview.status, "invalid_capture");
+  assert.deepEqual(await extractEntityCoreQuantSourceCandidates([stale]), []);
+});
