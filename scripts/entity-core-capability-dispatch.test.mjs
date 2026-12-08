@@ -180,9 +180,10 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
   });
   assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
     ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
-    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["collect-finance-evidence"]],
-    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
-    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
+    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
+    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
+    ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
+    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quantitative-output"]],
     ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
