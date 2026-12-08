@@ -55,7 +55,7 @@ function pickHorizon(value) {
  * Search excerpts, URLs, source claims, user query, raw candles and fundamentals
  * values are deliberately excluded. The reduction is suitable for hashing only.
  */
-export function createEntityCoreQuantitativeReviewMaterial(value) {
+export function createEntityCoreQuantitativeReviewMaterial(value, acceptedResultCount = undefined) {
   const data = record(value);
   if (!data) return null;
   const resolution = record(data.resolution) ?? {};
@@ -93,7 +93,9 @@ export function createEntityCoreQuantitativeReviewMaterial(value) {
       status: text(research.status, 40),
       retrievedAt: date(research.retrievedAt),
       publicationDatesVerified: boolean(research.publicationDatesVerified),
-      resultCount: Array.isArray(research.results) ? Math.min(100, research.results.length) : 0,
+      resultCount: Number.isInteger(acceptedResultCount) && acceptedResultCount >= 0
+        ? Math.min(100, acceptedResultCount)
+        : Array.isArray(research.results) ? Math.min(100, research.results.length) : 0,
     },
     marketData: {
       status: text(marketData.status, 50),
