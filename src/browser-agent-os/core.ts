@@ -9,7 +9,7 @@ export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAg
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 7;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 8;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -124,6 +124,7 @@ const STORES = Object.freeze({
   doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
   debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
+  researchFollowups: { keyPath: "proposalId", indexes: [["missionId", "missionId"], ["status", "status"], ["createdAt", "createdAt"]] },
   schedules: { keyPath: "scheduleId", indexes: [["agentId", "agentId"], ["enabled", "enabled"]] },
   models: { keyPath: "modelName", indexes: [["installed", "installed"]] },
   assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
@@ -146,7 +147,7 @@ const STORES = Object.freeze({
 const CLOUD_SNAPSHOT_STORE_NAMES = [
   "missions", "tasks", "messages", "memories", "evidence", "calculations",
   "artifacts", "runs", "checkpoints", "trace", "workspaceEntries", "doctrine",
-  "debates", "learningReviews", "schedules", "models", "assignments",
+  "debates", "learningReviews", "researchFollowups", "schedules", "models", "assignments",
   "benchmarks", "invocations", "toolInvocations", "verifications", "riskVetoes",
   "workerTicks", "commissioningReports", "dispatchCheckpoints",
 ] as const satisfies readonly (keyof typeof STORES)[];
@@ -1500,7 +1501,7 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "researchFollowups" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
