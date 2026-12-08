@@ -260,7 +260,7 @@ test("Node Agent OS mission projection is exact, includes bounded Risk veto meta
   assert.equal(result.tasks.length, 1);
   assert.equal(result.tasks[0].taskRef.id, "tsk_private_001");
   assert.equal(result.evidence.length, 1);
-  assert.equal(result.evidence[0].sourceRef.id, "https://www.rbi.org.in/example");
+  assert.equal(result.evidence[0].sourceRef.value, "https://www.rbi.org.in/example");
   assert.equal(result.modelInvocations.length, 1);
   assert.equal(result.riskVetoes.length, 1);
   assert.deepEqual(result.riskVetoes[0].missionRef, {
