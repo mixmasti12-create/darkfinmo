@@ -620,7 +620,7 @@ export function createLocalAgentOsServer(options = {}) {
           dispatchKey = mission.sourceCoordinationMessageId + ":risk-auditor:risk_review:" + targetTaskId;
           taskInput = { targetTaskId, handoffDispatchKey: dispatchKey };
         } else {
-          send(res, 400, { error: "specialist_target_not_supported", message: "This Node handoff slice supports Data Scout execution and a separate Risk Auditor review only." });
+          send(res, 400, { error: "specialist_target_not_supported", message: "This Node handoff slice supports Data Scout, Quant Strategist and separate Risk Auditor review tasks only." });
           return;
         }
         const existing = mission.tasks.find(task => task.input?.handoffDispatchKey === dispatchKey);
