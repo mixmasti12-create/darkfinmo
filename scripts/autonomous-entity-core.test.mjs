@@ -1715,6 +1715,43 @@ test('interrupted task recovery is bounded and requires a new task after three e
 });
 
 
+test('completed empty public-search results survive checkpoint sanitization and remain reusable', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'empty-public-search-task',
+    traceId: 'empty-public-search-trace',
+    conversationId: 'empty-public-search-conversation',
+    query: 'Research a public topic whose search returns no sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1,
+      route: 'public-web-research',
+      capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'A completed source result.' }],
+    },
+  });
+  const inputFingerprint = 'e1e2e3e4';
+  const saved = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public search completed and returned no eligible source leads.',
+    evidenceMemoryIds: [],
+    output: { sources: [], warning: 'No public search results were returned.', analysis: null },
+  }, new Date('2026-12-09T00:00:01.000Z'));
+  const checkpoint = getEntityTaskCapabilityCheckpoint(saved, created.task.taskId, 'public-search', inputFingerprint);
+  assert.equal(checkpoint?.status, 'completed');
+  assert.ok(Object.prototype.hasOwnProperty.call(checkpoint?.output ?? {}, 'sources'),
+    'A completed empty result must remain distinguishable from a checkpoint without a result array.');
+  assert.deepEqual(checkpoint?.output?.sources, [],
+    'The explicit empty source array must survive the checkpoint sanitizer round trip.');
+});
+
 test('capability checkpoints are typed, bounded, idempotent and tied to one input fingerprint', () => {
   const initial = createInitialEntityState();
   const created = createEntityTaskRecord(initial, {
