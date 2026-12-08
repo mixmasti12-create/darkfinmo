@@ -20,7 +20,8 @@ const context = await chromium.launchPersistentContext(profileDir, {
 await context.addInitScript((key) => {
   try { sessionStorage.removeItem(key); } catch { /* Initial blank page may not expose storage. */ }
 }, "darkfinmo.entity-core.execution-session.v1");
-const page = context.pages()[0] ?? await context.newPage();
+for (const restoredPage of context.pages()) await restoredPage.close().catch(() => undefined);
+const page = await context.newPage();
 page.setDefaultTimeout(20_000);
 
 const calls = { publicSearch: 0, instrumentSearch: 0, pageRead: 0 };
@@ -368,7 +369,9 @@ try {
     item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
 
   const invocationFor = (stepId, agentId) => beforeReload.invocations.find((item) =>
-    item.stepId === stepId && item.agentId === agentId);
+    item.stepId === stepId
+      && item.agentId === agentId
+      && item.executionRunId === beforeReload.executionRunId);
   const requiredInvocations = [
     ["collect-finance-evidence", "data-scout", "entity-core-finance-news"],
     ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit"],
