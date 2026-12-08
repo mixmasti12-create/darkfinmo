@@ -81,7 +81,45 @@ export function normalizeAgentResponse(input) {
 export function validateTaskInputs(agentId, taskInput, taskType = null) {
   if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
   const toolId = expectedToolForAgent(agentId, taskType);
-  if (agentId === "data-scout" && (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3)) throw new Error("Data Scout requires 1–3 user-supplied official source records; no network search is performed.");
+  if (agentId === "data-scout") {
+    if (taskInput.requestType === "targeted_research_followup") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const followupId = typeof taskInput.researchFollowupId === "string" ? taskInput.researchFollowupId.trim() : "";
+      const proposalHash = typeof taskInput.proposalHash === "string" ? taskInput.proposalHash.trim() : "";
+      const reason = typeof taskInput.reason === "string" ? taskInput.reason.trim() : "";
+      const expectedEvidence = typeof taskInput.expectedEvidence === "string" ? taskInput.expectedEvidence.trim() : "";
+      const references = Array.isArray(taskInput.sourceReferences) ? taskInput.sourceReferences : [];
+      const prohibited = /\\b(?:place|submit|execute|route|send)\\s+(?:a\\s+)?(?:live\\s+)?(?:trade|order)|\\b(?:change|read|reveal|export|rotate|write)\\s+(?:an?\\s+)?(?:api\\s+)?(?:secrets?|passwords?|credentials?|tokens?)\\b|\\b(?:shell|terminal|production deploy(?:ment)?)\\b/i;
+      if (taskType !== "finance_research" || taskInput.targetAgentId !== "data-scout") {
+        throw new Error("Targeted re-research requests are restricted to Data Scout finance_research tasks.");
+      }
+      if (taskInput.autoDispatch !== false) {
+        throw new Error("Targeted re-research tasks must remain excluded from automatic dispatch.");
+      }
+      if (query.length < 2 || query.length > 220 || followupId.length < 1 || followupId.length > 120
+        || !/^(?:sha256:)?[a-f0-9]{64}$/i.test(proposalHash)
+        || !reason || reason.length > 500 || !expectedEvidence || expectedEvidence.length > 500
+        || prohibited.test([query, reason, expectedEvidence].join("\\n"))) {
+        throw new Error("Targeted re-research task metadata is missing, oversized or prohibited.");
+      }
+      if (references.length < 1 || references.length > 8) {
+        throw new Error("Targeted re-research requires one to eight exact source references.");
+      }
+      const seen = new Set();
+      for (const reference of references) {
+        if (!reference || typeof reference !== "object" || Array.isArray(reference)
+          || !["evidence", "calculation", "task", "run", "trace"].includes(reference.type)
+          || typeof reference.id !== "string" || !reference.id.trim() || reference.id.length > 160) {
+          throw new Error("Targeted re-research source references must contain a permitted type and exact ID.");
+        }
+        const key = reference.type + ":" + reference.id;
+        if (seen.has(key)) throw new Error("Targeted re-research source references must be unique.");
+        seen.add(key);
+      }
+    } else if (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3) {
+      throw new Error("Data Scout requires 1–3 user-supplied official source records or an explicitly approved targeted re-research request.");
+    }
+  }
   if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
   const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
   if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
