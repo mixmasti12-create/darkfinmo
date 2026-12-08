@@ -4171,6 +4171,7 @@ export class BrowserAgentOSCore {
         objective: String(proposal.objective),
         input: {
           requestType: "targeted_research_followup",
+          targetAgentId: "data-scout",
           researchFollowupId: proposalId,
           proposalHash: proposal.proposalHash,
           query: proposal.query,
