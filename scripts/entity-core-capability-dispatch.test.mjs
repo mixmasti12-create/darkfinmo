@@ -65,6 +65,9 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const commanderReportRisk = byExecutor.get("entity-core-finance-news-commander-risk-audit");
   assert.deepEqual(commanderReportRisk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(commanderReportRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  const quantRisk = byExecutor.get("entity-core-finance-news-quant-risk-audit");
+  assert.deepEqual(quantRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(quantRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const financePublish = byExecutor.get("entity-core-finance-news-publish");
   assert.deepEqual(financePublish.ownerAgentIds, ["commander"]);
   assert.deepEqual(financePublish.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
@@ -180,9 +183,10 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
   });
   assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
     ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
-    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["collect-finance-evidence"]],
-    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
-    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
+    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
+    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
+    ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-quant-risk-audit", ["analyze-finance-instrument"]],
+    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quantitative-output"]],
     ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
@@ -255,7 +259,7 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 19);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 20);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
@@ -271,6 +275,7 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-finance-news-quant"], "function");
   assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-quant-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   assert.equal(typeof registry["entity-core-ux-review-risk-audit"], "function");
