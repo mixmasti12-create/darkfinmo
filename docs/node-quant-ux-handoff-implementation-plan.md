@@ -1,7 +1,7 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358. PR #359 merged Entity Core terminal-closeout tests for the UX + Risk pair; PR #360 is being prepared for the observation-memory cap recovery guard.  
-**Base:** `main` at `0d7a7da012a0a0c1a0f6ce0293002b590677dd0e`  
+**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358. PR #359 merged Entity Core terminal-closeout tests for the UX + Risk pair. PR #360 merged the eight-entry memory-cap guard for idempotent UX task recovery.  
+**Base:** `main` at `9b47d159063c9fc1605c5e5194eacd363f10c0dc`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
 ## 1. Current verified foundation
@@ -72,7 +72,7 @@
 ## 4.3 Remaining acceptance gates
 
 - PR #359 [MERGED]: the explicit Entity Core terminal-closeout regression passes for a completed UX `first_party_experience_review` task plus a distinct completed Risk `risk_review` task; a passing UX verification issues the terminal receipt, and an unverified UX result does not.
-- PR #360 [IN PROGRESS]: enforce the eight-entry in-memory UX observation cap during idempotent recovery; the expired observation must not be reinserted when the eight slots are occupied.
+- PR #360 [MERGED]: idempotent recovery prunes expired observations and checks the eight-entry process-memory cap before restoring raw text; recovery and ninth-entry overflow fail closed at a full cap. Exact PR head `f4f3e500ea7292f7ccdec3cf6f7a8654b68399e9` passed 1,557/1,557 tests, TypeScript, build, server/API smoke, browser regression, isolated Function packaging and CircleCI; merge commit `9b47d159063c9fc1605c5e5194eacd363f10c0dc`.
 - Physical paired-Android field acceptance remains open. CI has passed native-shell security tests and built the debug APK, but no physical handset run has been established.
 - Broader cross-device durability and all-six-role/all-runtime operational acceptance remain open. After a local companion restart the owner must resubmit the observation; raw text is intentionally not durably stored.
 
