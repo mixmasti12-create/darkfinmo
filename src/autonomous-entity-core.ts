@@ -250,6 +250,15 @@ export interface EntityCapabilityCheckpointCommanderReportReview {
   }[];
 }
 
+export interface EntityCapabilityCheckpointQuantitativeReview {
+  verificationStatus: "passed" | "failed";
+  summary: string;
+  checks: readonly {
+    checkId: string;
+    status: "passed" | "failed" | "not_applicable";
+  }[];
+}
+
 export interface EntityCapabilityCheckpointOutput {
   /** Connector content stays ephemeral; only the provider, bounded digest and safe source links are checkpointed. */
   connectorEvidenceManifest?: EntityCapabilityCheckpointConnectorEvidenceManifest;
@@ -264,6 +273,8 @@ export interface EntityCapabilityCheckpointOutput {
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  /** Independent Risk Auditor result for the exact Quant output. */
+  quantitativeReview?: EntityCapabilityCheckpointQuantitativeReview;
   audit?: {
     reviewedSourceCount: number;
     acceptedSourceCount: number;
@@ -1343,6 +1354,32 @@ function sanitizeCapabilityCheckpointOutput(
   const quantReviewMaterialWithinLimit = quantitativeReviewMaterial
     && JSON.stringify(quantitativeReviewMaterial).length <= 20_000
     ? quantitativeReviewMaterial : null;
+  const rawQuantitativeReview = value.quantitativeReview
+    && typeof value.quantitativeReview === "object" && !Array.isArray(value.quantitativeReview)
+    ? value.quantitativeReview
+    : null;
+  const quantitativeReviewChecks = Array.isArray(rawQuantitativeReview?.checks)
+    ? rawQuantitativeReview.checks.slice(0, 32).flatMap((item) =>
+        item && typeof item === "object" && !Array.isArray(item)
+          && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+          && ["passed", "failed", "not_applicable"].includes(item.status)
+          ? [{ checkId: item.checkId, status: item.status as "passed" | "failed" | "not_applicable" }]
+          : [])
+    : [];
+  const quantitativeReviewStatus = quantitativeReviewChecks.some((item) => item.status === "failed") ? "failed" : "passed";
+  const quantitativeReview = rawQuantitativeReview
+    && ["passed", "failed"].includes(rawQuantitativeReview.verificationStatus)
+    && typeof rawQuantitativeReview.summary === "string"
+    && rawQuantitativeReview.summary.trim().length > 0
+    && rawQuantitativeReview.summary.length <= 1_200
+    && quantitativeReviewChecks.length > 0
+    && quantitativeReviewStatus === rawQuantitativeReview.verificationStatus
+    ? {
+        verificationStatus: rawQuantitativeReview.verificationStatus as "passed" | "failed",
+        summary: cleanText(rawQuantitativeReview.summary, 1_200),
+        checks: quantitativeReviewChecks,
+      }
+    : null;
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1373,6 +1410,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
     ...(quantReviewMaterialWithinLimit ? { quantitativeReviewMaterial: quantReviewMaterialWithinLimit } : {}),
+    ...(quantitativeReview ? { quantitativeReview } : {}),
     ...(audit ? { audit } : {}),
   };
 }
