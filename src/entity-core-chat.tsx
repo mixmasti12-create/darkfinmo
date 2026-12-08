@@ -9,6 +9,8 @@ import {
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
   type EntityCapabilityCheckpointDataScoutSynthesis,
   type EntityCapabilityCheckpointQuantitativeSynthesis,
+  type EntityCapabilityCheckpointSourceCandidate,
+  type EntityCapabilityCheckpointSourceBoundSensitivity,
 } from "./autonomous-entity-core";
 import {
   loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
@@ -75,6 +77,12 @@ import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import {
+  extractEntityCoreQuantSourceCandidates,
+  createEntityCoreQuantSourceBoundSensitivity,
+  matchEntityCoreQuantSourceCandidateSet,
+} from "./entity-core-quant-source-candidates.mjs";
+import type { EntityCoreQuantSourceCandidate } from "./entity-core-quant-source-candidates.mjs";
 import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
@@ -445,6 +453,8 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  sourceCandidates?: EntityCapabilityCheckpointSourceCandidate[];
+  sourceBoundSensitivity?: EntityCapabilityCheckpointSourceBoundSensitivity;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -845,8 +855,12 @@ async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
   };
 }
 
-function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
-  if (!sources.length) return { state, memoryIds: [] };
+function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): {
+  state: EntityState;
+  memoryIds: string[];
+  sourceEvidenceRefsByUrl: Record<string, string>;
+} {
+  if (!sources.length) return { state, memoryIds: [], sourceEvidenceRefsByUrl: {} };
   const drafts = sources.map((source) => ({
     title: source.title.slice(0, 120),
     content: [
@@ -863,15 +877,23 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
     sourceUrl: source.url,
   }));
   const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
-  // Reused/deduplicated evidence memories must still be linked to this task.
-  const memoryIds = [...new Set(drafts.flatMap((draft) => {
+  const sourceEvidenceRefsByUrl: Record<string, string> = {};
+  const memoryIds: string[] = [];
+  drafts.forEach((draft, index) => {
     const match = next.memories.find((item) =>
       item.kind === "research" && item.title === draft.title
       && item.content === draft.content && item.source === draft.source,
     );
-    return match ? [match.id] : [];
-  }))].slice(0, 8);
-  return { state: next, memoryIds };
+    if (match?.id) {
+      memoryIds.push(match.id);
+      sourceEvidenceRefsByUrl[new URL(sources[index].url).href] = match.id;
+    }
+  });
+  return {
+    state: next,
+    memoryIds: [...new Set(memoryIds)].slice(0, 8),
+    sourceEvidenceRefsByUrl,
+  };
 }
 function researchPrompt(sources: EntityChatSource[]): string {
   return sources.map((source, index) => [
