@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createPersistentAgentOSWorker, executePersistentAgentOSTask } from "./persistent-worker.mjs";
@@ -509,7 +510,7 @@ test("Data Scout resumes a completed source step from a safe canonical checkpoin
     publicationDateStatus: "metadata_extracted_not_independently_verified",
     publicationDateSource: "article:published_time",
     text: "The Reserve Bank of India published its monetary policy statement. The policy rate was unchanged.",
-    sourceSha256: "b".repeat(64),
+    sourceSha256: createHash("sha256").update("The Reserve Bank of India published its monetary policy statement. The policy rate was unchanged.").digest("hex"),
   };
   let fetchCount = 0;
   const artifact = await executePersistentAgentOSTask({
@@ -527,7 +528,7 @@ test("Data Scout resumes a completed source step from a safe canonical checkpoin
   assert.equal(fetchCount, 0);
   assert.equal(artifact.source.url, source.url);
   assert.equal(artifact.source.text, source.text);
-  assert.equal(artifact.provenance.contentSha256, "b".repeat(64));
+  assert.equal(artifact.provenance.contentSha256, source.sourceSha256);
 });
 
 
