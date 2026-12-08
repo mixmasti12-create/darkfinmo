@@ -540,8 +540,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   let dataScoutModelCalls = 0;
   let riskModelCalls = 0;
   let quantModelCalls = 0;
-  let approvedDataScoutTaskId = "";
-  let riskTargetTaskId = "";
+   let riskTargetTaskId = "";
   const modelCentre = {
     listAssignments: () => [
       { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
@@ -703,8 +702,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   });
   assert.equal(selectedTaskResponse.status, 201);
   const selectedTask = await selectedTaskResponse.json();
-  approvedDataScoutTaskId = selectedTask.task.taskId;
-  assert.equal(selectedTask.reused, false);
+   assert.equal(selectedTask.reused, false);
   assert.equal(selectedTask.task.agentId, "data-scout");
   assert.equal(selectedTask.task.taskType, "finance_research");
   assert.equal(selectedTask.task.status, "queued");
