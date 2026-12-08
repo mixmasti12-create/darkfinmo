@@ -67,6 +67,26 @@ function parseTask(row) {
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
 }
+function parseTaskVerificationReceipt(row) {
+  return {
+    verificationId: row.verification_id,
+    missionId: row.mission_id,
+    targetTaskId: row.target_task_id,
+    targetRunId: row.target_run_id,
+    targetArtifactId: row.target_artifact_id,
+    targetArtifactHash: row.target_artifact_hash,
+    reviewerTaskId: row.reviewer_task_id,
+    reviewerRunId: row.reviewer_run_id,
+    reviewerAgentId: row.reviewer_agent_id,
+    reviewerInvocationId: row.reviewer_invocation_id,
+    reviewerOutputHash: row.reviewer_output_hash,
+    checks: json(row.checks_json) ?? {},
+    passed: Boolean(row.passed),
+    reason: row.reason,
+    createdAt: row.created_at,
+  };
+}
+
 function parseToolInvocation(row) {
   return {
     invocationId: row.invocation_id, taskId: row.task_id, missionId: row.mission_id,
@@ -96,6 +116,8 @@ export function createAgentOS(options = {}) {
     "CREATE INDEX IF NOT EXISTS agent_tool_invocations_task_idx ON agent_tool_invocations(task_id, started_at);",
     "CREATE INDEX IF NOT EXISTS agent_tool_invocations_agent_idx ON agent_tool_invocations(agent_id, started_at);",
     "CREATE TABLE IF NOT EXISTS task_artifacts (artifact_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(task_id), artifact_type TEXT NOT NULL, content_json TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS task_verification_receipts (verification_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), target_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), target_run_id TEXT NOT NULL REFERENCES agent_runs(run_id), target_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), target_artifact_hash TEXT NOT NULL, reviewer_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), reviewer_run_id TEXT NOT NULL REFERENCES agent_runs(run_id), reviewer_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), reviewer_invocation_id TEXT NOT NULL REFERENCES agent_tool_invocations(invocation_id), reviewer_output_hash TEXT NOT NULL, checks_json TEXT NOT NULL, passed INTEGER NOT NULL CHECK(passed IN (0,1)), reason TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(reviewer_invocation_id));",
+    "CREATE INDEX IF NOT EXISTS task_verification_receipts_target_idx ON task_verification_receipts(target_task_id, created_at);",
     "CREATE TABLE IF NOT EXISTS task_messages (message_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), sender_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), recipient_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), message_type TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','read','completed','rejected')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS task_messages_inbox_idx ON task_messages(recipient_agent_id, status, created_at);",
     "CREATE TABLE IF NOT EXISTS evidence_facts (fact_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), domain TEXT NOT NULL, claim TEXT NOT NULL, source_location TEXT NOT NULL, retrieved_at_utc TEXT NOT NULL, ttl_seconds INTEGER NOT NULL CHECK(ttl_seconds > 0), content TEXT NOT NULL, content_sha256 TEXT NOT NULL, recorded_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL);",
@@ -607,8 +629,8 @@ export function createAgentOS(options = {}) {
     // Completed tasks count only after independent Risk Auditor verification.
     // Failed/cancelled/expired work remains visible as a terminal outcome.
     const taskRows = db.prepare(
-      "SELECT * FROM agent_tasks WHERE agent_id=? AND task_type=? AND COALESCE(complexity,'unclassified')=? AND status IN ('completed','failed','cancelled','expired') AND (status<>'completed' OR verification_status='passed') AND COALESCE(completed_at,updated_at)>=? AND COALESCE(completed_at,updated_at)<=? ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
-    ).all(agentId, taskType, complexity, cutoff, now, taskLimit);
+      "SELECT * FROM agent_tasks WHERE agent_id=? AND task_type=? AND COALESCE(complexity,'unclassified')=? AND status IN ('completed','failed','cancelled','expired') AND (status<>'completed' OR (verification_status='passed' AND EXISTS (SELECT 1 FROM task_verification_receipts receipt WHERE receipt.target_task_id=agent_tasks.task_id AND receipt.target_artifact_hash=agent_tasks.output_hash AND receipt.passed=1 AND receipt.created_at>=? AND receipt.created_at<=?))) AND COALESCE(completed_at,updated_at)>=? AND COALESCE(completed_at,updated_at)<=? ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
+    ).all(agentId, taskType, complexity, cutoff, now, cutoff, now, taskLimit);
 
     const invocationQuery = db.prepare(
       "SELECT * FROM model_inference_runs WHERE source_runtime='node-agent-os' AND source_task_id=? AND agent_id=? AND purpose='agent_task' AND provider_id=? AND provider_kind=? AND created_at>=? AND created_at<=? ORDER BY created_at DESC,run_id ASC LIMIT 10",
@@ -1591,6 +1613,96 @@ export function createAgentOS(options = {}) {
     return transaction(() => {
       const task = taskRow(taskId);
       if (task.status !== "completed") throw fail("task_not_completed", "Only a completed task can be independently verified.", 409);
+      if (task.agent_id === reviewerAgentId) {
+        throw fail("self_verification_forbidden", "An agent cannot independently verify its own task.", 403);
+      }
+
+      let verificationReceipt = null;
+      if (input.receipt != null) {
+        if (reviewerAgentId !== "risk-auditor") {
+          throw fail("verification_reviewer_invalid", "Invocation-bound verification receipts require the Risk Auditor.", 403);
+        }
+        const source = input.receipt;
+        if (!source || typeof source !== "object" || Array.isArray(source)) {
+          throw fail("invalid_verification_receipt", "A verification receipt must be a structured object.");
+        }
+        const reviewerTaskId = clean(source.reviewerTaskId, 100, "reviewer_task_id");
+        const reviewerRunId = clean(source.reviewerRunId, 100, "reviewer_run_id");
+        const reviewerInvocationId = clean(source.reviewerInvocationId, 100, "reviewer_invocation_id");
+        const targetRunId = clean(source.targetRunId, 100, "target_run_id");
+        const targetArtifactId = clean(source.targetArtifactId, 100, "target_artifact_id");
+        const targetArtifactHash = clean(source.targetArtifactHash, 100, "target_artifact_hash");
+        const reviewerOutputHash = clean(source.reviewerOutputHash, 100, "reviewer_output_hash");
+        if (!/^sha256:[a-f0-9]{64}$/.test(targetArtifactHash)
+          || !/^sha256:[a-f0-9]{64}$/.test(reviewerOutputHash)) {
+          throw fail("invalid_verification_hash", "Target artifact and reviewer output must use valid SHA-256 digests.");
+        }
+        const checks = source.checks;
+        if (!checks || typeof checks !== "object" || Array.isArray(checks)) {
+          throw fail("invalid_verification_checks", "A verification receipt must contain a boolean check object.");
+        }
+        const checkEntries = Object.entries(checks);
+        if (checkEntries.length < 1 || checkEntries.length > 16
+          || checkEntries.some(([key, value]) => !/^[a-z][a-zA-Z0-9_]{0,79}$/.test(key) || typeof value !== "boolean")) {
+          throw fail("invalid_verification_checks", "Verification checks must contain one to sixteen named boolean results.");
+        }
+        if (input.passed !== checkEntries.every(([, value]) => value === true)) {
+          throw fail("verification_disposition_mismatch", "The verification disposition must match every recorded check.");
+        }
+
+        const reviewerTask = taskRow(reviewerTaskId);
+        if (reviewerTaskId === taskId || reviewerTask.agent_id !== reviewerAgentId
+          || reviewerTask.mission_id !== task.mission_id || reviewerTask.status !== "running") {
+          throw fail("verification_reviewer_task_mismatch", "The reviewer task must be a distinct, active Risk Auditor task in the same mission.", 403);
+        }
+        const reviewerRun = db.prepare(
+          "SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='running'",
+        ).get(reviewerRunId, reviewerTaskId, reviewerAgentId);
+        if (!reviewerRun) {
+          throw fail("verification_reviewer_run_mismatch", "The reviewer run must be the active run of the exact Risk Auditor task.", 403);
+        }
+        const reviewerInvocation = toolInvocationRow(reviewerInvocationId);
+        if (reviewerInvocation.missionId !== task.mission_id
+          || reviewerInvocation.taskId !== reviewerTaskId
+          || reviewerInvocation.runId !== reviewerRunId
+          || reviewerInvocation.agentId !== reviewerAgentId
+          || reviewerInvocation.toolId !== "risk.artifact.verify"
+          || reviewerInvocation.status !== "succeeded"
+          || reviewerInvocation.outputHash !== reviewerOutputHash) {
+          throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation.", 403);
+        }
+
+        const targetRun = db.prepare(
+          "SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='completed'",
+        ).get(targetRunId, taskId, task.agent_id);
+        if (!targetRun) {
+          throw fail("verification_target_run_mismatch", "The target run must be the exact completed run that produced the reviewed task.", 403);
+        }
+        const artifact = db.prepare(
+          "SELECT * FROM task_artifacts WHERE artifact_id=? AND mission_id=? AND task_id=?",
+        ).get(targetArtifactId, task.mission_id, taskId);
+        if (!artifact || artifact.content_hash !== targetArtifactHash
+          || artifact.content_hash !== task.output_hash
+          || !/^sha256:[a-f0-9]{64}$/.test(artifact.content_hash)) {
+          throw fail("verification_target_artifact_mismatch", "The reviewed artifact must be the exact persisted artifact for the completed target task.", 403);
+        }
+        const artifactContent = json(artifact.content_json) ?? {};
+        if (artifactContent.runId !== targetRunId) {
+          throw fail("verification_target_artifact_run_mismatch", "The reviewed artifact must carry the exact completed target run ID.", 403);
+        }
+
+        const verificationId = id("vfy");
+        const checksJson = objectJson(checks, "verification_checks", 4_000);
+        db.prepare(
+          "INSERT INTO task_verification_receipts(verification_id,mission_id,target_task_id,target_run_id,target_artifact_id,target_artifact_hash,reviewer_task_id,reviewer_run_id,reviewer_agent_id,reviewer_invocation_id,reviewer_output_hash,checks_json,passed,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ).run(verificationId, task.mission_id, taskId, targetRunId, targetArtifactId, targetArtifactHash,
+          reviewerTaskId, reviewerRunId, reviewerAgentId, reviewerInvocationId, reviewerOutputHash,
+          checksJson, input.passed ? 1 : 0, reason, now);
+        verificationReceipt = parseTaskVerificationReceipt(
+          db.prepare("SELECT * FROM task_verification_receipts WHERE verification_id=?").get(verificationId),
+        );
+      }
+
       db.prepare("UPDATE agent_tasks SET verification_status=?,updated_at=? WHERE task_id=?").run(input.passed ? "passed" : "failed", now, taskId);
       let vetoId = null;
       if (!input.passed) {
@@ -1606,7 +1718,20 @@ export function createAgentOS(options = {}) {
         missionId: task.mission_id, taskId, agentId: reviewerAgentId,
         eventType: input.passed ? "task.verified" : "risk.veto_issued",
         summary: reason,
-        details: { critical, vetoId, ...(verifiedRun ? { runId: verifiedRun.run_id } : {}) },
+        details: {
+          critical, vetoId, verificationMode: verificationReceipt ? "invocation_bound" : "legacy_direct",
+          ...(verificationReceipt ? {
+            verificationId: verificationReceipt.verificationId,
+            targetRunId: verificationReceipt.targetRunId,
+            targetArtifactId: verificationReceipt.targetArtifactId,
+            targetArtifactHash: verificationReceipt.targetArtifactHash,
+            reviewerTaskId: verificationReceipt.reviewerTaskId,
+            reviewerRunId: verificationReceipt.reviewerRunId,
+            reviewerInvocationId: verificationReceipt.reviewerInvocationId,
+            reviewerOutputHash: verificationReceipt.reviewerOutputHash,
+          } : {}),
+          ...(verifiedRun ? { runId: verifiedRun.run_id } : {}),
+        },
         createdAt: now,
       });
       if (task.parent_task_id) {
@@ -1629,7 +1754,7 @@ export function createAgentOS(options = {}) {
           }
         }
       }
-      return { task: parseTask(taskRow(taskId)), vetoId, criticalVetoOpen: hasCriticalVeto(task.mission_id) };
+      return { task: parseTask(taskRow(taskId)), vetoId, criticalVetoOpen: hasCriticalVeto(task.mission_id), verificationReceipt };
     });
   }
   function getEvidenceFreshness(retrievedAtUtc, ttlSeconds, now = new Date()) {
@@ -1927,6 +2052,20 @@ export function createAgentOS(options = {}) {
       contentHash: row.content_hash, createdAt: row.created_at,
     }));
   }
+  function listTaskVerificationReceipts(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const filters = [];
+    const values = [];
+    for (const [field, column] of [["missionId", "mission_id"], ["taskId", "target_task_id"], ["reviewerTaskId", "reviewer_task_id"]]) {
+      if (input[field] != null && input[field] !== "") {
+        filters.push(column + "=?");
+        values.push(clean(input[field], 100, field));
+      }
+    }
+    const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
+    return db.prepare("SELECT * FROM task_verification_receipts" + where + " ORDER BY created_at DESC,verification_id ASC LIMIT ?")
+      .all(...values, limit).map(parseTaskVerificationReceipt);
+  }
   function recordQuantCalculation(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     hasPermission(agentId, "finance.calculate");
@@ -2195,7 +2334,7 @@ export function createAgentOS(options = {}) {
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), toolInvocations: count("agent_tool_invocations"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), toolInvocations: count("agent_tool_invocations"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), verificationReceipts: count("task_verification_receipts"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
@@ -2208,7 +2347,7 @@ export function createAgentOS(options = {}) {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
-    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
     close() { db.close(); },
   };
 }
