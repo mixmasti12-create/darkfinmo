@@ -6497,6 +6497,9 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: "Data Scout collected " + financeResearchResult.sources.length
                     + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
+                  sources: financeResearchResult.sources.slice(0, 6),
+                  ...(financeResearchResult.sourceCandidates?.length
+                    ? { sourceCandidates: financeResearchResult.sourceCandidates.slice(0, 3) } : {}),
                   ...(financeResearchResult.dataScoutSynthesis
                     ? {
                         dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
@@ -6513,11 +6516,16 @@ export function EntityCoreChat() {
                     ? "Quant Strategist returned instrument research and quantitative status."
                     : "Quant Strategist completed the instrument lookup with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                  ...(financeResearchResult.sourceCandidates?.length
+                    ? { sourceCandidates: financeResearchResult.sourceCandidates.slice(0, 1) } : {}),
+                  ...(financeResearchResult.sourceBoundSensitivity
+                    ? { sourceBoundSensitivity: financeResearchResult.sourceBoundSensitivity } : {}),
                   ...(financeResearchResult.quantitativeSynthesis
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
                   ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
                     ? { modelInvocation: financeResearchResult.quantitativeSynthesis.modelInvocation } : {}),
-                  evidenceRefs: [],
+                  evidenceRefs: financeResearchResult.sourceBoundSensitivity?.sourceEvidenceRef
+                    ? [financeResearchResult.sourceBoundSensitivity.sourceEvidenceRef] : [],
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-risk-audit"
@@ -6535,6 +6543,8 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  evidenceRefs: researchAuditResult.evidenceMemoryIds,
+                  sourceCandidates: researchAuditResult.sourceCandidates ?? [],
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
