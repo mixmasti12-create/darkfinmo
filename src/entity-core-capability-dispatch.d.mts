@@ -32,6 +32,8 @@ export interface EntityCoreCapabilityExecutorOptions {
   readOutcome: (input: UniversalEntityExecutorInput) => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }
 
+export function isEntityCoreInstrumentResearchRequest(value: unknown): boolean;
+
 export function getEntityCoreCapabilityExecutorId(capabilityId: string, route: string): string;
 
 export function getEntityCoreToolContracts(
