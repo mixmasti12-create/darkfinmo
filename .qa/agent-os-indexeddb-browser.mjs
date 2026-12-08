@@ -1541,7 +1541,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle, quantSourceRecovery }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle, quantSourceRecovery, browserAgentOsSchemaVersion }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -1766,6 +1766,7 @@ try {
     terminalCloseout: firstPass.terminalCloseout,
     researchFollowupLifecycle,
     quantSourceRecovery: firstPass.quantSourceRecovery,
+    browserAgentOsSchemaVersion,
   });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
