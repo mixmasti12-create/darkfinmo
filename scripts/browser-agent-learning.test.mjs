@@ -175,10 +175,10 @@ test("Research follow-up queue recovery cannot bypass approval or reuse a mismat
 
 test("queued research execution validation route is escaped once and builds as valid syntax", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  const routeLine = core.split("\\n").find((line) => line.includes("const queuedResearchValidation = route.match("));
+  const routeLine = core.split("\n").find((line) => line.includes("const queuedResearchValidation = route.match("));
   assert.ok(routeLine, "Queued research validation route must be registered.");
-  const expected = "route.match(/^\\\\/learning\\\\/research-followups\\\\/([^/]+)\\\\/validate-queued-task$/)";
+  const expected = "route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/)";
   assert.ok(routeLine.includes(expected), "The route matcher must escape each URL slash exactly once.");
-  assert.equal(routeLine.split("\\\\").length - 1, 4,
+  assert.equal(routeLine.split("\\").length - 1, 4,
     "The matcher must not contain doubled slash escapes.");
 });
