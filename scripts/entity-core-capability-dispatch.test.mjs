@@ -653,6 +653,7 @@ test("Quant Risk capability output preserves the full bounded review receipt", a
   });
   assert.equal(result.taskDisposition, "completed");
   assert.deepEqual(result.quantitativeReview, review);
+  assert.equal(result.quantitativeReviewStatus, "passed");
 });
 
 test("Quant Risk capability output blocks a malformed review receipt", async () => {
