@@ -660,6 +660,24 @@ function capabilityOutput(outcome) {
     && typeof rawSourceBoundSensitivity.baseValue === "number"
     && Number.isFinite(rawSourceBoundSensitivity.baseValue)
     ? rawSourceBoundSensitivity : null;
+  const rawSourceBoundSensitivityReview = outcome.sourceBoundSensitivityReview;
+  const sourceBoundSensitivityReview = rawSourceBoundSensitivityReview
+    && typeof rawSourceBoundSensitivityReview === "object"
+    && !Array.isArray(rawSourceBoundSensitivityReview)
+    && ["passed", "failed", "not_applicable"].includes(rawSourceBoundSensitivityReview.verificationStatus)
+    && Array.isArray(rawSourceBoundSensitivityReview.checks)
+    && rawSourceBoundSensitivityReview.checks.length > 0
+    && rawSourceBoundSensitivityReview.checks.length <= 32
+    && rawSourceBoundSensitivityReview.checks.every((item) => item && typeof item === "object"
+      && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status))
+    ? {
+        verificationStatus: rawSourceBoundSensitivityReview.verificationStatus,
+        checks: rawSourceBoundSensitivityReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+      }
+    : null;
+  const quantitativeReviewStatus = ["passed", "failed"].includes(outcome.quantitativeReviewStatus)
+    ? outcome.quantitativeReviewStatus : null;
   const rawReviewMaterial = outcome.quantitativeReviewMaterial;
   const reviewMaterial = rawReviewMaterial && typeof rawReviewMaterial === "object"
     && !Array.isArray(rawReviewMaterial)
@@ -829,6 +847,8 @@ function capabilityOutput(outcome) {
     ...(sources.length ? { sources } : {}),
     ...(sourceCandidates.length ? { sourceCandidates } : {}),
     ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
+    ...(sourceBoundSensitivityReview ? { sourceBoundSensitivityReview } : {}),
+    ...(quantitativeReviewStatus ? { quantitativeReviewStatus } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
