@@ -79,6 +79,94 @@ function stockIntelligenceResponse(overrides = {}) {
   };
 }
 
+function validQuantSynthesis(overrides = {}) {
+  const value = {
+    status: "completed",
+    message: "Quant Strategist completed bounded commentary.",
+    summary: "The structured material describes evidence coverage and its validation limits.",
+    summaryRefs: ["Q1", "S1"],
+    observations: [{ text: "The retrieved record includes an explicit source timestamp.", refs: ["S1"] }],
+    gaps: ["Publisher claims remain unverified."],
+    reportText: [
+      "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+      "",
+      "The structured material describes evidence coverage and its validation limits. [Q1, S1]",
+      "",
+      "Evidence-coverage observations",
+      "- The retrieved record includes an explicit source timestamp. [S1]",
+      "",
+      "Evidence gaps",
+      "- Publisher claims remain unverified.",
+      "",
+      "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+    ].join("\n"),
+    modelInvocation: {
+      invocationId: "quant-invocation-1",
+      outputHash: "sha256:" + "a".repeat(64),
+    },
+    ...overrides,
+  };
+  return value;
+}
+
+test("Risk Auditor independently accepts the exact bounded Quant commentary and its invocation receipt", () => {
+  const result = reviewEntityCoreQuantitativeOutput(
+    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    validQuantSynthesis(),
+    ["Q1", "S1"],
+    true,
+  );
+  assert.equal(result.verificationStatus, "passed");
+  for (const checkId of [
+    "quant_synthesis_summary_safe",
+    "quant_synthesis_summary_citations_bound",
+    "quant_synthesis_observations_safe_and_cited",
+    "quant_synthesis_gaps_bounded_and_safe",
+    "quant_synthesis_invocation_receipt_valid",
+    "quant_synthesis_report_matches_reviewed_fields",
+  ]) assert.ok(result.checks.some((item) => item.checkId === checkId && item.status === "passed"), checkId);
+});
+
+test("Risk Auditor rejects a well-formed Quant commentary hash without an exact persisted task-step invocation", () => {
+  const result = reviewEntityCoreQuantitativeOutput(
+    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    validQuantSynthesis(),
+    ["Q1", "S1"],
+    false,
+  );
+  assert.equal(result.verificationStatus, "failed");
+  assert.ok(result.checks.some((item) =>
+    item.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step" && item.status === "failed"));
+});
+
+test("Risk Auditor rejects Quant commentary with out-of-scope citations, numeric claims or changed report text", () => {
+  const badCases = [
+    validQuantSynthesis({ summaryRefs: ["Q1", "S2"] }),
+    validQuantSynthesis({ summary: "The issuer returned 12 percent." }),
+    validQuantSynthesis({ reportText: "Changed after Quant review." }),
+    validQuantSynthesis({ modelInvocation: { invocationId: "bad", outputHash: "not-a-hash" } }),
+  ];
+  for (const synthesis of badCases) {
+    const result = reviewEntityCoreQuantitativeOutput(
+      createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+      synthesis,
+      ["Q1", "S1"],
+    );
+    assert.equal(result.verificationStatus, "failed");
+  }
+});
+
+test("Risk Auditor records when optional Quant model commentary was unavailable without treating it as accepted", () => {
+  const result = reviewEntityCoreQuantitativeOutput(
+    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    { status: "not_available", message: "No loaded browser-local model." },
+    ["Q1"],
+  );
+  assert.equal(result.verificationStatus, "passed");
+  assert.ok(result.checks.some((item) =>
+    item.checkId === "quant_synthesis_commentary_not_accepted" && item.status === "not_applicable"));
+});
+
 test("review material is a bounded allowlist and excludes source text, URLs, user query and private provider fields", () => {
   const material = createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse());
   assert.equal(material.materialVersion, 1);

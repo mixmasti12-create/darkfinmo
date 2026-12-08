@@ -19,6 +19,9 @@ export interface EntityCoreCapabilityTaskOutcome {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
+  sourceProvenanceStatus?: "passed";
+  quantitativeReviewMaterial?: unknown;
+  quantitativeSynthesis?: unknown;
 }
 
 export type EntityCoreCapabilityHandler = (
@@ -31,6 +34,8 @@ export interface EntityCoreCapabilityExecutorOptions {
   executeCapability: EntityCoreCapabilityHandler;
   readOutcome: (input: UniversalEntityExecutorInput) => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }
+
+export function isEntityCoreInstrumentResearchRequest(value: unknown): boolean;
 
 export function getEntityCoreCapabilityExecutorId(capabilityId: string, route: string): string;
 

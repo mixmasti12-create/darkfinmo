@@ -1037,7 +1037,12 @@ function validQuantitativeReviewMaterial() {
 }
 
 test("Risk Auditor records a distinct Quant integrity review and blocks Commander when Quant output is missing review material", async () => {
-  async function executeFinanceGraph({ includeQuantMaterial, sourceRiskPass = true }) {
+  async function executeFinanceGraph({
+    includeQuantMaterial,
+    sourceRiskPass = true,
+    quantitativeReviewPass = true,
+    omitQuantCommentaryCheck = null,
+  }) {
     let state = createInitialEntityState();
     let commanderCalls = 0;
     let quantCalls = 0;
@@ -1130,6 +1135,26 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
           summary: "Risk Auditor completed the " + input.step.stepId + " review.",
           evidenceRefs: input.step.stepId === "audit-finance-evidence" && !sourceRiskPass
             ? [] : ["memory-finance-1"],
+          ...(input.step.stepId === "audit-finance-quantitative-output" ? {
+            quantitativeReview: {
+              verificationStatus: quantitativeReviewPass ? "passed" : "failed",
+              summary: quantitativeReviewPass
+                ? "Quant deterministic material and persisted commentary review passed."
+                : "Quant commentary review failed its exact invocation check.",
+              checks: [
+                { checkId: "review_material_present", status: "passed" },
+                { checkId: "investment_plan_not_fabricated", status: "passed" },
+                { checkId: "quant_synthesis_status_explicit", status: "passed" },
+                { checkId: "quant_synthesis_summary_safe", status: "passed" },
+                { checkId: "quant_synthesis_summary_citations_bound", status: "passed" },
+                { checkId: "quant_synthesis_observations_safe_and_cited", status: "passed" },
+                { checkId: "quant_synthesis_gaps_bounded_and_safe", status: "passed" },
+                { checkId: "quant_synthesis_invocation_receipt_valid", status: "passed" },
+                { checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: quantitativeReviewPass ? "passed" : "failed" },
+                { checkId: "quant_synthesis_report_matches_reviewed_fields", status: "passed" },
+              ].filter((item) => item.checkId !== omitQuantCommentaryCheck),
+            },
+          } : {}),
         }),
         "entity-core-finance-news-synthesis": async (input) => {
           commanderCalls += 1;
@@ -1218,6 +1243,8 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.ok(quantReview.reviewedToolOutputHash);
   assert.ok(quantReview.reviewerToolInvocationId);
   assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "investment_plan_not_fabricated" && item.status === "passed"));
+  assert.ok(quantReview.reviewChecks.some((item) =>
+    item.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step" && item.status === "passed"));
   assert.equal(quantReview.claimsIndependentlyVerified, false);
   const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-quantitative-output");
   assert.equal(riskOutput.output.quantitativeReviewStatus, "passed");
@@ -1230,11 +1257,38 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
     item.reviewScope === "quantitative-output-integrity");
   assert.equal(failedQuantReview.reviewedAgentId, "quant-strategist");
   assert.equal(failedQuantReview.verificationStatus, "failed");
-  assert.ok(failedQuantReview.reviewChecks.some((item) => item.checkId === "review_material_present" && item.status === "failed"));
+  assert.ok(failedQuantReview.reviewChecks.some((item) =>
+    item.checkId === "agent_runtime_quantitative_material_rechecked" && item.status === "failed"));
   const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
     item.agentId === "risk-auditor" && item.stepId === "audit-finance-quantitative-output");
   assert.equal(riskInvocation.status, "succeeded", "the Quant Risk tool executed, but its disposition blocks dependent synthesis");
   assert.equal(riskInvocation.resultDisposition, "blocked");
+
+  const commentaryBlocked = await executeFinanceGraph({
+    includeQuantMaterial: true,
+    quantitativeReviewPass: false,
+  });
+  assert.equal(commentaryBlocked.result.status, "blocked");
+  assert.equal(commentaryBlocked.commanderCalls, 0,
+    "Commander cannot synthesize when the Quant commentary invocation review fails.");
+  const failedCommentaryReview = commentaryBlocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "quantitative-output-integrity");
+  assert.equal(failedCommentaryReview.verificationStatus, "failed");
+  assert.ok(failedCommentaryReview.reviewChecks.some((item) =>
+    item.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step" && item.status === "failed"));
+
+  const missingCommentaryCheck = await executeFinanceGraph({
+    includeQuantMaterial: true,
+    omitQuantCommentaryCheck: "quant_synthesis_report_matches_reviewed_fields",
+  });
+  assert.equal(missingCommentaryCheck.result.status, "blocked");
+  assert.equal(missingCommentaryCheck.commanderCalls, 0,
+    "A partial Quant commentary checklist cannot authorize Commander synthesis.");
+  const partialReview = missingCommentaryCheck.state.executionVerifications.find((item) =>
+    item.reviewScope === "quantitative-output-integrity");
+  assert.equal(partialReview.verificationStatus, "failed");
+  assert.ok(partialReview.reviewChecks.some((item) =>
+    item.checkId === "quant_synthesis_report_matches_reviewed_fields" && item.status === "failed"));
 
   const sourceBlocked = await executeFinanceGraph({ includeQuantMaterial: true, sourceRiskPass: false });
   assert.equal(sourceBlocked.result.status, "blocked");

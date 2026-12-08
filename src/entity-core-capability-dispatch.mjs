@@ -295,15 +295,16 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
   return createSharedAgentToolContractRegistry(contracts);
 }
 
-function isInstrumentResearchRequest(value) {
+export function isEntityCoreInstrumentResearchRequest(value) {
   if (typeof value !== "string") return false;
   const query = value.trim();
   if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
     return true;
   }
-  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return true;
   const stopWords = new Set(["US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI", "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"]);
-  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? []).some((token) => !stopWords.has(token));
+  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !stopWords.has(query);
+  const candidates = query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [];
+  return candidates.some((token) => token === token.toUpperCase() && !stopWords.has(token));
 }
 
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
@@ -325,7 +326,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
-  const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
+  const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
@@ -591,6 +592,97 @@ function normalizeConnectorEvidenceManifest(value) {
   };
 }
 
+const QUANT_SYNTHESIS_ADVICE = /\b(?:buy|sell|hold|bullish|bearish|outperform|underperform|price target|target price|trade|trading|order|entry point|exit point|upside|downside|price prediction|price forecast)\b/i;
+const QUANT_SYNTHESIS_NUMERIC = /[0-9%$₹€£]/;
+
+function safeQuantitativeSynthesisText(value, maximum) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum
+    && !QUANT_SYNTHESIS_NUMERIC.test(value) && !QUANT_SYNTHESIS_ADVICE.test(value);
+}
+
+function buildQuantitativeSynthesisReport(value) {
+  return [
+    "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+    "",
+    value.summary + " [" + value.summaryRefs.join(", ") + "]",
+    ...(value.observations.length ? ["", "Evidence-coverage observations", ...value.observations.map((item) =>
+      "- " + item.text + " [" + item.refs.join(", ") + "]")] : []),
+    ...(value.gaps.length ? ["", "Evidence gaps", ...value.gaps.map((gap) => "- " + gap)] : []),
+    "",
+    "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+  ].join("\n").slice(0, 2_600);
+}
+
+function normalizeQuantitativeSynthesis(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || !["completed", "not_available", "failed", "not_applicable"].includes(value.status)
+    || typeof value.message !== "string" || !value.message.trim() || value.message.length > 500) return null;
+  if (value.status !== "completed") return { status: value.status, message: value.message.trim() };
+  const allowed = (ref) => typeof ref === "string" && /^(?:Q1|S[1-6])$/.test(ref);
+  const summary = safeQuantitativeSynthesisText(value.summary, 700) ? value.summary.trim() : null;
+  const summaryRefs = Array.isArray(value.summaryRefs) && value.summaryRefs.length >= 1
+    && value.summaryRefs.length <= 3 && value.summaryRefs.every(allowed)
+    ? [...new Set(value.summaryRefs)] : [];
+  const observationsInput = Array.isArray(value.observations) ? value.observations : null;
+  const observations = observationsInput && observationsInput.length <= 4
+    ? observationsInput.flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)
+          || !safeQuantitativeSynthesisText(item.text, 260)
+          || !Array.isArray(item.refs) || item.refs.length < 1 || item.refs.length > 3
+          || !item.refs.every(allowed)) return [];
+        return [{ text: item.text.trim(), refs: [...new Set(item.refs)] }];
+      })
+    : [];
+  const gapsInput = Array.isArray(value.gaps) ? value.gaps : null;
+  const gaps = gapsInput && gapsInput.length <= 5
+    ? gapsInput.flatMap((item) => safeQuantitativeSynthesisText(item, 180) ? [item.trim()] : [])
+    : [];
+  const invocation = value.modelInvocation && typeof value.modelInvocation === "object"
+    && !Array.isArray(value.modelInvocation)
+    && typeof value.modelInvocation.invocationId === "string"
+    && value.modelInvocation.invocationId.trim().length > 0
+    && value.modelInvocation.invocationId.length <= 180
+    && typeof value.modelInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.modelInvocation.outputHash)
+    ? { invocationId: value.modelInvocation.invocationId.trim(), outputHash: value.modelInvocation.outputHash }
+    : null;
+  if (!summary || !summaryRefs.includes("Q1") || !observationsInput
+    || observations.length !== observationsInput.length
+    || !gapsInput || gaps.length !== gapsInput.length || !invocation) return null;
+  const normalized = { summary, summaryRefs, observations, gaps };
+  const reportText = buildQuantitativeSynthesisReport(normalized);
+  if (typeof value.reportText !== "string" || value.reportText !== reportText) return null;
+  return {
+    status: "completed",
+    message: value.message.trim(),
+    ...normalized,
+    reportText,
+    ...(typeof value.modelId === "string" && value.modelId.trim() ? { modelId: value.modelId.trim().slice(0, 180) } : {}),
+    modelInvocation: invocation,
+  };
+}
+
+function normalizeQuantitativeReview(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || !["passed", "failed"].includes(value.verificationStatus)
+    || typeof value.summary !== "string" || !value.summary.trim() || value.summary.length > 1_200
+    || !Array.isArray(value.checks) || value.checks.length < 1 || value.checks.length > 32) return null;
+  const checks = value.checks.flatMap((item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status)
+      ? [{ checkId: item.checkId, status: item.status }]
+      : []);
+  if (checks.length !== value.checks.length) return null;
+  const derivedStatus = checks.some((item) => item.status === "failed") ? "failed" : "passed";
+  if (derivedStatus !== value.verificationStatus) return null;
+  return {
+    verificationStatus: value.verificationStatus,
+    summary: value.summary.trim(),
+    checks,
+  };
+}
+
 function capabilityOutput(outcome) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
@@ -619,6 +711,12 @@ function capabilityOutput(outcome) {
       try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
     })()
     ? rawReviewMaterial : null;
+  const sourceProvenanceStatus = outcome.sourceProvenanceStatus === "passed" ? "passed" : null;
+  const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
+  const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
+  const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
+  const quantitativeReview = normalizeQuantitativeReview(outcome.quantitativeReview);
+  const quantitativeReviewBlocked = outcome.quantitativeReview !== undefined && !quantitativeReview;
   const rawModelInvocation = outcome.modelInvocation;
   const modelInvocation = rawModelInvocation && typeof rawModelInvocation === "object"
     && !Array.isArray(rawModelInvocation)
@@ -766,15 +864,26 @@ function capabilityOutput(outcome) {
     && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
     ? rawExperienceReviewMaterial : null;
   const output = {
-    taskDisposition: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
+    taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
+      || quantSynthesisBlocked || quantitativeReviewBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
-      : summary,
+      : quantSynthesisBlocked
+        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent Risk review is blocked."
+        : quantitativeReviewBlocked
+          ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
+          : summary,
     evidenceRefs,
+    ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
+    ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
+    ...(quantitativeReview ? {
+      quantitativeReview,
+      quantitativeReviewStatus: quantitativeReview.verificationStatus,
+    } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),

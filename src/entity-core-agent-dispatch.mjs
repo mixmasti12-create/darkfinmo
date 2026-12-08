@@ -231,20 +231,76 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
-        const review = reviewEntityCoreQuantitativeOutput(material);
+        const materialReview = reviewEntityCoreQuantitativeOutput(material);
+        const chatReview = output?.quantitativeReview && typeof output.quantitativeReview === "object"
+          && !Array.isArray(output.quantitativeReview) ? output.quantitativeReview : null;
+        const chatReviewChecks = Array.isArray(chatReview?.checks) ? chatReview.checks : [];
+        const quantCommentaryCompleted = reviewedQuant?.output?.quantitativeSynthesis?.status === "completed";
+        const requiredQuantCommentaryChecks = quantCommentaryCompleted
+          ? [
+              "quant_synthesis_status_explicit",
+              "quant_synthesis_summary_safe",
+              "quant_synthesis_summary_citations_bound",
+              "quant_synthesis_observations_safe_and_cited",
+              "quant_synthesis_gaps_bounded_and_safe",
+              "quant_synthesis_invocation_receipt_valid",
+              "quant_synthesis_invocation_persisted_for_exact_task_step",
+              "quant_synthesis_report_matches_reviewed_fields",
+            ]
+          : [
+              "quant_synthesis_status_explicit",
+              "quant_synthesis_commentary_not_accepted",
+            ];
+        const quantCommentaryChecksComplete = requiredQuantCommentaryChecks.every((checkId) =>
+          chatReviewChecks.some((item) => item?.checkId === checkId
+            && (quantCommentaryCompleted ? item.status === "passed"
+              : checkId === "quant_synthesis_commentary_not_accepted"
+                ? item.status === "not_applicable" : item.status === "passed")));
+        const normalizedQuantCommentaryChecks = requiredQuantCommentaryChecks.map((checkId) => {
+          const recorded = chatReviewChecks.find((item) => item?.checkId === checkId);
+          const accepted = quantCommentaryCompleted
+            ? recorded?.status === "passed"
+            : checkId === "quant_synthesis_commentary_not_accepted"
+              ? recorded?.status === "not_applicable"
+              : recorded?.status === "passed";
+          return { checkId, status: accepted ? recorded.status : "failed" };
+        });
+        const chatReviewPassed = chatReview?.verificationStatus === "passed"
+          && chatReviewChecks.length > 0
+          && chatReviewChecks.every((item) => ["passed", "not_applicable"].includes(item?.status))
+          && quantCommentaryChecksComplete;
+        const persistedInvocationCheckPassed = chatReviewChecks.some((item) =>
+          item?.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step"
+          && item.status === "passed");
         const quantVerified = output?.taskDisposition === "completed"
           && Boolean(reviewedQuant)
-          && review.verificationStatus === "passed";
+          && materialReview.verificationStatus === "passed"
+          && chatReviewPassed
+          && (!quantCommentaryCompleted || persistedInvocationCheckPassed);
         const reviewSummary = !reviewedQuant
           ? "Quantitative-output integrity review failed: the planned Quant Strategist step output was missing from Risk Auditor's dependency evidence."
           : output?.taskDisposition !== "completed"
             ? "Quantitative-output integrity review failed because Risk Auditor's own source audit did not complete."
-            : review.summary;
+            : !chatReviewPassed
+              ? "Quantitative-output integrity review failed because the exact commentary review receipt was missing or invalid."
+              : chatReview.summary + " " + materialReview.summary;
         const reviewChecks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
-          ...(output?.taskDisposition === "completed" ? review.checks : [
+          ...(output?.taskDisposition === "completed" ? [] : [
             { checkId: "risk_audit_step_completed", status: "failed" },
           ]),
+          ...(chatReviewChecks.length
+            ? chatReviewChecks.filter((item) => !requiredQuantCommentaryChecks.includes(item?.checkId))
+            : [{ checkId: "quantitative_commentary_review_receipt_present", status: "failed" }]),
+          ...normalizedQuantCommentaryChecks,
+          {
+            checkId: "agent_runtime_quantitative_material_rechecked",
+            status: materialReview.verificationStatus === "passed" ? "passed" : "failed",
+          },
+          ...(quantCommentaryCompleted && !persistedInvocationCheckPassed
+            && !chatReviewChecks.some((item) => item?.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step")
+            ? [{ checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "failed" }]
+            : []),
         ];
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];

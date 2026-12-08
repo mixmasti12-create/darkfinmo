@@ -224,72 +224,74 @@ test("general conversation assistance is an independent Commander handler with e
     "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
 });
 
-test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Auditor and Commander executors", async () => {
+test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
   const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
-  const riskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const sourceRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const quantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async");
   const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
-  assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && riskStart > quantStart
-    && commanderStart > riskStart && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
-  "Finance & News specialists must be separate handlers before the shared completion pipeline.");
+  assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && sourceRiskStart > quantStart
+    && quantRiskStart > sourceRiskStart && commanderStart > quantRiskStart
+    && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
+  "Finance & News handlers must keep the source Risk gate before Quant and a separate Quant-output Risk gate before Commander.");
   const dataScout = chat.slice(dataScoutStart, quantStart);
-  const quant = chat.slice(quantStart, riskStart);
-  const risk = chat.slice(riskStart, commanderStart);
+  const quant = chat.slice(quantStart, sourceRiskStart);
+  const sourceRisk = chat.slice(sourceRiskStart, quantRiskStart);
+  const quantRisk = chat.slice(quantRiskStart, commanderStart);
   const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
   assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
-  assert.ok(chat.includes("const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);"));
+  assert.ok(dataScout.includes("runPublicResearch(userText)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
+  assert.ok(dataScout.includes("quantitativeReviewMaterial: instrument.quantitativeReviewMaterial"));
+  assert.ok(dataScout.includes("financeResearchResult = research"));
   assert.ok(chat.includes("dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,"));
-  assert.match(chat, /const quantitativeSynthesis = await runQuantStrategistModelSynthesis\([\s\S]*?financeResearchResult\.quantitativeReviewMaterial \?\? null[\s\S]*?financeResearchResult\.sources/);
-  assert.match(chat, /generated\.invocationRecorded !== true/);
-  assert.match(chat, /normalizeQuantStrategistSynthesis\(/);
-  assert.match(chat, /agentId: "quant-strategist"/);
-  assert.match(chat, /Risk Auditor records the exact model invocation identity/);
-  assert.ok(chat.includes('"entity-core-finance-news-quant": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsQuantCapability(input);"));
-  assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
-  assert.ok(chat.includes('return input.step.stepId === "audit-finance-quantitative-output"'));
-  assert.ok(chat.includes("executeFinanceNewsQuantRiskAuditCapability(input)"));
-  assert.ok(chat.includes("executeFinanceNewsRiskAuditCapability(input.priorOutputs);"));
-  assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability(input.priorOutputs);"));
-  assert.ok(chat.includes("query: userText"));
-  assert.ok(dispatch.includes('capabilityId: "finance-news.direct-research"'));
-  assert.ok(dispatch.includes("entity-core-finance-news-quant"));
-  assert.ok(dispatch.includes("entity-core-finance-news-risk-audit"));
-  assert.ok(dispatch.includes("entity-core-finance-news-synthesis"));
 
-  for (const item of [
-    "runPublicResearch(userText)",
-    "runWorldBankResearch(userText)",
-    'getSavedCheckpoint("public-search")',
-    'getSavedCheckpoint("macro-data")',
-    "financeResearchResult = research",
-  ]) assert.ok(dataScout.includes(item), "Data Scout stage must own " + item);
-
-  for (const item of [
-    "isInstrumentResearchQuery(userText)",
-    "runStockIntelligenceResearch(userText)",
-    'getSavedCheckpoint("instrument-research")',
-    "financeQuantCompleted = true",
-    "runQuantStrategistModelSynthesis(",
-    "quantitativeSynthesis",
-  ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
+  assert.ok(quant.includes("isInstrumentResearchQuery(userText)"));
+  assert.ok(quant.includes("sourceProvenanceStatus !== \"passed\""));
+  assert.ok(quant.includes("researchAuditResult"));
+  assert.ok(quant.includes("runQuantStrategistModelSynthesis("));
+  assert.equal(quant.includes("runStockIntelligenceResearch(userText)"), false,
+    "Quant must not fetch a new unreviewed source set after Risk.");
 
   for (const item of [
     "normalizeFinanceNewsSources(financeResearchResult.sources)",
     "sourceClaimsIndependentlyVerified: false",
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
-  ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
+  ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
+  assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
+    "The canonical Data Scout Risk step output must expose its passed provenance result.");
+
+  for (const item of [
+    "reviewEntityCoreQuantitativeOutput(",
+    "listEntityModelInvocations({",
+    'stored.stepId === "analyze-finance-instrument"',
+    "stored.outputHash === quantSynthesis.modelInvocation.outputHash",
+    "quantitative-integrity-review",
+    "financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(",
+    "persistedInvocationMatch",
+  ]) assert.ok(quantRisk.includes(item), "Quant-output Risk stage must own " + item);
+
+  assert.ok(chat.includes('return input.step.stepId === "audit-finance-quantitative-output"'));
+  assert.ok(chat.includes("executeFinanceNewsQuantRiskAuditCapability(input)"));
+  assert.ok(chat.includes("quantitativeReviewStatus: financeQuantReviewResult.verificationStatus"));
+  assert.ok(chat.includes("quantitativeReview: financeQuantReviewResult"));
+  assert.ok(dispatch.includes("normalizeQuantitativeSynthesis"));
+  assert.ok(dispatch.includes("quantSynthesisBlocked"));
+  assert.ok(dispatch.includes("isEntityCoreInstrumentResearchRequest"));
+  assert.ok(dispatch.includes("entity-core-finance-news-risk-audit"));
+
   const sourceNormalizerStart = chat.indexOf("function normalizeFinanceNewsSources");
   const sourceNormalizerEnd = chat.indexOf("\nfunction titleFromQuery", sourceNormalizerStart);
   const sourceNormalizer = chat.slice(sourceNormalizerStart, sourceNormalizerEnd);
@@ -301,6 +303,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
 
   for (const item of [
     "researchAuditResult",
+    "financeQuantReviewResult?.verificationStatus !== \"passed\"",
     "buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary)",
     "requestsCommanderHandoff(userText)",
     'messageType: "handoff"',
@@ -311,7 +314,6 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(!/runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/.test(sharedPipeline));
   assert.ok(sharedPipeline.includes('taskCapability === "finance-news.direct-research"'));
 });
-
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
