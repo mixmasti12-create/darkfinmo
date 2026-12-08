@@ -707,9 +707,23 @@ export function CoordinationPanel({
                         && item.senderSystem === "entity-core" && item.recipientSystem === "agent-os"
                         && item.recipientId === "commander" && item.messageType === "handoff"
                         && Boolean(item.entityTaskRef);
-                      const sourceTask = entityCoreOutboxHandoff
+                      const entityCoreNodeOutboxHandoff = system === "entity-core" && !incoming
+                        && item.senderSystem === "entity-core" && item.recipientSystem === "node-agent-os"
+                        && item.recipientId === "commander" && item.messageType === "handoff"
+                        && Boolean(item.entityTaskRef);
+                      const sourceTask = entityCoreOutboxHandoff || entityCoreNodeOutboxHandoff
                         ? entityTasks.find((task) => task.taskId === item.entityTaskRef)
                         : undefined;
+                      const nodeMissionReceipt = entityCoreNodeOutboxHandoff
+                        && receipt?.outcome === "accepted"
+                        && receipt.targetRuntime === "node-agent-os"
+                        && receipt.targetMissionRef?.runtime === "node-agent-os"
+                        ? receipt : null;
+                      const canCreateOrRecoverNodeMission = Boolean(entityCoreNodeOutboxHandoff
+                        && sourceTask && sourceTask.coordinationMessageId === item.messageId
+                        && (sourceTask.status === "waiting-for-approval" || sourceTask.status === "delegated")
+                        && (item.status === "pending" || item.status === "read" || item.status === "completed")
+                        && (!receipt || receipt.outcome === "accepted" && receipt.targetRuntime === "node-agent-os"));
                       const savedTerminalReceipt = sourceTask?.linkedMissionProgress?.terminalReceipt;
                       const canReconcileTerminal = Boolean(entityCoreOutboxHandoff && item.status === "completed"
                         && receipt?.outcome === "accepted" && sourceTask
@@ -736,6 +750,37 @@ export function CoordinationPanel({
                                 ? <button type="button" className="coordination-secondary" onClick={() => void syncDispatchReceipt(item)} disabled={busy}>Sync target checkpoint</button> : null}
                               {checkpoint && !receipt
                                 ? <small>Target checkpoint awaits a source receipt; accept again to resume the handoff.</small> : null}
+                            </>
+                          ) : null}
+                          {entityCoreNodeOutboxHandoff ? (
+                            <>
+                              {nodeMissionReceipt ? (
+                                <>
+                                  <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. The mission is queued; no specialist task has been created or started.</small>
+                                  {sourceTask && (sourceTask.status !== "delegated"
+                                    || sourceTask.linkedMissionId !== nodeMissionReceipt.targetMissionRef?.id)
+                                    && onNodeMissionHandoffAccepted ? (
+                                      <button type="button" className="coordination-secondary"
+                                        onClick={() => void createNodeAgentHandoff(item, sourceTask)} disabled={busy}>
+                                        {busy ? "Linking Entity Core task…" : "Sync Node mission to Entity Core task"}
+                                      </button>
+                                    ) : null}
+                                </>
+                              ) : canCreateOrRecoverNodeMission && sourceTask ? (
+                                <>
+                                  <small>Source Entity Core task: {sourceTask.taskId}. Native Android approval is required before a finance-only Node mission can be created.</small>
+                                  {isNativeDeviceRunnerAvailable() ? (
+                                    <button type="button" className="coordination-primary"
+                                      onClick={() => void createNodeAgentHandoff(item, sourceTask)} disabled={busy}>
+                                      {busy ? "Waiting for native confirmation…" : item.status === "completed" ? "Recover Node mission receipt" : "Review & create Node mission"}
+                                    </button>
+                                  ) : (
+                                    <small>Open this handoff in the paired DarkFinMo Android companion to confirm Node mission creation. The browser cannot access the Node bearer token.</small>
+                                  )}
+                                </>
+                              ) : (
+                                <small>Node handoff is not eligible for dispatch. The originating Entity Core task and exact coordination message must remain linked and waiting for approval.</small>
+                              )}
                             </>
                           ) : null}
                           {entityCoreOutboxHandoff && receipt?.outcome === "accepted" ? (
