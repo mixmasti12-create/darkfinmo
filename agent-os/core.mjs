@@ -504,9 +504,13 @@ export function createAgentOS(options = {}) {
   }
   function listModelInvocations(input = {}) {
     const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
-    const rows = input.agentId
-      ? db.prepare("SELECT * FROM model_inference_runs WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(input.agentId, limit)
-      : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
+    const missionId = input.missionId == null || input.missionId === ""
+      ? null : clean(input.missionId, 100, "mission_id");
+    const rows = missionId
+      ? db.prepare("SELECT m.* FROM model_inference_runs m JOIN agent_tasks t ON t.task_id=m.source_task_id WHERE t.mission_id=? ORDER BY m.created_at DESC LIMIT ?").all(missionId, limit)
+      : input.agentId
+        ? db.prepare("SELECT * FROM model_inference_runs WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(input.agentId, limit)
+        : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
     return rows.map(row => ({
       runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status,
       usage: json(row.usage_json) ?? {}, outputHash: row.output_hash,
@@ -2146,11 +2150,15 @@ export function createAgentOS(options = {}) {
   }
   function listRuns(input = {}) {
     const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const missionId = input.missionId == null || input.missionId === ""
+      ? null : clean(input.missionId, 100, "mission_id");
     const rows = input.taskId
       ? db.prepare("SELECT * FROM agent_runs WHERE task_id=? ORDER BY started_at DESC LIMIT ?").all(input.taskId, limit)
-      : input.agentId
-        ? db.prepare("SELECT * FROM agent_runs WHERE agent_id=? ORDER BY started_at DESC LIMIT ?").all(input.agentId, limit)
-        : db.prepare("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT ?").all(limit);
+      : missionId
+        ? db.prepare("SELECT r.* FROM agent_runs r JOIN agent_tasks t ON t.task_id=r.task_id WHERE t.mission_id=? ORDER BY r.started_at DESC LIMIT ?").all(missionId, limit)
+        : input.agentId
+          ? db.prepare("SELECT * FROM agent_runs WHERE agent_id=? ORDER BY started_at DESC LIMIT ?").all(input.agentId, limit)
+          : db.prepare("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT ?").all(limit);
     return rows.map(row => ({
       runId: row.run_id, taskId: row.task_id, agentId: row.agent_id, status: row.status,
       startedAt: row.started_at, finishedAt: row.finished_at, summary: row.summary,
