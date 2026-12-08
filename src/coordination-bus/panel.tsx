@@ -210,6 +210,78 @@ export function CoordinationPanel({
     };
   }, [client, refresh]);
 
+  useEffect(() => {
+    if (system !== "entity-core" || !isNativeDeviceRunnerAvailable()) {
+      setNodeMissionSnapshots({});
+      return;
+    }
+    const accepted = messages.flatMap((message) => {
+      if (message.senderSystem !== "entity-core" || message.recipientSystem !== "node-agent-os"
+        || message.recipientId !== "commander" || message.messageType !== "handoff"
+        || message.status !== "completed" || !message.entityTaskRef || !message.missionRef) return [];
+      const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
+      if (!receipt || receipt.outcome !== "accepted" || receipt.targetRuntime !== "node-agent-os"
+        || receipt.targetMissionRef?.runtime !== "node-agent-os"
+        || receipt.targetMissionRef.id !== message.missionRef) return [];
+      return [{
+        missionId: receipt.targetMissionRef.id,
+        sourceEntityTaskId: message.entityTaskRef,
+        sourceCoordinationMessageId: message.messageId,
+        sourceDispatchReceiptId: receipt.receiptId,
+      }];
+    }).slice(-20);
+    if (accepted.length === 0) {
+      setNodeMissionSnapshots({});
+      return;
+    }
+    let active = true;
+    void Promise.all(accepted.map(async (origin) => {
+      try {
+        const response = await requestNativeLocalAgentOS(
+          ("/missions/" + origin.missionId + "/handoff") as `/missions/${string}/handoff`,
+          "GET",
+        );
+        const mission = response.mission as Record<string, unknown> | undefined;
+        if (!mission || mission.missionId !== origin.missionId
+          || mission.targetRuntime !== "node-agent-os"
+          || mission.sourceEntityTaskId !== origin.sourceEntityTaskId
+          || mission.sourceCoordinationMessageId !== origin.sourceCoordinationMessageId
+          || mission.sourceDispatchReceiptId !== origin.sourceDispatchReceiptId
+          || !Array.isArray(mission.tasks)) return null;
+        const tasks = mission.tasks.flatMap((value): NodeHandoffTaskSummary[] => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+          const task = value as Record<string, unknown>;
+          if (typeof task.taskId !== "string" || typeof task.agentId !== "string"
+            || typeof task.taskType !== "string" || typeof task.status !== "string") return [];
+          return [{
+            taskId: task.taskId,
+            agentId: task.agentId,
+            taskType: task.taskType,
+            status: task.status,
+            ...(typeof task.verificationStatus === "string" ? { verificationStatus: task.verificationStatus } : {}),
+            ...(typeof task.outputHash === "string" ? { outputHash: task.outputHash } : {}),
+            ...(typeof task.targetTaskId === "string" ? { targetTaskId: task.targetTaskId } : {}),
+          }];
+        });
+        return {
+          missionId: origin.missionId,
+          sourceEntityTaskId: origin.sourceEntityTaskId,
+          sourceCoordinationMessageId: origin.sourceCoordinationMessageId,
+          sourceDispatchReceiptId: origin.sourceDispatchReceiptId,
+          tasks,
+        } satisfies NodeHandoffMissionSnapshot;
+      } catch {
+        return null;
+      }
+    })).then((rows) => {
+      if (!active) return;
+      setNodeMissionSnapshots(Object.fromEntries(rows
+        .filter((row): row is NodeHandoffMissionSnapshot => row !== null)
+        .map((row) => [row.missionId, row])));
+    });
+    return () => { active = false; };
+  }, [dispatchReceipts, messages, system]);
+
   const sendMessage = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!messageSubject.trim() || !messageBody.trim()) return;
