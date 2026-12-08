@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { isActionableResearchGapRecord } from "../src/browser-agent-os/research-followup-contract.ts";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -96,4 +97,48 @@ test("Research follow-up approval revalidates source hashes and blocks on critic
   assert.match(core, /research_followup_queue_recovered/);
   assert.match(core, /research_followup_rejected/);
   assert.match(core, /research_followup_approved/);
+});
+
+
+test("targeted re-research gap predicate rejects resolved evidence and resolved tasks at approval time", () => {
+  const cases = [
+    [{ type: "evidence", freshness: { status: "stale" } }, true],
+    [{ type: "evidence", freshness: { status: "expired" } }, true],
+    [{ type: "evidence", freshness: { status: "fresh" } }, false],
+    [{ type: "task", status: "failed", evidenceRefs: [] }, true],
+    [{ type: "task", status: "blocked", evidenceRefs: [] }, true],
+    [{ type: "task", status: "completed", verificationStatus: "pending", evidenceRefs: ["e1"] }, true],
+    [{ type: "task", status: "completed", verificationStatus: "passed", evidenceRefs: ["e1"] }, false],
+    [{ type: "task", status: "completed", verificationStatus: "passed", evidenceRefs: [] }, true],
+    [{ type: "run", status: "failed" }, true],
+    [{ type: "run", status: "recovered" }, true],
+    [{ type: "run", status: "completed" }, false],
+    [{ type: "trace", eventType: "source_gap_detected", summary: "One filing is missing." }, true],
+    [{ type: "trace", eventType: "task_completed", summary: "All sources passed." }, false],
+    [{ type: "calculation", status: "valid" }, false],
+  ];
+  for (const [record, expected] of cases) {
+    assert.equal(isActionableResearchGapRecord(record), expected, JSON.stringify(record));
+  }
+
+  const resolvedSources = [
+    { type: "evidence", freshness: { status: "fresh" } },
+    { type: "task", status: "completed", verificationStatus: "passed", evidenceRefs: ["e1"] },
+    { type: "run", status: "completed" },
+  ];
+  assert.equal(resolvedSources.some(isActionableResearchGapRecord), false);
+  assert.equal([
+    ...resolvedSources,
+    { type: "trace", eventType: "research_gap_closed", summary: "The gap was resolved." },
+  ].some(isActionableResearchGapRecord), true,
+  "An explicit trace gap remains actionable until the source trace is superseded or removed.");
+});
+
+test("approval and queue revalidate a currently actionable source gap rather than relying only on an old reference", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const learning = await read("src/browser-agent-os/learning-runtime.ts");
+  assert.match(core, /const gapStillExists = sourceReferences\.some/);
+  assert.match(core, /The targeted research gap has been resolved or is no longer supported/);
+  assert.match(core, /isActionableResearchGapRecord\(/);
+  assert.match(learning, /sourceRecords\.some\(isActionableResearchGapRecord\)/);
 });
