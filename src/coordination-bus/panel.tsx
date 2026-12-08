@@ -56,6 +56,7 @@ type NodeHandoffTaskSummary = {
   verificationStatus?: string;
   outputHash?: string | null;
   targetTaskId?: string | null;
+  sourceCandidateId?: string | null;
   observationHash?: string | null;
 };
 type NodeQuantSourceCandidate = {
@@ -289,6 +290,7 @@ export function CoordinationPanel({
             ...(typeof task.verificationStatus === "string" ? { verificationStatus: task.verificationStatus } : {}),
             ...(typeof task.outputHash === "string" ? { outputHash: task.outputHash } : {}),
             ...(typeof task.targetTaskId === "string" ? { targetTaskId: task.targetTaskId } : {}),
+            ...(typeof task.sourceCandidateId === "string" ? { sourceCandidateId: task.sourceCandidateId } : {}),
           }];
         });
         const quantSourceCandidates = Array.isArray(mission.quantSourceCandidates)
@@ -1059,9 +1061,11 @@ export function CoordinationPanel({
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
                           && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
                         : undefined;
+                      const selectedQuantCandidateId = nodeQuantSourceCandidateSelections[nodeMissionId] ?? "";
                       const nodeQuantTask = nodeDataScoutTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "quant-strategist"
-                          && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId)
+                          && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId
+                          && (task.sourceCandidateId ?? "") === selectedQuantCandidateId)
                         : undefined;
                                       const nodeQuantRiskTask = nodeQuantTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
@@ -1188,6 +1192,9 @@ export function CoordinationPanel({
                                               ))}
                                             </select>
                                           </label>
+                                          {selectedNodeQuantSourceCandidate ? (
+                                            <small>Selected: {selectedNodeQuantSourceCandidate.entityKey} · {selectedNodeQuantSourceCandidate.metricPhrase} · base {selectedNodeQuantSourceCandidate.baseValue} {selectedNodeQuantSourceCandidate.unitKey} · {selectedNodeQuantSourceCandidate.sourceDomain} · retrieved {selectedNodeQuantSourceCandidate.retrievedAtUtc}. Candidate ID {selectedNodeQuantSourceCandidate.candidateId}; source fact {selectedNodeQuantSourceCandidate.sourceFactId}.</small>
+                                          ) : null}
                                           {nodeQuantSourceCandidates.length > 0 ? (
                                             <small>These options are limited to exact official-page claim candidates in this Data Scout task after Risk Auditor integrity review. Selecting one inserts a hypothetical sensitivity template; its base value is derived by Node Agent OS. Publisher truth and source independence remain unverified.</small>
                                           ) : (
