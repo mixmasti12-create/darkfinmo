@@ -2,6 +2,16 @@
 
 > This is the canonical resume record for the approved Universal Entity Core implementation. Read it before continuing any work after an interruption. Update it after each durable implementation or verification unit. This file is temporary: delete it only when every phase is complete, the live website and APK are on the same verified release, and the final acceptance checklist passes.
 
+## Current resume checkpoint — 9 December 2026
+
+**Verified repository baseline:** `main` is `6a4a8a0fd3de5a46e69ac5169dea70cea7d7bec9`; PR #404 is merged and post-merge GitHub CI, browser smoke and CircleCI passed. Its synthetic Finance & News workflow survives same-profile Entity Core IndexedDB reload with exact task/trace/run identity, captured source hash, Risk-reviewed candidate, deterministic Quant sensitivity, separate quantitative Risk receipt and Commander/report Risk publication gates.
+
+**In-flight recovery work:** PR #405 is open against this baseline at the latest inspected head `2529ee5568689ce5638cfe1f489e84c22d1f0dff`. It adds document-scoped startup recovery under the exclusive browser-profile lock and a persistent-profile Chromium acceptance that kills the Node worker and Chromium descendants, then resumes the original task from its durable checkpoint. The test is synthetic and does not prove host power-loss or cross-device recovery. Exact-head GitHub CI [48188082482](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48188082482) and browser smoke [48188082559](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48188082559) were in progress; CircleCI was pending. Do not treat the process-kill gate as accepted until all latest-head checks pass and the merge is verified on main.
+
+**Current maturity:** L1 assisted workflows are substantially present; selected L2 role/runtime/task lanes are accepted; all-six-role L2 is still open. L3 autonomous departments and L4 governed organization management are not released. Node, Browser Agent OS and Entity Core task/evidence ledgers and private memories remain separate. No hosted worker or recurring schedule is commissioned, and autonomous real-money trading remains prohibited.
+
+**Next work after PR #405:** complete physical paired-Android UX/Risk execution and restart recovery; prove source-linked tool-to-deliverable-to-independent-review work for all six roles across supported runtimes; qualify permitted live public sources, source rights, corroboration and publication/event/retrieval dates; build qualifying real Model Centre v4 task cohorts; and test free-tier worker resilience only on an isolated branch with explicit approval before any commissioning.
+ 
 ## Product outcome
 
 DarkFinMo is one universal, chat-first AI operating system. Entity Core is the single user-facing entry point. The user types a request once; Core understands it, chooses the required models, tools and agents, executes approved work, records evidence/progress, verifies the result and returns the answer in the same conversation. Users should not have to open separate search panels, manually activate skills, route ordinary requests to Commander, or manage individual agents.
@@ -74,19 +84,7 @@ Statuses: `created`, `planned`, `running`, `waiting_for_input`, `waiting_for_app
 
 Support idempotency, bounded retries, leases, cancellation, pause/resume, reconnect recovery and traceable agent/tool/model events.
 
-## Current implementation checkpoint — 9 December 2026
-
-**Verified main:** `40c063be84ba0dab9b0e34fcfcf6144c0f45a2e0`. PR #399 merged as `08d7b91ba84b2d6696ac0452e178e41347371255`; PR #400 merged as `40c063be84ba0dab9b0e34fcfcf6144c0f45a2e0`.
-
-- **PR #399:** Entity Core Quant Risk verification now persists every mandatory commentary check. Missing or invalid mandatory items are explicitly recorded as failed rather than omitted; Commander remains fail-closed.
-- **PR #400:** Entity Core hashes its exact bounded retrieved page excerpt; rejects stale, future-dated, changed-hash and search-snippet-only evidence; extracts only one narrow numeric candidate with explicit entity, metric, period and unit; and permits Quant sensitivity only from the prior Risk receipt. Quant performs deterministic fixed-point bull/base/stress arithmetic. The separate post-Quant Risk stage re-extracts the candidate, recomputes the scenarios and checks the result hash before Commander closeout. The page digest, candidate receipt and sensitivity are bounded by the Entity Core checkpoint sanitizer and covered by a checkpoint round-trip unit test.
-- **Evidence boundary:** the source claim's truth and source independence remain `not_assessed`; this is not issuer/publisher corroboration, a forecast or a recommendation. Unsupported or ambiguous extraction yields no sensitivity. The Entity Core lane has not yet passed a complete browser reload/cold-process recovery test.
-- **Exact PR-head validation:** PR #400 head `ded208e8454c3b8b2ec4fcfa8f193f44612d3d1b` passed GitHub CI [48174182886](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182886), browser/auth [48174182836](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182836), Android [48174182888](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182888) and CircleCI. The isolated Agent OS Function package was published only to `automation/agent-os-worker-build`; no production worker or recurring schedule was activated. Post-merge main CI/browser/Android workflows were still running at the time of this update.
-- **Current maturity:** L1 is substantially present. L2 is proven only for selected role/runtime workflows; all-six-role L2 is not achieved. L3 Autonomous Departments and L4 Governed AI Organization are not achieved. No autonomous real-money trading. Free-tier/restart constraints remain mandatory; no paid always-on worker is commissioned.
-
-**Next acceptance work:** full Entity Core browser-reload and cold-process recovery; broader financial-statement extraction coverage and live-source validation; claim-truth/source-independence corroboration; stronger outcome metrics and operational acceptance across all six roles. Keep the three runtime ledgers and private memories separate.
-
-## Historical Digital Workforce maturity snapshot — 2026-12-06 (superseded)
+## Digital Workforce maturity snapshot — 2026-12-06
 
 This is an evidence-based implementation snapshot, not a percentage-complete claim.
 
