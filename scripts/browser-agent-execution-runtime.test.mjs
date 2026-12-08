@@ -313,6 +313,11 @@ test("specialist model assignment is refreshed after local tool work and before 
       return { status: "claimed", agentId: "data-scout", task, runId: "run-model-race", latestCheckpoint: null };
     }
     if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/learning/research-followups/" + proposalId + "/validate-queued-task?taskId=" + taskId) {
+      validationCalls += 1;
+      timeline.push("validate");
+      return { valid: true, proposalId, taskId, proposalHash: "sha256:" + proposalHash, query: task.input.query };
+    }
     if (path === "/runtime/evidence") {
       return {
         factId: "fact-model-race",
@@ -1044,9 +1049,12 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
   };
   const apiCalls = [];
   const evidenceWrites = [];
+  const timeline = [];
+  let validationCalls = 0;
   let searchCalls = 0;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
+    timeline.push("search");
     searchCalls += 1;
     assert.equal(url, "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update");
     assert.equal(options?.credentials, "same-origin");
@@ -1126,7 +1134,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
   try {
     const result = await runBrowserAgentTask(api, kernel, "data-scout", undefined, missionId, undefined, { taskId });
     assert.equal(result.status, "completed");
+    assert.equal(validationCalls, 1);
     assert.equal(searchCalls, 1);
+    assert.deepEqual(timeline, ["validate", "search"], "stored approval validation must happen before public search");
     assert.equal(evidenceWrites.length, 1);
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
     assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
