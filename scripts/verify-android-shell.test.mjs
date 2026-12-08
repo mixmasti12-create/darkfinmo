@@ -128,7 +128,8 @@ test("native bridge does not return credentials or enable background execution",
     "the exact Node mission receipt route is present in both native bridge layers");
   assert.ok(nativeApi.includes('`/missions/${string}/handoff`'));
   assert.ok(nativeApi.includes('isExactMissionHandoffPath && (method !== "GET" || body !== undefined)'));
-  assert.ok(activity.includes('path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$") && "GET".equals(method)'));
+  assert.match(activity, /path != null && path\.matches\("\^\/missions\/\[A-Za-z0-9_-\]\{1,180\}\/handoff\$"\)\s+&& "GET"\.equals\(method\) && \(body == null \|\| body\.length\(\) == 0\)/);
+  assert.match(activity, /!\("GET"\.equals\(method\) && path\.matches\("\^\/missions\/\[A-Za-z0-9_-\]\{1,180\}\/handoff\$"\)\)/);
   assert.doesNotMatch(activity, /"POST"\.equals\(method\)[^\n]*handoff/);
   assert.match(activity, /"\/models\/recommend"\.equals\(path\) && "POST"\.equals\(method\)/);
   assert.match(activity, /validateLocalAgentModelRecommendationBody/);
