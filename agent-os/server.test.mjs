@@ -778,7 +778,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   });
   assert.equal(riskRunResponse.status, 200);
   const riskRun = await riskRunResponse.json();
-  assert.equal(riskRun.status, "completed");
+  assert.equal(riskRun.status, "completed", JSON.stringify(riskRun));
   assert.equal(riskRun.taskId, riskTask.task.taskId);
   assert.equal(riskModelCalls, 2);
 
