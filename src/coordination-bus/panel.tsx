@@ -779,6 +779,10 @@ export function CoordinationPanel({
                         && receipt?.outcome === "accepted" && sourceTask
                         && (sourceTask.status === "waiting-for-approval" || sourceTask.status === "delegated")
                         && !savedTerminalReceipt && onTerminalReceiptReconciled);
+                      const canReconcileNodeTerminal = Boolean(entityCoreNodeOutboxHandoff && item.status === "completed"
+                        && nodeMissionReceipt && sourceTask?.status === "delegated"
+                        && sourceTask.linkedMissionId === nodeMissionReceipt.targetMissionRef?.id
+                        && !savedTerminalReceipt && onTerminalReceiptReconciled && isNativeDeviceRunnerAvailable());
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -830,6 +834,24 @@ export function CoordinationPanel({
                                 </>
                               ) : (
                                 <small>Node handoff is not eligible for dispatch. The originating Entity Core task and exact coordination message must remain linked and waiting for approval.</small>
+                              )}
+                            </>
+                          ) : null}
+                          {entityCoreNodeOutboxHandoff && nodeMissionReceipt ? (
+                            <>
+                              {savedTerminalReceipt?.targetMissionRef?.runtime === "node-agent-os" ? (
+                                <small>Node terminal execution receipt persisted · {savedTerminalReceipt.receiptId} · {savedTerminalReceipt.receiptCount} verified task receipt(s).</small>
+                              ) : canReconcileNodeTerminal ? (
+                                <>
+                                  {sourceTask?.linkedMissionProgress?.receiptSummary?.closeoutAssessment ? (
+                                    <small>Last Node closeout check: {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.ready ? "ready" : "not ready"} · {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.reasons.join(", ") || "all required checks passed"}</small>
+                                  ) : null}
+                                  <button type="button" className="coordination-primary" onClick={() => void reconcileTerminalReceipt(item)} disabled={busy}>
+                                    {busy ? "Checking Node receipts…" : "Reconcile Node terminal receipts"}
+                                  </button>
+                                </>
+                              ) : (
+                                <small>Node mission receipts can be reconciled only from the paired Android companion after the source task is linked and delegated.</small>
                               )}
                             </>
                           ) : null}
