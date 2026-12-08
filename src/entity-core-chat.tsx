@@ -3869,7 +3869,7 @@ export function EntityCoreChat() {
             analysis: instrument.analysis ?? financeResearchResult.analysis,
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
             sourceCandidates: sourceBoundSensitivity && sourceCandidate ? [sourceCandidate] : [],
-            sourceBoundSensitivity,
+            ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
             dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
@@ -6607,7 +6607,8 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
-                  sourceCandidates: researchAuditResult.sourceCandidates,
+                  evidenceRefs: researchAuditResult.evidenceMemoryIds,
+                  sourceCandidates: researchAuditResult.sourceCandidates ?? [],
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-quant-risk-audit" && financeQuantRiskReviewResult) {
