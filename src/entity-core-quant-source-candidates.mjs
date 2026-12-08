@@ -126,7 +126,7 @@ function parseNumericValue(sentence, periodLabel) {
   const unit = (rawUnit ?? "").toLowerCase();
 
   if (unit === "%" || unit === "percent" || unit === "bps" || unit === "basis points") {
-    if (currency || displayValue < 0 || displayValue > 100_000) return null;
+    if (currency || displayValue <= 0 || displayValue > 100_000) return null;
     return {
       displayValue,
       normalizedValue: Number((unit === "bps" || unit === "basis points" ? displayValue / 100 : displayValue).toFixed(8)),
@@ -509,9 +509,25 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
     capturedPageCount: value.capturedPageCount,
     candidateCount: value.candidateCount,
     candidate: candidate ? {
-      ...candidate,
+      candidateId: candidate.candidateId,
+      sourceIndex: candidate.sourceIndex,
       sourceUrl: safeHttpsUrl(candidate.sourceUrl),
+      sourceTitle: candidate.sourceTitle,
+      sourcePageHash: candidate.sourcePageHash,
       sourcePageRetrievedAt: new Date(candidate.sourcePageRetrievedAt).toISOString(),
+      sentenceHash: candidate.sentenceHash,
+      entityKey: candidate.entityKey,
+      entityLabel: candidate.entityLabel,
+      metricKey: candidate.metricKey,
+      reportingPeriod: candidate.reportingPeriod,
+      reportingPeriodKey: candidate.reportingPeriodKey,
+      displayValue: candidate.displayValue,
+      normalizedValue: candidate.normalizedValue,
+      unitKey: candidate.unitKey,
+      displayUnit: candidate.displayUnit,
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      interpretation: "illustrative_sensitivity_not_forecast",
     } : null,
     checks,
     summary: value.summary.trim(),
