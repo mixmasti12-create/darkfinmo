@@ -2823,9 +2823,31 @@ export class BrowserAgentOSCore {
     const reviewerAgent = await this.getOne<Record<string, unknown>>("agents", reviewerAgentId);
     assertAgentTaskAuthorization(reviewerAgent, reviewerAgentId, String(reviewerTask.taskType),
       reviewerTask.input && typeof reviewerTask.input === "object" && !Array.isArray(reviewerTask.input) ? reviewerTask.input as Record<string, unknown> : {});
-    const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
-    const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
+    const [allArtifacts, allRuns] = await Promise.all([
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("runs"),
+    ]);
+    const targetRunCandidates = allRuns.filter((item) =>
+      item.taskId === targetTaskId &&
+      item.missionId === targetTask.missionId &&
+      item.agentId === targetTask.agentId &&
+      item.status === "completed" &&
+      typeof targetTask.completedAt === "string" &&
+      item.finishedAt === targetTask.completedAt
+    );
+    if (targetRunCandidates.length !== 1) {
+      throw new Error("Risk Auditor requires exactly one completed target run bound to the target task's terminal timestamp.");
+    }
+    const targetRun = targetRunCandidates[0];
+    const targetArtifacts = allArtifacts.filter((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
+    if (targetArtifacts.length !== 1) {
+      throw new Error("Risk Auditor requires exactly one persisted target artifact for the completed task.");
+    }
+    const artifact = targetArtifacts[0];
     const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
+    const targetRunId = cleanText(targetRun.runId, "targetRunId", 120);
+    const targetArtifactId = cleanText(artifact.artifactId, "targetArtifactId", 120);
+    const targetArtifactHash = cleanText(artifact.contentHash, "targetArtifactHash", 100);
     const evidenceIds = Array.isArray(output.evidenceFactIds) ? output.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
     const calculationIds = Array.isArray(output.calculationIds) ? output.calculationIds.filter((value): value is string => typeof value === "string") : [];
     const [evidence, calculations] = await Promise.all([
@@ -2855,8 +2877,16 @@ export class BrowserAgentOSCore {
       independentRecalculationsPass = independentRecalculationsPass && formulaMatches;
       calcReviews.push({ calcId, hashMatches, formulaMatches });
     }
+    const targetRunBound = targetRun.taskId === targetTaskId &&
+      targetRun.missionId === targetTask.missionId &&
+      targetRun.agentId === targetTask.agentId &&
+      targetRun.status === "completed" &&
+      targetRun.finishedAt === targetTask.completedAt;
+    const targetArtifactRunBound = artifact.createdAt === targetTask.completedAt;
     const artifactHashMatchesTask = Boolean(
-      artifact &&
+      targetRunBound &&
+      targetArtifactRunBound &&
+      artifact.artifactId === targetArtifactId &&
       artifact.contentHash === targetTask.outputHash &&
       artifact.contentHash === await sha256Json(artifact.content) &&
       await sha256Json(targetTask.output) === targetTask.outputHash
@@ -2866,6 +2896,8 @@ export class BrowserAgentOSCore {
       (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
     const checks = {
       taskCompleted: targetTask.status === "completed",
+      targetRunBound,
+      targetArtifactRunBound,
       artifactExists: Boolean(artifact),
       artifactHashMatchesTask,
       evidenceLinksExist,
@@ -2878,9 +2910,20 @@ export class BrowserAgentOSCore {
     const passed = Object.values(checks).every(Boolean);
     const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist || !calculationHashesMatch || !independentRecalculationsPass;
     const timestamp = nowIso();
+    const reviewerInvocationId = makeId("inv");
+    const reviewerToolId = "evidence-validator";
+    const invocationArgs = {
+      targetTaskId, targetRunId, targetArtifactId, targetArtifactHash,
+      reviewerTaskId, reviewerRunId, reviewerAgentId, toolId: reviewerToolId,
+    };
+    const reviewerInputHash = await sha256Json(invocationArgs);
+    const verificationId = makeId("ver");
     const verification = {
-      verificationId: makeId("ver"), missionId: targetTask.missionId, taskId: targetTaskId,
-      reviewerAgentId, passed, critical, checks, calculationReviews: calcReviews,
+      verificationId, missionId: targetTask.missionId, taskId: targetTaskId,
+      targetRunId, targetArtifactId, targetArtifactHash,
+      reviewerAgentId, reviewerTaskId, reviewerRunId,
+      reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash: "",
+      passed, critical, checks, calculationReviews: calcReviews,
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
     };
@@ -2892,11 +2935,14 @@ export class BrowserAgentOSCore {
     const reviewerUpdatedTask: Record<string, unknown> = { ...reviewerTask, status: "completed", leaseUntil: null, completedAt: timestamp, updatedAt: timestamp };
     const reviewerUpdatedRun = { ...reviewerRun, status: "completed", finishedAt: timestamp, summary: "Risk Auditor completed independent verification of task " + targetTaskId + "." };
     const reviewerOutput = {
-      summary: verification.reason, targetTaskId, passed, critical, checks,
-      verificationId: verification.verificationId, vetoId: veto?.vetoId ?? null,
+      summary: verification.reason, verificationId, targetTaskId, targetRunId,
+      targetArtifactId, targetArtifactHash, reviewerTaskId, reviewerRunId,
+      reviewerAgentId, reviewerInvocationId, reviewerToolId,
+      passed, critical, checks, vetoId: veto?.vetoId ?? null,
       evidenceFactIds: evidenceIds, calculationIds,
     };
     const reviewerOutputHash = await sha256Json(reviewerOutput);
+    verification.reviewerOutputHash = reviewerOutputHash;
     const reviewerArtifact = {
       artifactId: makeId("art"), missionId: targetTask.missionId, taskId: reviewerTaskId,
       artifactType: "risk_verification_result", content: reviewerOutput,
@@ -2912,12 +2958,10 @@ export class BrowserAgentOSCore {
       ...makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks }),
       createdAt: timestamp,
     };
-    const invocationArgs = { targetTaskId };
-    const invocationOutput = { verificationId: verification.verificationId, passed, critical, checks, vetoId: veto?.vetoId ?? null };
     const invocation = {
-      invocationId: makeId("inv"), runId: reviewerRunId, taskId: reviewerTaskId,
-      missionId: targetTask.missionId, agentId: reviewerAgentId, toolId: "evidence-validator", status: "succeeded",
-      inputHash: await sha256Json(invocationArgs), outputHash: await sha256Json(invocationOutput),
+      invocationId: reviewerInvocationId, runId: reviewerRunId, taskId: reviewerTaskId,
+      missionId: targetTask.missionId, agentId: reviewerAgentId, toolId: reviewerToolId, status: "succeeded",
+      inputHash: reviewerInputHash, outputHash: reviewerOutputHash,
       summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
       durationMs: null, createdAt: timestamp,
     };

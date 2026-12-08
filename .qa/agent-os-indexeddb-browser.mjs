@@ -796,9 +796,39 @@ try {
     const allArtifactsMatchOwners = artifacts.artifacts.every((item) =>
       item.missionId === mission.missionId && item.agentId === taskOwners.get(item.taskId)
     );
-    const allVerificationsAreIndependent = verifications.verifications.every((item) =>
-      item.reviewerAgentId === "risk-auditor" && targetTaskIds.includes(item.taskId) && item.passed === true
-    );
+    const allVerificationsAreInvocationBound = verifications.verifications.every((item) => {
+      const targetRun = runByTask.get(item.taskId);
+      const reviewerRun = runByTask.get(item.reviewerTaskId);
+      const targetArtifact = artifacts.artifacts.find((artifact) => artifact.artifactId === item.targetArtifactId);
+      const reviewerInvocation = missionTools.find((invocation) => invocation.invocationId === item.reviewerInvocationId);
+      return item.reviewerAgentId === "risk-auditor" &&
+        item.reviewerToolId === "evidence-validator" &&
+        targetTaskIds.includes(item.taskId) &&
+        item.passed === true &&
+        typeof item.reviewerOutputHash === "string" &&
+        item.reviewerOutputHash === reviewerInvocation?.outputHash &&
+        item.reviewerInputHash === reviewerInvocation?.inputHash &&
+        reviewerInvocation?.toolId === "evidence-validator" &&
+        reviewerInvocation?.status === "succeeded" &&
+        reviewerInvocation?.agentId === "risk-auditor" &&
+        reviewerInvocation?.taskId === item.reviewerTaskId &&
+        reviewerInvocation?.runId === item.reviewerRunId &&
+        taskOwners.get(item.reviewerTaskId) === "risk-auditor" &&
+        reviewerRun?.runId === item.reviewerRunId &&
+        reviewerRun?.taskId === item.reviewerTaskId &&
+        reviewerRun?.agentId === "risk-auditor" &&
+        reviewerRun?.missionId === mission.missionId &&
+        reviewerRun?.status === "completed" &&
+        targetRun?.runId === item.targetRunId &&
+        targetRun?.taskId === item.taskId &&
+        targetRun?.missionId === mission.missionId &&
+        targetRun?.agentId === taskOwners.get(item.taskId) &&
+        targetRun?.status === "completed" &&
+        targetArtifact?.taskId === item.taskId &&
+        targetArtifact?.missionId === mission.missionId &&
+        targetArtifact?.contentHash === item.targetArtifactHash &&
+        targetArtifact?.createdAt === targetRun?.finishedAt;
+    });
     const privateMemories = {
       "data-scout": scoutMemory.memories,
       "quant-strategist": quantMemory.memories,
@@ -827,7 +857,7 @@ try {
     }
     const targetTasksPassed = ["data-scout", "quant-strategist", "ux-intelligence"]
       .every((agentId) => missionTasks.find((item) => item.taskId === tasks[agentId].taskId)?.verificationStatus === "passed");
-    if (!targetTasksPassed || verifications.verifications.length !== 3
+    if (!targetTasksPassed || verifications.verifications.length !== 3 || !allVerificationsAreInvocationBound
       || verifications.verifications.some((item) => item.passed !== true)) {
       throw new Error("One or more independent Risk Auditor verifications did not pass.");
     }
@@ -839,7 +869,7 @@ try {
     if (missionRuns.length !== 6 || missionRuns.some((item) => item.status !== "completed") || !allTaskRunLinksMatch) {
       throw new Error("Expected six completed source-owned execution runs with exact task and agent ownership.");
     }
-    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
+    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreInvocationBound) {
       throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
     }
     if (!allTasksRetainAcceptedSourceLineage) {
@@ -1153,7 +1183,7 @@ try {
         checkpointRunLinks: allCheckpointRunLinksMatch,
         modelRunLinks: allModelRunLinksMatch,
         artifactOwners: allArtifactsMatchOwners,
-        independentReviewers: allVerificationsAreIndependent,
+        invocationBoundIndependentReviews: allVerificationsAreInvocationBound,
         privateMemoryOwnership: privateMemoryOwnershipValid,
         modelAssignments: persistedAssignmentsValid,
         acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
