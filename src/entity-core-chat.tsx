@@ -7632,9 +7632,9 @@ export function EntityCoreChat() {
                   <button
                     type="button"
                     onClick={() => void submit(undefined, task.taskId)}
-                    disabled={busy || missingOriginalRequest || missingFileNames.length > 0}
+                    disabled={busy || loadingEntityState || missingOriginalRequest || missingFileNames.length > 0}
                   >
-                    {busy ? "Working…" : "Resume task"}
+                    {loadingEntityState ? "Recovering…" : busy ? "Working…" : "Resume task"}
                   </button>
                 </div>
               ))}
