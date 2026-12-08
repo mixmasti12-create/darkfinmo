@@ -1253,12 +1253,17 @@ try {
     const sourceSensitivityMissionRecord = sensitivityMissions.missions.find((item) => item.missionId === sourceSensitivityMissionId);
     const sourceSensitivityTasks = sourceSensitivityMissionRecord?.tasks ?? [];
     const persistedSourceSensitivityTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityScoutTask.taskId);
+    const persistedSourceSensitivityScoutRiskTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityScoutRiskTask.taskId);
     const persistedSourceSensitivityQuantTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityQuantTask.taskId);
     const persistedSourceSensitivityQuantRiskTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityQuantRiskTask.taskId);
     const persistedSourceSensitivityFact = sensitivityEvidence.evidence.find((item) => item.factId === sourceSensitivityCandidate.sourceFactId);
     const persistedSourceSensitivityCalculation = sensitivityCalculations.calculations.find((item) => item.calcId === sourceSensitivityCalculationId);
     const persistedSourceSensitivityQuantArtifact = sensitivityArtifacts.artifacts.find((item) => item.taskId === sourceSensitivityQuantTask.taskId);
+    const persistedSourceSensitivityScoutRiskArtifact = sensitivityArtifacts.artifacts.find((item) => item.taskId === sourceSensitivityScoutRiskTask.taskId);
     const persistedSourceSensitivityRiskArtifact = sensitivityArtifacts.artifacts.find((item) => item.taskId === sourceSensitivityQuantRiskTask.taskId);
+    const persistedSourceSensitivityScoutReceipt = sensitivityVerifications.verifications.find((item) =>
+      item.taskId === sourceSensitivityScoutTask.taskId && item.passed === true
+    );
     const persistedSourceSensitivityQuantReceipt = sensitivityVerifications.verifications.find((item) =>
       item.taskId === sourceSensitivityQuantTask.taskId && item.passed === true
     );
@@ -1266,9 +1271,13 @@ try {
       item.invocationId === persistedSourceSensitivityQuantReceipt?.reviewerInvocationId
     );
     const sourceSensitivityRuns = sensitivityRuns.runs.filter((item) =>
-      [sourceSensitivityScoutTask.taskId, sourceSensitivityQuantTask.taskId, sourceSensitivityQuantRiskTask.taskId].includes(item.taskId)
+      [sourceSensitivityScoutTask.taskId, sourceSensitivityScoutRiskTask.taskId,
+        sourceSensitivityQuantTask.taskId, sourceSensitivityQuantRiskTask.taskId].includes(item.taskId)
     );
     if (!persistedSourceSensitivityTask || persistedSourceSensitivityTask.verificationStatus !== "passed"
+      || persistedSourceSensitivityScoutRiskTask?.status !== "completed"
+      || !persistedSourceSensitivityScoutReceipt?.reviewerInvocationId
+      || persistedSourceSensitivityScoutRiskArtifact?.contentHash !== persistedSourceSensitivityScoutRiskTask?.outputHash
       || persistedSourceSensitivityQuantTask?.status !== "completed"
       || persistedSourceSensitivityQuantTask?.verificationStatus !== "passed"
       || persistedSourceSensitivityQuantRiskTask?.status !== "completed"
@@ -1289,10 +1298,13 @@ try {
       || persistedSourceSensitivityRiskInvocation?.inputHash !== persistedSourceSensitivityQuantReceipt?.reviewerInputHash
       || persistedSourceSensitivityRiskInvocation?.outputHash !== persistedSourceSensitivityQuantReceipt?.reviewerOutputHash
       || persistedSourceSensitivityRiskInvocation?.status !== "succeeded"
-      || sourceSensitivityRuns.length !== 3 || sourceSensitivityRuns.some((item) => item.status !== "completed")) {
+      || sourceSensitivityRuns.length !== 4 || sourceSensitivityRuns.some((item) => item.status !== "completed")) {
       throw new Error("Browser Agent OS did not persist a complete source-candidate → sensitivity → separate Risk verification chain: "
         + JSON.stringify({
           sourceTask: persistedSourceSensitivityTask,
+          sourceRiskTask: persistedSourceSensitivityScoutRiskTask,
+          sourceRiskArtifact: persistedSourceSensitivityScoutRiskArtifact,
+          sourceRiskReceipt: persistedSourceSensitivityScoutReceipt,
           quantTask: persistedSourceSensitivityQuantTask,
           quantRiskTask: persistedSourceSensitivityQuantRiskTask,
           calculation: persistedSourceSensitivityCalculation,
@@ -1826,6 +1838,9 @@ try {
     const browserSensitivityScoutTask = browserSensitivityTasks.find((item) =>
       item.taskId === browserSourceSensitivityRecovery.sourceTaskId
     );
+    const browserSensitivitySourceRiskTask = browserSensitivityTasks.find((item) =>
+      item.taskId === browserSourceSensitivityRecovery.sourceRiskTaskId
+    );
     const browserSensitivityQuantTask = browserSensitivityTasks.find((item) =>
       item.taskId === browserSourceSensitivityRecovery.quantTaskId
     );
@@ -1871,8 +1886,8 @@ try {
       item.invocationId === browserSourceSensitivityRecovery.sourceRiskInvocationId
     );
     const browserSensitivityRunsAfterReload = browserSensitivityRuns.runs.filter((item) =>
-      [browserSourceSensitivityRecovery.sourceTaskId, browserSourceSensitivityRecovery.quantTaskId,
-        browserSourceSensitivityRecovery.quantRiskTaskId].includes(item.taskId)
+      [browserSourceSensitivityRecovery.sourceTaskId, browserSourceSensitivityRecovery.sourceRiskTaskId,
+        browserSourceSensitivityRecovery.quantTaskId, browserSourceSensitivityRecovery.quantRiskTaskId].includes(item.taskId)
     );
     const browserSourceSensitivityLineageSurvivedReload =
       browserSensitivityProjectionAfterReload.readiness === "risk_passed_unverified_candidates_available"
@@ -1883,6 +1898,7 @@ try {
       && recoveredBrowserSensitivityCandidate?.sourceIndependenceStatus === "not_assessed"
       && browserSensitivityScoutTask?.status === "completed"
       && browserSensitivityScoutTask?.verificationStatus === "passed"
+      && browserSensitivitySourceRiskTask?.status === "completed"
       && browserSensitivityQuantTask?.status === "completed"
       && browserSensitivityQuantTask?.verificationStatus === "passed"
       && browserSensitivityRiskTask?.status === "completed"
@@ -1910,7 +1926,7 @@ try {
       && recoveredBrowserSensitivityInvocation?.inputHash === browserSourceSensitivityRecovery.quantReviewerInputHash
       && recoveredBrowserSensitivityInvocation?.outputHash === browserSourceSensitivityRecovery.quantReviewerOutputHash
       && recoveredBrowserSensitivitySourceInvocation?.status === "succeeded"
-      && recoveredBrowserSensitivityRunsAfterReload.length === 3
+      && browserSensitivityRunsAfterReload.length === 4
       && browserSensitivityRunsAfterReload.every((item) => item.status === "completed");
     const quantRecoveryDatabaseOpening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
     const quantRecoveryDatabase = await new Promise((resolve, reject) => {
