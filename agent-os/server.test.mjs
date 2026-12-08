@@ -995,7 +995,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   });
   const completedReviewerInvocation = core.completeToolInvocation({
     invocationId: reviewerInvocation.invocationId, agentId: "risk-auditor",
-    output: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks }, evidenceFactIds: [], calculationIds: [] },
+    output: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks, verificationPassed: true }, evidenceFactIds: [], calculationIds: [] },
   });
   const riskVerification = core.verifyTask({
     reviewerAgentId: "risk-auditor", taskId: task.taskId, passed: true,
@@ -1004,7 +1004,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
       reviewerTaskId: reviewerTask.taskId, reviewerRunId: reviewerClaim.runId,
       reviewerInvocationId: reviewerInvocation.invocationId,
       reviewerOutputHash: completedReviewerInvocation.outputHash,
-      reviewerOutput: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks }, evidenceFactIds: [], calculationIds: [] },
+      reviewerOutput: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks, verificationPassed: true }, evidenceFactIds: [], calculationIds: [] },
       targetRunId: claimed.runId, targetArtifactId: artifact.artifactId,
       targetArtifactHash: artifact.contentHash, checks,
     },
