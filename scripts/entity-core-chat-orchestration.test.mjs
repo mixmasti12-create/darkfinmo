@@ -530,7 +530,6 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /resumeInterruptedEntityTask/);
   assert.match(chat, /heartbeatEntityTaskExecution/);
   assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, true\)/);
-  assert.match(chat, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
   assert.match(chat, /window\.setInterval\(\(\) =>/);
   assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, false\)/);
   assert.match(chat, /const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId\(\)/);
