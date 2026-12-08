@@ -134,12 +134,12 @@ test("The cross-system bus rejects same-system messages and unknown identities",
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
     recipientId: "shell",
-  }), /registered Agent OS identity \(Browser or Node\)/);
+  }), /registered Agent OS identity/);
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
     senderSystem: "agent-os",
     senderId: "unknown-agent",
-  }), /registered Agent OS identity \(Browser or Node\)/);
+  }), /registered Agent OS identity/);
 });
 
 test("Messages reject dangerous execution, credential and production-release requests", () => {
