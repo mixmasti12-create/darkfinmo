@@ -256,6 +256,15 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             && (quantCommentaryCompleted ? item.status === "passed"
               : checkId === "quant_synthesis_commentary_not_accepted"
                 ? item.status === "not_applicable" : item.status === "passed")));
+        const normalizedQuantCommentaryChecks = requiredQuantCommentaryChecks.map((checkId) => {
+          const recorded = chatReviewChecks.find((item) => item?.checkId === checkId);
+          const accepted = quantCommentaryCompleted
+            ? recorded?.status === "passed"
+            : checkId === "quant_synthesis_commentary_not_accepted"
+              ? recorded?.status === "not_applicable"
+              : recorded?.status === "passed";
+          return { checkId, status: accepted ? recorded.status : "failed" };
+        });
         const chatReviewPassed = chatReview?.verificationStatus === "passed"
           && chatReviewChecks.length > 0
           && chatReviewChecks.every((item) => ["passed", "not_applicable"].includes(item?.status))
@@ -280,9 +289,10 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           ...(output?.taskDisposition === "completed" ? [] : [
             { checkId: "risk_audit_step_completed", status: "failed" },
           ]),
-          ...(chatReviewChecks.length ? chatReviewChecks : [
-            { checkId: "quantitative_commentary_review_receipt_present", status: "failed" },
-          ]),
+          ...(chatReviewChecks.length
+            ? chatReviewChecks.filter((item) => !requiredQuantCommentaryChecks.includes(item?.checkId))
+            : [{ checkId: "quantitative_commentary_review_receipt_present", status: "failed" }]),
+          ...normalizedQuantCommentaryChecks,
           {
             checkId: "agent_runtime_quantitative_material_rechecked",
             status: materialReview.verificationStatus === "passed" ? "passed" : "failed",
