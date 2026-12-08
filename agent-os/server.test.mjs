@@ -560,12 +560,19 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
             toolInput: { query: "official RBI monetary policy statement", limit: 3 },
             resultSummary: "",
             evidenceFactIds: [],
+          } : dataScoutModelCalls === 2 ? {
+            decision: "call_tool",
+            actionSummary: "Retrieve the exact allowlisted official RBI page.",
+            toolId: "finance.source_fetch",
+            toolInput: { url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=fixture" },
+            resultSummary: "",
+            evidenceFactIds: [],
           } : {
             decision: "complete",
-            actionSummary: "Summarize the retrieved official-domain leads without treating them as verified claims.",
+            actionSummary: "Summarize the search lead and official page capture without treating publisher statements as verified facts.",
             toolId: "",
             toolInput: {},
-            resultSummary: "One official-domain search lead was collected with a retrieval timestamp. The original publisher page remains unverified.",
+            resultSummary: "An unverified search lead and one timestamped official-page capture were collected. Risk review must still assess capture integrity; the publisher claim remains unverified.",
             evidenceFactIds: [],
           },
         };
@@ -576,17 +583,17 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
           modelName: "local-test-model",
           output: quantModelCalls === 1 ? {
             decision: "call_tool",
-            actionSummary: "Run the exact owner-supplied deterministic percentage-change calculation.",
-            toolId: "quant.decimal.calculate",
-            toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
+            actionSummary: "Run the owner-approved scenario sensitivity using the exact base value derived from the selected Risk-reviewed candidate.",
+            toolId: input.taskInput?.calculation?.toolId ?? "quant.scenario.create",
+            toolInput: input.taskInput?.calculation?.toolInput ?? {},
             resultSummary: "",
             evidenceFactIds: [],
           } : {
             decision: "complete",
-            actionSummary: "Summarize the stored deterministic calculation without investment advice.",
+            actionSummary: "Summarize the source-linked deterministic sensitivity without presenting it as a forecast.",
             toolId: "",
             toolInput: {},
-            resultSummary: "The approved deterministic calculation is stored under a calculation ID. This is arithmetic only, not a price forecast or investment instruction.",
+            resultSummary: "The owner-approved scenario sensitivity is stored under a calculation ID and linked to the exact official-page evidence fact. The source claim remains unverified and the scenarios are not forecasts or investment instructions.",
             evidenceFactIds: [],
           },
         };
@@ -638,7 +645,22 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
       };
     },
   };
-  const toolExecutors = createTrustedToolExecutors({ core, webSearch });
+  const officialSourceText = "The Reserve Bank of India reported its repo rate at 6.50 percent for FY 2026 in its official monetary policy statement.";
+  const toolExecutors = createTrustedToolExecutors({
+    core, webSearch,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      headers: {
+        get(name) {
+          const key = String(name).toLowerCase();
+          if (key === "content-type") return "text/html; charset=utf-8";
+          if (key === "content-length") return "512";
+          return null;
+        },
+      },
+      text: async () => "<html><head><title>RBI monetary policy statement</title><meta name=\\"article:published_time\\" content=\\"2026-12-08T10:00:00Z\\"></head><body><p>" + officialSourceText + "</p></body></html>",
+    }),
+  });
   const companion = createLocalAgentOsServer({
     core,
     token: "test-agent-os-node-handoff-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789",
@@ -741,7 +763,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(dataRun.status, "completed");
   assert.equal(dataRun.taskId, selectedTask.task.taskId);
   assert.match(dataRun.outputHash, /^sha256:[a-f0-9]{64}$/);
-  assert.equal(dataScoutModelCalls, 2);
+  assert.equal(dataScoutModelCalls, 3);
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "completed");
 
@@ -790,10 +812,29 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(verification.reviewerTaskId, riskTask.task.taskId);
   assert.equal(verification.reviewerAgentId, "risk-auditor");
 
-  const calculation = { toolId: "quant.decimal.calculate", toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 } };
+  const dataRiskArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === riskTask.task.taskId);
+  const dataRiskResult = dataRiskArtifact.content.toolResults.find(item =>
+    item.toolId === "risk.artifact.verify" && item.result?.targetTaskId === selectedTask.task.taskId,
+  ).result;
+  const claimReview = dataRiskResult.dataScoutFinancialClaimReview;
+  assert.equal(claimReview.candidateCount, 1);
+  assert.equal(claimReview.candidates[0].status, "candidate_unverified");
+  const candidate = claimReview.candidates[0];
+  const sourceCandidate = {
+    candidateId: candidate.candidateId,
+    sourceFactId: claimReview.sourceFactIds[candidate.sourceIndex],
+  };
+  const calculation = {
+    toolId: "quant.scenario.create",
+    toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
+  };
+  const quantRequestBody = {
+    agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
+    sourceCandidate, calculation,
+  };
   const quantTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
-    body: JSON.stringify({ agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId, calculation }),
+    body: JSON.stringify(quantRequestBody),
   });
   assert.equal(quantTaskResponse.status, 201);
   const quantTask = await quantTaskResponse.json();
@@ -803,7 +844,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
 
   const quantRetry = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
-    body: JSON.stringify({ agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId, calculation }),
+    body: JSON.stringify(quantRequestBody),
   });
   assert.equal(quantRetry.status, 200);
   assert.equal((await quantRetry.json()).task.taskId, quantTask.task.taskId);
@@ -823,6 +864,11 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(quantRun.taskId, quantTask.task.taskId);
   assert.match(quantRun.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(quantModelCalls, 2);
+  assert.deepEqual(quantRun.artifact.evidenceFactIds, [sourceCandidate.sourceFactId]);
+  const quantCalculation = core.listQuantCalculations(mission.missionId).find(item => item.taskId === quantTask.task.taskId);
+  assert.ok(quantCalculation);
+  assert.equal(quantCalculation.inputs.baseValue, candidate.contextNormalization.numericValue.normalizedValue);
+  assert.equal(quantCalculation.operation, "scenario_sensitivity");
 
   const quantRiskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
@@ -849,6 +895,15 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.ok(quantVerification);
   assert.equal(quantVerification.reviewerTaskId, quantRiskTask.task.taskId);
   assert.equal(quantVerification.reviewerAgentId, "risk-auditor");
+  assert.equal(quantVerification.checks.quantSourceCandidateBinding, true);
+  const quantRiskArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === quantRiskTask.task.taskId);
+  const quantRiskResult = quantRiskArtifact.content.toolResults.find(item =>
+    item.toolId === "risk.artifact.verify" && item.result?.targetTaskId === quantTask.task.taskId,
+  ).result;
+  assert.equal(quantRiskResult.quantSourceCandidateReview.candidateId, sourceCandidate.candidateId);
+  assert.equal(quantRiskResult.quantSourceCandidateReview.sourceFactId, sourceCandidate.sourceFactId);
+  assert.equal(quantRiskResult.quantSourceCandidateReview.claimTruthStatus, "not_assessed");
+  assert.equal(quantRiskResult.quantSourceCandidateReview.sourceIndependenceStatus, "not_assessed");
 
   const handoffResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
   assert.equal(handoffResponse.status, 200);
