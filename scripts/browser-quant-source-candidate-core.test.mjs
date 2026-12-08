@@ -51,6 +51,11 @@ async function fixture(overrides = {}) {
     summary: "Captured issuer source evidence.",
     findings: ["One source capture was recorded."],
     limitations: ["The financial claim remains unverified."],
+    toolOutput: {
+      retrievalMode: overrides.sourceRetrievalMode ?? "user_supplied_local_import",
+      sourceCount: 1,
+      networkRequests: 0,
+    },
     evidenceFactIds: [sourceFact.factId],
     calculationIds: [],
   };
@@ -200,6 +205,13 @@ test("Browser Agent OS exposes source candidates only after the exact invocation
   assert.equal(result.candidates[0].sourceIndependenceStatus, "not_assessed");
   assert.equal(Object.hasOwn(result.candidates[0], "content"), false);
   assert.equal(Object.hasOwn(result.candidates[0], "excerpt"), false);
+});
+
+test("Browser Agent OS excludes free public-search snippets from Quant source candidates", async () => {
+  const { core, missionId, sourceTaskId } = await fixture({ sourceRetrievalMode: "free_public_web_search" });
+  const result = await core.listQuantSourceCandidates(missionId, sourceTaskId);
+  assert.equal(result.candidates.length, 0);
+  assert.equal(result.readiness, "source_retrieval_mode_not_candidate_eligible");
 });
 
 test("Browser Agent OS rejects candidate projection when reviewer invocation or output binding is mismatched", async () => {
