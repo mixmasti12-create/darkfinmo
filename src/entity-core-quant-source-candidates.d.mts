@@ -1,7 +1,7 @@
 export interface EntityCoreQuantSourceCandidate {
   candidateId: string; sourceTaskId: string; sourceRef: string; sourceTitle: string;
   sourceUrl: string; sourceHost: string; pageRetrievedAt: string;
-  pageExcerptSha256: string; statementSha256: string;
+  pageExcerptSha256: string; statementSha256: string; sourceEvidenceRef?: string;
   entityKey: string; entityLabel: string; metricKey: string;
   reportingPeriod: string; reportingPeriodKey: string;
   displayValue: number; normalizedValue: number; unitKey: string; displayUnit: string;
@@ -15,7 +15,7 @@ export interface EntityCoreQuantSourceBoundSensitivity {
   pageRetrievedAt: string; pageExcerptSha256: string; statementSha256: string;
   entityKey: string; entityLabel: string; metricKey: string; reportingPeriodKey: string;
   baseValue: number; unitKey: string;
-  assumptions: { bullChangePercent: 25; baseChangePercent: 0; stressChangePercent: -20 };
+  assumptions: { bullChangePercent: number; baseChangePercent: number; stressChangePercent: number };
   scenarios: Array<{ label: "Bull" | "Base" | "Stress"; changePercent: number; value: number }>;
   candidateStatus: "candidate_unverified"; claimTruthStatus: "not_assessed";
   sourceIndependenceStatus: "not_assessed"; interpretation: "illustrative_sensitivity_not_forecast";
