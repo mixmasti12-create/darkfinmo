@@ -3896,7 +3896,15 @@ export function EntityCoreChat() {
           const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
             financeResearchResult.quantitativeReviewMaterial ?? null,
           );
-          financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(reviewMaterial);
+          const acceptedQuantSourceRefs = [
+            "Q1",
+            ...financeResearchResult.sources.slice(0, 6).map((_, index) => "S" + (index + 1)),
+          ];
+          financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(
+            reviewMaterial,
+            financeResearchResult.quantitativeSynthesis ?? null,
+            acceptedQuantSourceRefs,
+          );
           await recordCapabilityProgress(
             "quantitative-integrity-review",
             "risk-auditor",
