@@ -3824,8 +3824,6 @@ export function EntityCoreChat() {
             ? auditedCandidates[0] : null;
           const scoutOutput = (input.priorOutputs ?? []).find((item) =>
             item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
-          const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
           const scoutToolReceipt = scoutOutput?.output?.entityCoreToolInvocation as
             { invocationId?: string; outputHash?: string } | undefined;
           const sourceRiskToolReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation as
