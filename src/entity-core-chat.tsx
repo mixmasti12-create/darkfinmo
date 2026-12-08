@@ -7103,7 +7103,7 @@ export function EntityCoreChat() {
                             <strong>{artifact.title}</strong>
                             <pre>{formatEntityCoreEvolutionProposalArtifact(artifact.content) ?? artifact.content}</pre>
                             {buildEntityCoreEvolutionResearchPrompt(artifact.content) ? (
-                              <button type="button" onClick={() => {
+                              <button type="button" className="entity-chat-evolution-review" onClick={() => {
                                 const prompt = buildEntityCoreEvolutionResearchPrompt(artifact.content);
                                 if (!prompt) return;
                                 setDraft(prompt);
@@ -7112,6 +7112,7 @@ export function EntityCoreChat() {
                               }} disabled={busy || loadingHistory || loadingEntityState}>
                                 Prepare Data Scout follow-up
                               </button>
+                              <small>Prepares a draft only; no task is created until you press Send.</small>
                             ) : null}
                             {artifact.evidenceRefs.length ? <small>Task references: {artifact.evidenceRefs.join(", ")}</small> : null}
                           </div>
