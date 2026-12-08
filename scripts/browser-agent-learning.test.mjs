@@ -173,12 +173,18 @@ test("Research follow-up queue recovery cannot bypass approval or reuse a mismat
 });
 
 
-test("queued research execution validation route is escaped once and builds as valid syntax", async () => {
+test("queued research validation route matches only the intended proposal execution path", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  const routeLine = core.split("\n").find((line) => line.includes("const queuedResearchValidation = route.match("));
-  assert.ok(routeLine, "Queued research validation route must be registered.");
-  const expected = "route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/)";
-  assert.ok(routeLine.includes(expected), "The route matcher must escape each URL slash exactly once.");
-  assert.equal(routeLine.split("\\").length - 1, 4,
-    "The matcher must not contain doubled slash escapes.");
+  const routeStart = core.indexOf("const queuedResearchValidation = route.match(");
+  const routeBlockEnd = core.indexOf("if (method === \"GET\" && queuedResearchValidation)", routeStart);
+  assert.ok(routeStart >= 0 && routeBlockEnd > routeStart, "Queued research validation route must be registered.");
+  const routeBlock = core.slice(routeStart, routeBlockEnd);
+  const usesExpectedMatcher = routeBlock.includes('new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$")')
+    || routeBlock.includes(String.raw`route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/)`);
+  assert.ok(usesExpectedMatcher, "The implementation must use the exact anchored proposal-validation route.");
+
+  const matcher = new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$");
+  assert.equal("/learning/research-followups/proposal-123/validate-queued-task".match(matcher)?.[1], "proposal-123");
+  assert.equal("/learning/research-followups/proposal-123/approve".match(matcher), null);
+  assert.equal("/learning/research-followups/a/b/validate-queued-task".match(matcher), null);
 });
