@@ -3753,8 +3753,8 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
         try {
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
-            || !isInstrumentResearchQuery(userText)) {
-            throw new Error("Quant Strategist requires a completed Finance & News intake and an instrument-specific request.");
+            || !researchAuditResult || !isInstrumentResearchQuery(userText)) {
+            throw new Error("Quant Strategist requires completed Data Scout collection and its preceding Risk source review.");
           }
 
           const savedInstrument = getSavedCheckpoint("instrument-research");
@@ -3813,11 +3813,57 @@ export function EntityCoreChat() {
             }
           }
 
+          const sourceCandidate = researchAuditResult.sourceCandidates.length === 1
+            ? researchAuditResult.sourceCandidates[0] : null;
+          const scoutOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+          const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          const scoutToolReceipt = scoutOutput?.output?.entityCoreToolInvocation;
+          const sourceRiskToolReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation;
+          const sourceRiskVerification = sourceCandidate
+            ? (activeState.executionVerifications ?? []).find((item) =>
+                item.taskId === activeTask.taskId
+                && item.traceId === activeTask.traceId
+                && item.executionRunId === activeTask.executionRunId
+                && item.reviewerAgentId === "risk-auditor"
+                && item.reviewedAgentId === "data-scout"
+                && item.reviewedStepId === "collect-finance-evidence"
+                && item.reviewerStepId === "audit-finance-evidence"
+                && item.reviewScope === "source-provenance"
+                && item.verificationStatus === "passed"
+                && Array.isArray(item.evidenceRefs)
+                && item.evidenceRefs.includes(sourceCandidate.sourceEvidenceRef ?? "")
+                && item.reviewedToolInvocationId === scoutToolReceipt?.invocationId
+                && item.reviewedToolOutputHash === scoutToolReceipt?.outputHash
+                && item.reviewerToolInvocationId === sourceRiskToolReceipt?.invocationId)
+            : null;
+          let sourceBoundSensitivity: EntityCapabilityCheckpointSourceBoundSensitivity | null = null;
+          if (sourceCandidate && sourceRiskVerification?.verificationId) {
+            sourceBoundSensitivity = createEntityCoreQuantSourceBoundSensitivity(
+              sourceCandidate,
+              sourceCandidate.sourceEvidenceRef ?? "",
+              sourceRiskVerification.verificationId,
+            );
+          }
           financeResearchResult = {
             sources: [...instrument.sources, ...financeResearchResult.sources].slice(0, MAX_RESEARCH_SOURCES),
-            warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
+            warning: [
+              financeResearchResult.warning,
+              instrument.warning,
+              sourceCandidate && !sourceRiskVerification
+                ? "Entity Core could not re-resolve the exact passing Risk source receipt; source-bound sensitivity was withheld."
+                : "",
+              researchAuditResult.sourceCandidates.length > 1
+                ? "Multiple eligible source candidates were found; no sensitivity base was selected."
+                : researchAuditResult.sourceCandidates.length === 0
+                  ? "No fresh, unambiguous full-page numeric Data Scout candidate was available; source-bound sensitivity was not produced."
+                  : "",
+            ].filter(Boolean).join(" ") || null,
             analysis: instrument.analysis ?? financeResearchResult.analysis,
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            sourceCandidates: sourceBoundSensitivity && sourceCandidate ? [sourceCandidate] : [],
+            sourceBoundSensitivity,
             dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
@@ -3866,7 +3912,22 @@ export function EntityCoreChat() {
             ].filter(Boolean).join(" ") || null,
           };
 
-          const savedReview = getSavedCheckpoint("risk-review");
+          const dataScoutOutput = priorOutputs.find((item) =>
+            item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+          const originalSources = Array.isArray(dataScoutOutput?.output?.sources)
+            ? dataScoutOutput.output.sources as EntityChatSource[] : financeResearchResult.sources;
+          const scoutCandidates = Array.isArray(dataScoutOutput?.output?.sourceCandidates)
+            ? dataScoutOutput.output.sourceCandidates as EntityCoreQuantSourceCandidate[] : [];
+          const recheckedCandidates = isInstrumentResearchQuery(userText)
+            ? await extractEntityCoreQuantSourceCandidates(
+                originalSources.slice(0, 6) as unknown as Record<string, unknown>[],
+                activeTask.taskId,
+              )
+            : [];
+          const scoutCandidateIds = new Set(scoutCandidates.map((item) => item.candidateId));
+          const acceptedSourceUrls = new Set(acceptedSources.map((item) => new URL(item.url).href));
+          const verifiedCandidateSet = recheckedCandidates.filter((item) =>
+            scoutCandidateIds.has(item.candidateId) && acceptedSourceUrls.has(item.sourceUrl));
           await recordCapabilityProgress(
             "risk-review",
             "risk-auditor",
@@ -3881,17 +3942,21 @@ export function EntityCoreChat() {
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
               },
+              sourceCandidates: verifiedCandidateSet,
             },
           );
 
-          const savedEvidence = getSavedCheckpoint("evidence-ledger");
-          const canReuseEvidence = savedReview?.status === "completed" && savedEvidence?.status === "completed";
-          let evidenceMemoryIds = canReuseEvidence ? [...savedEvidence!.evidenceMemoryIds] : [];
-          if (!canReuseEvidence) {
-            const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
-            activeState = await persistSharedEntityState(evidence.state);
-            evidenceMemoryIds = evidence.memoryIds;
-          }
+          // Re-append is idempotent: existing research memories are deduplicated,
+          // while the exact URL-to-memory mapping is reconstructed after reload.
+          const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
+          activeState = await persistSharedEntityState(evidence.state);
+          const evidenceMemoryIds = evidence.memoryIds;
+          const sourceCandidates: EntityCapabilityCheckpointSourceCandidate[] = verifiedCandidateSet.flatMap((candidate) => {
+            const sourceEvidenceRef = evidence.sourceEvidenceRefsByUrl[candidate.sourceUrl];
+            return typeof sourceEvidenceRef === "string" && sourceEvidenceRef
+              ? [{ ...candidate, sourceEvidenceRef }]
+              : [];
+          });
 
           researchAuditResult = {
             summary: auditSummary,
@@ -3899,6 +3964,7 @@ export function EntityCoreChat() {
             acceptedSourceCount: acceptedSources.length,
             rejectedSourceCount,
             evidenceMemoryIds,
+            sourceCandidates,
           };
           await recordCapabilityProgress(
             "evidence-ledger",
@@ -3915,6 +3981,7 @@ export function EntityCoreChat() {
                 sourceClaimsIndependentlyVerified: false,
               },
               evidenceMemoryIds,
+              sourceCandidates,
             },
           );
           taskState = activeState;
@@ -4020,9 +4087,15 @@ export function EntityCoreChat() {
           );
           const riskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          const quantitativeReviewSummary = riskOutput?.output?.quantitativeReviewStatus === "passed"
-            && typeof riskOutput.output.summary === "string"
-            ? riskOutput.output.summary : null;
+          const quantRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-quant" && item.agentId === "risk-auditor");
+          if (isInstrumentResearchQuery(userText)
+            && quantRiskOutput?.output?.quantitativeReviewStatus !== "passed") {
+            throw new Error("Commander synthesis is blocked until the separate Entity Core Quant output Risk review passes.");
+          }
+          const quantitativeReviewSummary = quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
+            && typeof quantRiskOutput.output.summary === "string"
+            ? quantRiskOutput.output.summary : null;
           const answer = buildFinanceResearchAnswer(userText, research, quantitativeReviewSummary);
           financeSynthesisResult = {
             answer,
