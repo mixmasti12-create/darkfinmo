@@ -82,6 +82,7 @@ async function seedInvocationBoundRiskReviewedSource(core) {
     agentId: "data-scout",
     taskId: sourceTask.taskId,
     output: {
+      taskId: sourceTask.taskId,
       summary: "Captured one bounded official-source page.",
       runId: sourceRun.runId,
       evidenceFactIds: [sourceFact.factId],
