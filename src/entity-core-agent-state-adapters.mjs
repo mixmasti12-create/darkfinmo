@@ -301,6 +301,16 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         if (reviewScope === "quantitative-output-integrity" && reviewedAgentId !== "quant-strategist") {
           throw new Error("Entity Core quantitative-output-integrity records require a Quant Strategist output.");
         }
+        if (reviewScope === "source-provenance"
+          && reviewedStepId === "collect-finance-evidence"
+          && reviewerStepId !== "audit-finance-evidence") {
+          throw new Error("Finance & News source provenance requires the exact audit-finance-evidence Risk review step.");
+        }
+        if (reviewScope === "quantitative-output-integrity"
+          && reviewedStepId === "analyze-finance-instrument"
+          && reviewerStepId !== "audit-finance-quantitative-output") {
+          throw new Error("Finance & News quantitative integrity requires the exact audit-finance-quantitative-output Risk review step.");
+        }
         if (reviewScope === "experience-report-integrity" && reviewedAgentId !== "ux-intelligence") {
           throw new Error("Entity Core experience-report-integrity records require a UX Intelligence output.");
         }
