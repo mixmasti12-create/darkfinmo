@@ -511,6 +511,30 @@ test("deterministic calculator supports bounded percentage, growth, loan and ris
   );
 });
 
+test("Quantitative handoff tools reject inputs that differ from the exact owner-approved calculation", async (t) => {
+  const { core, context } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const approvedInput = { operation: "percent_change", fromValue: 100, toValue: 110 };
+  const quantContext = {
+    ...context,
+    agentId: "quant-strategist",
+    taskType: "quantitative_review",
+    taskInput: { calculation: { toolId: "quant.decimal.calculate", toolInput: approvedInput } },
+  };
+  await assert.rejects(
+    tools["quant.decimal.calculate"]({ ...approvedInput, toValue: 115 }, quantContext),
+    error => error.code === "quantitative_input_mismatch",
+  );
+  await assert.rejects(
+    tools["quant.scenario.create"]({
+      baseValue: 100, bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30,
+    }, quantContext),
+    error => error.code === "quantitative_input_mismatch",
+  );
+  const approved = await tools["quant.decimal.calculate"](approvedInput, quantContext);
+  assert.match(approved.calcId, /^calc_/);
+});
+
 test("scenario builder labels user inputs as hypothetical and does not invent probabilities", async (t) => {
   const { core, context } = fixture(t);
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });

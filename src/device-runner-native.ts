@@ -375,7 +375,7 @@ export type NativeNodeAgentHandoffTaskResult = {
   reused: boolean;
   missionId: string;
   taskId: string | null;
-  agentId: "data-scout" | "risk-auditor";
+  agentId: "data-scout" | "quant-strategist" | "risk-auditor";
   taskStatus: string | null;
   runStatus: string | null;
   runId: string | null;
@@ -396,9 +396,13 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   sourceEntityTaskId: string;
   sourceCoordinationMessageId: string;
   sourceDispatchReceiptId: string;
-  agentId: "data-scout" | "risk-auditor";
+  agentId: "data-scout" | "quant-strategist" | "risk-auditor";
   query?: string;
   targetTaskId?: string;
+  calculation?: {
+    toolId: "quant.decimal.calculate" | "quant.scenario.create";
+    toolInput: Record<string, unknown>;
+  };
   subject: string;
 }): Promise<NativeNodeAgentHandoffTaskResult> {
   if (!nativeBridge()) {
@@ -408,13 +412,21 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   const query = (input.query ?? "").trim();
   const targetTaskId = (input.targetTaskId ?? "").trim();
   const subject = input.subject.trim();
+  const calculation = input.calculation;
+  const calculationJson = calculation ? JSON.stringify(calculation) : "";
+  const validQuantCalculation = Boolean(calculation
+    && ["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
+    && calculation.toolInput && typeof calculation.toolInput === "object"
+    && !Array.isArray(calculation.toolInput)
+    && calculationJson.length <= 4_096);
   if (!idPattern.test(input.missionId)
     || !idPattern.test(input.sourceEntityTaskId)
     || !idPattern.test(input.sourceCoordinationMessageId)
     || input.sourceDispatchReceiptId !== "dispatch_receipt_" + input.sourceCoordinationMessageId
-    || !["data-scout", "risk-auditor"].includes(input.agentId)
-    || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0))
-    || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0))
+    || !["data-scout", "quant-strategist", "risk-auditor"].includes(input.agentId)
+    || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0 || calculation !== undefined))
+    || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0 || calculation !== undefined))
+    || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation))
     || subject.length === 0 || subject.length > 160
     || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(subject)
     || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(query)) {
@@ -429,7 +441,9 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     sourceCoordinationMessageId: input.sourceCoordinationMessageId,
     sourceDispatchReceiptId: input.sourceDispatchReceiptId,
     agentId: input.agentId,
-    ...(input.agentId === "data-scout" ? { query } : { targetTaskId }),
+    ...(input.agentId === "data-scout" ? { query }
+      : input.agentId === "risk-auditor" ? { targetTaskId }
+        : { targetTaskId, calculation }),
     subject,
   });
   const result = response.result;

@@ -143,6 +143,12 @@ export function CoordinationPanel({
   const [health, setHealth] = useState("Checking local coordination storage…");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [nodeQuantInputJson, setNodeQuantInputJson] = useState(
+    JSON.stringify({
+      toolId: "quant.decimal.calculate",
+      toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
+    }, null, 2),
+  );
 
   const [agentIdentity, setAgentIdentity] = useState<AgentId>("commander");
   const [recipientAgent, setRecipientAgent] = useState<AgentId>("commander");
@@ -574,8 +580,12 @@ export function CoordinationPanel({
   const dispatchNodeHandoffTask = useCallback(async (
     message: CoordinationMessage,
     sourceTask: EntityTaskRecord,
-    agentId: "data-scout" | "risk-auditor",
+    agentId: "data-scout" | "quant-strategist" | "risk-auditor",
     targetTaskId?: string,
+    calculation?: {
+      toolId: "quant.decimal.calculate" | "quant.scenario.create";
+      toolInput: Record<string, unknown>;
+    },
   ) => {
     const missionId = message.missionRef ?? "";
     const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
@@ -596,7 +606,13 @@ export function CoordinationPanel({
       throw new Error("The Data Scout query must contain 1–240 characters.");
     }
     if (agentId === "risk-auditor" && (!targetTaskId || !/^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId))) {
-      throw new Error("Risk Auditor requires the exact completed Data Scout task ID.");
+      throw new Error("Risk Auditor requires the exact completed specialist task ID.");
+    }
+    if (agentId === "quant-strategist" && (!targetTaskId || !/^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId)
+      || !calculation || !["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
+      || !calculation.toolInput || typeof calculation.toolInput !== "object" || Array.isArray(calculation.toolInput)
+      || JSON.stringify(calculation).length > 4_096)) {
+      throw new Error("Quant Strategist requires one exact Data Scout task and a bounded registered calculation input.");
     }
 
     setBusy(true); setError(""); setNotice("");
@@ -607,7 +623,9 @@ export function CoordinationPanel({
         sourceCoordinationMessageId: message.messageId,
         sourceDispatchReceiptId: receipt.receiptId,
         agentId,
-        ...(agentId === "data-scout" ? { query } : { targetTaskId }),
+        ...(agentId === "data-scout" ? { query }
+          : agentId === "quant-strategist" ? { targetTaskId, calculation }
+            : { targetTaskId }),
         subject: message.subject,
       });
       if (result.cancelled) {
@@ -619,9 +637,11 @@ export function CoordinationPanel({
       }
       const output = result.outputHash ? " · output " + result.outputHash.slice(0, 19) + "…" : "";
       if (result.runStatus === "completed") {
-        setNotice("Node " + (agentId === "data-scout" ? "Data Scout" : "Risk Auditor")
+        setNotice("Node " + (agentId === "data-scout" ? "Data Scout"
+          : agentId === "quant-strategist" ? "Quant Strategist" : "Risk Auditor")
           + " completed exact task " + result.taskId + "." + output
-          + (agentId === "data-scout" ? " Evidence remains unverified until Risk Auditor review." : " Check the target task's independent verification status."));
+          + (agentId === "risk-auditor" ? " Check the target task's independent verification status."
+            : " Evidence remains pending until a separate Risk Auditor review."));
       } else if (result.taskStatus === "queued" && result.runStatus === "blocked") {
         setNotice("Task " + result.taskId + " is safely queued but was not run (" + (result.errorCode ?? "prerequisite_missing")
           + "). Assign an installed local model, then explicitly approve the task again.");
@@ -948,6 +968,14 @@ export function CoordinationPanel({
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
                           && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
                         : undefined;
+                      const nodeQuantTask = nodeDataScoutTask
+                        ? nodeSnapshot?.tasks.find(task => task.agentId === "quant-strategist"
+                          && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId)
+                        : undefined;
+                      const nodeQuantRiskTask = nodeQuantTask
+                        ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
+                          && task.taskType === "risk_review" && task.targetTaskId === nodeQuantTask.taskId)
+                        : undefined;
                       const nodeSourceIsLinked = Boolean(sourceTask?.status === "delegated"
                         && sourceTask.linkedMissionId === nodeMissionId);
                       const canRunNodeDataScout = Boolean(nodeMissionReceipt && nodeSourceIsLinked
@@ -959,6 +987,18 @@ export function CoordinationPanel({
                         && nodeDataScoutTask.verificationStatus === "pending"
                         && nodeDataScoutTask.outputHash
                         && (!nodeRiskTask || nodeRiskTask.status === "queued"));
+                      const canRunNodeQuant = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable() && nodeDataScoutTask
+                        && nodeDataScoutTask.status === "completed"
+                        && nodeDataScoutTask.verificationStatus === "passed"
+                        && nodeDataScoutTask.outputHash
+                        && (!nodeQuantTask || nodeQuantTask.status === "queued"));
+                      const canRunNodeQuantRiskReview = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable() && nodeQuantTask
+                        && nodeQuantTask.status === "completed"
+                        && nodeQuantTask.verificationStatus === "pending"
+                        && nodeQuantTask.outputHash
+                        && (!nodeQuantRiskTask || nodeQuantRiskTask.status === "queued"));
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -1014,7 +1054,59 @@ export function CoordinationPanel({
                                         </button>
                                       ) : null}
                                       {nodeDataScoutTask?.verificationStatus === "passed" ? (
-                                        <small>Risk Auditor independently verified the Data Scout task. The original publisher claims remain subject to factual source validation.</small>
+                                        <small>Risk Auditor independently verified the Data Scout task. Publisher claims remain subject to factual source validation.</small>
+                                      ) : null}
+                                      {canRunNodeQuant ? (
+                                        <>
+                                          <label className="coordination-field">
+                                            Quant Strategist calculation · JSON (example inputs — edit before approval)
+                                            <textarea
+                                              value={nodeQuantInputJson}
+                                              onChange={(event) => setNodeQuantInputJson(event.target.value)}
+                                              rows={5}
+                                              maxLength={4096}
+                                              aria-label="Quant Strategist deterministic calculation input"
+                                            />
+                                          </label>
+                                          <small>Only the registered deterministic calculator or scenario sensitivity tool is available here. Inputs are owner-supplied; no market data is inferred and no buy, sell, hold or price forecast is generated.</small>
+                                          <button type="button" className="coordination-primary"
+                                            onClick={() => {
+                                              try {
+                                                const parsed = JSON.parse(nodeQuantInputJson) as {
+                                                  toolId?: string; toolInput?: Record<string, unknown>;
+                                                };
+                                                if (!parsed || !["quant.decimal.calculate", "quant.scenario.create"].includes(parsed.toolId ?? "")
+                                                  || !parsed.toolInput || typeof parsed.toolInput !== "object" || Array.isArray(parsed.toolInput)) {
+                                                  throw new Error("Use a registered calculation toolId and a JSON toolInput object.");
+                                                }
+                                                if (sourceTask && nodeDataScoutTask) void dispatchNodeHandoffTask(item, sourceTask, "quant-strategist",
+                                                  nodeDataScoutTask.taskId, {
+                                                    toolId: parsed.toolId as "quant.decimal.calculate" | "quant.scenario.create",
+                                                    toolInput: parsed.toolInput,
+                                                  });
+                                              } catch (caught) {
+                                                setError(errorText(caught));
+                                              }
+                                            }}
+                                            disabled={busy || !nodeDataScoutTask}>
+                                            {busy ? "Waiting for native approval…" : nodeQuantTask ? "Approve & run queued Quant task" : "Approve & run Quant Strategist"}
+                                          </button>
+                                        </>
+                                      ) : null}
+                                      {nodeQuantTask ? (
+                                        <small>Quant Strategist · {nodeQuantTask.status} · verification {nodeQuantTask.verificationStatus ?? "pending"}
+                                          {nodeQuantTask.outputHash ? " · " + nodeQuantTask.outputHash.slice(0, 19) + "…" : ""}</small>
+                                      ) : null}
+                                      {canRunNodeQuantRiskReview ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => {
+                                            if (sourceTask && nodeQuantTask) void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeQuantTask.taskId);
+                                          }} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeQuantRiskTask ? "Approve & run queued Quant Risk review" : "Approve & run Risk review of Quant result"}
+                                        </button>
+                                      ) : null}
+                                      {nodeQuantTask?.verificationStatus === "passed" ? (
+                                        <small>Risk Auditor independently verified the Quant task's stored calculation and artifact integrity. This does not validate market assumptions or guarantee outcomes.</small>
                                       ) : null}
                                       {nodeDataScoutTask && ["failed", "blocked"].includes(nodeDataScoutTask.status) ? (
                                         <small>Data Scout work did not complete successfully. A new owner-reviewed recovery task is required; no automatic retry was started.</small>
