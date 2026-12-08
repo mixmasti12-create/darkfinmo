@@ -1502,22 +1502,31 @@ test('task session ownership prevents another active tab from being marked inter
   const running = transitionEntityTaskRecord(
     created.state, created.task.taskId, 'running', {}, new Date('2026-12-05T12:00:00.000Z'),
   );
-  const foreignTab = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b',
+  const periodicForeignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b', false,
   );
-  assert.equal(foreignTab.tasks[0].status, 'running', 'fresh work owned by another tab remains active');
+  assert.equal(periodicForeignTab.tasks[0].status, 'running',
+    'the periodic watcher respects a fresh heartbeat from a different active tab');
   const periodicSameTab = interruptUnfinishedEntityTasks(
     running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', false,
   );
-  assert.equal(periodicSameTab.tasks[0].status, 'running', 'periodic checks do not interrupt a fresh lease owned by this tab');
+  assert.equal(periodicSameTab.tasks[0].status, 'running',
+    'periodic checks do not interrupt a fresh lease owned by this tab');
+  const restartedProcess = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b', true,
+  );
+  assert.equal(restartedProcess.tasks[0].status, 'interrupted',
+    'startup recovery under the exclusive profile lock interrupts a fresh task owned by the previous process session');
   const sameTabReload = interruptUnfinishedEntityTasks(
     running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
   );
-  assert.equal(sameTabReload.tasks[0].status, 'interrupted', 'reload in the owning tab detects its previous page execution');
+  assert.equal(sameTabReload.tasks[0].status, 'interrupted',
+    'reload in the owning tab detects its previous page execution');
   const staleForeignTab = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b',
+    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b', false,
   );
-  assert.equal(staleForeignTab.tasks[0].status, 'interrupted', 'a lease that stops heartbeating becomes recoverable');
+  assert.equal(staleForeignTab.tasks[0].status, 'interrupted',
+    'a lease that stops heartbeating becomes recoverable during periodic checks');
 
   const heartbeat = heartbeatEntityTaskExecution(
     running, created.task.taskId, 'tab-a', new Date('2026-12-05T12:00:45.000Z'),
