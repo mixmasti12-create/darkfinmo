@@ -1476,7 +1476,9 @@ export function createAgentOS(options = {}) {
     const now = iso(nowDate, "now");
     const leaseUntil = new Date(nowDate.getTime() + (options.leaseMs ?? 120_000)).toISOString();
     return transaction(() => {
-      const expired = db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
+      const expired = requestedTaskId
+        ? db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND task_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, requestedTaskId, now)
+        : db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
       for (const abandoned of expired) {
         db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
         const expiredRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
