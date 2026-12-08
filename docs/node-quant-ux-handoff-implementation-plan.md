@@ -69,7 +69,7 @@
 - The Quant tool re-resolves the source binding at execution, stores the original source fact in the Quant artifact and preserves candidate ID, entity, metric, reporting period, unit and unverified status with an explicit `illustrative_sensitivity_not_forecast` interpretation.
 - A distinct Risk Auditor task validates the exact Quant calculation, base value, source fact, tool result and artifact binding before the Quant task receives a passing verification receipt.
 - The exact PR #369 head `205dc7940ace8f18d8e6a4f235138c87965f5153` passed two GitHub Actions runs (TypeScript, repository tests, production build, built-server/API smoke and browser regression) and CircleCI. Merge commit: `4899d6813dc8af7bc8b78cb21536500eff50be1c`.
-- The candidate remains `candidate_unverified`; claim truth, source independence and cross-source conflicts remain `not_assessed`. The calculation is a hypothetical sensitivity, not a forecast, probability estimate or investment instruction. This route is currently Node Agent OS API-only; the Browser Mission Control UI has not yet added candidate selection or parity.
+- The candidate remains `candidate_unverified`; claim truth, source independence and cross-source conflicts remain `not_assessed`. The calculation is a hypothetical sensitivity, not a forecast, probability estimate or investment instruction. PR #370 subsequently adds owner-facing selection through the existing Node Mission Control/Android approval path; Browser Agent OS and cross-runtime parity remain open.
 
 ## 4.3 Owner-facing candidate selection merged in PR #370
 
