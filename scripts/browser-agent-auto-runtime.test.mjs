@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { isBrowserLearningReviewEligible } from "../src/browser-agent-os/learning-gate.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -81,14 +82,18 @@ test("Mission Control exposes a pause/resume control and reports the actual page
 
 
 test("completed auto-dispatched research missions trigger one governed learning review after Risk Auditor finishes", async () => {
-  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
-  const learning = await read("src/browser-agent-os/learning-runtime.ts");
+  const [runtime, learning, gate] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-agent-os/learning-runtime.ts"),
+    read("src/browser-agent-os/learning-gate.mjs"),
+  ]);
   assert.match(runtime, /runBrowserLearningReview/);
   assert.match(runtime, /\/learning\/reviews\?limit=120/);
-  assert.match(runtime, /primaryResearchTasks/);
-  assert.match(runtime, /allPrimaryTasksReviewed/);
-  assert.match(runtime, /completedRiskReviews/);
-  assert.match(runtime, /allTasksTerminal/);
+  assert.match(runtime, /isBrowserLearningReviewEligible/);
+  assert.match(runtime, /isBrowserLearningReviewEligible\(tasks\)/);
+  assert.match(gate, /primaryResearchTasks/);
+  assert.match(gate, /completedQuantTasks/);
+  assert.match(gate, /allTasksTerminal/);
   assert.match(runtime, /recentLearningAttempts/);
   assert.match(runtime, /10 \* 60_000/);
   assert.match(runtime, /\{ automatic: true \}/);
@@ -99,15 +104,16 @@ test("completed auto-dispatched research missions trigger one governed learning 
 });
 
 test("completed auto-dispatched Quant calculations receive their own Risk review before Evolution learning", async () => {
-  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const [runtime, gate] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-agent-os/learning-gate.mjs"),
+  ]);
   const reviewStart = runtime.indexOf("private async enqueueRiskReviews");
   const reviewEnd = runtime.indexOf("private async runDueLearningReview", reviewStart);
   assert.ok(reviewStart >= 0 && reviewEnd > reviewStart, "The automatic Risk review gate must exist.");
   const enqueue = runtime.slice(reviewStart, reviewEnd);
   assert.match(enqueue, /task\.agentId === "quant-strategist"/);
   assert.match(enqueue, /task\.taskType === "finance_calculation"/);
-  assert.match(enqueue, /task\.status !== "completed"/);
-  assert.match(enqueue, /task\.input\?\.autoDispatch !== true/);
   assert.match(enqueue, /candidate\.input\?\.targetTaskId === task\.taskId/);
   assert.match(enqueue, /"Quant Strategist"/);
   assert.match(enqueue, /"deterministic calculation artifact"/);
@@ -115,13 +121,69 @@ test("completed auto-dispatched Quant calculations receive their own Risk review
   const learningStart = runtime.indexOf("private async runDueLearningReview");
   const learningEnd = runtime.indexOf("async tick(): Promise<void>", learningStart);
   const learning = runtime.slice(learningStart, learningEnd);
-  assert.match(learning, /completedQuantTasks/);
-  assert.match(learning, /task\.taskType === "finance_calculation"/);
-  assert.match(learning, /const reviewableTasks = \[\.\.\.primaryResearchTasks, \.\.\.completedQuantTasks\]/);
-  assert.match(learning, /reviewableTasks\.every\(\(task\) =>/);
-  assert.match(learning, /task\.verificationStatus === "passed"/);
-  assert.match(learning, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId/);
-  assert.match(learning, /allPrimaryTasksReviewed/);
+  assert.match(runtime, /isBrowserLearningReviewEligible/);
+  assert.match(learning, /isBrowserLearningReviewEligible\(tasks\)/);
+  assert.match(gate, /task\.verificationStatus === "passed"/);
+  assert.match(gate, /review\.input\.targetTaskId === task\.taskId/);
+});
+
+const reviewedLifecycleTasks = () => {
+  const specialistTasks = [
+    { taskId: "scout-task", agentId: "data-scout", taskType: "finance_research", status: "completed", verificationStatus: "passed", input: { autoDispatch: true } },
+    { taskId: "ux-task", agentId: "ux-intelligence", taskType: "news_research", status: "completed", verificationStatus: "passed", input: { autoDispatch: true } },
+    { taskId: "quant-task", agentId: "quant-strategist", taskType: "finance_calculation", status: "completed", verificationStatus: "passed", input: { autoDispatch: true } },
+  ];
+  const riskReviews = specialistTasks.map((task, index) => ({
+    taskId: "risk-task-" + index,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    status: "completed",
+    input: { autoDispatch: true, targetTaskId: task.taskId },
+  }));
+  return [...specialistTasks, ...riskReviews];
+};
+
+test("Evolution learning is eligible only after exact completed Risk reviews pass all completed research and Quant outputs", () => {
+  assert.equal(isBrowserLearningReviewEligible(reviewedLifecycleTasks()), true);
+});
+
+test("a completed Risk task cannot approve a target whose verification status failed", () => {
+  const tasks = reviewedLifecycleTasks();
+  tasks.find((task) => task.taskId === "quant-task").verificationStatus = "failed";
+  assert.equal(isBrowserLearningReviewEligible(tasks), false);
+});
+
+test("a missing or mismatched exact-task Risk review blocks Evolution learning", () => {
+  const missing = reviewedLifecycleTasks().filter((task) => task.taskId !== "risk-task-2");
+  assert.equal(isBrowserLearningReviewEligible(missing), false);
+
+  const mismatched = reviewedLifecycleTasks();
+  mismatched.find((task) => task.taskId === "risk-task-2").input.targetTaskId = "some-other-task";
+  assert.equal(isBrowserLearningReviewEligible(mismatched), false);
+});
+
+test("non-terminal work blocks Evolution learning even when completed outputs passed Risk review", () => {
+  const tasks = reviewedLifecycleTasks();
+  tasks.push({
+    taskId: "queued-task",
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    status: "queued",
+    input: { autoDispatch: true },
+  });
+  assert.equal(isBrowserLearningReviewEligible(tasks), false);
+});
+
+test("a terminal failed Quant task remains an auditable failure and does not masquerade as completed output", () => {
+  const tasks = reviewedLifecycleTasks();
+  tasks.push({
+    taskId: "failed-quant-task",
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    status: "failed",
+    input: { autoDispatch: true },
+  });
+  assert.equal(isBrowserLearningReviewEligible(tasks), true);
 });
 
 test("fresh browser profiles remain in Assist mode until auto-run is explicitly enabled", async () => {
@@ -146,8 +208,11 @@ test("Playwright acceptance verifies Assist mode by default and explicit auto-ru
 });
 
 test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
-  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
-  const execution = await read("src/browser-agent-os/execution-runtime.ts");
+  const [runtime, execution, gate] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/learning-gate.mjs"),
+  ]);
   assert.match(runtime, /"reuters\.com"/);
   assert.match(runtime, /"ft\.com"/);
   assert.match(runtime, /sourceCategory: approved\.category/);
@@ -161,7 +226,9 @@ test("publisher news leads are triaged by UX Intelligence and independently revi
   assert.match(runtime, /newsArticles: publisherLeads\.map/);
   assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
   assert.match(execution, /independentCorroborationPerformed: false/);
-  assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
+  assert.match(runtime, /isBrowserLearningReviewEligible\(tasks\)/);
+  assert.match(gate, /review\.input\.targetTaskId === task\.taskId/);
+  assert.match(gate, /task\.verificationStatus === "passed"/);
 });
 
 test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
