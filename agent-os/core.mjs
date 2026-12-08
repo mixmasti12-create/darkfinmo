@@ -63,6 +63,9 @@ function parseTask(row) {
     taskType: row.task_type, objective: row.objective, status: row.status, priority: row.priority,
     input: json(row.input_json) ?? {}, output: json(row.output_json), outputHash: row.output_hash,
     complexity: row.complexity ?? "unclassified",
+    sourceEntityTaskId: row.source_entity_task_id ?? null,
+    sourceCoordinationMessageId: row.source_coordination_message_id ?? null,
+    sourceDispatchReceiptId: row.source_dispatch_receipt_id ?? null,
     verificationStatus: row.verification_status, attempts: row.attempts, leaseUntil: row.lease_until,
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
@@ -201,6 +204,15 @@ export function createAgentOS(options = {}) {
     db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
   }
   if (!taskColumns.has("complexity")) db.exec("ALTER TABLE agent_tasks ADD COLUMN complexity TEXT");
+  const taskOriginMigrations = [
+    ["source_entity_task_id", "TEXT"],
+    ["source_coordination_message_id", "TEXT"],
+    ["source_dispatch_receipt_id", "TEXT"],
+  ];
+  for (const [column, definition] of taskOriginMigrations) {
+    if (!taskColumns.has(column)) db.exec("ALTER TABLE agent_tasks ADD COLUMN " + column + " " + definition);
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_source_coordination_message_uidx ON agent_tasks(source_coordination_message_id) WHERE source_coordination_message_id IS NOT NULL");
   db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_model_evidence_idx ON agent_tasks(agent_id, task_type, complexity, status, completed_at, updated_at)");
   db.exec("CREATE INDEX IF NOT EXISTS agent_tasks_parent_idx ON agent_tasks(parent_task_id)");
 
@@ -1354,10 +1366,48 @@ export function createAgentOS(options = {}) {
     const priority = Number.isInteger(input.priority) ? input.priority : mission.priority;
     if (priority < 1 || priority > 5) throw fail("invalid_priority", "Task priority must be from 1 to 5.");
     const inputJson = objectJson(input.input ?? {}, "task_input");
-    const taskId = id("tsk");
+    const sourceEntityTaskId = input.sourceEntityTaskId == null
+      ? null : clean(input.sourceEntityTaskId, 180, "source_entity_task_id");
+    const sourceCoordinationMessageId = input.sourceCoordinationMessageId == null
+      ? null : clean(input.sourceCoordinationMessageId, 180, "source_coordination_message_id");
+    const sourceDispatchReceiptId = input.sourceDispatchReceiptId == null
+      ? null : clean(input.sourceDispatchReceiptId, 220, "source_dispatch_receipt_id");
+    const hasSourceHandoff = Boolean(sourceEntityTaskId || sourceCoordinationMessageId || sourceDispatchReceiptId);
+    if (hasSourceHandoff) {
+      if (requestedByAgentId !== "commander" || parentTaskId
+        || !sourceEntityTaskId || !sourceCoordinationMessageId || !sourceDispatchReceiptId
+        || mission.created_by_agent_id !== "commander"
+        || mission.source_entity_task_id !== sourceEntityTaskId
+        || mission.source_coordination_message_id !== sourceCoordinationMessageId
+        || mission.source_dispatch_receipt_id !== sourceDispatchReceiptId
+        || sourceDispatchReceiptId !== "dispatch_receipt_" + sourceCoordinationMessageId
+        || targetAgentId !== "data-scout" || taskType !== "finance_research") {
+        throw fail("invalid_source_handoff_task", "An inbound Node handoff task must be one Commander-assigned Data Scout finance-research task matching the mission's exact Entity Core task/message/receipt origin.", 400);
+      }
+    }
+    const newTaskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
     let handoffMessage = null;
-    transaction(() => {
+    const taskId = transaction(() => {
+      if (sourceCoordinationMessageId) {
+        const existing = db.prepare("SELECT * FROM agent_tasks WHERE source_coordination_message_id=?")
+          .get(sourceCoordinationMessageId);
+        if (existing) {
+          const sameOriginTask = existing.mission_id === missionId
+            && existing.source_entity_task_id === sourceEntityTaskId
+            && existing.source_dispatch_receipt_id === sourceDispatchReceiptId
+            && existing.agent_id === targetAgentId
+            && existing.requested_by_agent_id === requestedByAgentId
+            && existing.task_type === taskType
+            && existing.objective === objective
+            && existing.priority === priority
+            && existing.input_json === inputJson;
+          if (!sameOriginTask) {
+            throw fail("source_handoff_task_conflict", "This Entity Core accepted handoff is already linked to a different Node task.", 409);
+          }
+          return existing.task_id;
+        }
+      }
       if (parentTaskId) {
         const currentParent = taskRow(parentTaskId);
         if (currentParent.agent_id !== requestedByAgentId || currentParent.status !== "running" || currentParent.mission_id !== missionId) {
@@ -1371,14 +1421,24 @@ export function createAgentOS(options = {}) {
           throw fail("delegation_child_limit_exceeded", "A parent task may delegate at most three child tasks.", 409);
         }
       }
-      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,complexity,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(taskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, complexity, "queued", priority, inputJson, createdAt, createdAt);
+      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,parent_task_id,agent_id,requested_by_agent_id,task_type,objective,complexity,status,priority,input_json,created_at,updated_at,source_entity_task_id,source_coordination_message_id,source_dispatch_receipt_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(newTaskId, missionId, parentTaskId, targetAgentId, requestedByAgentId, taskType, objective, complexity, "queued", priority, inputJson, createdAt, createdAt,
+          sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId);
       db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='queued'").run(createdAt, missionId);
       writeTrace({
-        missionId, taskId, agentId: requestedByAgentId,
+        missionId, taskId: newTaskId, agentId: requestedByAgentId,
         eventType: parentTaskId ? "task.delegated" : "task.queued",
         summary: parentTaskId ? "Created a bounded child task under an active specialist task." : "Queued work for a specialist agent.",
-        details: { assignedAgentId: targetAgentId, taskType, complexity: complexity ?? "unclassified", priority, parentTaskId },
+        details: {
+          assignedAgentId: targetAgentId, taskType, complexity: complexity ?? "unclassified", priority, parentTaskId,
+          ...(hasSourceHandoff ? {
+            sourceRuntime: "entity-core",
+            targetRuntime: "node-agent-os",
+            sourceEntityTaskId,
+            sourceCoordinationMessageId,
+            sourceDispatchReceiptId,
+          } : {}),
+        },
         createdAt,
       });
       if (parentTaskId) {
@@ -1388,11 +1448,12 @@ export function createAgentOS(options = {}) {
           missionId,
           messageType: "task_request",
           payload: {
-            taskId, parentTaskId, taskType, objective, priority,
+            taskId: newTaskId, parentTaskId, taskType, objective, priority,
             handoffKind: "delegated_child_task",
           },
         });
       }
+      return newTaskId;
     });
     const queuedTask = parseTask(taskRow(taskId));
     return handoffMessage ? { ...queuedTask, handoffMessageId: handoffMessage.messageId } : queuedTask;
