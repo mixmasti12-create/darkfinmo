@@ -250,6 +250,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               && item.reviewedToolInvocationId === dataScoutReceipt?.invocationId
               && item.reviewedToolOutputHash === dataScoutReceipt?.outputHash
               && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
+              && item.reviewerToolOutputHash === sourceRiskReceipt?.outputHash
               && Array.isArray(item.evidenceRefs)
               && item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? ""))
           : null;
