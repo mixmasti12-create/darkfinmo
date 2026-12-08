@@ -76,6 +76,11 @@ import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerA
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
 import {
+  deriveEntityCoreSourceSensitivity,
+  extractEntityCoreSourceCandidates,
+} from "./entity-core-source-candidate-sensitivity.mjs";
+import type { EntityCoreSourceCandidate } from "./entity-core-source-candidate-sensitivity.mjs";
+import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
 } from "./entity-core-data-scout-synthesis.mjs";
@@ -445,6 +450,8 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  sourceCandidates?: EntityCoreSourceCandidate[];
+  sourceCandidateStatus?: "single_unambiguous_candidate" | "no_candidate" | "multiple_candidates";
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -2881,6 +2888,8 @@ export function EntityCoreChat() {
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
+        sourceCandidates?: EntityCoreSourceCandidate[];
+        sourceCandidateStatus?: "single_unambiguous_candidate" | "no_candidate" | "multiple_candidates";
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -2971,6 +2980,12 @@ export function EntityCoreChat() {
           const instrumentResearch = getSavedCheckpoint("instrument-research");
           const savedReview = getSavedCheckpoint("risk-review");
           const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const restoredCandidates = Array.isArray(sourceRiskOutput?.output?.sourceCandidates)
+            ? sourceRiskOutput.output.sourceCandidates as EntityCoreSourceCandidate[]
+            : Array.isArray(savedReview?.output?.sourceCandidates)
+              ? savedReview.output.sourceCandidates as EntityCoreSourceCandidate[] : [];
+          const restoredCandidateStatus = sourceRiskOutput?.output?.sourceCandidateStatus
+            ?? savedReview?.output?.sourceCandidateStatus;
           const publicSources = Array.isArray(publicSearch?.output?.sources)
             ? publicSearch.output.sources as EntityChatSource[] : [];
           const macroSources = Array.isArray(macroData?.output?.sources)
@@ -3005,6 +3020,10 @@ export function EntityCoreChat() {
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
               ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
               : null,
+            ...(restoredCandidates.length ? { sourceCandidates: restoredCandidates } : {}),
+            ...(restoredCandidateStatus === "single_unambiguous_candidate"
+              || restoredCandidateStatus === "no_candidate" || restoredCandidateStatus === "multiple_candidates"
+              ? { sourceCandidateStatus: restoredCandidateStatus } : {}),
             ...(scoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),
@@ -3795,17 +3814,28 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const sourceCandidates = await extractEntityCoreSourceCandidates(acceptedSources, activeTask.taskId, { maxCandidates: 2 });
+          const sourceCandidateStatus = sourceCandidates.length === 1
+            ? "single_unambiguous_candidate"
+            : sourceCandidates.length > 1 ? "multiple_candidates" : "no_candidate";
           const auditSummary = [
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
-            "These checks validate source metadata only; they do not independently verify publisher claims or market-data accuracy.",
+            sourceCandidateStatus === "single_unambiguous_candidate"
+              ? "Exactly one captured-page numeric claim was isolated as an unverified candidate for a later Quant sensitivity gate."
+              : sourceCandidateStatus === "multiple_candidates"
+                ? "Multiple captured-page numeric claims were found; no candidate will be selected for Quant sensitivity."
+                : "No eligible captured-page numeric claim was isolated; search snippets are not quantitative inputs.",
+            "These checks validate source metadata and candidate lineage only; publisher claim truth and source independence remain not assessed.",
             ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
           ].join(" ");
 
           financeResearchResult = {
             ...financeResearchResult,
             sources: acceptedSources,
+            sourceCandidates,
+            sourceCandidateStatus,
             warning: [
               financeResearchResult.warning,
               rejectedSourceCount
@@ -3829,6 +3859,8 @@ export function EntityCoreChat() {
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
               },
+              sourceCandidates,
+              sourceCandidateStatus,
             },
           );
 
@@ -3847,6 +3879,8 @@ export function EntityCoreChat() {
             acceptedSourceCount: acceptedSources.length,
             rejectedSourceCount,
             evidenceMemoryIds,
+            sourceCandidates,
+            sourceCandidateStatus,
           };
           await recordCapabilityProgress(
             "evidence-ledger",
@@ -6400,6 +6434,7 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: "Data Scout collected " + financeResearchResult.sources.length
                     + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
+                  sources: financeResearchResult.sources,
                   ...(financeResearchResult.dataScoutSynthesis
                     ? {
                         dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
@@ -6438,6 +6473,9 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  sourceTaskId: activeTask.taskId,
+                  sourceCandidates: researchAuditResult.sourceCandidates ?? [],
+                  sourceCandidateStatus: researchAuditResult.sourceCandidateStatus ?? "no_candidate",
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
