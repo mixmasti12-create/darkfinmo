@@ -4429,7 +4429,9 @@ export class BrowserAgentOSCore {
         limit: limit(80),
       }) };
     }
-    const queuedResearchValidation = route.match(/^\/learning\/research-followups\/([^/]+)\/validate-queued-task$/);
+    const queuedResearchValidation = route.match(
+      new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$"),
+    );
     if (method === "GET" && queuedResearchValidation) {
       const taskId = url.searchParams.get("taskId");
       if (!taskId) throw new Error("taskId is required to validate targeted research execution.");
