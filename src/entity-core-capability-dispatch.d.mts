@@ -19,8 +19,8 @@ export interface EntityCoreCapabilityTaskOutcome {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
-  quantitativeReviewMaterial?: Record<string, unknown> | null;
-  quantitativeSynthesis?: Record<string, unknown> | null;
+  quantitativeReviewMaterial?: unknown;
+  quantitativeSynthesis?: unknown;
 }
 
 export type EntityCoreCapabilityHandler = (
