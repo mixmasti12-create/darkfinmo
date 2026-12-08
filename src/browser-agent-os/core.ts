@@ -3831,7 +3831,7 @@ export class BrowserAgentOSCore {
         throw new Error("Risk Auditor research follow-up decision must be passed, needs_review or rejected.");
       }
       const passed = decision === "passed" && riskReviewInput.passed === true;
-      if (Boolean(riskReviewInput.passed) !== passed) {
+      if ((decision === "passed") !== (riskReviewInput.passed === true)) {
         throw new Error("Risk Auditor pass status must match its decision.");
       }
       const explanation = cleanText(riskReviewInput.explanation, "Risk Auditor follow-up explanation", 600);
