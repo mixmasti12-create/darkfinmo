@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
-import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { BUILTIN_TOOL_SCHEMAS, validateToolInput } from "./tool-contracts.mjs";
 import {
   hashFirstPartyExperienceObservation,
@@ -16,7 +16,6 @@ import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createAgentPerformanceReporter } from "./performance-report.mjs";
 import { listRiskPassedDataScoutCandidates, resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
-import { buildCommanderMissionReadiness } from "./tool-adapters.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
