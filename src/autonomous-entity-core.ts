@@ -1328,6 +1328,8 @@ function sanitizeCapabilityCheckpointOutput(
     && rawSensitivity.claimTruthStatus === "not_assessed"
     && rawSensitivity.sourceIndependenceStatus === "not_assessed"
     && rawSensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+    && typeof rawSensitivity.pageRetrievedAt === "string"
+    && Number.isFinite(Date.parse(rawSensitivity.pageRetrievedAt))
     && rawSensitivity.assumptions && typeof rawSensitivity.assumptions === "object"
     && Array.isArray(rawSensitivity.scenarios) && rawSensitivity.scenarios.length === 3) {
     const assumptions = rawSensitivity.assumptions;
