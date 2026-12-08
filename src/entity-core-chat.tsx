@@ -3833,8 +3833,10 @@ export function EntityCoreChat() {
             || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
             throw new Error("Quant Strategist is blocked because Data Scout did not supply versioned quantitative review material.");
           }
-          const quantSourceCandidateReview = financeResearchResult.quantSourceCandidateReview
-            ?? await assessEntityCoreQuantSourceCandidates(financeResearchResult.sources);
+          const quantSourceCandidateReview = financeResearchResult.quantSourceCandidateReview;
+          if (!quantSourceCandidateReview) {
+            throw new Error("Quant Strategist is blocked because the preceding Risk Auditor candidate-review receipt is missing; rerun source review before Quant.");
+          }
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
             input,
             userText,
