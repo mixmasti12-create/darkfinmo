@@ -2922,7 +2922,7 @@ export class BrowserAgentOSCore {
       verificationId, missionId: targetTask.missionId, taskId: targetTaskId,
       targetRunId, targetArtifactId, targetArtifactHash,
       reviewerAgentId, reviewerTaskId, reviewerRunId,
-      reviewerToolId, reviewerInvocationId, reviewerInputHash,
+      reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash: "",
       passed, critical, checks, calculationReviews: calcReviews,
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
