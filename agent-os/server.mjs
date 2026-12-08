@@ -15,6 +15,7 @@ import { createRoundTableEngine } from "./round-table.mjs";
 import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createAgentPerformanceReporter } from "./performance-report.mjs";
+import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -595,8 +596,8 @@ export function createLocalAgentOsServer(options = {}) {
           dispatchKey = mission.sourceCoordinationMessageId + ":data-scout:finance_research";
           taskInput = { query, limit: 3, handoffDispatchKey: dispatchKey };
         } else if (agentId === "quant-strategist") {
-          if (Object.keys(body).some(key => !["agentId", "targetTaskId", "calculation"].includes(key))) {
-            send(res, 400, { error: "invalid_handoff_task_request", message: "Quant Strategist accepts only the exact verified Data Scout target and one deterministic calculation envelope." });
+          if (Object.keys(body).some(key => !["agentId", "targetTaskId", "calculation", "sourceCandidate"].includes(key))) {
+            send(res, 400, { error: "invalid_handoff_task_request", message: "Quant Strategist accepts only the exact verified Data Scout target, one deterministic calculation envelope and an optional Risk-reviewed candidate reference." });
             return;
           }
           const targetTaskId = typeof body.targetTaskId === "string" ? body.targetTaskId.trim() : "";
@@ -622,20 +623,60 @@ export function createLocalAgentOsServer(options = {}) {
             send(res, 400, { error: "invalid_quant_calculation", message: "Supply one registered deterministic calculation tool and its JSON input." });
             return;
           }
-          try {
-            validateToolInput(BUILTIN_TOOL_SCHEMAS[calculation.toolId], calculation.toolInput);
-          } catch {
-            send(res, 400, { error: "invalid_quant_calculation", message: "The deterministic calculation input failed its registered schema." });
-            return;
+          let approvedToolInput = calculation.toolInput;
+          let sourceCandidateSelection = null;
+          let resolvedSourceCandidate = null;
+          if (Object.hasOwn(body, "sourceCandidate")) {
+            const selection = body.sourceCandidate;
+            if (!selection || typeof selection !== "object" || Array.isArray(selection)
+              || Object.keys(selection).sort().join(",") !== "candidateId,sourceFactId"
+              || typeof selection.candidateId !== "string" || typeof selection.sourceFactId !== "string"
+              || calculation.toolId !== "quant.scenario.create") {
+              send(res, 400, { error: "invalid_quant_source_candidate", message: "Source-bound Quant work requires one exact Risk-reviewed candidate and the deterministic scenario tool." });
+              return;
+            }
+            const scenarioChanges = calculation.toolInput;
+            if (!scenarioChanges || typeof scenarioChanges !== "object" || Array.isArray(scenarioChanges)
+              || Object.keys(scenarioChanges).sort().join(",") !== "baseChangePercent,bullChangePercent,stressChangePercent") {
+              send(res, 400, { error: "invalid_quant_scenario_changes", message: "A source-bound sensitivity accepts only bull, base and stress percentage changes; the base value is derived from the selected candidate." });
+              return;
+            }
+            try {
+              resolvedSourceCandidate = resolveRiskPassedDataScoutCandidate(core, mission.missionId, targetTaskId, selection);
+              approvedToolInput = { baseValue: resolvedSourceCandidate.baseValue, ...scenarioChanges };
+              validateToolInput(BUILTIN_TOOL_SCHEMAS[calculation.toolId], approvedToolInput);
+            } catch (error) {
+              send(res, 409, {
+                error: error?.code ?? "invalid_quant_source_candidate",
+                message: String(error?.message ?? "The selected source candidate could not be validated.").slice(0, 260),
+              });
+              return;
+            }
+            sourceCandidateSelection = {
+              candidateId: resolvedSourceCandidate.candidateId,
+              sourceFactId: resolvedSourceCandidate.sourceFactId,
+            };
+          } else {
+            try {
+              validateToolInput(BUILTIN_TOOL_SCHEMAS[calculation.toolId], approvedToolInput);
+            } catch {
+              send(res, 400, { error: "invalid_quant_calculation", message: "The deterministic calculation input failed its registered schema." });
+              return;
+            }
           }
           taskType = "quantitative_review";
-          const operation = calculation.toolInput.operation ?? "scenario_sensitivity";
-          objective = "Run the owner-specified deterministic " + operation
-            + " calculation using the exact inputs, linked to the Risk-verified Data Scout task.";
-          dispatchKey = mission.sourceCoordinationMessageId + ":quant-strategist:quantitative_review:" + targetTaskId;
+          const operation = calculation.toolId === "quant.scenario.create"
+            ? "source-bound hypothetical sensitivity" : (approvedToolInput.operation ?? "deterministic calculation");
+          objective = sourceCandidateSelection
+            ? "Run an owner-approved hypothetical sensitivity using the exact numeric value from a Risk-reviewed but still unverified Data Scout claim candidate. Preserve its source lineage; do not treat the claim as fact or the scenarios as forecasts."
+            : "Run the owner-specified deterministic " + operation
+              + " calculation using the exact inputs, linked to the Risk-verified Data Scout task.";
+          dispatchKey = mission.sourceCoordinationMessageId + ":quant-strategist:quantitative_review:" + targetTaskId
+            + (sourceCandidateSelection ? ":candidate:" + sourceCandidateSelection.candidateId : "");
           taskInput = {
             targetTaskId,
-            calculation: { toolId: calculation.toolId, toolInput: calculation.toolInput },
+            ...(sourceCandidateSelection ? { sourceCandidate: sourceCandidateSelection } : {}),
+            calculation: { toolId: calculation.toolId, toolInput: approvedToolInput },
             handoffDispatchKey: dispatchKey,
           };
         } else if (agentId === "ux-intelligence") {
@@ -759,10 +800,13 @@ export function createLocalAgentOsServer(options = {}) {
         const sourceMission = core.getMission(requestedTask.missionId);
         const sourceMessageId = sourceMission.sourceCoordinationMessageId;
         const targetTaskId = String(requestedTask.input?.targetTaskId ?? "");
+        const quantCandidateId = typeof requestedTask.input?.sourceCandidate?.candidateId === "string"
+          ? requestedTask.input.sourceCandidate.candidateId : "";
         const expectedDispatchKey = body.agentId === "data-scout"
           ? sourceMessageId + ":data-scout:finance_research"
           : body.agentId === "quant-strategist"
             ? sourceMessageId + ":quant-strategist:quantitative_review:" + targetTaskId
+              + (quantCandidateId ? ":candidate:" + quantCandidateId : "")
             : body.agentId === "ux-intelligence"
               ? sourceMessageId + ":ux-intelligence:first_party_experience_review:" + String(requestedTask.input?.observationHash ?? "").slice(-16)
               : sourceMessageId + ":risk-auditor:risk_review:" + targetTaskId;
@@ -774,7 +818,9 @@ export function createLocalAgentOsServer(options = {}) {
         const expectedInputKeys = body.agentId === "data-scout"
           ? ["handoffDispatchKey", "limit", "query"]
           : body.agentId === "quant-strategist"
-            ? ["calculation", "handoffDispatchKey", "targetTaskId"]
+            ? (quantCandidateId
+              ? ["calculation", "handoffDispatchKey", "sourceCandidate", "targetTaskId"]
+              : ["calculation", "handoffDispatchKey", "targetTaskId"])
             : body.agentId === "ux-intelligence"
               ? ["handoffDispatchKey", "observationHash"]
               : ["handoffDispatchKey", "targetTaskId"];
@@ -782,6 +828,7 @@ export function createLocalAgentOsServer(options = {}) {
         const inputShapeValid = actualInputKeys.length === expectedInputKeys.length
           && expectedInputKeys.every((key, index) => key === actualInputKeys[index]);
         let quantCalculationValid = false;
+        let quantSourceCandidateReady = !quantCandidateId;
         if (body.agentId === "quant-strategist") {
           const calculation = requestedTask.input?.calculation;
           if (calculation && Object.keys(calculation).sort().join(",") === "toolId,toolInput"
@@ -791,6 +838,15 @@ export function createLocalAgentOsServer(options = {}) {
               validateToolInput(BUILTIN_TOOL_SCHEMAS[calculation.toolId], calculation.toolInput);
               quantCalculationValid = true;
             } catch { quantCalculationValid = false; }
+          }
+          if (quantCandidateId) {
+            try {
+              const resolved = resolveRiskPassedDataScoutCandidate(
+                core, requestedTask.missionId, targetTaskId, requestedTask.input?.sourceCandidate,
+              );
+              quantSourceCandidateReady = calculation?.toolId === "quant.scenario.create"
+                && calculation.toolInput?.baseValue === resolved.baseValue;
+            } catch { quantSourceCandidateReady = false; }
           }
         }
         const uxObservationReady = body.agentId === "ux-intelligence"
@@ -818,7 +874,7 @@ export function createLocalAgentOsServer(options = {}) {
               && typeof requestedTask.input?.query === "string" && requestedTask.input.query.trim().length > 0
             : body.agentId === "quant-strategist"
               ? requestedTask.agentId === "quant-strategist" && requestedTask.taskType === "quantitative_review"
-                && quantSourceReady && quantCalculationValid
+                && quantSourceReady && quantCalculationValid && quantSourceCandidateReady
               : body.agentId === "ux-intelligence"
                 ? uxObservationReady
                 : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
