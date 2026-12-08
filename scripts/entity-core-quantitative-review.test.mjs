@@ -187,6 +187,14 @@ test("review material is a bounded allowlist and excludes source text, URLs, use
   ]) assert.equal(serialized.includes(privateValue), false, privateValue);
 });
 
+test("review material can use the exact bounded Data Scout result count without retaining result payloads", () => {
+  const response = stockIntelligenceResponse();
+  response.research.results = [];
+  const material = createEntityCoreQuantitativeReviewMaterial(response, 1);
+  assert.equal(material.research.resultCount, 1);
+  assert.equal(JSON.stringify(material).includes("PRIVATE PUBLISHER CLAIM"), false);
+});
+
 test("Risk Auditor passes internally consistent quantitative output without claiming factual verification", () => {
   const material = createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse());
   const result = reviewEntityCoreQuantitativeOutput(material);
