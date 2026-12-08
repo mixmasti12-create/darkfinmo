@@ -79,6 +79,16 @@ import {
   reviewEntityCoreQuantitativeOutput,
 } from "./entity-core-quantitative-review.mjs";
 import {
+  assessEntityCoreQuantSourceCandidates,
+  createEntityCoreQuantSourceSensitivity,
+  reviewEntityCoreQuantSourceSensitivity,
+  sha256EntityCoreSourceText,
+} from "./entity-core-quant-source-candidates.mjs";
+import type {
+  EntityCoreQuantSourceCandidateReview,
+  EntityCoreQuantSourceSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
+import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
 } from "./entity-core-data-scout-synthesis.mjs";
@@ -315,7 +325,8 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "risk-review": 50,
   "evidence-ledger": 55,
   "quantitative-synthesis": 57,
-  "quantitative-integrity-review": 58,
+  "quantitative-sensitivity": 58,
+  "quantitative-integrity-review": 59,
   "finance-synthesis": 60,
   "commander-handoff": 60,
   "task-history": 60,
@@ -449,6 +460,8 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
+  quantSourceSensitivity?: EntityCoreQuantSourceSensitivity | null;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -570,7 +583,12 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
       source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
       source.pageRetrievedAt = pageRetrievedAt;
-      source.pageExcerpt = pageText.slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      const pageExcerpt = pageText
+        .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ")
+        .trim()
+        .slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      source.pageExcerpt = pageExcerpt;
+      source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
     } catch (caught) {
       pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
@@ -738,6 +756,29 @@ function buildFinanceResearchAnswer(
   } else if (research.quantitativeSynthesis?.status === "failed") {
     sections.push("", "Quant Strategist model synthesis", research.quantitativeSynthesis.message);
   }
+  if (research.quantSourceSensitivity) {
+    const sensitivity = research.quantSourceSensitivity;
+    const displayScale = sensitivity.baseValue / sensitivity.displayValue;
+    const formatSourceValue = (value: number) => Number((value / displayScale).toFixed(4)).toLocaleString("en-US");
+    sections.push(
+      "",
+      "Source-bound hypothetical sensitivity (not a forecast)",
+      "Source: " + sensitivity.sourceUrl,
+      "Page excerpt SHA-256: " + sensitivity.sourcePageHash,
+      "Entity / metric / reporting period: " + sensitivity.entityLabel + " / " + sensitivity.metricKey + " / " + sensitivity.reportingPeriodKey,
+      "Source-reported numeric value used as the arithmetic base: " + formatSourceValue(sensitivity.baseValue) + " " + sensitivity.displayUnit,
+      ...sensitivity.scenarios.map((scenario) =>
+        scenario.label + " case (" + scenario.changePercent + "%): " + formatSourceValue(scenario.value) + " " + sensitivity.displayUnit),
+      "Claim truth and source independence remain unassessed. These cases are arithmetic sensitivities only, not predictions, probabilities, price targets or recommendations.",
+    );
+  } else if (research.quantSourceCandidateReview) {
+    sections.push(
+      "",
+      "Source-bound sensitivity",
+      research.quantSourceCandidateReview.summary,
+      "No source-derived numeric sensitivity was generated.",
+    );
+  }
   if (research.sources.length) {
     sections.push("", "Public source leads (not yet independently verified)");
     for (const [index, source] of research.sources.slice(0, MAX_RESEARCH_SOURCES).entries()) {
@@ -851,6 +892,7 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
       source.pageStatus === "retrieved-unverified" ? "Page title: " + (source.pageTitle ?? source.title) : "",
       source.pageStatus === "retrieved-unverified" ? "Page publication: " + (source.pagePublishedAt ?? "not reported") : "",
       source.pageStatus === "retrieved-unverified" ? "Page retrieved: " + (source.pageRetrievedAt ?? "not reported") : "",
+      source.pageStatus === "retrieved-unverified" ? "Page excerpt SHA-256: " + (source.pageExcerptSha256 ?? "not available") : "",
       source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
       "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
     ].filter(Boolean).join("\n"),
@@ -2961,6 +3003,9 @@ export function EntityCoreChat() {
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
         const savedQuantitativeSynthesis = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
+        const savedQuantSourceCandidateReview = getSavedCheckpoint("risk-review")?.output?.quantSourceCandidateReview;
+        const savedQuantSourceSensitivity = getSavedCheckpoint("quantitative-sensitivity")?.output?.quantSourceSensitivity
+          ?? quantOutput?.output?.quantSourceSensitivity;
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
 
@@ -3009,6 +3054,12 @@ export function EntityCoreChat() {
               : {}),
             ...(quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis
               ? { quantitativeSynthesis: (quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis) as EntityCapabilityCheckpointQuantitativeSynthesis }
+              : {}),
+            ...(savedQuantSourceCandidateReview
+              ? { quantSourceCandidateReview: savedQuantSourceCandidateReview as EntityCoreQuantSourceCandidateReview }
+              : {}),
+            ...(savedQuantSourceSensitivity
+              ? { quantSourceSensitivity: savedQuantSourceSensitivity as EntityCoreQuantSourceSensitivity }
               : {}),
           };
         }
@@ -3782,13 +3833,40 @@ export function EntityCoreChat() {
             || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
             throw new Error("Quant Strategist is blocked because Data Scout did not supply versioned quantitative review material.");
           }
+          const quantSourceCandidateReview = financeResearchResult.quantSourceCandidateReview;
+          if (!quantSourceCandidateReview) {
+            throw new Error("Quant Strategist is blocked because the preceding Risk Auditor candidate-review receipt is missing; rerun source review before Quant.");
+          }
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
             input,
             userText,
             financeResearchResult.quantitativeReviewMaterial,
             financeResearchResult.sources,
           );
-          financeResearchResult = { ...financeResearchResult, quantitativeSynthesis };
+          const quantSourceSensitivity = quantSourceCandidateReview.status === "passed"
+            && quantSourceCandidateReview.candidate
+            ? await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate)
+            : null;
+          financeResearchResult = {
+            ...financeResearchResult,
+            quantitativeSynthesis,
+            quantSourceCandidateReview,
+            quantSourceSensitivity,
+          };
+          await recordCapabilityProgress(
+            "quantitative-sensitivity",
+            "quant-strategist",
+            activeCapabilityExecutorId,
+            quantSourceSensitivity
+              ? "Quant Strategist generated a hash-bound illustrative sensitivity from the exact Risk-reviewed source candidate."
+              : "Quant Strategist did not generate a source-derived sensitivity because no single integrity-matched numeric candidate was available.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+            {
+              quantSourceCandidateReview,
+              quantSourceSensitivity,
+            },
+          );
           financeQuantCompleted = true;
           taskState = activeState;
         } finally {
@@ -3809,7 +3887,9 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
           const auditSummary = [
+            quantSourceCandidateReview.summary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
@@ -3820,6 +3900,7 @@ export function EntityCoreChat() {
           financeResearchResult = {
             ...financeResearchResult,
             sources: acceptedSources,
+            quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
               rejectedSourceCount
@@ -3843,6 +3924,7 @@ export function EntityCoreChat() {
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
               },
+              quantSourceCandidateReview,
             },
           );
 
@@ -3926,12 +4008,37 @@ export function EntityCoreChat() {
             && stored.status === "succeeded"
             && stored.outputHash === quantSynthesis.modelInvocation.outputHash);
         }
-        financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(
+        const quantitativeIntegrityReview = reviewEntityCoreQuantitativeOutput(
           reviewMaterial,
           quantSynthesis,
           acceptedQuantSourceRefs,
           persistedInvocationMatch,
         );
+        const quantSourceCandidateReview = (
+          sourceRiskOutput?.output?.quantSourceCandidateReview
+          ?? financeResearchResult.quantSourceCandidateReview
+          ?? null
+        ) as EntityCoreQuantSourceCandidateReview | null;
+        const quantSourceSensitivity = (
+          quantOutput?.output?.quantSourceSensitivity
+          ?? getSavedCheckpoint("quantitative-sensitivity")?.output?.quantSourceSensitivity
+          ?? financeResearchResult.quantSourceSensitivity
+          ?? null
+        ) as EntityCoreQuantSourceSensitivity | null;
+        const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
+          sources: financeResearchResult.sources,
+          candidateReview: quantSourceCandidateReview,
+          sensitivity: quantSourceSensitivity,
+        });
+        financeQuantReviewResult = {
+          ...quantitativeIntegrityReview,
+          verificationStatus: quantitativeIntegrityReview.verificationStatus === "passed"
+            && quantSourceSensitivityReview.verificationStatus === "passed"
+            ? "passed"
+            : "failed",
+          summary: (quantitativeIntegrityReview.summary + " " + quantSourceSensitivityReview.summary).slice(0, 1_200),
+          checks: [...quantitativeIntegrityReview.checks, ...quantSourceSensitivityReview.checks].slice(0, 32),
+        };
         await recordCapabilityProgress(
           "quantitative-integrity-review",
           "risk-auditor",
@@ -3939,7 +4046,11 @@ export function EntityCoreChat() {
           financeQuantReviewResult.summary,
           researchAuditResult?.evidenceMemoryIds ?? [],
           "completed",
-          { quantitativeReview: financeQuantReviewResult },
+          {
+            quantitativeReview: financeQuantReviewResult,
+            quantSourceCandidateReview,
+            quantSourceSensitivity,
+          },
         );
         // Risk completed its independent review even when its disposition rejects
         // Quant. The canonical agent-dispatch wrapper persists the failed verdict
@@ -6472,6 +6583,10 @@ export function EntityCoreChat() {
                     ? "Quant Strategist analyzed Data Scout's Risk-reviewed instrument evidence."
                     : "Quant Strategist completed analysis with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                  ...(financeResearchResult.quantSourceCandidateReview
+                    ? { quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview } : {}),
+                  ...(financeResearchResult.quantSourceSensitivity
+                    ? { quantSourceSensitivity: financeResearchResult.quantSourceSensitivity } : {}),
                   ...(financeResearchResult.quantitativeSynthesis
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
                   ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
@@ -6491,11 +6606,12 @@ export function EntityCoreChat() {
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-risk-audit"
-                && input.step.stepId === "audit-finance-evidence" && researchAuditResult) {
+                && input.step.stepId === "audit-finance-evidence" && researchAuditResult && financeResearchResult) {
                 return {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
+                  quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                 };
               }

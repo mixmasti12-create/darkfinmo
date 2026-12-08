@@ -11,6 +11,7 @@ export interface EntityChatSource {
   pagePublishedAt?: string | null;
   pageRetrievedAt?: string | null;
   pageExcerpt?: string | null;
+  pageExcerptSha256?: string | null;
   pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;
 }
 export interface EntityChatAttachment {
