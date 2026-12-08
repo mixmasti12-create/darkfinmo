@@ -440,6 +440,7 @@ test("projection bounds source reads and reports task rows omitted by the select
     ["listModelInvocations", { limit: 200 }],
 
     ["listRuns", { limit: 200 }],
+    ["listRiskVetoes", { missionId: "mis_private_001", limit: 200 }],
     ["listTrace", { missionId: "mis_private_001", limit: 200 }],
     ["listArtifacts", "mis_private_001"],
   ]);
@@ -573,7 +574,7 @@ test("Node Agent OS distinguishes failed, interrupted and waiting runs and skips
 test("projection requires explicit read adapters and has no write API", () => {
   assert.throws(
     () => createNodeAgentOSHandoffProjection({ core: {} }),
-    /requires mission, run, trace, artifact, checkpoint, evidence and model-invocation read adapters/,
+    /requires mission, risk-veto, run, trace, artifact, checkpoint, evidence and model-invocation read adapters/,
   );
   const core = fixtureCore({ evidence: [], invocations: [], missions: [] });
   const projection = createNodeAgentOSHandoffProjection({ core, now: () => new Date(createdAt) });
