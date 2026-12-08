@@ -6495,6 +6495,7 @@ export function EntityCoreChat() {
                 return {
                   status: "completed",
                   summary: researchAuditResult.summary,
+                  sourceProvenanceStatus: "passed",
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                 };
               }
