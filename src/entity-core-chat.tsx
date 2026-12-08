@@ -3884,10 +3884,9 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeFinanceNewsQuantRiskAuditCapability = async (
-        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
-      ) => {
+      const executeFinanceNewsQuantRiskAuditCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
+        const priorOutputs = input.priorOutputs ?? [];
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
@@ -3901,10 +3900,30 @@ export function EntityCoreChat() {
             "Q1",
             ...financeResearchResult.sources.slice(0, 6).map((_, index) => "S" + (index + 1)),
           ];
+          const quantSynthesis = financeResearchResult.quantitativeSynthesis ?? null;
+          let persistedInvocationMatch = false;
+          if (quantSynthesis?.status === "completed" && quantSynthesis.modelInvocation) {
+            const records = await listEntityModelInvocations({
+              agentId: "quant-strategist",
+              taskId: activeTask.taskId,
+              limit: 200,
+            });
+            const matching = records.filter((item) =>
+              item.invocationId === quantSynthesis.modelInvocation?.invocationId);
+            const stored = matching.length === 1 ? matching[0] : null;
+            persistedInvocationMatch = Boolean(stored
+              && stored.agentId === "quant-strategist"
+              && stored.taskId === activeTask.taskId
+              && stored.stepId === "analyze-finance-instrument"
+              && stored.executionRunId === input.task.executionRunId
+              && stored.status === "succeeded"
+              && stored.outputHash === quantSynthesis.modelInvocation.outputHash);
+          }
           financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(
             reviewMaterial,
-            financeResearchResult.quantitativeSynthesis ?? null,
+            quantSynthesis,
             acceptedQuantSourceRefs,
+            persistedInvocationMatch,
           );
           await recordCapabilityProgress(
             "quantitative-integrity-review",
@@ -6173,7 +6192,7 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-quant-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsQuantRiskAuditCapability(input.priorOutputs);
+              return executeFinanceNewsQuantRiskAuditCapability(input);
             },
             "entity-core-finance-news-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
