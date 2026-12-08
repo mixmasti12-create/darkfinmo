@@ -1,0 +1,439 @@
+const MAX_SOURCE_EXCERPT_CHARS = 2_200;
+const MAX_CANDIDATES = 3;
+
+const FINANCIAL_METRICS = Object.freeze([
+  ["revenue", /\\b(revenue|net sales|turnover)\\b/gi],
+  ["net_income", /\\b(net income|net profit|profit after tax|PAT)\\b/gi],
+  ["earnings_per_share", /\\b(earnings per share|EPS)\\b/gi],
+  ["share_price", /\\b(share price|stock price|closing price|trading price)\\b/gi],
+  ["policy_rate", /\\b(repo rate|policy rate|bank rate|federal funds rate)\\b/gi],
+  ["inflation", /\\b(inflation|consumer price index|CPI|wholesale price index|WPI)\\b/gi],
+  ["gdp", /\\b(GDP|gross domestic product)\\b/gi],
+  ["market_capitalization", /\\b(market capitalization|market capitalisation|market cap)\\b/gi],
+  ["dividend", /\\b(dividend|dividend per share|payout ratio)\\b/gi],
+  ["debt", /\\b(total debt|borrowings|outstanding debt|liabilities)\\b/gi],
+]);
+
+const ENTITY_PATTERN = /\\b([A-Z][A-Za-z0-9&.'’()-]*(?:\\s+[A-Z][A-Za-z0-9&.'’()-]*){0,4}\\s+(?:Inc\\.?|Incorporated|Corp\\.?|Corporation|Ltd\\.?|Limited|LLC|PLC))\\b/;
+const AUTHORITY_ENTITIES = Object.freeze([
+  ["reserve_bank_of_india", /\\b(?:Reserve Bank of India|RBI)\\b/i],
+  ["securities_and_exchange_board_of_india", /\\b(?:Securities and Exchange Board of India|SEBI)\\b/i],
+  ["national_stock_exchange_of_india", /\\b(?:National Stock Exchange of India|NSE)\\b/i],
+  ["bombay_stock_exchange", /\\b(?:Bombay Stock Exchange|BSE)\\b/i],
+  ["federal_reserve", /\\b(?:Federal Reserve(?: System)?|the Fed)\\b/i],
+  ["european_central_bank", /\\b(?:European Central Bank|ECB)\\b/i],
+  ["bank_of_england", /\\b(?:Bank of England|BoE)\\b/i],
+]);
+
+const DEFAULT_ASSUMPTIONS = Object.freeze({
+  bullChangePercent: 10,
+  baseChangePercent: 0,
+  stressChangePercent: -10,
+});
+
+function isRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function cleanExcerpt(value) {
+  return typeof value === "string"
+    ? value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ").trim().slice(0, MAX_SOURCE_EXCERPT_CHARS)
+    : "";
+}
+
+function safeHttpsUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function sha256EntityCoreSourceText(value) {
+  if (typeof value !== "string" || !value.length) return null;
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof TextEncoder === "undefined") return null;
+  try {
+    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
+    return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
+}
+
+function normalizePeriod(value) {
+  const normalized = String(value ?? "").replace(/\\s+/g, " ").trim();
+  const fiscal = normalized.match(/^FY\\s?(\\d{4})(?:[-/ ](\\d{2,4}))?$/i);
+  if (fiscal) {
+    const startYear = Number(fiscal[1]);
+    if (!fiscal[2]) return "FY:" + fiscal[1];
+    let endYear = Number(fiscal[2]);
+    if (fiscal[2].length === 2) {
+      endYear += Math.floor(startYear / 100) * 100;
+      if (endYear < startYear) endYear += 100;
+    }
+    if (endYear < startYear || endYear > startYear + 2) return null;
+    return "FY:" + fiscal[1] + "-" + String(endYear);
+  }
+  const quarter = normalized.match(/^Q([1-4])\\s+(?:FY\\s?)?(\\d{4})$/i);
+  return quarter ? "Q" + quarter[1] + ":" + quarter[2] : null;
+}
+
+function getEntity(sentence) {
+  const corporateMatches = [...sentence.matchAll(new RegExp(ENTITY_PATTERN.source, "g"))];
+  const authorities = AUTHORITY_ENTITIES.filter(([, pattern]) => pattern.test(sentence));
+  if (corporateMatches.length + authorities.length !== 1) return null;
+  if (corporateMatches.length === 1) {
+    const corporate = corporateMatches[0][1];
+    return {
+      key: corporate.toLowerCase().replace(/\\bincorporated\\b/g, "inc")
+        .replace(/\\bcorporation\\b/g, "corp").replace(/\\blimited\\b/g, "ltd")
+        .replace(/[.,]/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, "_"),
+      label: corporate.replace(/[.,]+$/, "").trim(),
+    };
+  }
+  return { key: authorities[0][0], label: authorities[0][0].replace(/_/g, " ") };
+}
+
+function getMetric(sentence) {
+  const matches = [];
+  for (const [key, pattern] of FINANCIAL_METRICS) {
+    pattern.lastIndex = 0;
+    if (pattern.test(sentence)) matches.push(key);
+    pattern.lastIndex = 0;
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function parseNumericValue(sentence, periodLabel) {
+  const withoutPeriod = sentence.replace(periodLabel, " ");
+  const pattern = /(?:(₹|INR\\b|Rs\\.?|USD\\b|EUR\\b|GBP\\b|\\$|€|£)\\s*)?(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*(%|percent\\b|bps\\b|basis points\\b|lakh\\b|crore\\b|million\\b|billion\\b|trillion\\b)?/gi;
+  const matches = [...withoutPeriod.matchAll(pattern)].filter((match) => /\\d/.test(match[2] ?? ""));
+  if (matches.length !== 1) return null;
+
+  const [, rawCurrency, rawNumber, rawUnit] = matches[0];
+  const displayValue = Number(rawNumber.replace(/,/g, ""));
+  if (!Number.isFinite(displayValue)) return null;
+  const currencyToken = (rawCurrency ?? "").toUpperCase();
+  const currency = currencyToken === "₹" || currencyToken === "RS" || currencyToken === "RS." || currencyToken === "INR"
+    ? "INR"
+    : currencyToken === "USD" || currencyToken === "$" ? "USD"
+      : currencyToken === "EUR" || currencyToken === "€" ? "EUR"
+        : currencyToken === "GBP" || currencyToken === "£" ? "GBP" : null;
+  const unit = (rawUnit ?? "").toLowerCase();
+
+  if (unit === "%" || unit === "percent" || unit === "bps" || unit === "basis points") {
+    if (currency || displayValue < 0 || displayValue > 100_000) return null;
+    return {
+      displayValue,
+      normalizedValue: Number((unit === "bps" || unit === "basis points" ? displayValue / 100 : displayValue).toFixed(8)),
+      unitKey: "percent",
+      displayUnit: unit === "bps" || unit === "basis points" ? "bps" : "%",
+    };
+  }
+
+  if (!currency) return null;
+  const scale = unit === "lakh" ? 100_000
+    : unit === "crore" ? 10_000_000
+      : unit === "million" ? 1_000_000
+        : unit === "billion" ? 1_000_000_000
+          : unit === "trillion" ? 1_000_000_000_000 : 1;
+  const normalizedValue = displayValue * scale;
+  if (!Number.isFinite(normalizedValue) || normalizedValue <= 0 || normalizedValue > 1e15) return null;
+  return {
+    displayValue,
+    normalizedValue: Number(normalizedValue.toFixed(8)),
+    unitKey: "currency:" + currency,
+    displayUnit: currency + (unit ? " " + unit : ""),
+  };
+}
+
+function sentencesFrom(text) {
+  return text.replace(/\\r/g, "\\n").split(/(?<=[.!?])\\s+|\\n+/u)
+    .map((item) => item.replace(/\\s+/g, " ").trim())
+    .filter((item) => item.length >= 30 && item.length <= 500);
+}
+
+function sameCandidate(left, right) {
+  return isRecord(left) && isRecord(right)
+    && left.candidateId === right.candidateId
+    && left.sourceUrl === right.sourceUrl
+    && left.sourcePageHash === right.sourcePageHash
+    && left.sourcePageRetrievedAt === right.sourcePageRetrievedAt
+    && left.sentenceHash === right.sentenceHash
+    && left.entityKey === right.entityKey
+    && left.metricKey === right.metricKey
+    && left.reportingPeriodKey === right.reportingPeriodKey
+    && left.normalizedValue === right.normalizedValue
+    && left.unitKey === right.unitKey
+    && left.claimTruthStatus === "not_assessed"
+    && right.claimTruthStatus === "not_assessed"
+    && left.sourceIndependenceStatus === "not_assessed"
+    && right.sourceIndependenceStatus === "not_assessed"
+    && left.interpretation === "illustrative_sensitivity_not_forecast"
+    && right.interpretation === "illustrative_sensitivity_not_forecast";
+}
+
+/**
+ * Extracts lexical numeric candidates only from timestamped, bounded publisher
+ * page excerpts whose stored SHA-256 still matches. It does not establish
+ * publisher identity, claim truth, source independence or financial meaning.
+ */
+export async function extractEntityCoreQuantSourceCandidates(sources) {
+  if (!Array.isArray(sources)) return [];
+  const candidates = [];
+  for (let sourceIndex = 0; sourceIndex < Math.min(sources.length, 6); sourceIndex += 1) {
+    const source = sources[sourceIndex];
+    if (!isRecord(source) || source.pageStatus !== "retrieved-unverified"
+      || !Number.isFinite(Date.parse(source.pageRetrievedAt ?? ""))
+      || typeof source.pageExcerptSha256 !== "string"
+      || !/^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256)) continue;
+    const url = safeHttpsUrl(source.url);
+    const excerpt = cleanExcerpt(source.pageExcerpt);
+    if (!url || !excerpt) continue;
+    const capturedHash = await sha256EntityCoreSourceText(excerpt);
+    if (capturedHash !== source.pageExcerptSha256) continue;
+    const seen = new Set();
+    for (const sentence of sentencesFrom(excerpt)) {
+      const normalizedSentence = sentence.toLowerCase().replace(/[^a-z0-9%₹$€£]+/g, " ").trim();
+      if (seen.has(normalizedSentence)) continue;
+      seen.add(normalizedSentence);
+      const periodMatch = sentence.match(/\\b(?:FY\\s?\\d{4}(?:[-/ ]\\d{2,4})?|Q[1-4]\\s+(?:FY\\s?)?\\d{4})\\b/i);
+      if (!periodMatch) continue;
+      const reportingPeriodKey = normalizePeriod(periodMatch[0]);
+      const entity = getEntity(sentence);
+      const metricKey = getMetric(sentence);
+      const numeric = parseNumericValue(sentence, periodMatch[0]);
+      if (!reportingPeriodKey || !entity || !metricKey || !numeric) continue;
+      const sentenceHash = await sha256EntityCoreSourceText(sentence);
+      if (!sentenceHash) continue;
+      const candidateDigest = await sha256EntityCoreSourceText(url + "\\n" + capturedHash + "\\n" + sentenceHash);
+      if (!candidateDigest) continue;
+      candidates.push({
+        candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
+        sourceIndex,
+        sourceUrl: url,
+        sourceTitle: typeof source.pageTitle === "string" && source.pageTitle.trim()
+          ? source.pageTitle.trim().slice(0, 220)
+          : (typeof source.title === "string" ? source.title.slice(0, 220) : "Captured public page"),
+        sourcePageHash: capturedHash,
+        sourcePageRetrievedAt: new Date(source.pageRetrievedAt).toISOString(),
+        sentenceHash,
+        entityKey: entity.key,
+        entityLabel: entity.label,
+        metricKey,
+        reportingPeriod: periodMatch[0].replace(/\\s+/g, " ").trim(),
+        reportingPeriodKey,
+        displayValue: numeric.displayValue,
+        normalizedValue: numeric.normalizedValue,
+        unitKey: numeric.unitKey,
+        displayUnit: numeric.displayUnit,
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+        interpretation: "illustrative_sensitivity_not_forecast",
+      });
+      if (candidates.length >= MAX_CANDIDATES) return candidates;
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Risk Auditor's source-candidate intake. Only a single, hash-valid candidate
+ * is eligible for automatic sensitivity. Zero candidates are a valid limitation;
+ * multiple candidates are ambiguous and require a separate selection step.
+ */
+export async function assessEntityCoreQuantSourceCandidates(sources) {
+  const captured = Array.isArray(sources)
+    ? sources.filter((item) => isRecord(item) && item.pageStatus === "retrieved-unverified")
+    : [];
+  const hashValid = [];
+  for (const source of captured) {
+    const excerpt = cleanExcerpt(source.pageExcerpt);
+    const url = safeHttpsUrl(source.url);
+    const timestampValid = Number.isFinite(Date.parse(source.pageRetrievedAt ?? ""));
+    const storedHashValid = typeof source.pageExcerptSha256 === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256);
+    const currentHash = excerpt ? await sha256EntityCoreSourceText(excerpt) : null;
+    hashValid.push(Boolean(url && timestampValid && storedHashValid && currentHash === source.pageExcerptSha256));
+  }
+  const candidates = await extractEntityCoreQuantSourceCandidates(sources);
+  const hashesPassed = captured.length > 0 && hashValid.length === captured.length && hashValid.every(Boolean);
+  const checks = [
+    {
+      checkId: "captured_page_excerpt_hash_matches",
+      status: captured.length === 0 ? "not_applicable" : hashesPassed ? "passed" : "failed",
+    },
+    {
+      checkId: "single_unambiguous_numeric_candidate",
+      status: candidates.length === 1 ? "passed" : candidates.length === 0 ? "not_applicable" : "failed",
+    },
+    {
+      checkId: "candidate_claim_truth_not_assessed",
+      status: candidates.length === 1 ? "passed" : "not_applicable",
+    },
+    {
+      checkId: "candidate_source_independence_not_assessed",
+      status: candidates.length === 1 ? "passed" : "not_applicable",
+    },
+  ];
+  const status = !hashesPassed && captured.length > 0
+    ? "invalid_capture"
+    : candidates.length === 1 ? "passed"
+      : candidates.length === 0 ? "not_available" : "ambiguous";
+  return {
+    version: 1,
+    status,
+    capturedPageCount: captured.length,
+    candidateCount: candidates.length,
+    candidate: status === "passed" ? candidates[0] : null,
+    checks,
+    summary: status === "passed"
+      ? "Risk Auditor isolated one numeric claim from a hash-matched retrieved page excerpt. Claim truth and source independence remain unassessed."
+      : status === "ambiguous"
+        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated."
+        : status === "invalid_capture"
+          ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated."
+          : "No unambiguous numeric claim was available in the hash-matched captured page excerpts. No source-derived sensitivity was generated.",
+  };
+}
+
+/**
+ * Deterministic, non-probabilistic bull/base/stress arithmetic. The base value
+ * is accepted only from the candidate returned by the Risk source review.
+ */
+export async function createEntityCoreQuantSourceSensitivity(candidate, assumptions = DEFAULT_ASSUMPTIONS) {
+  if (!isRecord(candidate)
+    || candidate.claimTruthStatus !== "not_assessed"
+    || candidate.sourceIndependenceStatus !== "not_assessed"
+    || candidate.interpretation !== "illustrative_sensitivity_not_forecast"
+    || typeof candidate.candidateId !== "string"
+    || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+    || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
+    || !Number.isFinite(Number(candidate.normalizedValue))
+    || Number(candidate.normalizedValue) <= 0) {
+    throw new Error("A Risk-reviewed, unverified numeric source candidate is required.");
+  }
+  const input = {
+    bullChangePercent: Number(assumptions.bullChangePercent),
+    baseChangePercent: Number(assumptions.baseChangePercent),
+    stressChangePercent: Number(assumptions.stressChangePercent),
+  };
+  for (const [name, value] of Object.entries(input)) {
+    if (!Number.isFinite(value) || value < -100 || value > 1000) {
+      throw new Error(name + " must be between -100 and 1000.");
+    }
+  }
+  const baseValue = Number(Number(candidate.normalizedValue).toFixed(8));
+  const scenarios = [
+    ["Bull", input.bullChangePercent],
+    ["Base", input.baseChangePercent],
+    ["Stress", input.stressChangePercent],
+  ].map(([label, changePercent]) => ({
+    label,
+    changePercent,
+    value: Number((baseValue * (1 + changePercent / 100)).toFixed(8)),
+  }));
+  const result = {
+    version: 1,
+    operation: "scenario_sensitivity",
+    candidateId: candidate.candidateId,
+    sourceUrl: candidate.sourceUrl,
+    sourcePageHash: candidate.sourcePageHash,
+    sourcePageRetrievedAt: candidate.sourcePageRetrievedAt,
+    sentenceHash: candidate.sentenceHash,
+    entityKey: candidate.entityKey,
+    entityLabel: candidate.entityLabel,
+    metricKey: candidate.metricKey,
+    reportingPeriodKey: candidate.reportingPeriodKey,
+    baseValue,
+    unitKey: candidate.unitKey,
+    displayUnit: candidate.displayUnit,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "illustrative_sensitivity_not_forecast",
+    assumptions: input,
+    scenarios,
+    note: "Hypothetical arithmetic from one source-derived numeric claim. These cases are not predictions, probabilities, a price target or investment advice.",
+  };
+  const resultHash = await sha256EntityCoreSourceText(JSON.stringify(result));
+  if (!resultHash) throw new Error("A SHA-256 digest is required to persist the sensitivity calculation.");
+  return { ...result, resultHash };
+}
+
+/**
+ * Independent post-Quant Risk verification. Re-extracts the source candidate
+ * from the persisted page excerpt, then recomputes every scenario and digest.
+ */
+export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidateReview, sensitivity }) {
+  const checks = [];
+  const rechecked = await assessEntityCoreQuantSourceCandidates(sources);
+  const candidateAvailable = isRecord(candidateReview) && candidateReview.status === "passed"
+    && isRecord(candidateReview.candidate);
+  const sensitivityPresent = isRecord(sensitivity);
+  let calculationPassed = false;
+  if (candidateAvailable) {
+    const candidateMatches = rechecked.status === "passed"
+      && sameCandidate(candidateReview.candidate, rechecked.candidate);
+    checks.push({ checkId: "quant_source_candidate_matches_risk_receipt", status: candidateMatches ? "passed" : "failed" });
+    if (sensitivityPresent && candidateMatches) {
+      const expected = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate, sensitivity.assumptions);
+      const fieldsMatch = sensitivity.version === expected.version
+        && sensitivity.operation === expected.operation
+        && sensitivity.candidateId === expected.candidateId
+        && sensitivity.sourceUrl === expected.sourceUrl
+        && sensitivity.sourcePageHash === expected.sourcePageHash
+        && sensitivity.sourcePageRetrievedAt === expected.sourcePageRetrievedAt
+        && sensitivity.sentenceHash === expected.sentenceHash
+        && sensitivity.entityKey === expected.entityKey
+        && sensitivity.metricKey === expected.metricKey
+        && sensitivity.reportingPeriodKey === expected.reportingPeriodKey
+        && sensitivity.baseValue === expected.baseValue
+        && sensitivity.unitKey === expected.unitKey
+        && sensitivity.claimTruthStatus === "not_assessed"
+        && sensitivity.sourceIndependenceStatus === "not_assessed"
+        && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+        && JSON.stringify(sensitivity.scenarios) === JSON.stringify(expected.scenarios)
+        && sensitivity.resultHash === expected.resultHash;
+      calculationPassed = fieldsMatch;
+      checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: fieldsMatch ? "passed" : "failed" });
+    } else {
+      checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: "failed" });
+    }
+  } else {
+    const noSensitivityClaimed = !sensitivityPresent;
+    checks.push({
+      checkId: "source_candidate_sensitivity_not_fabricated_when_unavailable",
+      status: noSensitivityClaimed ? "passed" : "failed",
+    });
+    checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: "not_applicable" });
+    calculationPassed = noSensitivityClaimed;
+  }
+  checks.push({
+    checkId: "source_candidate_claim_truth_and_independence_remain_unassessed",
+    status: sensitivityPresent
+      && sensitivity.claimTruthStatus === "not_assessed"
+      && sensitivity.sourceIndependenceStatus === "not_assessed"
+      ? "passed"
+      : candidateAvailable ? "failed" : "not_applicable",
+  });
+  checks.push({
+    checkId: "source_candidate_sensitivity_is_not_a_forecast",
+    status: sensitivityPresent && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+      ? "passed"
+      : candidateAvailable ? "failed" : "not_applicable",
+  });
+  const verificationStatus = checks.some((item) => item.status === "failed") ? "failed" : "passed";
+  return {
+    verificationStatus,
+    summary: verificationStatus === "passed"
+      ? candidateAvailable
+        ? "Risk Auditor independently re-extracted the hash-bound source candidate and verified the exact Quant sensitivity arithmetic and result hash. Source truth and independence remain unassessed."
+        : "Risk Auditor confirmed that no unambiguous hash-bound source candidate was available and no source-derived sensitivity was fabricated."
+      : "Risk Auditor rejected the Quant source-candidate sensitivity because its source lineage, arithmetic, digest or limitation labels did not match.",
+    checks,
+  };
+}
