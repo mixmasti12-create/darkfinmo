@@ -418,22 +418,28 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private async enqueueRiskReviews(api: AgentOSApi, missions: MissionRecord[]): Promise<void> {
     for (const mission of missions) {
       for (const task of mission.tasks ?? []) {
-        if (!["data-scout", "ux-intelligence"].includes(task.agentId)
+        const reviewableTask =
+          (task.agentId === "data-scout" && task.taskType === "finance_research") ||
+          (task.agentId === "ux-intelligence" && task.taskType === "news_research") ||
+          (task.agentId === "quant-strategist" && task.taskType === "finance_calculation");
+        if (!reviewableTask
           || task.status !== "completed"
-          || task.input?.autoDispatch !== true
-          || !["finance_research", "news_research"].includes(task.taskType)) continue;
+          || task.input?.autoDispatch !== true) continue;
         const alreadyQueued = mission.tasks.some((candidate) =>
           candidate.agentId === "risk-auditor" &&
           candidate.taskType === "risk_review" &&
           candidate.input?.targetTaskId === task.taskId
         );
         if (alreadyQueued) continue;
+        const producer = task.agentId === "ux-intelligence" ? "News Intelligence"
+          : task.agentId === "quant-strategist" ? "Quant Strategist" : "Data Scout";
+        const workProduct = task.agentId === "quant-strategist" ? "deterministic calculation artifact" : "research artifact and linked evidence";
         await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
           agentId: "risk-auditor",
           requestedByAgentId: "commander",
           taskType: "risk_review",
           priority: 5,
-          objective: "Independently verify " + (task.agentId === "ux-intelligence" ? "News Intelligence's" : "Data Scout's") + " completed research artifact and linked evidence.",
+          objective: "Independently verify " + producer + "'s completed " + workProduct + ".",
           input: { autoDispatch: true, targetTaskId: task.taskId },
         });
       }
@@ -457,12 +463,22 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           && task.status === "completed"
           && task.input?.autoDispatch === true
         );
+        const completedQuantTasks = tasks.filter((task) =>
+          task.agentId === "quant-strategist"
+          && task.taskType === "finance_calculation"
+          && task.status === "completed"
+          && task.input?.autoDispatch === true
+        );
+        const reviewableTasks = [...primaryResearchTasks, ...completedQuantTasks];
         const completedRiskReviews = tasks.filter((task) =>
           task.agentId === "risk-auditor" && task.taskType === "risk_review"
           && task.status === "completed" && task.input?.autoDispatch === true
         );
         const allPrimaryTasksReviewed = primaryResearchTasks.length > 0
-          && primaryResearchTasks.every((task) => completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId));
+          && reviewableTasks.every((task) =>
+            task.verificationStatus === "passed"
+            && completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId)
+          );
         const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
           ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
         );
