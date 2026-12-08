@@ -142,6 +142,110 @@ function input(overrides = {}) {
   };
 }
 
+function nodeMessage(overrides = {}) {
+  return message({
+    recipientSystem: "node-agent-os",
+    missionRef: "node-mission-01",
+    ...overrides,
+  });
+}
+function nodeDispatchReceipt(overrides = {}) {
+  return dispatchReceipt({
+    receiptId: "dispatch_receipt_coord-message-01",
+    targetRuntime: "node-agent-os",
+    targetMissionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+    ...overrides,
+  });
+}
+function nodeMission(overrides = {}) {
+  return mission({
+    missionId: "node-mission-01",
+    targetRuntime: "node-agent-os",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-01",
+    status: "queued",
+    tasks: [],
+    ...overrides,
+  });
+}
+function nodeTaskHandoff() {
+  return createTaskHandoffEnvelope({
+    sourceRuntime: "node-agent-os",
+    taskRef: { runtime: "node-agent-os", kind: "task", id: "node-task-01" },
+    missionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-01" },
+      coordinationMessageId: "coord-message-01",
+    },
+    requesterAgentId: "commander",
+    assignedAgentIds: ["data-scout"],
+    taskType: "finance_research",
+    inputContractId: "node-agent-os.input.v1",
+    inputHash: "sha256:" + "c".repeat(64),
+    status: "completed",
+    handoffState: "completed",
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt: startedAt,
+    updatedAt: endedAt,
+  });
+}
+function nodeExecutionReceipt() {
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: "node-agent-os",
+    receiptRef: { runtime: "node-agent-os", kind: "execution-receipt", id: "node-receipt-01" },
+    taskRef: { runtime: "node-agent-os", kind: "task", id: "node-task-01" },
+    runRef: { runtime: "node-agent-os", kind: "run", id: "node-run-01" },
+    agentId: "data-scout",
+    outcome: "completed",
+    startedAtUtc: startedAt,
+    endedAtUtc: endedAt,
+    recordedAtUtc: recordedAt,
+    resultHash: "sha256:" + "d".repeat(64),
+    modelInvocationRefs: [],
+    toolInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs: [],
+    verificationStatus: "passed",
+    reviewerAgentId: "risk-auditor",
+    verificationRef: { runtime: "node-agent-os", kind: "verification", id: "node-verification-01" },
+    verificationAtUtc: recordedAt,
+  });
+}
+function nodeProjection({ tasks = [nodeTaskHandoff()], executionReceipts = [nodeExecutionReceipt()], riskVetoes = [] } = {}) {
+  return {
+    sourceRuntime: "node-agent-os",
+    readOnly: true,
+    generatedAt: recordedAt,
+    tasks,
+    executionReceipts,
+    riskVetoes,
+    summary: {
+      tasks: { omittedByLimit: 0 },
+      executionReceipts: { omittedByLimit: 0 },
+      riskVetoes: { omittedByLimit: 0 },
+    },
+    skipped: { tasks: [], executionReceipts: [], riskVetoes: [] },
+  };
+}
+function nodeInput(overrides = {}) {
+  return {
+    sourceTask: sourceTask(),
+    message: nodeMessage(),
+    dispatchReceipt: nodeDispatchReceipt(),
+    mission: nodeMission({
+      status: "running",
+      tasks: [{
+        taskId: "node-task-01",
+        agentId: "data-scout",
+        taskType: "finance_research",
+        status: "completed",
+      }],
+    }),
+    handoffProjection: nodeProjection(),
+    ...overrides,
+  };
+}
+
 test("accepted mission receipt reconciliation links the source task and issues a Risk-verified terminal receipt", async () => {
   const result = await reconcileEntityCoreMissionTerminalReceipt(input());
   assert.equal(result.sourceTask.status, "delegated");
@@ -176,6 +280,53 @@ test("the same terminal receipt remains byte-for-byte stable on a later reconcil
     existingTerminalReceipt: first.terminalReceipt,
   }));
   assert.deepEqual(second.terminalReceipt, first.terminalReceipt);
+});
+
+test("an owner-confirmed empty Node mission is linked but is explicitly not ready for terminal closeout", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(nodeInput({
+    mission: nodeMission({ status: "queued", tasks: [] }),
+    handoffProjection: nodeProjection({ tasks: [], executionReceipts: [], riskVetoes: [] }),
+  }));
+  assert.equal(result.targetRuntime, "node-agent-os");
+  assert.equal(result.sourceTask.status, "delegated");
+  assert.equal(result.missionId, "node-mission-01");
+  assert.equal(result.missionStatus, "queued");
+  assert.equal(result.totalTasks, 0);
+  assert.equal(result.completedTasks, 0);
+  assert.equal(result.terminalReceipt, null);
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("no_specialist_tasks_to_verify"));
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("target_mission_not_closeout_eligible"));
+});
+
+test("Node terminal reconciliation issues runtime-native receipt refs only after specialist verification", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(nodeInput());
+  assert.equal(result.targetRuntime, "node-agent-os");
+  assert.equal(result.sourceTask.status, "delegated");
+  assert.equal(result.missionStatus, "completed");
+  assert.equal(result.totalTasks, 1);
+  assert.equal(result.completedTasks, 1);
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, true);
+  assert.equal(result.terminalReceipt.targetMissionRef.runtime, "node-agent-os");
+  assert.equal(result.terminalReceipt.targetExecutionReceiptRefs[0].targetTaskRef.runtime, "node-agent-os");
+  assert.equal(result.terminalReceipt.targetExecutionReceiptRefs[0].receiptRef.runtime, "node-agent-os");
+  assert.equal(result.terminalReceipt.targetExecutionReceiptRefs[0].runRef.runtime, "node-agent-os");
+});
+
+test("Node terminal reconciliation rejects a mission whose source dispatch reference is not exact", async () => {
+  await assert.rejects(
+    reconcileEntityCoreMissionTerminalReceipt(nodeInput({
+      mission: nodeMission({
+        status: "running",
+        tasks: [{
+          taskId: "node-task-01", agentId: "data-scout",
+          taskType: "finance_research", status: "completed",
+        }],
+        sourceDispatchReceiptId: "dispatch_receipt_wrong",
+      }),
+    })),
+    error => error.code === "mission_origin_mismatch",
+  );
 });
 
 test("reconciliation rejects source message, source task, receipt and mission mismatches", async () => {

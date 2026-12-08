@@ -6,6 +6,7 @@ import {
 } from "../shared/agent-handoff-contract.mjs";
 import {
   correlateBrowserAgentMissionReceipts,
+  correlateNodeAgentMissionReceipts,
   createEntityCoreMissionTerminalReceipt,
 } from "../src/entity-core-handoff-receipt-correlation.mjs";
 
@@ -138,6 +139,97 @@ function correlate(overrides = {}) {
   });
 }
 
+function nodeDispatchReceipt(overrides = {}) {
+  return {
+    receiptId: "dispatch_receipt_coord-message-01",
+    sourceMessageId: "coord-message-01",
+    targetRuntime: "node-agent-os",
+    targetMissionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+    ...overrides,
+  };
+}
+
+function nodeTaskHandoff(id = "node-task-01", overrides = {}) {
+  return createTaskHandoffEnvelope({
+    sourceRuntime: "node-agent-os",
+    taskRef: { runtime: "node-agent-os", kind: "task", id },
+    missionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-01" },
+      coordinationMessageId: "coord-message-01",
+    },
+    requesterAgentId: "commander",
+    assignedAgentIds: ["data-scout"],
+    taskType: "finance_research",
+    inputContractId: "node-agent-os.input.v1",
+    inputHash: "sha256:" + "c".repeat(64),
+    status: "completed",
+    handoffState: "completed",
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt,
+    updatedAt: endedAt,
+    ...overrides,
+  });
+}
+
+function nodeExecutionReceipt(id = "node-run-01", taskId = "node-task-01", overrides = {}) {
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: "node-agent-os",
+    receiptRef: { runtime: "node-agent-os", kind: "execution-receipt", id: "node-receipt_" + id },
+    taskRef: { runtime: "node-agent-os", kind: "task", id: taskId },
+    runRef: { runtime: "node-agent-os", kind: "run", id },
+    agentId: "data-scout",
+    outcome: "completed",
+    startedAtUtc: createdAt,
+    endedAtUtc: endedAt,
+    recordedAtUtc: recordedAt,
+    resultHash: "sha256:" + "d".repeat(64),
+    modelInvocationRefs: [],
+    toolInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs: [],
+    verificationStatus: "passed",
+    reviewerAgentId: "risk-auditor",
+    verificationRef: { runtime: "node-agent-os", kind: "verification", id: "node-verification_" + id },
+    verificationAtUtc: recordedAt,
+    ...overrides,
+  });
+}
+
+function nodeMission(overrides = {}) {
+  return mission({
+    missionId: "node-mission-01",
+    targetRuntime: "node-agent-os",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-01",
+    tasks: [{
+      taskId: "node-task-01",
+      agentId: "data-scout",
+      taskType: "finance_research",
+      status: "completed",
+    }],
+    ...overrides,
+  });
+}
+
+function nodeProjection(overrides = {}) {
+  return {
+    ...projection(),
+    sourceRuntime: "node-agent-os",
+    tasks: [nodeTaskHandoff()],
+    executionReceipts: [nodeExecutionReceipt()],
+    riskVetoes: [{
+      vetoId: "node-veto-01",
+      missionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+      taskId: "node-task-01",
+      issuedByAgentId: "risk-auditor",
+      critical: false,
+      status: "resolved",
+    }],
+    ...overrides,
+  };
+}
+
 test("correlates exact accepted Entity Core task, Coordination Bus message, Browser Agent OS task and execution receipt", () => {
   const result = correlate();
   assert.equal(result.version, 1);
@@ -167,6 +259,47 @@ test("correlates exact accepted Entity Core task, Coordination Bus message, Brow
     resultHash: "sha256:" + "b".repeat(64),
     resultArtifactId: null,
   }]);
+});
+
+test("correlates Node Agent OS terminal receipts with the exact native-confirmed source dispatch", () => {
+  const result = correlateNodeAgentMissionReceipts({
+    sourceTask: sourceTask({ linkedMissionId: "node-mission-01" }),
+    message: message({ recipientSystem: "node-agent-os", missionRef: "node-mission-01" }),
+    dispatchReceipt: nodeDispatchReceipt(),
+    mission: nodeMission(),
+    handoffProjection: nodeProjection(),
+  });
+  assert.equal(result.targetRuntime, "node-agent-os");
+  assert.equal(result.missionId, "node-mission-01");
+  assert.equal(result.taskCoverage, "complete");
+  assert.equal(result.receiptCoverage, "complete");
+  assert.equal(result.closeoutAssessment.ready, true);
+  assert.equal(result.closeoutAssessment.verifiedSpecialistTaskCount, 1);
+  assert.equal(result.riskVetoCoverage, "complete");
+});
+
+test("Node terminal correlation rejects a mission bound to a different accepted dispatch receipt", () => {
+  assert.throws(() => correlateNodeAgentMissionReceipts({
+    sourceTask: sourceTask({ linkedMissionId: "node-mission-01" }),
+    message: message({ recipientSystem: "node-agent-os", missionRef: "node-mission-01" }),
+    dispatchReceipt: nodeDispatchReceipt({ receiptId: "dispatch_receipt_other" }),
+    mission: nodeMission(),
+    handoffProjection: nodeProjection(),
+  }), (error) => error.code === "mission_dispatch_origin_mismatch");
+});
+
+test("an empty Node mission remains not ready and cannot be treated as an accomplished job", () => {
+  const result = correlateNodeAgentMissionReceipts({
+    sourceTask: sourceTask({ linkedMissionId: "node-mission-01" }),
+    message: message({ recipientSystem: "node-agent-os", missionRef: "node-mission-01" }),
+    dispatchReceipt: nodeDispatchReceipt(),
+    mission: nodeMission({ status: "queued", tasks: [] }),
+    handoffProjection: nodeProjection({ tasks: [], executionReceipts: [], riskVetoes: [] }),
+  });
+  assert.equal(result.taskCoverage, "complete");
+  assert.equal(result.receiptCoverage, "complete");
+  assert.equal(result.closeoutAssessment.ready, false);
+  assert.ok(result.closeoutAssessment.reasons.includes("no_specialist_tasks_to_verify"));
 });
 
 test("does not correlate a message, mission or target runtime with a different source task", () => {

@@ -13,6 +13,7 @@ export type EntityGoalAction =
 export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
 export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
+export type EntityAgentRuntime = "browser-agent-os" | "node-agent-os";
 export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
@@ -126,15 +127,15 @@ export interface EntityLinkedMissionRiskVeto {
   status: "open" | "resolved" | "closed" | "dismissed";
 }
 export interface EntityLinkedMissionTargetExecutionReceiptRef {
-  targetTaskRef: { runtime: "browser-agent-os"; kind: "task"; id: string };
-  receiptRef: { runtime: "browser-agent-os"; kind: "execution-receipt"; id: string };
-  runRef: { runtime: "browser-agent-os"; kind: "run"; id: string };
+  targetTaskRef: { runtime: EntityAgentRuntime; kind: "task"; id: string };
+  receiptRef: { runtime: EntityAgentRuntime; kind: "execution-receipt"; id: string };
+  runRef: { runtime: EntityAgentRuntime; kind: "run"; id: string };
   agentId: Exclude<EntityCoreAgentId, "commander" | "evolution-agent">;
   taskType: string;
   outcome: EntityLinkedMissionExecutionReceipt["outcome"];
   verificationStatus: EntityLinkedMissionExecutionReceipt["verificationStatus"];
   reviewerAgentId: "risk-auditor" | null;
-  verificationRef: { runtime: "browser-agent-os"; kind: "verification"; id: string } | null;
+  verificationRef: { runtime: EntityAgentRuntime; kind: "verification"; id: string } | null;
   verificationAtUtc: string | null;
   resultHash: string | null;
   resultArtifactId: string | null;
@@ -143,7 +144,7 @@ export interface EntityLinkedMissionTerminalReceipt {
   version: 1;
   sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
   sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
-  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string };
+  targetMissionRef: { runtime: EntityAgentRuntime; kind: "mission"; id: string };
   outcome: "completed";
   targetTaskCount: number;
   verifiedSpecialistTaskCount: number;
@@ -157,6 +158,7 @@ export interface EntityLinkedMissionTerminalReceipt {
 }
 export interface EntityLinkedMissionReceiptSummary {
   version: 1;
+  targetRuntime: EntityAgentRuntime;
   sourceTaskId: string;
   coordinationMessageId: string;
   missionId: string;
@@ -1586,6 +1588,10 @@ export function updateEntityTaskMissionProgress(
       const sourceTaskId = cleanText(candidate.sourceTaskId, 180);
       const coordinationMessageId = cleanText(candidate.coordinationMessageId, 180);
       const linkedReceiptMissionId = cleanText(candidate.missionId, 180);
+      const targetRuntime = (candidate.targetRuntime ?? "browser-agent-os") as EntityAgentRuntime;
+      if (!["browser-agent-os", "node-agent-os"].includes(targetRuntime)) {
+        throw new Error("Mission receipt target runtime is unsupported.");
+      }
       if (sourceTaskId !== current.taskId
         || coordinationMessageId !== current.coordinationMessageId
         || linkedReceiptMissionId !== cleanText(missionId, 120)) {
@@ -1839,6 +1845,7 @@ export function updateEntityTaskMissionProgress(
         sourceTaskId,
         coordinationMessageId,
         missionId: linkedReceiptMissionId,
+        targetRuntime,
         ...(targetTaskIds ? { targetTaskIds } : {}),
         targetTaskCount,
         correlatedTaskCount,
@@ -1865,6 +1872,7 @@ export function updateEntityTaskMissionProgress(
         throw new Error("Entity Core terminal mission receipt must be structured metadata.");
       }
       const row = candidate as unknown as Record<string, unknown>;
+      const targetRuntime = receiptSummary?.targetRuntime ?? "browser-agent-os";
       const receiptId = cleanText(row.receiptId, 180);
       const resultHash = cleanText(row.resultHash, 80);
       const recordedAtUtc = cleanText(row.recordedAtUtc, 80);
@@ -1884,7 +1892,7 @@ export function updateEntityTaskMissionProgress(
         || sourceTaskRef.id !== current.taskId
         || sourceMessageRef.runtime !== "entity-core" || sourceMessageRef.kind !== "message"
         || sourceMessageRef.id !== current.coordinationMessageId
-        || targetMissionRef.runtime !== "browser-agent-os" || targetMissionRef.kind !== "mission"
+        || targetMissionRef.runtime !== targetRuntime || targetMissionRef.kind !== "mission"
         || targetMissionRef.id !== cleanText(missionId, 120)) {
         throw new Error("Entity Core terminal mission receipt must preserve exact source, message and target mission references.");
       }
@@ -1925,9 +1933,9 @@ export function updateEntityTaskMissionProgress(
         const targetTaskId = cleanText(taskRef.id, 180);
         const sourceReceipt = latestByTask.get(targetTaskId);
         if (!sourceReceipt || referenceIds.has(targetTaskId)
-          || taskRef.runtime !== "browser-agent-os" || taskRef.kind !== "task"
-          || receiptRef.runtime !== "browser-agent-os" || receiptRef.kind !== "execution-receipt"
-          || runRef.runtime !== "browser-agent-os" || runRef.kind !== "run"
+          || taskRef.runtime !== targetRuntime || taskRef.kind !== "task"
+          || receiptRef.runtime !== targetRuntime || receiptRef.kind !== "execution-receipt"
+          || runRef.runtime !== targetRuntime || runRef.kind !== "run"
           || receiptRef.id !== sourceReceipt.receiptId || runRef.id !== sourceReceipt.runId
           || target.agentId !== sourceReceipt.agentId || target.taskType !== sourceReceipt.taskType
           || target.outcome !== "completed"
@@ -1937,7 +1945,7 @@ export function updateEntityTaskMissionProgress(
           || target.resultArtifactId !== sourceReceipt.resultArtifactId
           || (sourceReceipt.agentId !== "risk-auditor"
             && (target.verificationStatus !== "passed" || target.reviewerAgentId !== "risk-auditor"
-              || verificationRef?.runtime !== "browser-agent-os"
+              || verificationRef?.runtime !== targetRuntime
               || verificationRef?.kind !== "verification"
               || verificationRef?.id !== sourceReceipt.verificationRefId))
           || (sourceReceipt.agentId === "risk-auditor"
@@ -1953,7 +1961,7 @@ export function updateEntityTaskMissionProgress(
         version: 1,
         sourceTaskRef: { runtime: "entity-core", kind: "task", id: current.taskId },
         sourceMessageRef: { runtime: "entity-core", kind: "message", id: cleanText(current.coordinationMessageId, 180) },
-        targetMissionRef: { runtime: "browser-agent-os", kind: "mission", id: cleanText(missionId, 120) },
+        targetMissionRef: { runtime: targetRuntime, kind: "mission", id: cleanText(missionId, 120) },
         outcome: "completed",
         targetTaskCount: refs.length,
         verifiedSpecialistTaskCount: receiptSummary.closeoutAssessment.verifiedSpecialistTaskCount,

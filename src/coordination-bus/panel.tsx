@@ -4,6 +4,7 @@ import { getBrowserAgentOSClient } from "../browser-agent-os/client";
 import {
   createNativeNodeAgentOSHandoffMission,
   isNativeDeviceRunnerAvailable,
+  requestNativeLocalAgentOS,
 } from "../device-runner-native";
 import { reconcileEntityCoreMissionTerminalReceipt } from "../entity-core-mission-terminal-reconciliation.mjs";
 import type { EntityCoreMissionTerminalReconciliationResult } from "../entity-core-mission-terminal-reconciliation.mjs";
@@ -481,9 +482,11 @@ export function CoordinationPanel({
   }, [client, dispatchReceipts, onNodeMissionHandoffAccepted, refresh, system]);
 
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
+    const isNodeHandoff = message.recipientSystem === "node-agent-os";
+    const expectedRuntime = isNodeHandoff ? "node-agent-os" : "browser-agent-os";
     if (system !== "entity-core" || !onTerminalReceiptReconciled
       || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
-      || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+      || !["agent-os", "node-agent-os"].includes(message.recipientSystem) || message.recipientId !== "commander"
       || message.messageType !== "handoff" || message.status !== "completed"
       || !message.entityTaskRef || !message.missionRef) return;
 
@@ -493,30 +496,71 @@ export function CoordinationPanel({
       if (!sourceTask) throw new Error("The originating Entity Core task is not present in the current local task ledger.");
       const receiptData = await client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150");
       const dispatchReceipt = receiptData.receipts.find((item) => item.sourceMessageId === message.messageId);
-      if (!dispatchReceipt || dispatchReceipt.outcome !== "accepted") {
-        throw new Error("The source-owned accepted dispatch receipt is not available for this message.");
+      if (!dispatchReceipt || dispatchReceipt.outcome !== "accepted"
+        || dispatchReceipt.targetRuntime !== expectedRuntime
+        || dispatchReceipt.targetMissionRef?.id !== message.missionRef) {
+        throw new Error("The source-owned accepted dispatch receipt does not match this exact target runtime and mission.");
       }
-      const agentClient = getBrowserAgentOSClient();
-      await agentClient.health();
-      const missionData = await agentClient.request<{ missions: Array<Record<string, unknown> & {
-        missionId: string; sourceEntityTaskId?: string | null;
-        sourceCoordinationMessageId?: string | null; tasks: Array<Record<string, unknown>>;
-      }> }>("/missions?limit=200");
-      const mission = missionData.missions.find((candidate) =>
-        candidate.missionId === dispatchReceipt.targetMissionRef?.id
-        && candidate.missionId === message.missionRef
-        && candidate.sourceEntityTaskId === message.entityTaskRef
-        && candidate.sourceCoordinationMessageId === message.messageId);
-      if (!mission) throw new Error("The exact accepted target mission could not be found in Browser Agent OS.");
-      const handoffProjection = await agentClient.request<Record<string, unknown>>(
-        "/handoffs?missionLimit=200&taskLimit=1000&executionReceiptLimit=200",
-      );
+
+      let mission: Record<string, unknown> & {
+        missionId: string;
+        sourceEntityTaskId?: string | null;
+        sourceCoordinationMessageId?: string | null;
+        sourceDispatchReceiptId?: string | null;
+        targetRuntime?: string | null;
+        tasks: Array<Record<string, unknown>>;
+      };
+      let handoffProjection: Record<string, unknown>;
+      if (isNodeHandoff) {
+        if (!isNativeDeviceRunnerAvailable()) {
+          throw new Error("Open this handoff in the paired DarkFinMo Android companion to retrieve Node execution receipts. Browser storage never receives the Node bearer token.");
+        }
+        const missionId = dispatchReceipt.targetMissionRef.id;
+        if (!/^[A-Za-z0-9_-]{1,180}$/.test(missionId)) {
+          throw new Error("The accepted Node mission reference is invalid.");
+        }
+        const result = await requestNativeLocalAgentOS(
+          ("/missions/" + missionId + "/handoff") as `/missions/${string}/handoff`,
+          "GET",
+        );
+        if (!result.mission || typeof result.mission !== "object" || Array.isArray(result.mission)
+          || !result.handoffProjection || typeof result.handoffProjection !== "object" || Array.isArray(result.handoffProjection)) {
+          throw new Error("The native Node Agent OS did not return an exact read-only mission receipt projection.");
+        }
+        mission = result.mission as typeof mission;
+        handoffProjection = result.handoffProjection as Record<string, unknown>;
+      } else {
+        const agentClient = getBrowserAgentOSClient();
+        await agentClient.health();
+        const missionData = await agentClient.request<{ missions: Array<Record<string, unknown> & {
+          missionId: string; sourceEntityTaskId?: string | null;
+          sourceCoordinationMessageId?: string | null; tasks: Array<Record<string, unknown>>;
+        }> }>("/missions?limit=200");
+        const found = missionData.missions.find((candidate) =>
+          candidate.missionId === dispatchReceipt.targetMissionRef?.id
+          && candidate.missionId === message.missionRef
+          && candidate.sourceEntityTaskId === message.entityTaskRef
+          && candidate.sourceCoordinationMessageId === message.messageId);
+        if (!found) throw new Error("The exact accepted target mission could not be found in Browser Agent OS.");
+        mission = found;
+        handoffProjection = await agentClient.request<Record<string, unknown>>(
+          "/handoffs?missionLimit=200&taskLimit=1000&executionReceiptLimit=200",
+        );
+      }
+      if (mission.missionId !== message.missionRef
+        || mission.sourceEntityTaskId !== message.entityTaskRef
+        || mission.sourceCoordinationMessageId !== message.messageId
+        || (isNodeHandoff && (mission.targetRuntime !== "node-agent-os"
+          || mission.sourceDispatchReceiptId !== dispatchReceipt.receiptId))) {
+        throw new Error("The returned mission origin does not match the accepted Entity Core task, message and dispatch receipt.");
+      }
       const reconciliation = await reconcileEntityCoreMissionTerminalReceipt({
         sourceTask,
         message,
         dispatchReceipt,
         mission,
         handoffProjection,
+        targetRuntime: expectedRuntime,
         existingTerminalReceipt: sourceTask.linkedMissionProgress?.terminalReceipt ?? null,
       });
       await onTerminalReceiptReconciled(reconciliation);
@@ -735,6 +779,10 @@ export function CoordinationPanel({
                         && receipt?.outcome === "accepted" && sourceTask
                         && (sourceTask.status === "waiting-for-approval" || sourceTask.status === "delegated")
                         && !savedTerminalReceipt && onTerminalReceiptReconciled);
+                      const canReconcileNodeTerminal = Boolean(entityCoreNodeOutboxHandoff && item.status === "completed"
+                        && nodeMissionReceipt && sourceTask?.status === "delegated"
+                        && sourceTask.linkedMissionId === nodeMissionReceipt.targetMissionRef?.id
+                        && !savedTerminalReceipt && onTerminalReceiptReconciled && isNativeDeviceRunnerAvailable());
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -786,6 +834,24 @@ export function CoordinationPanel({
                                 </>
                               ) : (
                                 <small>Node handoff is not eligible for dispatch. The originating Entity Core task and exact coordination message must remain linked and waiting for approval.</small>
+                              )}
+                            </>
+                          ) : null}
+                          {entityCoreNodeOutboxHandoff && nodeMissionReceipt ? (
+                            <>
+                              {savedTerminalReceipt?.targetMissionRef?.runtime === "node-agent-os" ? (
+                                <small>Node terminal execution receipt persisted · {savedTerminalReceipt.receiptId} · {savedTerminalReceipt.receiptCount} verified task receipt(s).</small>
+                              ) : canReconcileNodeTerminal ? (
+                                <>
+                                  {sourceTask?.linkedMissionProgress?.receiptSummary?.closeoutAssessment ? (
+                                    <small>Last Node closeout check: {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.ready ? "ready" : "not ready"} · {sourceTask.linkedMissionProgress.receiptSummary.closeoutAssessment.reasons.join(", ") || "all required checks passed"}</small>
+                                  ) : null}
+                                  <button type="button" className="coordination-primary" onClick={() => void reconcileTerminalReceipt(item)} disabled={busy}>
+                                    {busy ? "Checking Node receipts…" : "Reconcile Node terminal receipts"}
+                                  </button>
+                                </>
+                              ) : (
+                                <small>Node mission receipts can be reconciled only from the paired Android companion after the source task is linked and delegated.</small>
                               )}
                             </>
                           ) : null}

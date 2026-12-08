@@ -70,21 +70,37 @@ function sourceInvocation(overrides = {}) {
   };
 }
 
-function fixtureCore({ missions, evidence, invocations, toolInvocations, runs, traces, checkpoints, artifacts } = {}) {
+function fixtureCore({ missions, evidence, invocations, toolInvocations, runs, traces, checkpoints, artifacts, riskVetoes } = {}) {
   const calls = [];
+  const missionRows = missions ?? [{ missionId: "mis_private_001", tasks: [sourceTask()] }];
   return {
     calls,
     listMissions(limit) {
       calls.push(["listMissions", limit]);
-      return missions ?? [{ missionId: "mis_private_001", tasks: [sourceTask()] }];
+      return missionRows.slice(0, limit);
+    },
+    getMission(missionId) {
+      calls.push(["getMission", missionId]);
+      return missionRows.find((item) => item.missionId === missionId) ?? null;
     },
     listEvidence(missionId, limit) {
       calls.push(["listEvidence", missionId, limit]);
-      return evidence ?? [sourceEvidence()];
+      return (evidence ?? [sourceEvidence()])
+        .filter((item) => !missionId || item.missionId === missionId).slice(0, limit);
+    },
+    listRiskVetoes(input) {
+      calls.push(["listRiskVetoes", input]);
+      return (riskVetoes ?? [])
+        .filter((item) => !input.missionId || item.missionId === input.missionId)
+        .slice(0, input.limit ?? 100);
     },
     listModelInvocations(input) {
       calls.push(["listModelInvocations", input]);
-      return invocations ?? [sourceInvocation()];
+      return (invocations ?? [sourceInvocation()])
+        .filter((item) => !input.missionId
+          || (item.sourceTaskId && missionRows.find((mission) => mission.missionId === input.missionId)
+            ?.tasks?.some((task) => task.taskId === item.sourceTaskId)))
+        .slice(0, input.limit ?? 100);
     },
     listToolInvocations(input) {
       calls.push(["listToolInvocations", input]);
@@ -92,7 +108,11 @@ function fixtureCore({ missions, evidence, invocations, toolInvocations, runs, t
     },
     listRuns(input) {
       calls.push(["listRuns", input]);
-      return runs ?? [];
+      const missionTaskIds = input.missionId
+        ? new Set(missionRows.find((mission) => mission.missionId === input.missionId)?.tasks?.map((task) => task.taskId) ?? [])
+        : null;
+      return (runs ?? []).filter((item) => !missionTaskIds || missionTaskIds.has(item.taskId))
+        .slice(0, input.limit ?? 200);
     },
     listTrace(input) {
       calls.push(["listTrace", input]);
@@ -172,8 +192,8 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
     ["listMissions", 50],
     ["listEvidence", null, 100],
     ["listModelInvocations", { limit: 100 }],
-
     ["listRuns", { limit: 200 }],
+    ["listRiskVetoes", { missionId: "mis_private_001", limit: 100 }],
     ["listTrace", { missionId: "mis_private_001", limit: 200 }],
     ["listArtifacts", "mis_private_001"],
   ]);
@@ -182,6 +202,94 @@ test("Node Agent OS read-only projection creates task, evidence and model envelo
   assert.equal(result.summary.modelInvocations.projected, 1);
   assert.equal(result.metadataCoverage.taskApproval, "not_recorded_by_source_runtime");
   assert.equal(result.metadataCoverage.modelSafetyDisposition, "not_evaluated");
+});
+
+test("Node Agent OS mission projection is exact, includes bounded Risk veto metadata and excludes private reasons", () => {
+  const sourceEntityTaskId = "entity-task-origin-21";
+  const sourceCoordinationMessageId = "cbmsg_origin-21";
+  const secondTask = sourceTask({
+    taskId: "tsk_private_other",
+    missionId: "mis_private_other",
+    agentId: "quant-strategist",
+  });
+  const core = fixtureCore({
+    missions: [{
+      missionId: "mis_private_001",
+      sourceEntityTaskId,
+      sourceCoordinationMessageId,
+      sourceDispatchReceiptId: "dispatch_receipt_" + sourceCoordinationMessageId,
+      tasks: [sourceTask()],
+    }, {
+      missionId: "mis_private_other",
+      tasks: [secondTask],
+    }],
+    evidence: [
+      sourceEvidence(),
+      sourceEvidence({ factId: "fact_other", missionId: "mis_private_other" }),
+    ],
+    invocations: [
+      sourceInvocation({ sourceTaskId: "tsk_private_001" }),
+      sourceInvocation({ runId: "infer_other", sourceTaskId: "tsk_private_other" }),
+    ],
+    riskVetoes: [{
+      vetoId: "veto_exact",
+      missionId: "mis_private_001",
+      taskId: "tsk_private_001",
+      issuedByAgentId: "risk-auditor",
+      critical: true,
+      status: "open",
+      createdAt,
+      reason: "Do not export private Risk Auditor reasoning.",
+    }, {
+      vetoId: "veto_other",
+      missionId: "mis_private_other",
+      taskId: "tsk_private_other",
+      issuedByAgentId: "risk-auditor",
+      critical: true,
+      status: "open",
+      createdAt,
+      reason: "Foreign mission reason must never be projected.",
+    }],
+  });
+
+  const result = createNodeAgentOSHandoffProjection({
+    core, now: () => new Date(createdAt),
+  }).project({ missionId: "mis_private_001" });
+
+  assert.equal(result.sourceRuntime, "node-agent-os");
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].taskRef.id, "tsk_private_001");
+  assert.equal(result.evidence.length, 1);
+  assert.equal(result.evidence[0].sourceRef.value, "https://www.rbi.org.in/example");
+  assert.equal(result.modelInvocations.length, 1);
+  assert.equal(result.riskVetoes.length, 1);
+  assert.deepEqual(result.riskVetoes[0].missionRef, {
+    runtime: "node-agent-os", kind: "mission", id: "mis_private_001",
+  });
+  assert.equal(result.riskVetoes[0].vetoId, "veto_exact");
+  assert.equal(result.riskVetoes[0].critical, true);
+  assert.equal(result.riskVetoes[0].status, "open");
+  assert.equal(result.skipped.riskVetoes.length, 0);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("Do not export private Risk Auditor reasoning"), false);
+  assert.equal(serialized.includes("Foreign mission reason must never be projected"), false);
+  assert.equal(serialized.includes("mis_private_other"), false);
+  assert.deepEqual(core.calls.filter((call) => ["getMission", "listEvidence", "listRiskVetoes", "listModelInvocations", "listRuns"].includes(call[0])), [
+    ["getMission", "mis_private_001"],
+    ["listEvidence", "mis_private_001", 100],
+    ["listModelInvocations", { limit: 100, missionId: "mis_private_001" }],
+    ["listRuns", { limit: 200, missionId: "mis_private_001" }],
+    ["listRiskVetoes", { missionId: "mis_private_001", limit: 100 }],
+  ]);
+});
+
+test("Node Agent OS exact mission projection fails closed when the mission is missing", () => {
+  const core = fixtureCore({ missions: [] });
+  const projection = createNodeAgentOSHandoffProjection({
+    core, now: () => new Date(createdAt),
+  });
+  assert.throws(() => projection.project({ missionId: "mis_missing" }),
+    (error) => error.code === "mission_not_found");
 });
 
 test("Node Agent OS task envelopes preserve exact Entity Core source task and accepted message references", () => {
@@ -332,6 +440,7 @@ test("projection bounds source reads and reports task rows omitted by the select
     ["listModelInvocations", { limit: 200 }],
 
     ["listRuns", { limit: 200 }],
+    ["listRiskVetoes", { missionId: "mis_private_001", limit: 100 }],
     ["listTrace", { missionId: "mis_private_001", limit: 200 }],
     ["listArtifacts", "mis_private_001"],
   ]);
@@ -465,7 +574,7 @@ test("Node Agent OS distinguishes failed, interrupted and waiting runs and skips
 test("projection requires explicit read adapters and has no write API", () => {
   assert.throws(
     () => createNodeAgentOSHandoffProjection({ core: {} }),
-    /requires mission, run, trace, artifact, checkpoint, evidence and model-invocation read adapters/,
+    /requires mission, risk-veto, run, trace, artifact, checkpoint, evidence and model-invocation read adapters/,
   );
   const core = fixtureCore({ evidence: [], invocations: [], missions: [] });
   const projection = createNodeAgentOSHandoffProjection({ core, now: () => new Date(createdAt) });

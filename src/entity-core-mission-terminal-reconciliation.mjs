@@ -1,5 +1,6 @@
 import {
   correlateBrowserAgentMissionReceipts,
+  correlateNodeAgentMissionReceipts,
   createEntityCoreMissionTerminalReceipt,
 } from "./entity-core-handoff-receipt-correlation.mjs";
 
@@ -17,8 +18,8 @@ function requiredText(value, field, maximum = 180) {
   return result;
 }
 function targetTaskIds(mission) {
-  if (!Array.isArray(mission.tasks) || mission.tasks.length < 1 || mission.tasks.length > 500) {
-    fail("invalid_target_mission", "Target mission must contain between one and 500 tasks for Entity Core closeout.");
+  if (!Array.isArray(mission.tasks) || mission.tasks.length > 500) {
+    fail("invalid_target_mission", "Target mission must contain at most 500 tasks for Entity Core closeout.");
   }
   const ids = mission.tasks.map((task) => {
     if (!isPlainObject(task)) fail("invalid_target_mission", "Target mission contains a malformed task record.");
@@ -34,12 +35,12 @@ function scopedSkipped(rows, ids) {
     || !row.sourceRef.trim()
     || ids.has(row.sourceRef.trim()));
 }
-function scopeProjection(projection, missionId, ids) {
-  if (!isPlainObject(projection) || projection.sourceRuntime !== "browser-agent-os"
+function scopeProjection(projection, missionId, ids, targetRuntime) {
+  if (!isPlainObject(projection) || projection.sourceRuntime !== targetRuntime
     || projection.readOnly !== true || !Array.isArray(projection.tasks)
     || !Array.isArray(projection.executionReceipts) || !Array.isArray(projection.riskVetoes)
     || !isPlainObject(projection.summary)) {
-    fail("invalid_target_projection", "A read-only Browser Agent OS handoff projection is required.");
+    fail("invalid_target_projection", "A read-only projection from the exact target Agent OS runtime is required.");
   }
   const riskVetoes = [];
   const ambiguousRiskVetoes = [];
@@ -51,7 +52,7 @@ function scopeProjection(projection, missionId, ids) {
     const taskId = typeof row.taskId === "string" && row.taskId.trim() ? row.taskId.trim() : null;
     if (row.missionRef !== undefined && row.missionRef !== null) {
       if (!isPlainObject(row.missionRef)
-        || row.missionRef.runtime !== "browser-agent-os"
+        || row.missionRef.runtime !== targetRuntime
         || row.missionRef.kind !== "mission"
         || typeof row.missionRef.id !== "string"
         || !row.missionRef.id.trim()) {
@@ -122,13 +123,18 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
   if (![sourceTask, message, dispatchReceipt, mission, handoffProjection].every(isPlainObject)) {
     fail("invalid_terminal_reconciliation", "Source task, accepted message, dispatch receipt, target mission and read-only projection are required.");
   }
+  const targetRuntime = input.targetRuntime ?? dispatchReceipt.targetRuntime;
+  if (!["browser-agent-os", "node-agent-os"].includes(targetRuntime)) {
+    fail("invalid_terminal_reconciliation", "A supported target Agent OS runtime is required.");
+  }
+  const expectedRecipientSystem = targetRuntime === "node-agent-os" ? "node-agent-os" : "agent-os";
 
   const sourceTaskId = requiredText(sourceTask.taskId, "Entity Core source task ID");
   const messageId = requiredText(message.messageId, "Coordination message ID");
-  const missionId = requiredText(mission.missionId, "Browser Agent OS mission ID");
+  const missionId = requiredText(mission.missionId, "Target Agent OS mission ID");
   if (message.entityTaskRef !== sourceTaskId
     || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
-    || message.recipientSystem !== "agent-os" || message.recipientId !== "commander"
+    || message.recipientSystem !== expectedRecipientSystem || message.recipientId !== "commander"
     || message.messageType !== "handoff" || message.status !== "completed"
     || message.missionRef !== missionId) {
     fail("coordination_link_mismatch", "The completed coordination message does not match the exact source task and target mission.");
@@ -150,10 +156,10 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     || dispatchReceipt.sourceMessageRef?.runtime !== "entity-core"
     || dispatchReceipt.sourceMessageRef?.kind !== "message"
     || dispatchReceipt.sourceMessageRef?.id !== messageId
-    || dispatchReceipt.targetRuntime !== "browser-agent-os"
+    || dispatchReceipt.targetRuntime !== targetRuntime
     || dispatchReceipt.targetRecipientId !== "commander"
     || dispatchReceipt.outcome !== "accepted"
-    || dispatchReceipt.targetMissionRef?.runtime !== "browser-agent-os"
+    || dispatchReceipt.targetMissionRef?.runtime !== targetRuntime
     || dispatchReceipt.targetMissionRef?.kind !== "mission"
     || dispatchReceipt.targetMissionRef?.id !== missionId) {
     fail("accepted_dispatch_receipt_mismatch", "A source-owned accepted dispatch receipt must match the exact task, message, Commander recipient and target mission.");
@@ -167,7 +173,9 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
   }
   if (mission.scope !== "finance_only"
     || mission.sourceEntityTaskId !== sourceTaskId
-    || mission.sourceCoordinationMessageId !== messageId) {
+    || mission.sourceCoordinationMessageId !== messageId
+    || (mission.targetRuntime != null && mission.targetRuntime !== targetRuntime)
+    || (targetRuntime === "node-agent-os" && mission.sourceDispatchReceiptId !== dispatchReceipt.receiptId)) {
     fail("mission_origin_mismatch", "The target mission does not retain this exact Entity Core task and accepted message lineage.");
   }
 
@@ -178,15 +186,18 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     coordinationMessageId: messageId,
     linkedMissionId: missionId,
   };
-  const scoped = scopeProjection(handoffProjection, missionId, ids);
-  let receiptSummary = correlateBrowserAgentMissionReceipts({
+  const scoped = scopeProjection(handoffProjection, missionId, ids, targetRuntime);
+  const correlate = targetRuntime === "node-agent-os"
+    ? correlateNodeAgentMissionReceipts : correlateBrowserAgentMissionReceipts;
+  let receiptSummary = correlate({
     sourceTask: linkedSourceTask,
     message,
     mission,
     handoffProjection: scoped,
+    dispatchReceipt,
   });
   const counts = progressCounts(mission);
-  // Browser Agent OS currently retains "running" after individual tasks finish;
+  // Both runtimes retain "running" after individual tasks finish;
   // terminal source closeout is derived from the complete task/receipt set, not
   // from a mission.status="completed" value that this runtime does not write.
   const missionStateAllowsCloseout = ["running", "completed"].includes(String(mission.status));
@@ -221,6 +232,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
       sourceTaskId,
       coordinationMessageId: messageId,
       missionId,
+      targetRuntime,
       receiptSummary,
       recordedAtUtc: input.existingTerminalReceipt?.recordedAtUtc ?? receiptSummary.projectedAt,
     });
@@ -234,6 +246,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
   return Object.freeze({
     sourceTask: Object.freeze(linkedSourceTask),
     missionId,
+    targetRuntime,
     missionStatus: closeoutReady ? "completed" : String(mission.status ?? "in_progress"),
     ...counts,
     latestSummary,

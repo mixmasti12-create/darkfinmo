@@ -130,6 +130,81 @@ test("companion can create a mission and return its persisted task record", asyn
 });
 
 
+test("authenticated exact Node mission handoff exposes only one mission's bounded receipt metadata", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-exact-mission-handoff-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-exact-mission-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+
+  const first = companion.core.createMission({
+    createdByAgentId: "commander",
+    objective: "Private objective for the selected mission must not be exported.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-exact-21",
+    sourceCoordinationMessageId: "coord-message-exact-21",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-exact-21",
+  });
+  const firstTask = companion.core.enqueueTask({
+    missionId: first.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Private task objective must not be exported.",
+    input: { query: "Private query payload must not be exported." },
+  });
+  const second = companion.core.createMission({
+    objective: "A different, unrelated local finance mission.",
+  });
+  companion.core.enqueueTask({
+    missionId: second.missionId,
+    agentId: "quant-strategist",
+    requestedByAgentId: "commander",
+    taskType: "finance_calculation",
+    objective: "A foreign mission task must not leak into this projection.",
+  });
+
+  const denied = await fetch(base + "/missions/" + first.missionId + "/handoff");
+  assert.equal(denied.status, 401);
+
+  const response = await fetch(base + "/missions/" + first.missionId + "/handoff", { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.mission.missionId, first.missionId);
+  assert.equal(result.mission.targetRuntime, "node-agent-os");
+  assert.equal(result.mission.sourceEntityTaskId, "entity-task-exact-21");
+  assert.equal(result.mission.sourceCoordinationMessageId, "coord-message-exact-21");
+  assert.equal(result.mission.sourceDispatchReceiptId, "dispatch_receipt_coord-message-exact-21");
+  assert.deepEqual(result.mission.tasks, [{
+    taskId: firstTask.taskId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "queued",
+  }]);
+  assert.equal(Object.hasOwn(result.mission, "objective"), false);
+  assert.equal(result.handoffProjection.sourceRuntime, "node-agent-os");
+  assert.equal(result.handoffProjection.tasks.length, 1);
+  assert.equal(result.handoffProjection.tasks[0].taskRef.id, firstTask.taskId);
+  assert.deepEqual(result.handoffProjection.riskVetoes, []);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("Private objective for the selected mission"), false);
+  assert.equal(serialized.includes("Private task objective"), false);
+  assert.equal(serialized.includes("Private query payload"), false);
+  assert.equal(serialized.includes("foreign mission task"), false);
+  assert.equal(serialized.includes(second.missionId), false);
+
+  const missing = await fetch(base + "/missions/missing_mission/handoff", { headers });
+  assert.equal(missing.status, 404);
+  const withQuery = await fetch(base + "/missions/" + first.missionId + "/handoff?taskLimit=100", { headers });
+  assert.equal(withQuery.status, 400);
+});
+
 test("companion exposes governed tool, skill, run and checkpoint controls", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-governance-"));
   const companion = createLocalAgentOsServer({

@@ -254,6 +254,61 @@ export function createLocalAgentOsServer(options = {}) {
         }));
         return;
       }
+      const exactMissionHandoffMatch = path.match(/^\/missions\/([A-Za-z0-9_-]{1,180})\/handoff$/);
+      if (req.method === "GET" && exactMissionHandoffMatch) {
+        if (url.searchParams.size > 0) {
+          send(res, 400, { error: "query_not_allowed", message: "The exact mission handoff endpoint does not accept query parameters." });
+          return;
+        }
+        const missionId = exactMissionHandoffMatch[1];
+        const sourceMission = core.getMission(missionId);
+        if (!sourceMission) {
+          send(res, 404, { error: "mission_not_found", message: "The requested Node Agent OS mission was not found." });
+          return;
+        }
+        if (sourceMission.scope !== "finance_only"
+          || sourceMission.targetRuntime !== "node-agent-os"
+          || !sourceMission.sourceEntityTaskId
+          || !sourceMission.sourceCoordinationMessageId
+          || sourceMission.sourceDispatchReceiptId !== "dispatch_receipt_" + sourceMission.sourceCoordinationMessageId) {
+          send(res, 409, { error: "mission_origin_not_reconcilable", message: "The mission does not contain a complete Node Agent OS Entity Core handoff origin." });
+          return;
+        }
+        const projected = handoffProjection.project({
+          missionId,
+          missionLimit: 1,
+          taskLimit: 250,
+          evidenceLimit: 25,
+          invocationLimit: 50,
+          receiptLimit: 100,
+          riskVetoLimit: 50,
+          toolInvocationLimit: 12,
+        });
+        const responseBody = {
+          mission: {
+            missionId: sourceMission.missionId,
+            scope: sourceMission.scope,
+            status: sourceMission.status,
+            targetRuntime: sourceMission.targetRuntime,
+            sourceEntityTaskId: sourceMission.sourceEntityTaskId,
+            sourceCoordinationMessageId: sourceMission.sourceCoordinationMessageId,
+            sourceDispatchReceiptId: sourceMission.sourceDispatchReceiptId,
+            tasks: sourceMission.tasks.map((task) => ({
+              taskId: task.taskId,
+              agentId: task.agentId,
+              taskType: task.taskType,
+              status: task.status,
+            })),
+          },
+          handoffProjection: projected,
+        };
+        if (Buffer.byteLength(JSON.stringify(responseBody), "utf8") > 60_000) {
+          send(res, 413, { error: "mission_handoff_too_large", message: "The mission receipt projection exceeds the native read-only response limit; use a smaller mission or review it manually." });
+          return;
+        }
+        send(res, 200, responseBody);
+        return;
+      }
       if (req.method === "GET" && path === "/performance") {
         const agentId = url.searchParams.get("agentId") ?? undefined;
         send(res, 200, performanceReporter.generate({ agentId }));

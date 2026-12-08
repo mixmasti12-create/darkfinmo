@@ -105,7 +105,9 @@ async function sendNativeRequest(
       : type === "local-agent.create-handoff-mission" ? 300_000
         : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
           : type === "local-agent.request" && payload.path === "/models/recommend" ? 20_000
-            : 8_000);
+            : type === "local-agent.request" && typeof payload.path === "string"
+              && /^\/missions\/[A-Za-z0-9_-]{1,180}\/handoff$/.test(payload.path) ? 25_000
+              : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -232,10 +234,14 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
 }
 
 export async function requestNativeLocalAgentOS(
-  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign" | "/models/recommend",
+  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign" | "/models/recommend" | `/missions/${string}/handoff`,
   method: "GET" | "POST" = "GET",
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  const isExactMissionHandoffPath = /^\/missions\/[A-Za-z0-9_-]{1,180}\/handoff$/.test(path);
+  if (isExactMissionHandoffPath && (method !== "GET" || body !== undefined)) {
+    throw new Error("Node mission receipt retrieval is read-only and accepts no request body.");
+  }
   if (!nativeBridge()) throw new Error("The Termux Agent OS bridge is available only inside the Android companion app.");
   const { accountId, accessToken } = await currentAccountSession();
   await sendNativeRequest("session.store", { accountId, accessToken });

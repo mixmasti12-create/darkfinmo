@@ -1,3 +1,5 @@
+export type CorrelatedAgentRuntime = "browser-agent-os" | "node-agent-os";
+
 export interface CorrelatedBrowserMissionReceipt {
   readonly targetTaskId: string;
   readonly receiptId: string;
@@ -42,6 +44,7 @@ export interface CorrelatedBrowserMissionCloseoutAssessment {
 
 export interface CorrelatedBrowserMissionReceiptSummary {
   readonly version: 1;
+  readonly targetRuntime: "browser-agent-os" | "node-agent-os";
   readonly sourceTaskId: string;
   readonly coordinationMessageId: string;
   readonly missionId: string;
@@ -62,21 +65,21 @@ export interface CorrelatedEntityCoreMissionTerminalReceipt {
   readonly version: 1;
   readonly sourceTaskRef: { readonly runtime: "entity-core"; readonly kind: "task"; readonly id: string };
   readonly sourceMessageRef: { readonly runtime: "entity-core"; readonly kind: "message"; readonly id: string };
-  readonly targetMissionRef: { readonly runtime: "browser-agent-os"; readonly kind: "mission"; readonly id: string };
+  readonly targetMissionRef: { readonly runtime: CorrelatedAgentRuntime; readonly kind: "mission"; readonly id: string };
   readonly outcome: "completed";
   readonly targetTaskCount: number;
   readonly verifiedSpecialistTaskCount: number;
   readonly riskReviewTaskCount: number;
   readonly targetExecutionReceiptRefs: readonly {
-    readonly targetTaskRef: { readonly runtime: "browser-agent-os"; readonly kind: "task"; readonly id: string };
-    readonly receiptRef: { readonly runtime: "browser-agent-os"; readonly kind: "execution-receipt"; readonly id: string };
-    readonly runRef: { readonly runtime: "browser-agent-os"; readonly kind: "run"; readonly id: string };
+    readonly targetTaskRef: { readonly runtime: CorrelatedAgentRuntime; readonly kind: "task"; readonly id: string };
+    readonly receiptRef: { readonly runtime: CorrelatedAgentRuntime; readonly kind: "execution-receipt"; readonly id: string };
+    readonly runRef: { readonly runtime: CorrelatedAgentRuntime; readonly kind: "run"; readonly id: string };
     readonly agentId: "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
     readonly taskType: string;
     readonly outcome: CorrelatedBrowserMissionReceipt["outcome"];
     readonly verificationStatus: CorrelatedBrowserMissionReceipt["verificationStatus"];
     readonly reviewerAgentId: "risk-auditor" | null;
-    readonly verificationRef: { readonly runtime: "browser-agent-os"; readonly kind: "verification"; readonly id: string } | null;
+    readonly verificationRef: { readonly runtime: CorrelatedAgentRuntime; readonly kind: "verification"; readonly id: string } | null;
     readonly verificationAtUtc: string | null;
     readonly resultHash: string | null;
     readonly resultArtifactId: string | null;
@@ -95,10 +98,19 @@ export declare function correlateBrowserAgentMissionReceipts(input: {
   handoffProjection: Record<string, unknown>;
 }): CorrelatedBrowserMissionReceiptSummary;
 
+export declare function correlateNodeAgentMissionReceipts(input: {
+  sourceTask: Record<string, unknown>;
+  message: Record<string, unknown>;
+  dispatchReceipt: Record<string, unknown>;
+  mission: Record<string, unknown>;
+  handoffProjection: Record<string, unknown>;
+}): CorrelatedBrowserMissionReceiptSummary;
+
 export declare function createEntityCoreMissionTerminalReceipt(input: {
   sourceTaskId: string;
   coordinationMessageId: string;
   missionId: string;
   receiptSummary: CorrelatedBrowserMissionReceiptSummary;
+  targetRuntime?: "browser-agent-os" | "node-agent-os";
   recordedAtUtc?: string;
 }): Promise<CorrelatedEntityCoreMissionTerminalReceipt>;

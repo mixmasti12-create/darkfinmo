@@ -270,7 +270,7 @@ export function AutonomousEntityConsole() {
         throw new Error("The local source task no longer matches the accepted coordination message and target mission.");
       }
 
-      const next = updateEntityTaskMissionProgress(current, sourceTask.taskId, reconciliation.missionId, {
+      let next = updateEntityTaskMissionProgress(current, sourceTask.taskId, reconciliation.missionId, {
         missionStatus: reconciliation.missionStatus,
         totalTasks: reconciliation.totalTasks,
         completedTasks: reconciliation.completedTasks,
@@ -281,6 +281,21 @@ export function AutonomousEntityConsole() {
         receiptSummary: reconciliation.receiptSummary,
         ...(reconciliation.terminalReceipt ? { terminalReceipt: reconciliation.terminalReceipt } : {}),
       });
+      if (reconciliation.terminalReceipt) {
+        const linkedTask = (next.tasks ?? []).find((task) => task.taskId === sourceTask.taskId);
+        if (linkedTask?.status === "delegated") {
+          next = transitionEntityTaskRecord(next, sourceTask.taskId, "completed", {
+            summary: "Finance & News " + reconciliation.targetRuntime
+              + " mission " + reconciliation.missionId + " completed with "
+              + reconciliation.terminalReceipt.receiptCount
+              + " terminal execution receipts and independent Risk Auditor verification. "
+              + "Entity Core terminal receipt " + reconciliation.terminalReceipt.receiptId + ".",
+            evidenceMemoryIds: linkedTask.evidenceMemoryIds,
+            coordinationMessageId: linkedTask.coordinationMessageId,
+            linkedMissionId: reconciliation.missionId,
+          });
+        }
+      }
       await persist(next);
     } finally {
       if (executionLock) {

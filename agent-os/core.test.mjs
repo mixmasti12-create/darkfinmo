@@ -351,6 +351,39 @@ test("task bus enforces the assigned agent, one active lease and structured outp
   assert.equal(core.getSnapshot().metrics.runs, 1);
 });
 
+test("Risk Auditor veto projection is bounded, mission-scoped and excludes private reasons", (t) => {
+  const { core } = fixture(t);
+  const first = createQueuedTask(core, "data-scout");
+  const second = createQueuedTask(core, "quant-strategist");
+  core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout",
+    taskId: first.task.taskId,
+    output: { summary: "Completed source task.", evidenceFactIds: [], calculationIds: [] },
+  });
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: first.task.taskId,
+    passed: false,
+    critical: true,
+    reason: "Private Risk Auditor reasoning must never enter handoff metadata.",
+  });
+
+  const scoped = core.listRiskVetoes({ missionId: first.mission.missionId, limit: 10 });
+  assert.equal(scoped.length, 1);
+  assert.deepEqual(Object.keys(scoped[0]).sort(), [
+    "createdAt", "critical", "issuedByAgentId", "missionId", "status", "taskId", "vetoId",
+  ]);
+  assert.equal(scoped[0].missionId, first.mission.missionId);
+  assert.equal(scoped[0].taskId, first.task.taskId);
+  assert.equal(scoped[0].issuedByAgentId, "risk-auditor");
+  assert.equal(scoped[0].critical, true);
+  assert.equal(scoped[0].status, "open");
+  assert.equal(JSON.stringify(scoped).includes("Private Risk Auditor reasoning"), false);
+  assert.deepEqual(core.listRiskVetoes({ missionId: second.mission.missionId }), []);
+  assert.equal(core.listRiskVetoes({ limit: 1 }).length, 1);
+});
+
 test("expired task leases are recovered into a new independently traced run", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-lease-"));
   const dbPath = join(dir, "agent-os.sqlite");
