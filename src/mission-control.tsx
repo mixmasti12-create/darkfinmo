@@ -1404,6 +1404,7 @@ export function MissionControl() {
                         setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
                         setTaskInputJson("{}");
                         setRiskTargetTaskId("");
+                        setSelectedQuantSourceCandidateId("");
                       }}>
                         {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
                       </select>
