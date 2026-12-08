@@ -600,6 +600,82 @@ function normalizeConnectorEvidenceManifest(value) {
   };
 }
 
+const QUANT_SYNTHESIS_ADVICE = /\b(?:buy|sell|hold|bullish|bearish|outperform|underperform|price target|target price|trade|trading|order|entry point|exit point|upside|downside|price prediction|price forecast)\b/i;
+const QUANT_SYNTHESIS_NUMERIC = /[0-9%$₹€£]/;
+
+function safeQuantitativeSynthesisText(value, maximum) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= maximum
+    && !QUANT_SYNTHESIS_NUMERIC.test(value) && !QUANT_SYNTHESIS_ADVICE.test(value);
+}
+
+function buildQuantitativeSynthesisReport(value) {
+  return [
+    "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+    "",
+    value.summary + " [" + value.summaryRefs.join(", ") + "]",
+    ...(value.observations.length ? ["", "Evidence-coverage observations", ...value.observations.map((item) =>
+      "- " + item.text + " [" + item.refs.join(", ") + "]")] : []),
+    ...(value.gaps.length ? ["", "Evidence gaps", ...value.gaps.map((gap) => "- " + gap)] : []),
+    "",
+    "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+  ].join("\n").slice(0, 2_600);
+}
+
+function normalizeQuantitativeSynthesis(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || !["completed", "not_available", "failed", "not_applicable"].includes(value.status)
+    || typeof value.message !== "string" || !value.message.trim() || value.message.length > 500) return null;
+  if (value.status !== "completed") {
+    return { status: value.status, message: value.message.trim() };
+  }
+  const allowed = (ref) => typeof ref === "string" && /^(?:Q1|S[1-6])$/.test(ref);
+  const summary = safeQuantitativeSynthesisText(value.summary, 700) ? value.summary.trim() : null;
+  const summaryRefs = Array.isArray(value.summaryRefs) && value.summaryRefs.length >= 1
+    && value.summaryRefs.length <= 3 && value.summaryRefs.every(allowed)
+    ? [...new Set(value.summaryRefs)] : [];
+  const observations = Array.isArray(value.observations) && value.observations.length <= 4
+    ? value.observations.flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)
+          || !safeQuantitativeSynthesisText(item.text, 260)
+          || !Array.isArray(item.refs) || item.refs.length < 1 || item.refs.length > 3
+          || !item.refs.every(allowed)) return [];
+        return [{ text: item.text.trim(), refs: [...new Set(item.refs)] }];
+      })
+    : [];
+  const gaps = Array.isArray(value.gaps) && value.gaps.length <= 5
+    ? value.gaps.flatMap((item) => safeQuantitativeSynthesisText(item, 180) ? [item.trim()] : [])
+    : [];
+  const invocation = value.modelInvocation && typeof value.modelInvocation === "object"
+    && !Array.isArray(value.modelInvocation)
+    && typeof value.modelInvocation.invocationId === "string"
+    && value.modelInvocation.invocationId.trim().length > 0
+    && value.modelInvocation.invocationId.length <= 180
+    && typeof value.modelInvocation.outputHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.modelInvocation.outputHash)
+    ? { invocationId: value.modelInvocation.invocationId.trim(), outputHash: value.modelInvocation.outputHash }
+    : null;
+  if (!summary || !summaryRefs.includes("Q1") || summaryRefs.length === 0
+    || observations.length !== value.observations.length
+    || gaps.length !== value.gaps.length || !invocation) return null;
+  const normalized = {
+    summary,
+    summaryRefs,
+    observations,
+    gaps,
+  };
+  const reportText = buildQuantitativeSynthesisReport(normalized);
+  if (typeof value.reportText !== "string" || value.reportText !== reportText) return null;
+  return {
+    status: "completed",
+    message: value.message.trim(),
+    ...normalized,
+    reportText,
+    ...(typeof value.modelId === "string" && value.modelId.trim()
+      ? { modelId: value.modelId.trim().slice(0, 180) } : {}),
+    modelInvocation: invocation,
+  };
+}
+
 function capabilityOutput(outcome) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
@@ -628,6 +704,9 @@ function capabilityOutput(outcome) {
       try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
     })()
     ? rawReviewMaterial : null;
+  const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
+  const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
+  const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
   const rawModelInvocation = outcome.modelInvocation;
   const modelInvocation = rawModelInvocation && typeof rawModelInvocation === "object"
     && !Array.isArray(rawModelInvocation)
@@ -800,15 +879,18 @@ function capabilityOutput(outcome) {
     && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
     ? rawExperienceReviewMaterial : null;
   const output = {
-    taskDisposition: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
+    taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed") || quantSynthesisBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
-      : summary,
+      : quantSynthesisBlocked
+        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent Risk review is blocked."
+        : summary,
     evidenceRefs,
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
+    ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
