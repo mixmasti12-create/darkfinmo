@@ -276,6 +276,122 @@ function normalizeResearchPlan(value) {
   if (!objective || (!questions.length && !evidenceToCollect.length)) return null;
   return { objective, questions, evidenceToCollect, acceptanceCriteria };
 }
+
+const EVOLUTION_PROPOSAL_ARTIFACT_KIND = "entity-core-evolution-proposal";
+
+function serializeEvolutionProposal(item) {
+  const plan = item.targetedResearchPlan;
+  const payload = {
+    v: 1,
+    k: EVOLUTION_PROPOSAL_ARTIFACT_KIND,
+    t: item.title,
+    o: item.observation,
+    r: item.recommendation,
+    a: item.targetAgentId,
+    ok: item.riskReview.passed === true,
+    p: plan ? [
+      plan.objective,
+      plan.questions.slice(0, 1),
+      plan.evidenceToCollect.slice(0, 1),
+      plan.acceptanceCriteria.slice(0, 1),
+    ] : null,
+  };
+  let content = JSON.stringify(payload);
+  if (content.length > 790) {
+    payload.t = payload.t.slice(0, 60);
+    payload.o = payload.o.slice(0, 72);
+    payload.r = payload.r.slice(0, 82);
+    if (Array.isArray(payload.p)) {
+      payload.p = [
+        payload.p[0].slice(0, 82),
+        payload.p[1].map((value) => value.slice(0, 44)),
+        payload.p[2].map((value) => value.slice(0, 44)),
+        payload.p[3].map((value) => value.slice(0, 44)),
+      ];
+    }
+    content = JSON.stringify(payload);
+  }
+  if (content.length > 790) {
+    throw new Error("Evolution proposal exceeded the persistent workspace artifact limit.");
+  }
+  return content;
+}
+
+export function parseEntityCoreEvolutionProposalArtifact(content) {
+  try {
+    if (typeof content !== "string" || content.length > 790) return null;
+    const value = JSON.parse(content);
+    if (!value || typeof value !== "object" || Array.isArray(value)
+      || value.v !== 1 || value.k !== EVOLUTION_PROPOSAL_ARTIFACT_KIND
+      || !TARGET_AGENTS.has(value.a) || typeof value.ok !== "boolean") return null;
+    const title = text(value.t, 80, "Proposal title");
+    const observation = text(value.o, 120, "Proposal observation");
+    const recommendation = text(value.r, 140, "Proposal recommendation");
+    if (!title || !observation || !recommendation
+      || FORBIDDEN_ACTION.test(title + "\n" + observation + "\n" + recommendation)) return null;
+    let targetedResearchPlan = null;
+    if (value.p !== null) {
+      if (!Array.isArray(value.p) || value.p.length !== 4
+        || !Array.isArray(value.p[1]) || !Array.isArray(value.p[2]) || !Array.isArray(value.p[3])
+        || value.p[1].length > 1 || value.p[2].length > 1 || value.p[3].length > 1) return null;
+      const objective = text(value.p[0], 110, "Research objective");
+      const questions = list(value.p[1], 1, 65);
+      const evidenceToCollect = list(value.p[2], 1, 65);
+      const acceptanceCriteria = list(value.p[3], 1, 65);
+      if (!objective || (!questions.length && !evidenceToCollect.length)
+        || FORBIDDEN_ACTION.test([objective, ...questions, ...evidenceToCollect, ...acceptanceCriteria].join("\n"))) return null;
+      targetedResearchPlan = { objective, questions, evidenceToCollect, acceptanceCriteria };
+    }
+    return {
+      title, observation, recommendation,
+      targetAgentId: value.a,
+      riskReviewPassed: value.ok,
+      targetedResearchPlan,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function formatEntityCoreEvolutionProposalArtifact(content) {
+  const proposal = parseEntityCoreEvolutionProposalArtifact(content);
+  if (!proposal) return null;
+  const lines = [
+    "Target agent: " + proposal.targetAgentId,
+    "Observation: " + proposal.observation,
+    "Recommendation: " + proposal.recommendation,
+    "Risk Auditor: " + (proposal.riskReviewPassed ? "passed · awaiting owner decision" : "review required"),
+    "Doctrine activation: no · human approval required",
+  ];
+  if (proposal.targetedResearchPlan) {
+    const plan = proposal.targetedResearchPlan;
+    lines.push("Suggested re-research objective: " + plan.objective);
+    lines.push(
+      ...plan.questions.map((value) => "Question: " + value),
+      ...plan.evidenceToCollect.map((value) => "Evidence: " + value),
+      ...plan.acceptanceCriteria.map((value) => "Acceptance: " + value),
+    );
+    lines.push("Execution: no task has been created or dispatched.");
+  }
+  return lines.join("\n");
+}
+
+export function buildEntityCoreEvolutionResearchPrompt(content) {
+  const proposal = parseEntityCoreEvolutionProposalArtifact(content);
+  const plan = proposal?.targetedResearchPlan;
+  if (!proposal || proposal.targetAgentId !== "data-scout" || proposal.riskReviewPassed !== true || !plan) return null;
+  return [
+    "Prepare a new, owner-initiated Data Scout research task from this Risk-reviewed Evolution Agent proposal.",
+    "Objective: " + plan.objective,
+    ...plan.questions.map((value) => "Research question: " + value),
+    ...plan.evidenceToCollect.map((value) => "Evidence to collect: " + value),
+    ...plan.acceptanceCriteria.map((value) => "Acceptance criterion: " + value),
+    "Use only permitted public finance sources. Record source URLs, retrieval timestamps, content types and capture integrity. Identify unavailable sources and missing evidence.",
+    "Keep publisher claims unverified until the separate Risk Auditor review. Do not infer unsupported facts, provide investment instructions or place trades.",
+    "This prompt only prepares a request. Review it before pressing Send to create a new task.",
+  ].join("\n").slice(0, 4000);
+}
+
 function makeArtifact(title, content, references, recordedAt) {
   return {
     title: title.slice(0, 120), content: content.slice(0, 790),
@@ -422,7 +538,7 @@ export async function runEntityCoreEvolutionReview(input) {
     }
     artifacts.push(makeArtifact(
       "Improvement proposal " + (index + 1) + ": " + item.title,
-      recommendationLines.join("\n"),
+      serializeEvolutionProposal(item),
       item.sourceReferences,
       recordedAt,
     ));
