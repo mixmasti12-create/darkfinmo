@@ -149,11 +149,109 @@ function check(checks, checkId, passed, notApplicable = false) {
   });
 }
 
+const QUANT_REVIEW_DISALLOWED_ADVICE = /\b(?:buy|sell|hold|bullish|bearish|outperform|underperform|price target|target price|trade|trading|order|entry point|exit point|upside|downside|price prediction|price forecast)\b/i;
+const QUANT_REVIEW_NUMERIC_OUTPUT = /[0-9%$₹€£]/;
+
+function quantReviewText(value, maximum) {
+  return typeof value === "string"
+    && value.trim().length > 0
+    && value.length <= maximum
+    && !QUANT_REVIEW_NUMERIC_OUTPUT.test(value)
+    && !QUANT_REVIEW_DISALLOWED_ADVICE.test(value);
+}
+
+function buildQuantReportText(value) {
+  const summary = value.summary + " [" + value.summaryRefs.join(", ") + "]";
+  return [
+    "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+    "",
+    summary,
+    ...(value.observations.length ? ["", "Evidence-coverage observations", ...value.observations.map((item) =>
+      "- " + item.text + " [" + item.refs.join(", ") + "]")] : []),
+    ...(value.gaps.length ? ["", "Evidence gaps", ...value.gaps.map((gap) => "- " + gap)] : []),
+    "",
+    "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+  ].join("\n").slice(0, 2_600);
+}
+
+/**
+ * Independently checks the exact persisted Quant Strategist commentary artifact.
+ * This validates bounded fields, citations, invocation receipt and canonical
+ * report reconstruction. It does not assess whether cited publisher claims are true.
+ */
+export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs = ["Q1"]) {
+  const input = record(value);
+  const checks = [];
+  const add = (id, passed, notApplicable = false) => check(checks, id, passed, notApplicable);
+  if (!input || !["completed", "not_available", "failed", "not_applicable"].includes(input.status)) {
+    add("quant_synthesis_record_present", false);
+  } else if (input.status !== "completed") {
+    add("quant_synthesis_status_explicit", true);
+    add("quant_synthesis_commentary_not_accepted", true, true);
+    return {
+      verificationStatus: "passed",
+      summary: "Quant commentary was explicitly unavailable or not accepted; no model-generated commentary was treated as verified. Deterministic quantitative material was reviewed separately.",
+      checks,
+    };
+  } else {
+    add("quant_synthesis_status_explicit", true);
+    const allowed = new Set(Array.isArray(allowedSourceRefs)
+      ? allowedSourceRefs.filter((ref) => typeof ref === "string" && /^(?:Q1|S[1-6])$/.test(ref))
+      : []);
+    allowed.add("Q1");
+    const summaryValid = quantReviewText(input.summary, 700);
+    add("quant_synthesis_summary_safe", summaryValid);
+    const summaryRefs = Array.isArray(input.summaryRefs) ? input.summaryRefs : [];
+    const summaryRefsValid = summaryRefs.length >= 1 && summaryRefs.length <= 3
+      && summaryRefs.every((ref) => typeof ref === "string" && allowed.has(ref))
+      && summaryRefs.includes("Q1");
+    add("quant_synthesis_summary_citations_bound", summaryRefsValid);
+    const observations = Array.isArray(input.observations) ? input.observations : [];
+    const observationsValid = observations.length <= 4 && observations.every((item) =>
+      record(item) && quantReviewText(item.text, 260)
+        && Array.isArray(item.refs) && item.refs.length >= 1 && item.refs.length <= 3
+        && item.refs.every((ref) => typeof ref === "string" && allowed.has(ref)));
+    add("quant_synthesis_observations_safe_and_cited", observationsValid);
+    const gaps = Array.isArray(input.gaps) ? input.gaps : [];
+    const gapsValid = gaps.length <= 5 && gaps.every((gap) => quantReviewText(gap, 180));
+    add("quant_synthesis_gaps_bounded_and_safe", gapsValid);
+    const invocation = record(input.modelInvocation);
+    const invocationValid = invocation
+      && typeof invocation.invocationId === "string" && invocation.invocationId.trim().length > 0
+      && invocation.invocationId.length <= 180
+      && typeof invocation.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(invocation.outputHash);
+    add("quant_synthesis_invocation_receipt_valid", Boolean(invocationValid));
+    const expectedReport = summaryValid && summaryRefsValid && observationsValid && gapsValid
+      ? buildQuantReportText({
+          summary: input.summary,
+          summaryRefs: [...new Set(summaryRefs)],
+          observations: observations.map((item) => ({ text: item.text, refs: [...new Set(item.refs)] })),
+          gaps,
+        })
+      : null;
+    add("quant_synthesis_report_matches_reviewed_fields",
+      typeof input.reportText === "string" && input.reportText.length > 0
+        && input.reportText.length <= 2_600 && expectedReport !== null
+        && input.reportText === expectedReport);
+  }
+  const failed = checks.filter((item) => item.status === "failed");
+  return {
+    verificationStatus: failed.length ? "failed" : "passed",
+    summary: failed.length
+      ? "Quant Strategist commentary review failed " + failed.length + " independent integrity check(s): "
+        + failed.map((item) => item.checkId).join(", ") + "."
+      : "Quant Strategist commentary passed independent structural checks for bounded non-directional language, exact supplied citations, report reconstruction and persisted model invocation identity. Underlying source claims were not verified.",
+    checks,
+  };
+}
+
 /**
  * Deterministic structural review only. It validates response consistency and
  * safety gates; it does not verify underlying source claims, issuers or prices.
+ * When the exact Quant commentary is supplied, its citation and invocation
+ * contract is independently checked as part of the same Risk result.
  */
-export function reviewEntityCoreQuantitativeOutput(material) {
+export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthesis, allowedSourceRefs = ["Q1"]) {
   const input = record(material);
   const checks = [];
   if (!input || input.materialVersion !== 1) {
@@ -268,13 +366,19 @@ export function reviewEntityCoreQuantitativeOutput(material) {
     check(checks, "forecast_horizon_integrity", validHorizons);
   }
 
+  if (quantitativeSynthesis !== undefined) {
+    const synthesisReview = reviewEntityCoreQuantitativeSynthesis(quantitativeSynthesis, allowedSourceRefs);
+    checks.push(...synthesisReview.checks);
+  }
   const failed = checks.filter((item) => item.status === "failed");
   return {
     verificationStatus: failed.length ? "failed" : "passed",
     summary: failed.length
       ? "Quantitative-output integrity review failed " + failed.length + " structural guardrail check(s): "
         + failed.map((item) => item.checkId).join(", ") + ". This is not a finding about the truth of underlying market or publisher claims."
-      : "Quantitative-output integrity review passed structural checks for instrument resolution, source metadata, market-data boundaries and forecast abstention/consistency. Underlying market and publisher claims were not independently verified.",
+      : quantitativeSynthesis === undefined
+        ? "Quantitative-output integrity review passed structural checks for instrument resolution, source metadata, market-data boundaries and forecast abstention/consistency. Underlying market and publisher claims were not independently verified."
+        : "Risk Auditor passed structural checks for quantitative material and the exact Quant commentary contract. Model commentary truth and underlying publisher claims were not independently verified.",
     checks,
   };
 }
