@@ -292,6 +292,7 @@ export async function createNativeNodeAgentOSHandoffMission(input: {
   sourceEntityTaskId: string;
   sourceCoordinationMessageId: string;
   sourceDispatchReceiptId: string;
+  sourceMessageStatus: "pending" | "read" | "completed";
   expiresAtEpochMs: number;
   objective: string;
   subject: string;
@@ -308,6 +309,7 @@ export async function createNativeNodeAgentOSHandoffMission(input: {
   if (!idPattern.test(sourceEntityTaskId)
     || !idPattern.test(sourceCoordinationMessageId)
     || sourceDispatchReceiptId !== "dispatch_receipt_" + sourceCoordinationMessageId
+    || !["pending", "read", "completed"].includes(input.sourceMessageStatus)
     || !Number.isSafeInteger(input.expiresAtEpochMs)
     || input.expiresAtEpochMs <= 0
     || objective.length === 0 || objective.length > 500
@@ -323,6 +325,7 @@ export async function createNativeNodeAgentOSHandoffMission(input: {
     sourceEntityTaskId,
     sourceCoordinationMessageId,
     sourceDispatchReceiptId,
+    sourceMessageStatus: input.sourceMessageStatus,
     expiresAtEpochMs: input.expiresAtEpochMs,
     objective,
     subject,
