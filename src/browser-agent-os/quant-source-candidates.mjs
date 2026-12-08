@@ -51,17 +51,19 @@ function normalizePeriod(value) {
 }
 
 function getEntity(sentence) {
-  const corporate = sentence.match(ENTITY_PATTERN);
-  if (corporate?.[1]) {
+  const corporateMatches = [...sentence.matchAll(new RegExp(ENTITY_PATTERN.source, "g"))];
+  const authorities = AUTHORITY_ENTITIES.filter(([, pattern]) => pattern.test(sentence));
+  // Do not select the first match when a sentence names multiple possible issuers or authorities.
+  if (corporateMatches.length + authorities.length !== 1) return null;
+  if (corporateMatches.length === 1) {
+    const corporate = corporateMatches[0][1];
     return {
-      key: corporate[1].toLowerCase().replace(/\bincorporated\b/g, "inc")
+      key: corporate.toLowerCase().replace(/\bincorporated\b/g, "inc")
         .replace(/\bcorporation\b/g, "corp").replace(/\blimited\b/g, "ltd")
         .replace(/[.,]/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, "_"),
-      label: corporate[1].replace(/[.,]+$/, "").trim(),
+      label: corporate.replace(/[.,]+$/, "").trim(),
     };
   }
-  const authorities = AUTHORITY_ENTITIES.filter(([, pattern]) => pattern.test(sentence));
-  if (authorities.length !== 1) return null;
   return { key: authorities[0][0], label: authorities[0][0].replace(/_/g, " ") };
 }
 
