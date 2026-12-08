@@ -818,20 +818,24 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
     {
       url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
       title: "RBI official policy statement",
-      excerpt: "The Reserve Bank of India reported its repo rate at 6.50 percent for FY 2026 in its official monetary policy statement.",
+      excerpt: "The Reserve Bank of India reported its repo rate at 6.50 percent on 8 December 2026 for FY 2026 in its official monetary policy statement.",
+      publicationDate: "2026-12-07",
+      publicationDateSource: "meta:article:published_time",
     },
     {
       url: "https://www.worldbank.org/en/news/press-release/finance-policy",
       title: "World Bank policy reference",
-      excerpt: "The Reserve Bank of India reported the repo rate was 6.50 percent for FY 2026 in its published policy statement.",
+      excerpt: "The Reserve Bank of India reported the repo rate was 6.50 percent on 8 December 2026 for FY 2026 in its published policy statement.",
+      publicationDate: "2026-02-30",
+      publicationDateSource: "meta:article:published_time",
     },
   ];
   const pageFacts = sourceRows.map(row => {
     const payload = {
       title: row.title, contentType: "text/html; charset=utf-8", sourceUrl: row.url, retrievedAtUtc,
       excerpt: row.excerpt, extraction: "bounded_plain_text",
-      publicationDate: "2026-12-08", publicationDateStatus: "metadata_extracted_not_independently_verified",
-      publicationDateSource: "meta",
+      publicationDate: row.publicationDate, publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: row.publicationDateSource,
       evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
     };
     return core.recordEvidence({
@@ -877,7 +881,32 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
   assert.equal(result.result.checks.dataScoutClaimCandidateReviewBound, true);
   assert.equal(review.sourceCount, 2);
   assert.deepEqual(review.sourceFactIds, pageFacts.map(item => item.factId));
+  assert.deepEqual(review.sourceDateProvenance, [
+    {
+      sourceIndex: 0,
+      sourceFactId: pageFacts[0].factId,
+      publicationDate: "2026-12-07",
+      publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: "meta:article:published_time",
+      retrievedAtUtc,
+      eventDateStatus: "not_classified",
+    },
+    {
+      sourceIndex: 1,
+      sourceFactId: pageFacts[1].factId,
+      publicationDate: null,
+      publicationDateStatus: "not_extracted_or_invalid",
+      publicationDateSource: null,
+      retrievedAtUtc,
+      eventDateStatus: "not_classified",
+    },
+  ]);
+  assert.equal(review.eventDateInferencePolicy.includes("does not infer"), true);
   assert.equal(review.candidateCount, 2);
+  assert.equal(review.candidates[0].numericMentions.length, 1);
+  assert.equal(review.candidates[0].numericMentions[0].raw, "6.50 percent");
+  assert.deepEqual(review.candidates[0].contextNormalization.dateMentions.candidates.map(item => item.date), ["2026-12-08"]);
+  assert.equal(review.candidates[0].contextNormalization.dateMentions.eventDateStatus, "not_classified");
   assert.equal(review.candidates.every(item => item.status === "candidate_unverified"), true);
   assert.ok(review.candidates.every(item => item.sourceIndex >= 0 && item.sourceIndex < review.sourceFactIds.length));
   assert.equal(review.candidateComparisons.length, 1);
