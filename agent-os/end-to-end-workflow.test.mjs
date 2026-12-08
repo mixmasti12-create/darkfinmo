@@ -236,7 +236,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   const ollamaAddress = localModel.address();
   assert.ok(ollamaAddress && typeof ollamaAddress === "object");
 
-  const companion = createLocalAgentOsServer({
+  const companionOptions = {
     dbPath: join(temp, "agent-os.sqlite"),
     token: "darkfinmo-e2e-test-token-abcdefghijklmnopqrstuvwxyz-0123456789",
     ollamaOrigin: "http://127.0.0.1:" + ollamaAddress.port,
@@ -267,15 +267,16 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         };
       },
     },
-  });
+  };
+  let companion = createLocalAgentOsServer(companionOptions);
   t.after(async () => {
     await companion.close();
     await new Promise(resolve => localModel.close(resolve));
     rmSync(temp, { recursive: true, force: true });
   });
 
-  const bound = await companion.start(0);
-  const base = "http://127.0.0.1:" + bound.port;
+  let bound = await companion.start(0);
+  let base = "http://127.0.0.1:" + bound.port;
   const headers = {
     Authorization: "Bearer " + companion.token,
     "Content-Type": "application/json",
@@ -351,6 +352,75 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(riskCheck.checks.calculationHashesMatch, true);
   assert.equal(riskCheck.checks.independentRecalculationsPass, true);
   assert.equal(companion.core.getMission(mission.missionId).tasks.find(task => task.taskId === quantTask.taskId).verificationStatus, "passed");
+
+  // Restart the complete local companion around the same SQLite file after a
+  // real Data Scout -> Quant -> independent Risk execution. The test keeps the
+  // synthetic source boundary explicit; it proves durable ledger recovery,
+  // not operating-system process supervision or publisher claim truth.
+  const quantRiskReceiptBeforeRestart = companion.core.listTaskVerificationReceipts({
+    missionId: mission.missionId,
+    taskId: quantTask.taskId,
+  })[0];
+  assert.ok(quantRiskReceiptBeforeRestart);
+  assert.equal(quantRiskReceiptBeforeRestart.passed, true);
+  const quantRiskInvocationBeforeRestart = companion.core.listToolInvocations({
+    taskId: riskTask.taskId,
+    agentId: "risk-auditor",
+    limit: 50,
+  }).find(item => item.invocationId === quantRiskReceiptBeforeRestart.reviewerInvocationId);
+  assert.ok(quantRiskInvocationBeforeRestart, "Risk receipt must bind the persisted verifier invocation before restart");
+  const sourceEvidenceBeforeRestart = companion.core.listEvidence(mission.missionId).find(item => item.factId === officialFactId);
+  const quantArtifactBeforeRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === quantTask.taskId);
+  const riskArtifactBeforeRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === riskTask.taskId);
+  const calculationBeforeRestart = companion.core.listQuantCalculations(mission.missionId).find(item => item.calcId === calculationId);
+  assert.ok(sourceEvidenceBeforeRestart);
+  assert.ok(quantArtifactBeforeRestart);
+  assert.ok(riskArtifactBeforeRestart);
+  assert.ok(calculationBeforeRestart);
+
+  await companion.close();
+  companion = createLocalAgentOsServer(companionOptions);
+  bound = await companion.start(0);
+  base = "http://127.0.0.1:" + bound.port;
+
+  const recoveredMission = companion.core.getMission(mission.missionId);
+  assert.ok(recoveredMission);
+  const recoveredDataTask = recoveredMission.tasks.find(item => item.taskId === dataTask.taskId);
+  const recoveredQuantTask = recoveredMission.tasks.find(item => item.taskId === quantTask.taskId);
+  const recoveredRiskTask = recoveredMission.tasks.find(item => item.taskId === riskTask.taskId);
+  assert.equal(recoveredDataTask.status, "completed");
+  assert.equal(recoveredQuantTask.status, "completed");
+  assert.equal(recoveredQuantTask.verificationStatus, "passed");
+  assert.equal(recoveredRiskTask.status, "completed");
+
+  const sourceEvidenceAfterRestart = companion.core.listEvidence(mission.missionId).find(item => item.factId === officialFactId);
+  const quantArtifactAfterRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === quantTask.taskId);
+  const riskArtifactAfterRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === riskTask.taskId);
+  const calculationAfterRestart = companion.core.listQuantCalculations(mission.missionId).find(item => item.calcId === calculationId);
+  const quantRiskReceiptAfterRestart = companion.core.listTaskVerificationReceipts({
+    missionId: mission.missionId,
+    taskId: quantTask.taskId,
+  })[0];
+  const quantRiskInvocationAfterRestart = companion.core.listToolInvocations({
+    taskId: riskTask.taskId,
+    agentId: "risk-auditor",
+    limit: 50,
+  }).find(item => item.invocationId === quantRiskReceiptBeforeRestart.reviewerInvocationId);
+
+  assert.deepEqual(sourceEvidenceAfterRestart, sourceEvidenceBeforeRestart);
+  assert.deepEqual(quantArtifactAfterRestart, quantArtifactBeforeRestart);
+  assert.deepEqual(riskArtifactAfterRestart, riskArtifactBeforeRestart);
+  assert.deepEqual(calculationAfterRestart, calculationBeforeRestart);
+  assert.deepEqual(quantRiskReceiptAfterRestart, quantRiskReceiptBeforeRestart);
+  assert.deepEqual(quantRiskInvocationAfterRestart, quantRiskInvocationBeforeRestart);
+  assert.equal(quantRiskReceiptAfterRestart.targetTaskId, quantTask.taskId);
+  assert.equal(quantRiskReceiptAfterRestart.targetArtifactId, quantArtifactAfterRestart.artifactId);
+  assert.equal(quantRiskReceiptAfterRestart.targetArtifactHash, quantArtifactAfterRestart.contentHash);
+  assert.equal(quantRiskReceiptAfterRestart.reviewerTaskId, riskTask.taskId);
+  assert.equal(quantRiskReceiptAfterRestart.reviewerInvocationId, quantRiskInvocationAfterRestart.invocationId);
+  assert.match(quantRiskInvocationAfterRestart.inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(quantRiskReceiptAfterRestart.reviewerOutputHash, quantRiskInvocationAfterRestart.outputHash);
+  assert.equal(calculationAfterRestart.result.percentChange, 5);
 
   const retrievalTime = new Date().toISOString();
   const uxTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
