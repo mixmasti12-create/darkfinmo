@@ -61,6 +61,7 @@ test("Quant Strategist rejects uncited, unsupported, numeric or directional mode
     gaps: [],
   };
   assert.throws(() => normalizeQuantStrategistSynthesis({ ...base, summaryRefs: ["Q9"] }, ["Q1"]), /outside the supplied context/);
+  assert.throws(() => normalizeQuantStrategistSynthesis({ ...base, summaryRefs: ["S1"] }, ["Q1", "S1"]), /must cite deterministic quantitative review reference Q1/);
   assert.throws(() => normalizeQuantStrategistSynthesis({ ...base, summary: "The price moved by 12%." }, ["Q1"]), /contains a number/);
   assert.throws(() => normalizeQuantStrategistSynthesis({ ...base, summary: "This is a bullish signal." }, ["Q1"]), /investment instruction/);
   assert.throws(() => normalizeQuantStrategistSynthesis({ ...base, extra: "unsupported" }, ["Q1"]), /unsupported fields/);
