@@ -880,7 +880,10 @@ function capabilityOutput(outcome) {
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
-    ...(quantitativeReview ? { quantitativeReview } : {}),
+    ...(quantitativeReview ? {
+      quantitativeReview,
+      quantitativeReviewStatus: quantitativeReview.verificationStatus,
+    } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
