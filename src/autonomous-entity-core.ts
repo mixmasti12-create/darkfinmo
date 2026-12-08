@@ -1228,6 +1228,8 @@ function sanitizeCapabilityCheckpointOutput(
         pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
           ? new Date(item.pageRetrievedAt).toISOString() : null,
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
+        pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
+          && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256) ? item.pageExcerptSha256 : null,
         pageStatus,
       }].filter((source) => Boolean(source.title && source.retrievedAt));
     })
@@ -1367,6 +1369,8 @@ function sanitizeCapabilityCheckpointOutput(
   const quantReviewMaterialWithinLimit = quantitativeReviewMaterial
     && JSON.stringify(quantitativeReviewMaterial).length <= 20_000
     ? quantitativeReviewMaterial : null;
+  const quantSourceCandidateReview = normalizeEntityCoreQuantSourceCandidateReview(value.quantSourceCandidateReview);
+  const quantSourceSensitivity = normalizeEntityCoreQuantSourceSensitivity(value.quantSourceSensitivity);
   const rawQuantitativeReview = value.quantitativeReview
     && typeof value.quantitativeReview === "object" && !Array.isArray(value.quantitativeReview)
     ? value.quantitativeReview
@@ -1423,6 +1427,8 @@ function sanitizeCapabilityCheckpointOutput(
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
     ...(quantReviewMaterialWithinLimit ? { quantitativeReviewMaterial: quantReviewMaterialWithinLimit } : {}),
+    ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
+    ...(quantSourceSensitivity ? { quantSourceSensitivity } : {}),
     ...(quantitativeReview ? { quantitativeReview } : {}),
     ...(audit ? { audit } : {}),
   };
