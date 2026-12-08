@@ -658,7 +658,8 @@ test("Risk Auditor verifies hash-bound Data Scout source captures while explicit
   assert.equal(result.result.sourceEvidenceAssessment.sourceMetadataBoundCount, 1);
   assert.equal(result.result.sourceEvidenceAssessment.claimCorroborationStatus, "not_assessed");
   assert.equal(result.result.verificationPassed, true);
-  assert.match(result.result.verificationReason, /Claim truth and cross-source corroboration were not assessed/);
+  assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
+  assert.ok(result.result.verificationReason.length <= 500);
 });
 
 
