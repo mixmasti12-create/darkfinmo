@@ -855,8 +855,12 @@ async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
   };
 }
 
-function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
-  if (!sources.length) return { state, memoryIds: [] };
+function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): {
+  state: EntityState;
+  memoryIds: string[];
+  sourceEvidenceRefsByUrl: Record<string, string>;
+} {
+  if (!sources.length) return { state, memoryIds: [], sourceEvidenceRefsByUrl: {} };
   const drafts = sources.map((source) => ({
     title: source.title.slice(0, 120),
     content: [
@@ -874,14 +878,24 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
   }));
   const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
   // Reused/deduplicated evidence memories must still be linked to this task.
-  const memoryIds = [...new Set(drafts.flatMap((draft) => {
+  const sourceEvidenceRefsByUrl: Record<string, string> = {};
+  const memoryIds: string[] = [];
+  drafts.forEach((draft, index) => {
     const match = next.memories.find((item) =>
       item.kind === "research" && item.title === draft.title
       && item.content === draft.content && item.source === draft.source,
     );
-    return match ? [match.id] : [];
-  }))].slice(0, 8);
-  return { state: next, memoryIds };
+    if (match) {
+      memoryIds.push(match.id);
+      const canonicalUrl = new URL(sources[index].url).href;
+      sourceEvidenceRefsByUrl[canonicalUrl] = match.id;
+    }
+  });
+  return {
+    state: next,
+    memoryIds: [...new Set(memoryIds)].slice(0, 8),
+    sourceEvidenceRefsByUrl,
+  };
 }
 function researchPrompt(sources: EntityChatSource[]): string {
   return sources.map((source, index) => [
