@@ -77,6 +77,22 @@ type NodeQuantSourceCandidate = {
   sourceIndependenceStatus: "not_assessed";
   interpretation: "illustrative_sensitivity_not_forecast";
 };
+type NodeMissionCloseoutReadiness = {
+  status: string;
+  readyForCommanderReview: boolean;
+  missionCompletionChanged: false;
+  taskCount: number;
+  deliverableCount: number;
+  verifiedDeliverableCount: number;
+  pendingTaskCount: number;
+  failedTaskCount: number;
+  pendingDeliverableCount: number;
+  unverifiedCompletedDeliverableCount: number;
+  riskReviewTaskCount: number;
+  completedRiskReviewTaskCount: number;
+  criticalVetoOpen: boolean;
+  staleEvidenceCount: number;
+};
 type NodeHandoffMissionSnapshot = {
   missionId: string;
   sourceEntityTaskId: string;
@@ -84,6 +100,7 @@ type NodeHandoffMissionSnapshot = {
   sourceDispatchReceiptId: string;
   tasks: NodeHandoffTaskSummary[];
   quantSourceCandidates: NodeQuantSourceCandidate[];
+  closeoutReadiness: NodeMissionCloseoutReadiness | null;
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -329,6 +346,31 @@ export function CoordinationPanel({
             }];
           })
           : [];
+        const readinessValue = mission.closeoutReadiness;
+        const closeoutReadiness = readinessValue && typeof readinessValue === "object"
+          && !Array.isArray(readinessValue) ? (() => {
+            const value = readinessValue as Record<string, unknown>;
+            const count = (key: string) => Number.isSafeInteger(value[key]) && (value[key] as number) >= 0
+              ? value[key] as number : 0;
+            if (typeof value.status !== "string" || typeof value.readyForCommanderReview !== "boolean"
+              || value.missionCompletionChanged !== false || typeof value.criticalVetoOpen !== "boolean") return null;
+            return {
+              status: value.status,
+              readyForCommanderReview: value.readyForCommanderReview,
+              missionCompletionChanged: false as const,
+              taskCount: count("taskCount"),
+              deliverableCount: count("deliverableCount"),
+              verifiedDeliverableCount: count("verifiedDeliverableCount"),
+              pendingTaskCount: count("pendingTaskCount"),
+              failedTaskCount: count("failedTaskCount"),
+              pendingDeliverableCount: count("pendingDeliverableCount"),
+              unverifiedCompletedDeliverableCount: count("unverifiedCompletedDeliverableCount"),
+              riskReviewTaskCount: count("riskReviewTaskCount"),
+              completedRiskReviewTaskCount: count("completedRiskReviewTaskCount"),
+              criticalVetoOpen: value.criticalVetoOpen,
+              staleEvidenceCount: count("staleEvidenceCount"),
+            };
+          })() : null;
         return {
           missionId: origin.missionId,
           sourceEntityTaskId: origin.sourceEntityTaskId,
@@ -336,6 +378,7 @@ export function CoordinationPanel({
           sourceDispatchReceiptId: origin.sourceDispatchReceiptId,
           tasks,
           quantSourceCandidates,
+          closeoutReadiness,
         } satisfies NodeHandoffMissionSnapshot;
       } catch {
         return null;
@@ -1051,6 +1094,7 @@ export function CoordinationPanel({
                         && !savedTerminalReceipt && onTerminalReceiptReconciled && isNativeDeviceRunnerAvailable());
                       const nodeMissionId = nodeMissionReceipt?.targetMissionRef?.id ?? "";
                       const nodeSnapshot = nodeMissionId ? nodeMissionSnapshots[nodeMissionId] : undefined;
+                      const nodeCloseoutReadiness = nodeSnapshot?.closeoutReadiness ?? null;
                       const nodeDataScoutTask = nodeSnapshot?.tasks.find(task =>
                         task.agentId === "data-scout" && task.taskType === "finance_research");
                       const nodeQuantSourceCandidates = nodeSnapshot?.quantSourceCandidates.filter(candidate =>
@@ -1135,6 +1179,16 @@ export function CoordinationPanel({
                               {nodeMissionReceipt ? (
                                 <>
                                   <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. Specialist work requires a separate native owner approval for each task.</small>
+                                  {nodeCloseoutReadiness ? (
+                                    <small>
+                                      Commander review readiness · {nodeCloseoutReadiness.status.replaceAll("_", " ")}
+                                      {" · " + nodeCloseoutReadiness.verifiedDeliverableCount + "/" + nodeCloseoutReadiness.deliverableCount + " deliverables have exact invocation-bound Risk receipts"}
+                                      {" · " + nodeCloseoutReadiness.pendingTaskCount + " pending tasks · " + nodeCloseoutReadiness.failedTaskCount + " failed tasks"}
+                                      {nodeCloseoutReadiness.criticalVetoOpen ? " · critical veto open" : ""}
+                                      {nodeCloseoutReadiness.staleEvidenceCount > 0 ? " · " + nodeCloseoutReadiness.staleEvidenceCount + " stale evidence items" : ""}
+                                      {" · read-only; mission not completed"}
+                                    </small>
+                                  ) : null}
                                   {sourceTask && (sourceTask.status !== "delegated"
                                     || sourceTask.linkedMissionId !== nodeMissionReceipt.targetMissionRef?.id)
                                     && onNodeMissionHandoffAccepted ? (
