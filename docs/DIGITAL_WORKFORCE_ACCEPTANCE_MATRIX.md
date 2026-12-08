@@ -645,13 +645,12 @@ The next engineering slice is to close the distinct Node Agent OS cross-runtime 
 
 After the Node path is proven, collect at least five distinct recent real settled tasks for each exact Model Centre v4 cohort before exposing routine recommendations; synthetic fixtures remain ineligible. Live-source factual corroboration, cross-device durability, physical Android acceptance and hosted-worker commissioning remain separate gates. Preserve separate runtime ledgers/private memory, foreground execution, explicit owner approval and the ban on autonomous real-money trading. No worker, schedule, trigger, permission expansion or production deployment is authorized by this phase.
 
-The next release-critical work is to improve operational evidence without widening autonomy:
+## Remaining release gates after Node handoff and all-role acceptance [OPEN]
 
-1. Extend exact invocation attribution and independent Risk review from the completed Node/Browser receipt implementations to additional task types and any Entity Core capability outputs not covered by the merged report gates. Preserve task, trace, run, step, account, reviewer, invocation and output-hash lineage.
-2. Complete all-six-role acceptance across Node Agent OS, Browser Agent OS and Entity Core, proving each role's real registered-tool execution, source-owned deliverables, permitted review, collaboration, recovery and explicit success/failure receipts. Synthetic readiness fixtures alone do not count as operational work.
-3. Establish at least five distinct, recent, real settled tasks in each exact account/runtime/role/capability/complexity/provider/model cohort before allowing a routine Model Centre v4 recommendation. Synthetic fixtures remain ineligible; enforce 80% per-task invocation reliability and finite measured latency.
-4. Validate live public-source retrieval, publication/event/retrieval date separation and claim-level factual corroboration. Synthetic RBI/Reuters fixtures and receipt hashes do not establish publisher claims or issuer/market truth.
-5. Complete cross-device durability and physical Android pairing, interruption and recovery acceptance.
-6. Separately exercise the existing Neon serverless worker prototype on an isolated branch: authenticated trigger delivery, queue lifecycle, lease expiry, crash/restart, checkpoint resume and least-privilege ownership. Production commissioning requires separate explicit approval.
+After the Node-targeted handoff and all-six-role work above, the remaining independent release gates are:
+
+1. Validate live public-source retrieval, publication/event/retrieval date separation and claim-level factual corroboration. Synthetic RBI/Reuters fixtures and receipt hashes do not establish publisher claims or issuer/market truth.
+2. Complete cross-device durability and physical Android pairing, interruption and recovery acceptance.
+3. Separately exercise the existing Neon serverless worker prototype on an isolated branch: authenticated trigger delivery, queue lifecycle, lease expiry, crash/restart, checkpoint resume and least-privilege ownership. Production commissioning requires separate explicit approval.
 
 Preserve explicit owner approval, separate runtime ledgers/private memory, foreground execution and the prohibition on autonomous real-money trading. Do not change credentials/roles, activate hosted workers or schedules, enable paid always-on infrastructure or deploy production as a side effect. L3/L4 autonomy and production worker release remain unreleased.
