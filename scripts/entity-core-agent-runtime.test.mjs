@@ -1101,10 +1101,10 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
         "entity-core-finance-news-quant": async () => {
           quantCalls += 1;
           return {
-          taskDisposition: "completed",
-          summary: "Quant Strategist returned instrument research and quantitative status.",
-          evidenceRefs: [],
-          ...(includeQuantMaterial ? {
+            taskDisposition: "completed",
+            summary: "Quant Strategist returned instrument research and quantitative status.",
+            evidenceRefs: [],
+            ...(includeQuantMaterial ? {
             quantitativeReviewMaterial: validQuantitativeReviewMaterial(),
             quantitativeSynthesis: {
               status: "completed",
@@ -1122,7 +1122,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
               invocationId: "quant-model-invocation-01",
               outputHash: "sha256:" + "a".repeat(64),
             },
-          } : {}),
+            } : {}),
           };
         },
         "entity-core-finance-news-risk-audit": async (input) => ({
