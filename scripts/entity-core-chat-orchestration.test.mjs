@@ -263,7 +263,10 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability(input.priorOutputs);"));
   assert.ok(chat.includes('"entity-core-finance-news-quant-risk-audit": (input) => {'));
-  assert.ok(chat.includes("return executeFinanceNewsQuantRiskAuditCapability(input.priorOutputs);"));
+  assert.ok(chat.includes("return executeFinanceNewsQuantRiskAuditCapability(input);"));
+  assert.ok(chat.includes('listEntityModelInvocations({'));
+  assert.ok(chat.includes('stored.stepId === "analyze-finance-instrument"'));
+  assert.ok(chat.includes('stored.outputHash === quantSynthesis.modelInvocation.outputHash'));
   assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability(input.priorOutputs);"));
   assert.ok(chat.includes("query: userText"));
