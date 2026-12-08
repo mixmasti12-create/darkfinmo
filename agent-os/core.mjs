@@ -1633,8 +1633,14 @@ export function createAgentOS(options = {}) {
         const targetArtifactId = clean(source.targetArtifactId, 100, "target_artifact_id");
         const targetArtifactHash = clean(source.targetArtifactHash, 100, "target_artifact_hash");
         const reviewerOutputHash = clean(source.reviewerOutputHash, 100, "reviewer_output_hash");
+        const reviewerOutput = source.reviewerOutput;
+        if (!reviewerOutput || typeof reviewerOutput !== "object" || Array.isArray(reviewerOutput)) {
+          throw fail("invalid_verification_output", "The exact bounded Risk tool output is required to validate its persisted digest.");
+        }
+        const reviewerOutputJson = objectJson(reviewerOutput, "verification_reviewer_output", 12_000);
         if (!/^sha256:[a-f0-9]{64}$/.test(targetArtifactHash)
-          || !/^sha256:[a-f0-9]{64}$/.test(reviewerOutputHash)) {
+          || !/^sha256:[a-f0-9]{64}$/.test(reviewerOutputHash)
+          || sha256(reviewerOutputJson) !== reviewerOutputHash) {
           throw fail("invalid_verification_hash", "Target artifact and reviewer output must use valid SHA-256 digests.");
         }
         const checks = source.checks;
@@ -1645,6 +1651,13 @@ export function createAgentOS(options = {}) {
         if (checkEntries.length < 1 || checkEntries.length > 16
           || checkEntries.some(([key, value]) => !/^[a-z][a-zA-Z0-9_]{0,79}$/.test(key) || typeof value !== "boolean")) {
           throw fail("invalid_verification_checks", "Verification checks must contain one to sixteen named boolean results.");
+        }
+        const reviewerResult = reviewerOutput.result;
+        if (!reviewerResult || typeof reviewerResult !== "object" || Array.isArray(reviewerResult)
+          || reviewerResult.targetTaskId !== taskId
+          || reviewerResult.verificationPassed !== input.passed
+          || objectJson(reviewerResult.checks ?? {}, "verification_output_checks", 4_000) !== objectJson(checks, "verification_checks", 4_000)) {
+          throw fail("verification_output_mismatch", "The hashed Risk tool output must contain this exact target task, disposition and check set.");
         }
         if (input.passed !== checkEntries.every(([, value]) => value === true)) {
           throw fail("verification_disposition_mismatch", "The verification disposition must match every recorded check.");
