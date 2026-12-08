@@ -193,11 +193,31 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         if (!reviewed) {
           throw new Error("Risk Auditor completed without a matching Data Scout step output to review.");
         }
-        const evidenceRefs = Array.isArray(output.evidenceRefs)
-          ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        const evidenceRefs = [
+          ...(Array.isArray(output.evidenceRefs) ? output.evidenceRefs : []),
+          ...(Array.isArray(output.evidenceMemoryIds) ? output.evidenceMemoryIds : []),
+        ].filter((item) => typeof item === "string" && item.trim()).slice(0, 40);
+        const candidateClaims = Array.isArray(output.sourceCandidates)
+          ? output.sourceCandidates : [];
+        const candidateDisposition = output.sourceCandidateStatus;
+        const candidateBindingValid = candidateDisposition === "single_unambiguous_candidate"
+          ? candidateClaims.length === 1
+            && candidateClaims[0]?.sourceTaskId === input.task.taskId
+            && candidateClaims[0]?.sourceStepId === reviewedStepId
+            && /^entity_claim_[a-f0-9]{24}$/.test(candidateClaims[0]?.candidateId ?? "")
+            && /^[a-f0-9]{64}$/.test(candidateClaims[0]?.sourceContentHash ?? "")
+            && /^[a-f0-9]{64}$/.test(candidateClaims[0]?.claimHash ?? "")
+            && candidateClaims[0]?.candidateStatus === "unverified_candidate"
+            && candidateClaims[0]?.claimTruthStatus === "not_assessed"
+            && candidateClaims[0]?.sourceIndependenceStatus === "not_assessed"
+          : candidateDisposition === "multiple_candidates"
+            ? candidateClaims.length >= 2
+            : candidateDisposition === "no_candidate"
+              ? candidateClaims.length === 0 : false;
         const sourceVerified = output?.taskDisposition === "completed"
           && Boolean(reviewed)
-          && evidenceRefs.length > 0;
+          && evidenceRefs.length > 0
+          && candidateBindingValid;
         await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
