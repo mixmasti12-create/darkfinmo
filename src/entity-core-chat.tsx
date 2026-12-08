@@ -4083,8 +4083,10 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
-            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
-            throw new Error("Risk Auditor received no completed Commander Finance & News draft or accepted evidence ledger.");
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult
+            || (isInstrumentResearchQuery(userText)
+              && financeQuantReviewResult?.verificationStatus !== "passed")) {
+            throw new Error("Risk Auditor received no completed Commander draft, accepted evidence ledger or passing Quant review.");
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
@@ -4127,8 +4129,10 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
           if (taskCapability !== "finance-news.direct-research"
-            || !financeSynthesisResult || !researchAuditResult) {
-            throw new Error("Commander cannot publish because the Finance & News draft or accepted evidence ledger is missing.");
+            || !financeSynthesisResult || !researchAuditResult
+            || (isInstrumentResearchQuery(userText)
+              && financeQuantReviewResult?.verificationStatus !== "passed")) {
+            throw new Error("Commander cannot publish without the accepted evidence ledger and a separately Risk-passed Quant output.");
           }
           const riskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
