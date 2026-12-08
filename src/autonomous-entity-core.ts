@@ -1,4 +1,5 @@
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import type { EntityCoreSourceCandidate } from "./entity-core-source-candidate-sensitivity.mjs";
 export const ENTITY_SCHEMA_VERSION = 1 as const;
 export const ENTITY_MAX_GOALS = 60;
 export const ENTITY_MAX_MEMORIES = 160;
@@ -200,6 +201,9 @@ export interface EntityCapabilityCheckpointSource {
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
 }
 
+export type EntityCapabilityCheckpointSourceCandidateStatus =
+  | "single_unambiguous_candidate" | "no_candidate" | "multiple_candidates";
+
 export interface EntityCapabilityCheckpointDataScoutSynthesis {
   status: "completed" | "not_available" | "failed" | "no_sources";
   message: string;
@@ -257,6 +261,8 @@ export interface EntityCapabilityCheckpointOutput {
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
+  sourceCandidates?: EntityCoreSourceCandidate[];
+  sourceCandidateStatus?: EntityCapabilityCheckpointSourceCandidateStatus;
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
@@ -1213,6 +1219,60 @@ function sanitizeCapabilityCheckpointOutput(
       .filter((item): item is string => typeof item === "string")
       .map((item) => cleanText(item, 140)))]
     : [];
+  const sourceCandidates = Array.isArray(value.sourceCandidates)
+    ? value.sourceCandidates.slice(0, 2).flatMap((item): EntityCoreSourceCandidate[] => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        let sourceUrl: URL;
+        try { sourceUrl = new URL(item.sourceUrl); } catch { return []; }
+        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password
+          || item.sourceStepId !== "collect-finance-evidence"
+          || item.candidateStatus !== "unverified_candidate"
+          || item.claimTruthStatus !== "not_assessed"
+          || item.sourceIndependenceStatus !== "not_assessed"
+          || item.quantitativeUsePolicy !== "sensitivity_only_after_exact_risk_source_review"
+          || typeof item.candidateId !== "string" || !/^entity_claim_[a-f0-9]{24}$/.test(item.candidateId)
+          || typeof item.sourceTaskId !== "string" || !item.sourceTaskId.trim() || item.sourceTaskId.length > 180
+          || typeof item.sourceContentHash !== "string" || !/^[a-f0-9]{64}$/.test(item.sourceContentHash)
+          || typeof item.claimHash !== "string" || !/^[a-f0-9]{64}$/.test(item.claimHash)
+          || !Number.isFinite(item.normalizedValue) || item.normalizedValue <= 0 || item.normalizedValue > 1e15
+          || !Number.isFinite(item.displayValue) || item.displayValue <= 0
+          || typeof item.pageRetrievedAt !== "string" || !Number.isFinite(Date.parse(item.pageRetrievedAt))
+          || typeof item.sourceRetrievedAt !== "string" || !Number.isFinite(Date.parse(item.sourceRetrievedAt))) return [];
+        const cleanRequired = (candidate: unknown, max: number) =>
+          typeof candidate === "string" && candidate.trim() ? cleanText(candidate, max) : "";
+        return [{
+          candidateId: item.candidateId,
+          sourceTaskId: item.sourceTaskId.trim(),
+          sourceStepId: "collect-finance-evidence",
+          sourceUrl: sourceUrl.toString().slice(0, 500),
+          sourceHost: cleanRequired(item.sourceHost, 180),
+          sourceTitle: cleanRequired(item.sourceTitle, 220),
+          sourceRetrievedAt: new Date(item.sourceRetrievedAt).toISOString(),
+          pageRetrievedAt: new Date(item.pageRetrievedAt).toISOString(),
+          sourceContentHash: item.sourceContentHash,
+          claimHash: item.claimHash,
+          entityKey: cleanRequired(item.entityKey, 180),
+          entityLabel: cleanRequired(item.entityLabel, 180),
+          metricKey: cleanRequired(item.metricKey, 80),
+          reportingPeriod: cleanRequired(item.reportingPeriod, 40),
+          reportingPeriodKey: cleanRequired(item.reportingPeriodKey, 40),
+          claimText: cleanRequired(item.claimText, 500),
+          displayValue: item.displayValue,
+          normalizedValue: item.normalizedValue,
+          unitKey: cleanRequired(item.unitKey, 40),
+          displayUnit: cleanRequired(item.displayUnit, 60),
+          candidateStatus: "unverified_candidate",
+          claimTruthStatus: "not_assessed",
+          sourceIndependenceStatus: "not_assessed",
+          quantitativeUsePolicy: "sensitivity_only_after_exact_risk_source_review",
+        }];
+      })
+    : [];
+  const sourceCandidateStatus: EntityCapabilityCheckpointSourceCandidateStatus | null =
+    value.sourceCandidateStatus === "single_unambiguous_candidate"
+      || value.sourceCandidateStatus === "multiple_candidates"
+      || value.sourceCandidateStatus === "no_candidate"
+      ? value.sourceCandidateStatus : null;
   const rawDataScout = value.dataScoutSynthesis && typeof value.dataScoutSynthesis === "object"
     && !Array.isArray(value.dataScoutSynthesis) ? value.dataScoutSynthesis : null;
   const validDataScoutStatus = rawDataScout
@@ -1367,6 +1427,8 @@ function sanitizeCapabilityCheckpointOutput(
     : null;
   return {
     ...(sources.length ? { sources } : {}),
+    ...(sourceCandidates.length ? { sourceCandidates } : {}),
+    ...(sourceCandidateStatus ? { sourceCandidateStatus } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
