@@ -52,6 +52,7 @@ export interface EntityCoreQuantSourceSensitivity {
   metricKey: string;
   reportingPeriodKey: string;
   baseValue: number;
+  displayValue: number;
   unitKey: string;
   displayUnit: string;
   claimTruthStatus: "not_assessed";
