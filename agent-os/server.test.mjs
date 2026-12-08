@@ -696,11 +696,15 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const wrongOwnerRun = await fetch(base + "/tasks/" + selectedTask.task.taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
   });
-  assert.equal(wrongOwnerRun.status, 200);
-  const wrongOwnerResult = await wrongOwnerRun.json();
-  assert.equal(wrongOwnerResult.status, "blocked");
-  assert.equal(wrongOwnerResult.errorCode, "task_not_claimable");
+  assert.equal(wrongOwnerRun.status, 409);
+  assert.equal((await wrongOwnerRun.json()).error, "task_not_owner_approved_handoff_work");
+  const unrelatedRun = await fetch(base + "/tasks/" + unrelated.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
+  });
+  assert.equal(unrelatedRun.status, 409);
+  assert.equal((await unrelatedRun.json()).error, "task_not_owner_approved_handoff_work");
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "queued");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
 
   const dataRunResponse = await fetch(base + "/tasks/" + selectedTask.task.taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
