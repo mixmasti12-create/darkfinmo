@@ -179,7 +179,7 @@ function buildQuantReportText(value) {
  * This validates bounded fields, citations, invocation receipt and canonical
  * report reconstruction. It does not assess whether cited publisher claims are true.
  */
-export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs = ["Q1"]) {
+export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs = ["Q1"], persistedInvocationMatch = false) {
   const input = record(value);
   const checks = [];
   const add = (id, passed, notApplicable = false) => check(checks, id, passed, notApplicable);
@@ -226,6 +226,7 @@ export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs =
       && invocation.invocationId.length <= 180
       && typeof invocation.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(invocation.outputHash);
     add("quant_synthesis_invocation_receipt_valid", Boolean(invocationValid));
+    add("quant_synthesis_invocation_persisted_for_exact_task_step", persistedInvocationMatch === true);
     const expectedReport = summaryValid && summaryRefsValid && observationsValid && gapsValid
       ? buildQuantReportText({
           summary: input.summary,
@@ -256,7 +257,7 @@ export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs =
  * When the exact Quant commentary is supplied, its citation and invocation
  * contract is independently checked as part of the same Risk result.
  */
-export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthesis, allowedSourceRefs = ["Q1"]) {
+export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthesis, allowedSourceRefs = ["Q1"], persistedInvocationMatch = false) {
   const input = record(material);
   const checks = [];
   if (!input || input.materialVersion !== 1) {
@@ -373,7 +374,7 @@ export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthes
 
   let quantSynthesisSummary = null;
   if (quantitativeSynthesis !== undefined) {
-    const synthesisReview = reviewEntityCoreQuantitativeSynthesis(quantitativeSynthesis, allowedSourceRefs);
+    const synthesisReview = reviewEntityCoreQuantitativeSynthesis(quantitativeSynthesis, allowedSourceRefs, persistedInvocationMatch);
     checks.push(...synthesisReview.checks);
     quantSynthesisSummary = synthesisReview.summary;
   }
