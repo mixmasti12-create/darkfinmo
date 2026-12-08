@@ -12,11 +12,8 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 test("Page runtime uses the injected shared Model Centre and does not create another model or worker", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.doesNotMatch(runtime, /CreateWebWorkerMLCEngine|new Worker|WebLLMEngine/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|XMLHttpRequest|WebSocket/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
 });
 
@@ -27,12 +24,6 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
     assert.ok(runtime.includes(route), "Missing runtime persistence route " + route);
   }
   assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(contract, /exactly one completed task ID/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|https:\/\/api\./i);
@@ -41,7 +32,6 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
 test("Risk Auditor delegates the integrity decision to the independent persistent verifier", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(core, /Only Risk Auditor may verify another agent's completed artifact/);
   assert.match(core, /targetRunCandidates/);
@@ -62,9 +52,6 @@ test("Risk Auditor delegates the integrity decision to the independent persisten
 test("Commander previews a draft and cannot bypass an open critical veto", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   const commander = runtime.slice(runtime.indexOf("export async function planMissionWithCommander"));
   assert.ok(!commander.includes("/tasks"), "Commander may preview but cannot queue specialist tasks automatically.");
 });
@@ -74,14 +61,11 @@ test("Commander records every explicit planning inference as a distinct invocati
   assert.ok(runtime.includes("const planAttemptId = globalThis.crypto?.randomUUID?.();"));
   assert.ok(runtime.includes('const planIdempotencyKey = "commander-plan:" + missionId + ":" + planAttemptId;'));
   assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
 });
 
 test("Specialist execution is one-task-per-click; no background worker is started", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(core, /User-triggered agent run started/);
   assert.match(core, /automaticExecution: false/);
@@ -99,7 +83,6 @@ test("Agent task claims are scoped to the selected mission", async () => {
   assert.match(core, /claimNextTask\([\s\S]*claimOptions: \{ taskId\?: string \| null; autoDispatchOnly\?: boolean \}/);
   assert.match(core, /String\(item\.taskId \?\? ""\) === requestedTaskId/);
   assert.match(core, /autoDispatchOnly[\s\S]*?autoDispatch === true/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(core, /An exact task claim requires a valid task ID/);
   assert.match(core, /Automatic task claims require an exact task ID/);
@@ -164,12 +147,6 @@ test("UX Intelligence preserves each source while adding unverified event and du
   const identity = await read("src/browser-agent-os/news-event-identity.mjs");
   const missionControl = await read("src/mission-control.tsx");
   assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   const newsStart = runtime.indexOf("const eventIdentity = buildNewsEventGroups(articles);");
   const evidenceContent = runtime.indexOf("content: [", newsStart);
   const identityContext = runtime.indexOf('"Event identity candidate: "', evidenceContent);
@@ -188,15 +165,6 @@ test("an expired specialist task resumes only from a verified checkpoint for the
     read("src/browser-agent-os/execution-runtime.ts"),
     read("src/browser-agent-os/core.ts"),
   ]);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(core, /const latestCheckpoint = checkpoints[\s\S]*?result = \{ status: "claimed", agentId, task: updatedTask, runId, leaseUntil, latestCheckpoint \}/);
   assert.match(core, /Expired user-triggered task lease was recovered and returned to the queue/);
@@ -217,15 +185,6 @@ test("expired specialist tasks reuse only hash-validated checkpoints with in-mis
     read("src/browser-agent-os/execution-runtime.ts"),
     read("src/browser-agent-os/core.ts"),
   ]);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(core, /const latestCheckpoint = checkpoints\s*\.filter/);
   assert.match(core, /Expired user-triggered task lease was recovered and returned to the queue/);
@@ -273,9 +232,6 @@ test("all specialist ledger writes are atomically fenced by the exact active run
     assert.ok(start >= 0 && end > start, "Missing " + name);
     assert.match(core.slice(start, end), /writeForActiveRun\(/, name + " must commit through the active-run transaction guard");
   }
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
-  assert.match(runtime, /\/runtime\/verify-task/);
   assert.match(runtime, /\/runtime\/verify-task/);
 });
 
