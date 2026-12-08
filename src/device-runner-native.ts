@@ -374,10 +374,10 @@ export type NativeNodeAgentHandoffTaskResult = {
   cancelled: boolean;
   reused: boolean;
   missionId: string;
-  taskId: string;
+  taskId: string | null;
   agentId: "data-scout" | "risk-auditor";
-  taskStatus: string;
-  runStatus: string;
+  taskStatus: string | null;
+  runStatus: string | null;
   runId: string | null;
   outputHash: string | null;
   errorCode: string | null;
@@ -442,9 +442,9 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     || typeof result.approved !== "boolean"
     || typeof result.cancelled !== "boolean"
     || typeof result.reused !== "boolean"
-    || typeof result.taskId !== "string" || !idPattern.test(result.taskId)
-    || typeof result.taskStatus !== "string"
-    || typeof result.runStatus !== "string"
+    || !(result.taskId === null || typeof result.taskId === "string" && idPattern.test(result.taskId))
+    || !(result.taskStatus === null || typeof result.taskStatus === "string")
+    || !(result.runStatus === null || typeof result.runStatus === "string")
     || !(result.runId === null || typeof result.runId === "string")
     || !(result.outputHash === null || typeof result.outputHash === "string")
     || !(result.errorCode === null || typeof result.errorCode === "string")) {
