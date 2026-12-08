@@ -691,6 +691,11 @@ export function createLocalAgentOsServer(options = {}) {
             return;
           }
           if (agentId === "ux-intelligence" && existing.status !== "completed") {
+            pruneEphemeralUxObservations();
+            if (!ephemeralUxObservations.has(existing.taskId) && ephemeralUxObservations.size >= 8) {
+              send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
+              return;
+            }
             saveEphemeralUxObservation(existing.taskId, ephemeralUxObservation);
           }
           send(res, 200, {

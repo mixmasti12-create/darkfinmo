@@ -1,7 +1,7 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358. PR #359 is also merged; Entity Core terminal closeout now requires the exact completed UX task and its distinct passed Risk receipt. The next Node evidence slice adds source-capture hash/metadata verification without claiming publisher-truth corroboration.  
-**Base:** `main` at `0d7a7da012a0a0c1a0f6ce0293002b590677dd0e`  
+**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358. PR #359 merged Entity Core terminal-closeout tests for the UX + Risk pair. PR #360 is merged and enforces the eight-entry observation-memory cap during idempotent recovery. The next Node increment adds hash-bound Data Scout source-capture integrity without claiming publisher-truth corroboration.  
+**Latest main base incorporated:** `9b47d159063c9fc1605c5e5194eacd363f10c0dc`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
 ## 1. Current verified foundation
@@ -71,7 +71,9 @@
 
 ## 4.3 Remaining acceptance gates
 
-- PR #359 terminal-closeout regression is merged. It proves the Entity Core terminal receipt is issued only for the completed UX `first_party_experience_review` task with a distinct completed, passed `risk_review` receipt; unverified UX output is rejected.
+- PR #359 [MERGED]: the explicit Entity Core terminal-closeout regression passes for a completed UX `first_party_experience_review` task plus a distinct completed Risk `risk_review` task; a passing UX verification issues the terminal receipt, and an unverified UX result does not.
+- PR #360 [MERGED]: idempotent recovery enforces the eight-entry in-memory UX observation cap and fails closed if the expired observation cannot be safely restored.
+- Data Scout source-capture integrity is added as the next Node evidence-quality gate: URL/retrieval metadata must be hash-bound and independently rechecked by Risk; publisher truth and cross-source corroboration remain unassessed.
 - Physical paired-Android field acceptance remains open. CI has passed native-shell security tests and built the debug APK, but no physical handset run has been established.
 - Broader cross-device durability and all-six-role/all-runtime operational acceptance remain open. After a local companion restart the owner must resubmit the observation; raw text is intentionally not durably stored.
 
@@ -80,8 +82,7 @@
 1. **Contract audit:** inspect the current Node agent manifest, permissions, registered tool schemas, executor map, task-type allowlists, exact-handoff route, Android native approval bridge and tests. Confirm whether Quant deterministic tools and UX review tools are actually registered and executable for their respective roles. A skill description or Entity Core executor is not proof of a Node adapter.
 2. **Quant slice [MERGED in PR #357]:** add only the Quant task creation allowlist and exact native approval path; bind one owner-supplied deterministic calculation to the task; require a separate Risk review and receipt.
 3. **UX slice [MERGED in PR #358]:** add the separate hash-bound UX task contract, native approval dialog and Node-owned deterministic adapter; keep raw observations in a bounded, expiring process-memory map; add exact Risk review and receipt validation.
-4. **Entity Core reconciliation [MERGED in PR #359]:** preserve the shared source-linked terminal receipt gate and explicitly exercise the UX `first_party_experience_review` + separate `risk_review` pair. Require complete task/receipt coverage, exact Node runtime references and a passed invocation-bound Risk verification; reject incomplete/failed/mismatched receipts.
-5. **Data Scout source evidence integrity [NEXT]:** bind the original source URL and retrieval timestamp into the hashed source record; require Risk Auditor to recompute content hashes, recheck the allowlisted URL and timestamp binding, verify Data Scout ownership/freshness and label search leads separately from captured official pages. Do not claim claim-level truth or corroboration; those remain a later research-quality gate.
+4. **Entity Core reconciliation:** preserve the shared source-linked terminal receipt gate and explicitly exercise the UX `first_party_experience_review` + separate `risk_review` pair in PR #359. Require complete task/receipt coverage, exact Node runtime references and a passed invocation-bound Risk verification; reject incomplete/failed/mismatched receipts.
 6. **Acceptance:** run unit/integration tests for idempotency, body/schema rejection, wrong role/type, wrong source tuple, wrong mission, wrong target, unrelated queued task isolation, unrelated expired lease isolation, paused/revoked agent, missing model, missing tool binding, blocked/failed Risk review, duplicate approval, cancellation, process interruption and retry/resume. Run TypeScript, full tests, production build, built-server/API smoke, Chromium/auth/account-isolation, Android native-shell/debug APK and CircleCI.
 7. **Evidence and limitations:** update the acceptance matrix with exact PR head and actual workflow results. Clearly distinguish deterministic fixture acceptance from live public-source truth, physical-device acceptance and measured real-task cohorts.
 
