@@ -287,6 +287,9 @@ interface ResearchFollowup {
   ownerApprovedAt?: string | null;
   queuedTaskId?: string | null;
   queuedAt?: string | null;
+  taskStatus?: string | null;
+  taskVerificationStatus?: string | null;
+  taskCompletedAt?: string | null;
 }
 interface CommissioningReport {
   reportId: string;
@@ -1993,7 +1996,15 @@ export function MissionControl() {
                           </div>
                         )}
                         {proposal.status === "queueing" && <p className="tiny muted">A manual queue request is being committed. Refresh to recover its idempotent result.</p>}
-                        {proposal.status === "queued" && <p className="tiny muted">Manual Data Scout task queued · {shortId(proposal.queuedTaskId ?? null)} · execution has not started.</p>}
+                        {proposal.status === "queued" && (
+                          <p className="tiny muted">
+                            Manual Data Scout task · {shortId(proposal.queuedTaskId ?? null)}
+                            {proposal.taskStatus ? " · task status " + proposal.taskStatus.replace(/_/g, " ") : " · queued"}
+                            {proposal.taskVerificationStatus ? " · verification " + proposal.taskVerificationStatus.replace(/_/g, " ") : ""}
+                            {proposal.taskCompletedAt ? " · completed " + formatDate(proposal.taskCompletedAt) : ""}
+                            {proposal.taskStatus === "completed" ? " · review the resulting evidence before closing the follow-up." : " · execution is always a separate foreground action."}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>}
