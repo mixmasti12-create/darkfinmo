@@ -1,4 +1,20 @@
-## Current product direction and release-candidate checkpoint — 4 December 2026
+## Current product direction — 9 December 2026
+
+DarkFinMo's strategic direction is **Digital Workforce → Autonomous Departments → Governed AI Organization**. DarkFinMo remains finance-first. This direction extends the existing Entity Core, Universal Agent Runtime, six specialist identities and Model Centre; it does not create a separate product or replace those foundations.
+
+Entity Core is the central owner-facing command surface for identity, memory, task coordination, permissions and approvals. Universal Agent Runtime provides governed task execution, skills, tools, evidence, receipts, checkpoints and collaboration. Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent retain distinct responsibilities and runtime-scoped memory/workspaces. Node Agent OS, Browser Agent OS and Entity Core retain separate authoritative task/evidence ledgers; read-only handoff projections do not merge their stores or transfer private memory.
+
+**Operational principle:** an agent is operational only when it executes an assigned job through permitted tools, verifies the outcome and demonstrates what it accomplished. A persona, tool manifest, simulation or green fixture alone is not operational acceptance. Current L1 assisted capabilities are present and selected L2 workflows are implemented. Complete all-six-role L2 acceptance, autonomous departments (L3) and governed organization management (L4) remain open. Human ownership, high-impact approval gates and the prohibition on autonomous real-money trading remain in force.
+
+**Current source checkpoint:** GitHub `main` `06a925bf2821f88b41d339e76225cbd7f6eaab19` (PR #379). PR #379 improves Data Scout/Risk claim-date provenance: complete calendar dates are not mistaken for financial values or monthly reporting periods, publication metadata is kept distinct from persisted retrieval time, and in-text date semantics remain unclassified. Exact-head TypeScript, repository tests, production build, built-server/API smoke, full browser regression, isolated Agent OS Function packaging and CircleCI passed. This is source/CI acceptance only; it does not deploy Render, activate a worker or establish publisher claim truth.
+
+**Repository and CI posture:** the GitHub repository is public by the owner's current choice. GitHub documents standard GitHub-hosted runners as free and unlimited for public repositories; this applies to the supported standard runner classes, not larger runners or other CI providers. Concurrency, artifact/cache storage and workflow security boundaries still apply. CircleCI has its own account and usage rules. References: [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits). Public visibility also means repository source, branches, issues and commit history can be viewed by anyone; no credentials should be committed. No repository permission, secret, Render, Neon, deployment or production setting was changed by the PR #379 merge.
+
+**Next implementation gate:** broaden Commander closeout acceptance to mixed missions with multiple separately verified deliverables, then validate the Node/Android and Browser Agent OS source-bound Quant paths against permitted real source captures, restart/recovery and negative authorization cases. Continue to prove Entity Core parity as a distinct third runtime rather than merging the runtime stores. Do not commission always-on workers or recurring schedules as a side effect.
+
+---
+
+## Historical release-candidate checkpoint — 4 December 2026
 
 DarkFinMo is now being developed as a **chat-first Autonomous Intelligence Platform**. Universal Entity Core is the main workspace; Finance & News Intelligence is the first specialist department. Agent OS specialists remain connected internal departments, not separate front-end products.
 
