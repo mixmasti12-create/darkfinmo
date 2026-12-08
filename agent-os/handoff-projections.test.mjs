@@ -232,7 +232,7 @@ test("Node Agent OS projection skips an incomplete Entity Core source origin rat
 
   assert.equal(result.tasks.length, 0);
   assert.equal(result.skipped.tasks.length, 1);
-  assert.equal(result.skipped.tasks[0].reason, "invalid_source_origin");
+  assert.equal(result.skipped.tasks[0].reasonCode, "invalid_source_origin");
 });
 
 test("Node Agent OS model projection preserves explicit external caller task and step references", () => {
