@@ -373,6 +373,41 @@ test("exact task claims never claim another queued task for the same specialist"
   assert.equal(core.claimNextTask("data-scout").taskId, earlierTask.taskId);
 });
 
+test("an exact task claim does not recover another expired same-agent lease", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-exact-claim-lease-"));
+  let clock = new Date("2026-12-08T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(clock),
+    leaseMs: 100,
+  });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Run exact task without disturbing an unrelated lease." });
+  const unrelated = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Unrelated task holding an expired lease.",
+  });
+  const firstClaim = core.claimNextTask("data-scout");
+  assert.equal(firstClaim.taskId, unrelated.taskId);
+  clock = new Date(clock.getTime() + 500);
+  const exact = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "The exact owner-approved task.",
+  });
+
+  const exactClaim = core.claimTask("data-scout", exact.taskId);
+  assert.equal(exactClaim.taskId, exact.taskId);
+  const unrelatedAfterExactClaim = core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId);
+  assert.equal(unrelatedAfterExactClaim.status, "running",
+    "An exact task claim must not recover or mutate another task's expired lease.");
+  assert.equal(core.listRuns({ taskId: unrelated.taskId })[0].status, "running");
+
+  const ordinaryClaim = core.claimNextTask("data-scout");
+  assert.equal(ordinaryClaim.taskId, unrelated.taskId);
+  assert.equal(ordinaryClaim.attempts, 2);
+  assert.equal(core.listRuns({ taskId: unrelated.taskId })[0].status, "recovered");
+});
+
 test("Node handoff dispatch keys make specialist task creation idempotent and reject contract reuse", (t) => {
   const { core } = fixture(t);
   const mission = core.createMission({
