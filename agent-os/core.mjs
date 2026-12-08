@@ -1683,7 +1683,7 @@ export function createAgentOS(options = {}) {
           || reviewerInvocation.tool_id !== "risk.artifact.verify"
           || reviewerInvocation.status !== "succeeded"
           || reviewerInvocation.output_hash !== reviewerOutputHash) {
-          throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation and target task input.", 403);
+          throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation and target task output.", 403);
         }
 
         const targetRun = db.prepare(
