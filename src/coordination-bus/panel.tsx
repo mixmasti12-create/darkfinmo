@@ -620,7 +620,7 @@ export function CoordinationPanel({
     const safeObservation = (observation ?? "").trim();
     const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
       const code = character.charCodeAt(0);
-      return code <= 31 || code === 127;
+      return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
     });
     if (agentId === "ux-intelligence" && (safeObservation.length < 20 || safeObservation.length > 5_000
       || hasUnsafeControls(safeObservation))) {
