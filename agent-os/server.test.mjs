@@ -539,10 +539,13 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
   let dataScoutModelCalls = 0;
   let riskModelCalls = 0;
+  let quantModelCalls = 0;
   let approvedDataScoutTaskId = "";
+  let riskTargetTaskId = "";
   const modelCentre = {
     listAssignments: () => [
       { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
+      { agentId: "quant-strategist", modelName: "local-test-model", modelAvailable: true },
       { agentId: "risk-auditor", modelName: "local-test-model", modelAvailable: true },
     ],
     async generate(input) {
@@ -567,15 +570,36 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
           },
         };
       }
+      if (input.agentId === "quant-strategist") {
+        quantModelCalls += 1;
+        return {
+          modelName: "local-test-model",
+          output: quantModelCalls === 1 ? {
+            decision: "call_tool",
+            actionSummary: "Run the exact owner-supplied deterministic percentage-change calculation.",
+            toolId: "quant.decimal.calculate",
+            toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
+            resultSummary: "",
+            evidenceFactIds: [],
+          } : {
+            decision: "complete",
+            actionSummary: "Summarize the stored deterministic calculation without investment advice.",
+            toolId: "",
+            toolInput: {},
+            resultSummary: "The approved deterministic calculation is stored under a calculation ID. This is arithmetic only, not a price forecast or investment instruction.",
+            evidenceFactIds: [],
+          },
+        };
+      }
       if (input.agentId === "risk-auditor") {
         riskModelCalls += 1;
         return {
           modelName: "local-test-model",
-          output: riskModelCalls === 1 ? {
+          output: riskModelCalls % 2 === 1 ? {
             decision: "call_tool",
-            actionSummary: "Independently inspect the exact Data Scout task artifact and evidence references.",
+            actionSummary: "Independently inspect the exact specialist artifact and evidence references.",
             toolId: "risk.artifact.verify",
-            toolInput: { targetTaskId: approvedDataScoutTaskId },
+            toolInput: { targetTaskId: riskTargetTaskId },
             resultSummary: "",
             evidenceFactIds: [],
           } : {
@@ -663,7 +687,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
 
   const unsupported = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
-    body: JSON.stringify({ agentId: "quant-strategist", query: "unapproved role" }),
+    body: JSON.stringify({ agentId: "evolution-agent", objective: "unapproved direct execution" }),
   });
   assert.equal(unsupported.status, 400);
 
@@ -721,6 +745,16 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "completed");
 
+  const prematureQuant = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
+      calculation: { toolId: "quant.decimal.calculate", toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 } },
+    }),
+  });
+  assert.equal(prematureQuant.status, 409);
+  assert.equal((await prematureQuant.json()).error, "quant_source_not_verified");
+
   const riskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
     body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: selectedTask.task.taskId }),
@@ -738,6 +772,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(riskRetry.status, 200);
   assert.equal((await riskRetry.json()).task.taskId, riskTask.task.taskId);
 
+  riskTargetTaskId = selectedTask.task.taskId;
   const riskRunResponse = await fetch(base + "/tasks/" + riskTask.task.taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
   });
@@ -747,13 +782,73 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(riskRun.taskId, riskTask.task.taskId);
   assert.equal(riskModelCalls, 2);
 
-  const persistedMission = core.getMission(mission.missionId);
-  assert.equal(persistedMission.tasks.find(task => task.taskId === selectedTask.task.taskId).verificationStatus, "passed");
-  assert.equal(persistedMission.tasks.find(task => task.taskId === riskTask.task.taskId).status, "completed");
+  const persistedAfterDataRisk = core.getMission(mission.missionId);
+  assert.equal(persistedAfterDataRisk.tasks.find(task => task.taskId === selectedTask.task.taskId).verificationStatus, "passed");
+  assert.equal(persistedAfterDataRisk.tasks.find(task => task.taskId === riskTask.task.taskId).status, "completed");
   const verification = core.listTaskVerificationReceipts({ taskId: selectedTask.task.taskId })[0];
   assert.ok(verification);
   assert.equal(verification.reviewerTaskId, riskTask.task.taskId);
   assert.equal(verification.reviewerAgentId, "risk-auditor");
+
+  const calculation = { toolId: "quant.decimal.calculate", toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 } };
+  const quantTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId, calculation }),
+  });
+  assert.equal(quantTaskResponse.status, 201);
+  const quantTask = await quantTaskResponse.json();
+  assert.equal(quantTask.task.agentId, "quant-strategist");
+  assert.equal(quantTask.task.taskType, "quantitative_review");
+  assert.equal(quantTask.task.status, "queued");
+
+  const quantRetry = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId, calculation }),
+  });
+  assert.equal(quantRetry.status, 200);
+  assert.equal((await quantRetry.json()).task.taskId, quantTask.task.taskId);
+
+  const quantWrongOwnerRun = await fetch(base + "/tasks/" + quantTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
+  });
+  assert.equal(quantWrongOwnerRun.status, 409);
+  assert.equal((await quantWrongOwnerRun.json()).error, "task_not_owner_approved_handoff_work");
+
+  const quantRunResponse = await fetch(base + "/tasks/" + quantTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "quant-strategist" }),
+  });
+  assert.equal(quantRunResponse.status, 200);
+  const quantRun = await quantRunResponse.json();
+  assert.equal(quantRun.status, "completed");
+  assert.equal(quantRun.taskId, quantTask.task.taskId);
+  assert.match(quantRun.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(quantModelCalls, 2);
+
+  const quantRiskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: quantTask.task.taskId }),
+  });
+  assert.equal(quantRiskTaskResponse.status, 201);
+  const quantRiskTask = await quantRiskTaskResponse.json();
+  assert.equal(quantRiskTask.task.agentId, "risk-auditor");
+  assert.equal(quantRiskTask.task.taskType, "risk_review");
+
+  riskTargetTaskId = quantTask.task.taskId;
+  const quantRiskRunResponse = await fetch(base + "/tasks/" + quantRiskTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
+  });
+  assert.equal(quantRiskRunResponse.status, 200);
+  assert.equal((await quantRiskRunResponse.json()).status, "completed");
+
+  const persistedMission = core.getMission(mission.missionId);
+  assert.equal(persistedMission.tasks.find(task => task.taskId === selectedTask.task.taskId).verificationStatus, "passed");
+  assert.equal(persistedMission.tasks.find(task => task.taskId === quantTask.task.taskId).verificationStatus, "passed");
+  assert.equal(persistedMission.tasks.find(task => task.taskId === riskTask.task.taskId).status, "completed");
+  assert.equal(persistedMission.tasks.find(task => task.taskId === quantRiskTask.task.taskId).status, "completed");
+  const quantVerification = core.listTaskVerificationReceipts({ taskId: quantTask.task.taskId })[0];
+  assert.ok(quantVerification);
+  assert.equal(quantVerification.reviewerTaskId, quantRiskTask.task.taskId);
+  assert.equal(quantVerification.reviewerAgentId, "risk-auditor");
 
   const handoffResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
   assert.equal(handoffResponse.status, 200);
@@ -761,6 +856,8 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const taskRows = handoff.mission.tasks;
   assert.ok(taskRows.some(task => task.taskId === selectedTask.task.taskId && task.verificationStatus === "passed"));
   assert.ok(taskRows.some(task => task.taskId === riskTask.task.taskId && task.targetTaskId === selectedTask.task.taskId));
+  assert.ok(taskRows.some(task => task.taskId === quantTask.task.taskId && task.verificationStatus === "passed"));
+  assert.ok(taskRows.some(task => task.taskId === quantRiskTask.task.taskId && task.targetTaskId === quantTask.task.taskId));
   const serialized = JSON.stringify(handoff);
   assert.equal(serialized.includes("official RBI monetary policy statement"), false);
   assert.equal(serialized.includes("An unrelated higher-priority Data Scout task"), false);
