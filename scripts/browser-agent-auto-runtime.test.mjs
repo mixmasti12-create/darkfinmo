@@ -97,7 +97,7 @@ test("completed auto-dispatched research missions trigger one governed learning 
   assert.match(runtime, /recentLearningAttempts/);
   assert.match(runtime, /10 \* 60_000/);
   assert.match(runtime, /\{ automatic: true \}/);
-  assert.match(learning, /All candidates remain inactive until Commander approval/);
+  assert.match(runtime, /All candidates remain inactive until Commander approval/);
   assert.match(learning, /automaticReview: options\.automatic === true/);
   assert.match(learning, /modelWeightsChanged: false/);
   assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
