@@ -603,9 +603,12 @@ export function createTrustedToolExecutors(options = {}) {
           || !/^sha256:[a-f0-9]{64}$/.test(input.observationHash)) {
           throw fail("ux_observation_hash_mismatch", "UX Intelligence must review only the observation hash bound to this owner-approved task.", 403);
         }
-        const rawObservation = ephemeralUxObservations.get(context.taskId);
-        if (typeof rawObservation !== "string") {
-          throw fail("ux_observation_expired", "The raw UX observation is no longer in memory. The owner must resubmit it through native approval before this exact task can resume.", 409);
+        const ephemeralEntry = ephemeralUxObservations.get(context.taskId);
+        const rawObservation = typeof ephemeralEntry?.observation === "string" ? ephemeralEntry.observation : null;
+        const currentTime = now().getTime();
+        if (!rawObservation || !Number.isFinite(ephemeralEntry?.expiresAt) || ephemeralEntry.expiresAt <= currentTime) {
+          ephemeralUxObservations.delete(context.taskId);
+          throw fail("ux_observation_expired", "The raw UX observation is no longer available in process memory. The owner must resubmit it through native approval before this exact task can resume.", 409);
         }
         let review;
         try {
@@ -618,7 +621,6 @@ export function createTrustedToolExecutors(options = {}) {
           if (error?.code) throw error;
           throw fail("invalid_ux_observation", "The owner-supplied first-party observation failed validation.");
         }
-        ephemeralUxObservations.delete(context.taskId);
         return {
           summary: "Created a deterministic six-dimension coverage index from the exact owner-approved observation. Raw text was processed in memory only and is not included in persisted records.",
           result: review,
@@ -861,6 +863,32 @@ export function createTrustedToolExecutors(options = {}) {
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
       const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
+      const isUxObservationTask = task.agentId === "ux-intelligence"
+        && task.taskType === "first_party_experience_review";
+      const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
+        .filter(item => item?.toolId === "ux.observation.review");
+      const uxReview = uxToolResults.length === 1 ? uxToolResults[0]?.result : null;
+      const expectedUxDimensions = [
+        "task_clarity", "accessibility", "mobile_layout",
+        "error_and_loading", "privacy_and_consent", "evidence_and_risk_disclosure",
+      ];
+      const actualUxDimensions = Array.isArray(uxReview?.dimensions)
+        ? uxReview.dimensions.map(item => item?.id).sort()
+        : [];
+      const uxObservationHashBound = !isUxObservationTask
+        || /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
+          && uxReview?.reviewType === "owner-supplied-first-party-observation-index"
+          && uxReview?.observationHash === task.input.observationHash;
+      const uxDimensionSetComplete = !isUxObservationTask
+        || uxToolResults.length === 1 && actualUxDimensions.length === expectedUxDimensions.length
+          && expectedUxDimensions.slice().sort().every((id, index) => id === actualUxDimensions[index])
+          && uxReview.dimensions.every(item => ["mentioned", "not-mentioned"].includes(item?.coverage)
+            && typeof item?.label === "string" && typeof item?.reviewPrompt === "string");
+      const uxRawTextExcluded = !isUxObservationTask
+        || Boolean(uxReview)
+          && Object.keys(uxReview).sort().join(",") === "caveats,characterCount,dimensions,generatedAt,observationHash,reviewType"
+          && uxReview.dimensions.every(item =>
+            Object.keys(item).sort().join(",") === "coverage,id,label,reviewPrompt");
       const checks = {
         taskCompleted: task.status === "completed",
         targetRunBound: Boolean(targetRunId),
@@ -870,15 +898,22 @@ export function createTrustedToolExecutors(options = {}) {
         calculationLinksExist,
         calculationHashesMatch,
         independentRecalculationsPass,
+        uxObservationHashBound,
+        uxDimensionSetComplete,
+        uxRawTextExcluded,
       };
       const passed = Object.values(checks).every(Boolean);
       const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);
       const verificationReason = passed
-        ? "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
+        ? isUxObservationTask
+          ? "UX artifact integrity passed: the observation hash is task-bound, the six-dimension schema is complete, and raw observation fields are absent. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
+          : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
         : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
         summary: passed
-          ? "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
+          ? isUxObservationTask
+            ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
+            : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
           : "Artifact integrity review failed; a critical risk veto will be recorded after the reviewer invocation succeeds.",
         result: {
           targetTaskId, targetRunId, targetArtifactId: artifact?.artifactId ?? null,
