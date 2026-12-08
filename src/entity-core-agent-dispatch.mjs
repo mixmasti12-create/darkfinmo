@@ -197,6 +197,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const evidenceRefs = Array.isArray(output.evidenceRefs)
           ? output.evidenceRefs.filter((item) => typeof item === "string") : [];
+        const sourceReviewPassed = output?.taskDisposition === "completed" && evidenceRefs.length > 0;
         await queueVerification({
           taskId: input.task.taskId,
           traceId: input.task.traceId,
@@ -208,8 +209,16 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           reviewedOutput: reviewed.output,
           reviewSummary: output.summary,
           evidenceRefs,
-          verificationStatus: output?.taskDisposition === "completed" && evidenceRefs.length ? "passed" : "failed",
+          verificationStatus: sourceReviewPassed ? "passed" : "failed",
         });
+        if (binding.executorId === "entity-core-finance-news-risk-audit" && !sourceReviewPassed) {
+          finalOutput = {
+            ...output,
+            taskDisposition: "blocked",
+            summary: "Risk Auditor blocked Finance & News Quant execution because no accepted Data Scout evidence was available for provenance review.",
+            error: "A completed, evidence-backed source-provenance review is required before Quant Strategist can execute.",
+          };
+        }
       }
 
       const quantStepExpected = binding.executorId === "entity-core-finance-news-quant-risk-audit"
@@ -257,8 +266,25 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const dataScoutReceipt = dataScout?.output?.entityCoreToolInvocation;
         const sourceRiskReceipt = sourceRisk?.output?.entityCoreToolInvocation;
         const reviewState = await options.loadState();
-        const sourceRiskVerification = candidate && sensitivity
-          ? (reviewState.executionVerifications ?? []).find((item) =>
+        const sourceRiskVerification = (reviewState.executionVerifications ?? []).find((item) =>
+          item.taskId === input.task.taskId
+          && item.traceId === input.task.traceId
+          && item.executionRunId === input.task.executionRunId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "data-scout"
+          && item.reviewedStepId === "collect-finance-evidence"
+          && item.reviewerStepId === "audit-finance-evidence"
+          && item.reviewScope === "source-provenance"
+          && item.verificationStatus === "passed"
+          && item.reviewedToolInvocationId === dataScoutReceipt?.invocationId
+          && item.reviewedToolOutputHash === dataScoutReceipt?.outputHash
+          && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
+          && item.reviewerToolOutputHash === sourceRiskReceipt?.outputHash
+          && Array.isArray(item.evidenceRefs)
+          && item.evidenceRefs.length > 0
+          && (!candidate || item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? "")));
+        const sourceRiskReceiptPassed = Boolean(sourceRiskVerification);
+
               item.verificationId === sensitivity.sourceRiskVerificationId
               && item.taskId === input.task.taskId
               && item.traceId === input.task.traceId
@@ -306,6 +332,12 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             verificationStatus: "failed",
             checks: [{ checkId: "source_bound_sensitivity_missing", status: "failed" }],
             summary: "One source candidate passed the Data Scout provenance review, but Quant did not preserve its derived sensitivity.",
+          };
+        } else if (!sourceRiskReceiptPassed) {
+          sourceBoundReview = {
+            verificationStatus: "failed",
+            checks: [{ checkId: "source_provenance_receipt_missing", status: "failed" }],
+            summary: "Risk Auditor could not re-resolve a passing, invocation-bound Data Scout source-provenance receipt.",
           };
         } else {
           sourceBoundReview = {
