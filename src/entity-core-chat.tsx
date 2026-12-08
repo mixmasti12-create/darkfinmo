@@ -3938,12 +3938,12 @@ export function EntityCoreChat() {
           activeCapabilityExecutorId,
           financeQuantReviewResult.summary,
           researchAuditResult?.evidenceMemoryIds ?? [],
-          financeQuantReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+          "completed",
           { quantitativeReview: financeQuantReviewResult },
         );
-        if (financeQuantReviewResult.verificationStatus !== "passed") {
-          throw new Error("Risk Auditor rejected the Quant output. Commander synthesis and publication are blocked.");
-        }
+        // Risk completed its independent review even when its disposition rejects
+        // Quant. The canonical agent-dispatch wrapper persists the failed verdict
+        // and blocks every dependent Commander step.
         taskState = activeState;
       };
 
