@@ -311,6 +311,7 @@ public final class MainActivity extends Activity {
                             payload.optString("query", ""),
                             payload.optString("targetTaskId", ""),
                             payload.optJSONObject("calculation"),
+                            payload.optString("observation", ""),
                             payload.optString("subject", ""),
                             replyProxy
                     );
@@ -671,14 +672,22 @@ public final class MainActivity extends Activity {
     private void dispatchNodeAgentHandoffTask(
             String requestId, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
-            JavaScriptReplyProxy replyProxy
+            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
+            String subject, JavaScriptReplyProxy replyProxy
     ) {
         boolean dataScout = "data-scout".equals(agentId);
         boolean quantStrategist = "quant-strategist".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
+        boolean uxIntelligence = "ux-intelligence".equals(agentId);
         String safeQuery = query == null ? "" : query.trim();
         String safeTarget = targetTaskId == null ? "" : targetTaskId.trim();
+        String safeObservation = observation == null ? "" : observation.trim();
+        boolean validUxObservation = uxIntelligence && safeObservation.length() >= 20
+                && safeObservation.length() <= 5000
+                && !safeObservation.matches("(?s).*[\\u0000-\\u001f\\u007f].*")
+                && !Pattern.compile("(?i)\\b(?:password|passcode|api[\\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\\b").matcher(safeObservation).find()
+                && !Pattern.compile("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b").matcher(safeObservation).find()
+                && !Pattern.compile("\\b(?:\\+?\\d[\\d ()-]{8,}\\d)\\b").matcher(safeObservation).find();
         String calculationToolId = calculation == null ? "" : calculation.optString("toolId", "");
         JSONObject calculationInput = calculation == null ? null : calculation.optJSONObject("toolInput");
         boolean validQuantCalculation = quantStrategist && calculation != null
@@ -691,13 +700,14 @@ public final class MainActivity extends Activity {
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceDispatchReceiptId == null || !sourceDispatchReceiptId.equals("dispatch_receipt_" + sourceCoordinationMessageId)
-                || (!dataScout && !quantStrategist && !riskAuditor)
+                || (!dataScout && !quantStrategist && !riskAuditor && !uxIntelligence)
                 || (dataScout && (safeQuery.isEmpty() || safeQuery.length() > 240
-                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null))
+                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null || !safeObservation.isEmpty()))
                 || (quantStrategist && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
-                    || !safeQuery.isEmpty() || !validQuantCalculation))
+                    || !safeQuery.isEmpty() || !validQuantCalculation || !safeObservation.isEmpty()))
                 || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
-                    || !safeQuery.isEmpty() || calculation != null))
+                    || !safeQuery.isEmpty() || calculation != null || !safeObservation.isEmpty()))
+                || (uxIntelligence && (!validUxObservation || !safeQuery.isEmpty() || !safeTarget.isEmpty() || calculation != null))
                 || subject == null || subject.trim().isEmpty() || subject.length() > 160
                 || subject.matches(".*[\\u0000-\\u001f\\u007f].*")) {
             replyProxy.postMessage(errorResponse(requestId, "The Node specialist task request is invalid or exceeds its limits."));
@@ -723,11 +733,11 @@ public final class MainActivity extends Activity {
                 if (quantStrategist && !isNodeQuantSourceReady(mission, safeTarget)) {
                     throw new SecurityException("Quant Strategist requires the exact Data Scout task to pass Risk Auditor verification first.");
                 }
-                JSONObject existingTask = findNodeHandoffTask(mission, agentId, safeTarget);
+                JSONObject existingTask = uxIntelligence ? null : findNodeHandoffTask(mission, agentId, safeTarget);
                 runOnUiThread(() -> showNodeHandoffTaskApprovalDialog(
                         requestId, approvalKey, accountId, missionId, sourceEntityTaskId,
                         sourceCoordinationMessageId, sourceDispatchReceiptId, agentId,
-                        safeQuery, safeTarget, calculation, subject, existingTask, replyProxy));
+                        safeQuery, safeTarget, calculation, safeObservation, subject, existingTask, replyProxy));
             } catch (Exception error) {
                 pendingNodeTaskApprovals.remove(approvalKey);
                 postLocalAgentReply(replyProxy, errorResponseObject(
