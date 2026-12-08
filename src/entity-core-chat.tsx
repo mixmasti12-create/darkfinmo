@@ -691,6 +691,12 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
   });
   const pageResult = await retrievePublicResearchPages(sources);
   const searchError = recordForResearch(research.error);
+  // The Quant review must count the same normalized result leads used by
+  // Data Scout, not a provider-side field that may be absent or inconsistent.
+  const quantitativeReviewMaterial = createEntityCoreQuantitativeReviewMaterial({
+    ...data,
+    research: { ...research, results: sources },
+  });
   const warningParts = [
     pageResult.warning,
     textValueForResearch(searchError?.message, 220),
@@ -701,7 +707,7 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
-    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial(data),
+    quantitativeReviewMaterial,
   };
 }
 
