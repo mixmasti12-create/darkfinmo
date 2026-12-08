@@ -605,7 +605,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   const visibleHydration = chat.indexOf("const visibleState = await loadEntityState()", startupEffect);
   const startupLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock(", startupEffect);
   const lockedReload = chat.indexOf("const state = await loadEntityState()", startupLock);
-  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", lockedReload);
+  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true)", lockedReload);
   assert.ok(startupEffect >= 0 && visibleHydration > startupEffect && startupLock > visibleHydration
     && lockedReload > startupLock && startupInterrupt > lockedReload,
     "Startup may hydrate read-only state first, but must acquire the profile lock and reload before examining or mutating task states.");
