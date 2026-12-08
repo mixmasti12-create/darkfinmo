@@ -250,7 +250,7 @@ test("only the Commander can create missions and mission scope cannot be widened
 });
 
 test("Node Agent OS source-origin missions bind one exact accepted Entity Core handoff idempotently", (t) => {
-  const { core } = fixture(t);
+  const { core, dbPath } = fixture(t);
   const accepted = {
     createdByAgentId: "commander",
     objective: "Inspect the owner-approved Entity Core research request.",
@@ -283,6 +283,17 @@ test("Node Agent OS source-origin missions bind one exact accepted Entity Core h
     ...accepted,
     sourceEntityTaskId: "entity-task-other",
   }), error => error.code === "source_handoff_conflict");
+
+  core.close();
+  const reopened = createAgentOS({ dbPath });
+  try {
+    const afterRestart = reopened.createMission({ ...accepted });
+    assert.equal(afterRestart.missionId, first.missionId);
+    assert.equal(afterRestart.sourceEntityTaskId, accepted.sourceEntityTaskId);
+    assert.equal(afterRestart.sourceCoordinationMessageId, accepted.sourceCoordinationMessageId);
+  } finally {
+    reopened.close();
+  }
 });
 
 test("Node source-origin mission creation fails closed on incomplete references or wrong target", (t) => {
@@ -518,6 +529,44 @@ test("existing task rows gain parent-task lineage on SQLite migration without da
   assert.equal(core.getMission(mission.missionId).tasks[0].parentTaskId, null);
   assert.ok(core.db.prepare("PRAGMA table_info(agent_tasks)").all().some(column => column.name === "parent_task_id"));
   core.close();
+});
+
+test("legacy Node missions gain nullable Entity Core origin columns without losing mission data", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-mission-origin-migration-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath });
+  const mission = core.createMission({ objective: "Preserve a legacy Node mission.", priority: 2 });
+  core.close();
+
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec([
+    "DROP INDEX IF EXISTS missions_source_coordination_message_uidx;",
+    "ALTER TABLE missions DROP COLUMN source_dispatch_receipt_id;",
+    "ALTER TABLE missions DROP COLUMN source_coordination_message_id;",
+    "ALTER TABLE missions DROP COLUMN source_entity_task_id;",
+  ].join("\\n"));
+  legacy.close();
+
+  core = createAgentOS({ dbPath });
+  try {
+    const migrated = core.getMission(mission.missionId);
+    assert.equal(migrated.objective, "Preserve a legacy Node mission.");
+    assert.equal(migrated.priority, 2);
+    assert.equal(migrated.scope, "finance_only");
+    assert.equal(migrated.sourceEntityTaskId, null);
+    assert.equal(migrated.sourceCoordinationMessageId, null);
+    assert.equal(migrated.sourceDispatchReceiptId, null);
+    const columns = core.db.prepare("PRAGMA table_info(missions)").all().map((column) => column.name);
+    assert.ok(columns.includes("source_entity_task_id"));
+    assert.ok(columns.includes("source_coordination_message_id"));
+    assert.ok(columns.includes("source_dispatch_receipt_id"));
+    assert.equal(core.db.prepare("PRAGMA index_list(missions)").all()
+      .some((index) => index.name === "missions_source_coordination_message_uidx"), true);
+  } finally {
+    core.close();
+  }
 });
 
 test("parent tasks wait for child completion and Risk verification before checkpoint-based resumption", (t) => {
