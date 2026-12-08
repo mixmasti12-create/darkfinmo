@@ -1,6 +1,6 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Quant Strategist Node handoff is merged. UX Intelligence Node handoff implementation is on this branch; awaiting CI and native acceptance.  
+**Status:** Quant Strategist Node handoff is merged. UX Intelligence Node handoff implementation is under PR #358; awaiting CI and native acceptance.  
 **Base:** `main` at `413eca7a70ebdf5db6bb5e6614e9c8c9b0f33ef7`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
