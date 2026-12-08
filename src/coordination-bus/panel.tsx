@@ -571,6 +571,73 @@ export function CoordinationPanel({
     }
   }, [client, dispatchReceipts, onNodeMissionHandoffAccepted, refresh, system]);
 
+  const dispatchNodeHandoffTask = useCallback(async (
+    message: CoordinationMessage,
+    sourceTask: EntityTaskRecord,
+    agentId: "data-scout" | "risk-auditor",
+    targetTaskId?: string,
+  ) => {
+    const missionId = message.missionRef ?? "";
+    const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
+    if (system !== "entity-core" || message.recipientSystem !== "node-agent-os"
+      || message.recipientId !== "commander" || message.status !== "completed"
+      || !message.entityTaskRef || sourceTask.taskId !== message.entityTaskRef
+      || sourceTask.status !== "delegated" || sourceTask.linkedMissionId !== missionId
+      || !receipt || receipt.outcome !== "accepted" || receipt.targetRuntime !== "node-agent-os"
+      || receipt.targetMissionRef?.id !== missionId
+      || receipt.receiptId !== "dispatch_receipt_" + message.messageId) {
+      throw new Error("This specialist action is not linked to the exact accepted Node mission and delegated Entity Core task.");
+    }
+    if (!isNativeDeviceRunnerAvailable()) {
+      throw new Error("Open this mission in the paired DarkFinMo Android companion to approve Node specialist work.");
+    }
+    const query = sourceTask.query.trim();
+    if (agentId === "data-scout" && (!query || query.length > 240)) {
+      throw new Error("The Data Scout query must contain 1–240 characters.");
+    }
+    if (agentId === "risk-auditor" && (!targetTaskId || !/^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId))) {
+      throw new Error("Risk Auditor requires the exact completed Data Scout task ID.");
+    }
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await dispatchNativeNodeAgentHandoffTask({
+        missionId,
+        sourceEntityTaskId: sourceTask.taskId,
+        sourceCoordinationMessageId: message.messageId,
+        sourceDispatchReceiptId: receipt.receiptId,
+        agentId,
+        ...(agentId === "data-scout" ? { query } : { targetTaskId }),
+        subject: message.subject,
+      });
+      if (result.cancelled) {
+        setNotice("Native approval cancelled. No Node specialist task was executed.");
+        return;
+      }
+      if (!result.approved || !result.taskId) {
+        throw new Error("The Android companion did not confirm the exact Node specialist task.");
+      }
+      const output = result.outputHash ? " · output " + result.outputHash.slice(0, 19) + "…" : "";
+      if (result.runStatus === "completed") {
+        setNotice("Node " + (agentId === "data-scout" ? "Data Scout" : "Risk Auditor")
+          + " completed exact task " + result.taskId + "." + output
+          + (agentId === "data-scout" ? " Evidence remains unverified until Risk Auditor review." : " Check the target task's independent verification status."));
+      } else if (result.taskStatus === "queued" && result.runStatus === "blocked") {
+        setNotice("Task " + result.taskId + " is safely queued but was not run (" + (result.errorCode ?? "prerequisite_missing")
+          + "). Assign an installed local model, then explicitly approve the task again.");
+      } else {
+        setNotice("Node task " + result.taskId + " status: " + (result.taskStatus ?? "unknown")
+          + " · run: " + (result.runStatus ?? "not_started")
+          + (result.errorCode ? " · " + result.errorCode : "") + output);
+      }
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [dispatchReceipts, refresh, system]);
+
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
     const isNodeHandoff = message.recipientSystem === "node-agent-os";
     const expectedRuntime = isNodeHandoff ? "node-agent-os" : "browser-agent-os";
