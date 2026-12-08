@@ -6593,7 +6593,8 @@ export function EntityCoreChat() {
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
                   ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
                     ? { modelInvocation: financeResearchResult.quantitativeSynthesis.modelInvocation } : {}),
-                  evidenceRefs: [],
+                  evidenceRefs: financeResearchResult.sourceBoundSensitivity?.sourceEvidenceRef
+                    ? [financeResearchResult.sourceBoundSensitivity.sourceEvidenceRef] : [],
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-risk-audit" && researchAuditResult) {
