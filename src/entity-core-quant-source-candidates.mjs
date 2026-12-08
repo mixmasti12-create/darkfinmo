@@ -58,6 +58,104 @@ function isFreshSourceCapture(value, now = Date.now()) {
     && now - timestamp <= MAX_SOURCE_CAPTURE_AGE_MS;
 }
 
+function normalizeSourceDate(value) {
+  if (typeof value !== "string" || !value.trim()) return { value: null, status: "not_reported" };
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return { value: null, status: "unparseable" };
+  return { value: new Date(timestamp).toISOString(), status: "reported_unverified" };
+}
+
+function createSourceDateLineage(sources, candidates) {
+  if (!Array.isArray(sources)) return [];
+  return sources.slice(0, 6).flatMap((source, sourceIndex) => {
+    if (!isRecord(source) || source.pageStatus !== "retrieved-unverified") return [];
+    const sourceUrl = safeHttpsUrl(source.url);
+    if (!sourceUrl) return [];
+    const searchDate = normalizeSourceDate(source.publishedAt);
+    const pageDate = normalizeSourceDate(source.pagePublishedAt);
+    const retrievedDate = normalizeSourceDate(source.pageRetrievedAt);
+    const sourcePageHash = typeof source.pageExcerptSha256 === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256)
+      ? source.pageExcerptSha256 : null;
+    const publicationDateBasis = pageDate.value
+      ? "publisher_page_reported"
+      : searchDate.value ? "search_provider_reported" : "not_reported";
+    const reportingPeriodKeys = [...new Set(candidates
+      .filter((candidate) => candidate.sourceIndex === sourceIndex)
+      .map((candidate) => candidate.reportingPeriodKey))].slice(0, MAX_CANDIDATES);
+    return [{
+      sourceIndex,
+      sourceUrl,
+      sourcePageHash,
+      searchProviderPublicationDate: searchDate.value,
+      searchProviderPublicationDateStatus: searchDate.status,
+      publisherPagePublicationDate: pageDate.value,
+      publisherPagePublicationDateStatus: pageDate.status,
+      publicationDateBasis,
+      retrievalTimestamp: retrievedDate.value,
+      retrievalTimestampStatus: retrievedDate.status,
+      reportingPeriodKeys,
+      eventDate: null,
+      eventDateStatus: "not_extracted",
+      sourceRightsStatus: "not_assessed",
+    }];
+  });
+}
+
+function isCanonicalLineageDate(value, status) {
+  if (status === "reported_unverified") {
+    return typeof value === "string"
+      && Number.isFinite(Date.parse(value))
+      && new Date(value).toISOString() === value;
+  }
+  return value === null && ["not_reported", "unparseable"].includes(status);
+}
+
+function normalizeSourceDateLineage(value) {
+  if (!Array.isArray(value) || value.length > 6) return null;
+  const seen = new Set();
+  const normalized = [];
+  for (const item of value) {
+    if (!isRecord(item) || !Number.isInteger(item.sourceIndex) || item.sourceIndex < 0 || item.sourceIndex > 5
+      || seen.has(item.sourceIndex)) return null;
+    const sourceUrl = safeHttpsUrl(item.sourceUrl);
+    const sourcePageHash = item.sourcePageHash === null
+      ? null
+      : typeof item.sourcePageHash === "string" && /^sha256:[a-f0-9]{64}$/.test(item.sourcePageHash)
+        ? item.sourcePageHash : undefined;
+    if (!sourceUrl || sourcePageHash === undefined
+      || !isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
+      || !isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
+      || !isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus)
+      || !["publisher_page_reported", "search_provider_reported", "not_reported"].includes(item.publicationDateBasis)
+      || item.publicationDateBasis !== (item.publisherPagePublicationDateStatus === "reported_unverified"
+        ? "publisher_page_reported"
+        : item.searchProviderPublicationDateStatus === "reported_unverified" ? "search_provider_reported" : "not_reported")
+      || !Array.isArray(item.reportingPeriodKeys) || item.reportingPeriodKeys.length > MAX_CANDIDATES
+      || item.reportingPeriodKeys.some((period) => typeof period !== "string" || period.length > 30)
+      || item.eventDate !== null || item.eventDateStatus !== "not_extracted"
+      || item.sourceRightsStatus !== "not_assessed") return null;
+    seen.add(item.sourceIndex);
+    normalized.push({
+      sourceIndex: item.sourceIndex,
+      sourceUrl,
+      sourcePageHash,
+      searchProviderPublicationDate: item.searchProviderPublicationDate,
+      searchProviderPublicationDateStatus: item.searchProviderPublicationDateStatus,
+      publisherPagePublicationDate: item.publisherPagePublicationDate,
+      publisherPagePublicationDateStatus: item.publisherPagePublicationDateStatus,
+      publicationDateBasis: item.publicationDateBasis,
+      retrievalTimestamp: item.retrievalTimestamp,
+      retrievalTimestampStatus: item.retrievalTimestampStatus,
+      reportingPeriodKeys: [...new Set(item.reportingPeriodKeys)],
+      eventDate: null,
+      eventDateStatus: "not_extracted",
+      sourceRightsStatus: "not_assessed",
+    });
+  }
+  return normalized;
+}
+
 const SCENARIO_DECIMAL_SCALE = 100_000_000n;
 
 function toScenarioScaledInteger(value) {
@@ -312,7 +410,16 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     hashValid.push(Boolean(url && timestampValid && storedHashValid && currentHash === source.pageExcerptSha256));
   }
   const candidates = await extractEntityCoreQuantSourceCandidates(sources);
+  const sourceDateLineage = createSourceDateLineage(sources, candidates);
+  const sourceDateLineageHash = await sha256EntityCoreSourceText(JSON.stringify(sourceDateLineage));
   const hashesPassed = captured.length > 0 && hashValid.length === captured.length && hashValid.every(Boolean);
+  const dateLineageSemanticsValid = sourceDateLineage.every((item) =>
+    item.eventDate === null
+    && item.eventDateStatus === "not_extracted"
+    && item.sourceRightsStatus === "not_assessed"
+    && isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
+    && isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
+    && isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus));
   const checks = [
     {
       checkId: "captured_page_excerpt_hash_matches",
@@ -330,6 +437,18 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
       checkId: "candidate_source_independence_not_assessed",
       status: candidates.length === 1 ? "passed" : "not_applicable",
     },
+    {
+      checkId: "source_date_lineage_hash_matches",
+      status: sourceDateLineageHash ? "passed" : "failed",
+    },
+    {
+      checkId: "event_date_not_inferred_from_publication_or_reporting_period",
+      status: dateLineageSemanticsValid ? "passed" : "failed",
+    },
+    {
+      checkId: "source_rights_status_not_assumed",
+      status: sourceDateLineage.every((item) => item.sourceRightsStatus === "not_assessed") ? "passed" : "failed",
+    },
   ];
   const status = !hashesPassed && captured.length > 0
     ? "invalid_capture"
@@ -341,14 +460,16 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     capturedPageCount: captured.length,
     candidateCount: candidates.length,
     candidate: status === "passed" ? candidates[0] : null,
+    sourceDateLineage,
+    sourceDateLineageHash,
     checks,
     summary: status === "passed"
-      ? "Risk Auditor isolated one numeric claim from a hash-matched retrieved page excerpt. Claim truth and source independence remain unassessed."
+      ? "Risk Auditor isolated one numeric claim from a hash-matched retrieved page excerpt. Search/page publication dates and retrieval time are recorded separately; event dates are not extracted or inferred; source rights remain unassessed. Claim truth and source independence remain unassessed."
       : status === "ambiguous"
-        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated."
+        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated. Available publication and retrieval dates remain separately labelled; event dates and source rights are not assessed."
         : status === "invalid_capture"
-          ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated."
-          : "No unambiguous numeric claim was available in the hash-matched captured page excerpts. No source-derived sensitivity was generated.",
+          ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated. Event dates and source rights are not assessed."
+          : "No unambiguous numeric claim was available in the hash-matched captured page excerpts. No source-derived sensitivity was generated. Event dates and source rights are not assessed.",
   };
 }
 
@@ -442,6 +563,20 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
   const reviewStatusMatches = reviewShapeValid && candidateReview.status === rechecked.status
     && candidateReview.capturedPageCount === rechecked.capturedPageCount
     && candidateReview.candidateCount === rechecked.candidateCount;
+  const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "sourceDateLineage")
+    || Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "sourceDateLineageHash");
+  let sourceDateLineageMatches = null;
+  if (dateLineageFieldsPresent) {
+    const expectedLineageHash = await sha256EntityCoreSourceText(JSON.stringify(rechecked.sourceDateLineage));
+    sourceDateLineageMatches = Array.isArray(candidateReview.sourceDateLineage)
+      && typeof candidateReview.sourceDateLineageHash === "string"
+      && candidateReview.sourceDateLineageHash === expectedLineageHash
+      && JSON.stringify(candidateReview.sourceDateLineage) === JSON.stringify(rechecked.sourceDateLineage);
+  }
+  checks.push({
+    checkId: "source_date_lineage_matches_independent_reextraction",
+    status: !dateLineageFieldsPresent ? "not_applicable" : sourceDateLineageMatches ? "passed" : "failed",
+  });
   checks.push({
     checkId: "risk_candidate_review_matches_independent_reextraction",
     status: reviewStatusMatches ? "passed" : "failed",
@@ -547,6 +682,14 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
   const candidate = value.status === "passed" && isRecord(value.candidate) ? value.candidate : null;
   if (value.status === "passed" && (!candidate || value.candidateCount !== 1)) return null;
   if (value.status !== "passed" && value.candidate != null) return null;
+  const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(value, "sourceDateLineage")
+    || Object.prototype.hasOwnProperty.call(value, "sourceDateLineageHash");
+  const sourceDateLineage = dateLineageFieldsPresent
+    ? normalizeSourceDateLineage(value.sourceDateLineage)
+    : null;
+  if (dateLineageFieldsPresent && (!sourceDateLineage
+    || typeof value.sourceDateLineageHash !== "string"
+    || !/^sha256:[a-f0-9]{64}$/.test(value.sourceDateLineageHash))) return null;
   if (candidate) {
     const safeUrl = safeHttpsUrl(candidate.sourceUrl);
     if (!safeUrl || typeof candidate.candidateId !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
@@ -573,6 +716,10 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
     status: value.status,
     capturedPageCount: value.capturedPageCount,
     candidateCount: value.candidateCount,
+    ...(dateLineageFieldsPresent ? {
+      sourceDateLineage,
+      sourceDateLineageHash: value.sourceDateLineageHash,
+    } : {}),
     candidate: candidate ? {
       candidateId: candidate.candidateId,
       sourceIndex: candidate.sourceIndex,
