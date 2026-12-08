@@ -313,6 +313,151 @@ test("Node terminal reconciliation issues runtime-native receipt refs only after
   assert.equal(result.terminalReceipt.targetExecutionReceiptRefs[0].runRef.runtime, "node-agent-os");
 });
 
+
+function nodeSpecialistTask({ taskId, agentId, taskType, inputHash }) {
+  return createTaskHandoffEnvelope({
+    sourceRuntime: "node-agent-os",
+    taskRef: { runtime: "node-agent-os", kind: "task", id: taskId },
+    missionRef: { runtime: "node-agent-os", kind: "mission", id: "node-mission-01" },
+    originRef: {
+      sourceTaskRef: { runtime: "entity-core", kind: "task", id: "entity-task-01" },
+      coordinationMessageId: "coord-message-01",
+    },
+    requesterAgentId: "commander",
+    assignedAgentIds: [agentId],
+    taskType,
+    inputContractId: "node-agent-os.input.v1",
+    inputHash,
+    status: "completed",
+    handoffState: "completed",
+    approvalGate: "not_recorded",
+    approvalState: "unknown",
+    createdAt: startedAt,
+    updatedAt: endedAt,
+  });
+}
+
+function nodeSpecialistReceipt({
+  taskId, receiptId, runId, agentId, resultHash,
+  verificationStatus = "not_recorded",
+  reviewerAgentId,
+  verificationRefId,
+  verificationAtUtc,
+}) {
+  return createExecutionReceiptEnvelope({
+    sourceRuntime: "node-agent-os",
+    receiptRef: { runtime: "node-agent-os", kind: "execution-receipt", id: receiptId },
+    taskRef: { runtime: "node-agent-os", kind: "task", id: taskId },
+    runRef: { runtime: "node-agent-os", kind: "run", id: runId },
+    agentId,
+    outcome: "completed",
+    startedAtUtc: startedAt,
+    endedAtUtc: endedAt,
+    recordedAtUtc: verificationAtUtc ?? recordedAt,
+    resultHash,
+    modelInvocationRefs: [],
+    toolInvocationRefs: [],
+    checkpointRefs: [],
+    evidenceRefs: [],
+    verificationStatus,
+    ...(reviewerAgentId ? { reviewerAgentId } : {}),
+    ...(verificationRefId ? {
+      verificationRef: { runtime: "node-agent-os", kind: "verification", id: verificationRefId },
+    } : {}),
+    ...(verificationAtUtc ? { verificationAtUtc } : {}),
+  });
+}
+
+function nodeUxCloseoutInput({ uxVerificationStatus = "passed" } = {}) {
+  const uxTaskId = "node-ux-task-01";
+  const riskTaskId = "node-ux-risk-01";
+  const uxTask = nodeSpecialistTask({
+    taskId: uxTaskId,
+    agentId: "ux-intelligence",
+    taskType: "first_party_experience_review",
+    inputHash: "sha256:" + "e".repeat(64),
+  });
+  const riskTask = nodeSpecialistTask({
+    taskId: riskTaskId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    inputHash: "sha256:" + "f".repeat(64),
+  });
+  const uxReceipt = nodeSpecialistReceipt({
+    taskId: uxTaskId,
+    receiptId: "node-ux-receipt-01",
+    runId: "node-ux-run-01",
+    agentId: "ux-intelligence",
+    resultHash: "sha256:" + "1".repeat(64),
+    verificationStatus: uxVerificationStatus,
+    ...(uxVerificationStatus === "passed" ? {
+      reviewerAgentId: "risk-auditor",
+      verificationRefId: "node-ux-verification-01",
+      verificationAtUtc: recordedAt,
+    } : {}),
+  });
+  const riskReceipt = nodeSpecialistReceipt({
+    taskId: riskTaskId,
+    receiptId: "node-ux-risk-receipt-01",
+    runId: "node-ux-risk-run-01",
+    agentId: "risk-auditor",
+    resultHash: "sha256:" + "2".repeat(64),
+  });
+  return nodeInput({
+    mission: nodeMission({
+      status: "running",
+      tasks: [
+        { taskId: uxTaskId, agentId: "ux-intelligence", taskType: "first_party_experience_review", status: "completed" },
+        { taskId: riskTaskId, agentId: "risk-auditor", taskType: "risk_review", status: "completed" },
+      ],
+    }),
+    handoffProjection: nodeProjection({
+      tasks: [uxTask, riskTask],
+      executionReceipts: [uxReceipt, riskReceipt],
+    }),
+  });
+}
+
+test("Node Entity Core closeout accepts a completed UX Intelligence task only with its separate passed Risk Auditor receipt", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(nodeUxCloseoutInput());
+  assert.equal(result.targetRuntime, "node-agent-os");
+  assert.equal(result.missionStatus, "completed");
+  assert.equal(result.totalTasks, 2);
+  assert.equal(result.completedTasks, 2);
+  assert.equal(result.failedTasks, 0);
+  assert.equal(result.activeTasks, 0);
+  assert.equal(result.receiptSummary.taskCoverage, "complete");
+  assert.equal(result.receiptSummary.receiptCoverage, "complete");
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, true);
+  assert.equal(result.receiptSummary.closeoutAssessment.specialistTaskCount, 1);
+  assert.equal(result.receiptSummary.closeoutAssessment.verifiedSpecialistTaskCount, 1);
+  assert.equal(result.receiptSummary.closeoutAssessment.riskReviewTaskCount, 1);
+  assert.equal(result.receiptSummary.closeoutAssessment.completedRiskReviewTaskCount, 1);
+  assert.equal(result.terminalReceipt.outcome, "completed");
+  assert.equal(result.terminalReceipt.targetTaskCount, 2);
+  assert.equal(result.terminalReceipt.receiptCount, 2);
+  const uxReceipt = result.terminalReceipt.targetExecutionReceiptRefs.find(item =>
+    item.agentId === "ux-intelligence");
+  const riskReceipt = result.terminalReceipt.targetExecutionReceiptRefs.find(item =>
+    item.agentId === "risk-auditor");
+  assert.equal(uxReceipt.taskType, "first_party_experience_review");
+  assert.equal(uxReceipt.verificationStatus, "passed");
+  assert.equal(uxReceipt.reviewerAgentId, "risk-auditor");
+  assert.equal(uxReceipt.verificationRef.id, "node-ux-verification-01");
+  assert.equal(riskReceipt.taskType, "risk_review");
+  assert.equal(riskReceipt.outcome, "completed");
+});
+
+test("Node Entity Core closeout stays blocked when the UX deliverable lacks a passed Risk receipt", async () => {
+  const result = await reconcileEntityCoreMissionTerminalReceipt(nodeUxCloseoutInput({
+    uxVerificationStatus: "pending",
+  }));
+  assert.equal(result.missionStatus, "running");
+  assert.equal(result.terminalReceipt, null);
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("independent_risk_auditor_verification_incomplete"));
+});
+
 test("Node terminal reconciliation rejects a mission whose source dispatch reference is not exact", async () => {
   await assert.rejects(
     reconcileEntityCoreMissionTerminalReceipt(nodeInput({
