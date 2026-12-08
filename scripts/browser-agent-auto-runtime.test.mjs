@@ -98,6 +98,30 @@ test("completed auto-dispatched research missions trigger one governed learning 
   assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
 });
 
+test("completed auto-dispatched Quant calculations receive their own Risk review before Evolution learning", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const reviewStart = runtime.indexOf("private async enqueueRiskReviews");
+  const reviewEnd = runtime.indexOf("private async runDueLearningReview", reviewStart);
+  assert.ok(reviewStart >= 0 && reviewEnd > reviewStart, "The automatic Risk review gate must exist.");
+  const enqueue = runtime.slice(reviewStart, reviewEnd);
+  assert.match(enqueue, /task\.agentId === "quant-strategist"/);
+  assert.match(enqueue, /task\.taskType === "finance_calculation"/);
+  assert.match(enqueue, /task\.status !== "completed"/);
+  assert.match(enqueue, /task\.input\?\.autoDispatch !== true/);
+  assert.match(enqueue, /candidate\.input\?\.targetTaskId === task\.taskId/);
+  assert.match(enqueue, /"Quant Strategist"/);
+  assert.match(enqueue, /"deterministic calculation artifact"/);
+
+  const learningStart = runtime.indexOf("private async runDueLearningReview");
+  const learningEnd = runtime.indexOf("async tick(): Promise<void>", learningStart);
+  const learning = runtime.slice(learningStart, learningEnd);
+  assert.match(learning, /completedQuantTasks/);
+  assert.match(learning, /task\.taskType === "finance_calculation"/);
+  assert.match(learning, /const reviewableTasks = \[\.\.\.primaryResearchTasks, \.\.\.completedQuantTasks\]/);
+  assert.match(learning, /reviewableTasks\.every\(\(task\) => completedRiskReviews\.some/);
+  assert.match(learning, /allPrimaryTasksReviewed/);
+});
+
 test("fresh browser profiles remain in Assist mode until auto-run is explicitly enabled", async () => {
   const [runtime, mission] = await Promise.all([
     read("src/browser-agent-os/auto-runtime.ts"),
