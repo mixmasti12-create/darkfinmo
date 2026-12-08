@@ -232,6 +232,26 @@ test("Node Quant accepts a candidate only when its exact Risk verifier invocatio
   assert.equal(Object.hasOwn(listed[0], "excerpt"), false);
 });
 
+test("Node Quant recomputes the exact Data Scout and Risk artifact content hashes", () => {
+  const sourceTamper = fixture();
+  sourceTamper.stores.artifacts[0].content.evidenceFactIds = [];
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(
+      sourceTamper.core, sourceTamper.missionId, sourceTamper.targetTaskId, sourceTamper.selection,
+    ),
+    error => error.code === "quant_source_artifact_mismatch",
+  );
+
+  const reviewerTamper = fixture();
+  reviewerTamper.stores.artifacts[1].content.toolResults[0].result.targetTaskId = "forged-target-task";
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(
+      reviewerTamper.core, reviewerTamper.missionId, reviewerTamper.targetTaskId, reviewerTamper.selection,
+    ),
+    error => error.code === "quant_source_risk_artifact_mismatch",
+  );
+});
+
 test("Node Quant rejects a receipt when the exact verifier invocation is absent", () => {
   const f = fixture();
   f.stores.invocations.length = 0;
