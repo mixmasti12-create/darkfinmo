@@ -82,7 +82,7 @@ export function createEntityCoreQuantSourceSensitivity(
 ): Promise<EntityCoreQuantSourceSensitivity>;
 export function reviewEntityCoreQuantSourceSensitivity(input: {
   sources: readonly Record<string, unknown>[];
-  candidateReview: EntityCoreQuantSourceCandidateReview;
+  candidateReview: EntityCoreQuantSourceCandidateReview | null;
   sensitivity: EntityCoreQuantSourceSensitivity | null;
 }): Promise<EntityCoreQuantSourceSensitivityReview>;
 
