@@ -2128,11 +2128,29 @@ try {
       allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
         .every((agentId) => assignments.assignments.some((item) => item.agentId === agentId
           && item.modelName === "SmolLM2-360M-Instruct-q4f32_1-MLC" && item.modelAvailable === true)),
-      privateMemorySurvivedWithoutCrossAgentLeakage:
-        scoutMemory.memories.length === 1 && scoutMemory.memories.every((item) => item.agentId === "data-scout" && taskIds.includes(item.taskId))
-        && quantMemory.memories.length === 1 && quantMemory.memories.every((item) => item.agentId === "quant-strategist" && taskIds.includes(item.taskId))
-        && uxMemory.memories.length === 1 && uxMemory.memories.every((item) => item.agentId === "ux-intelligence" && taskIds.includes(item.taskId))
-        && riskMemory.memories.length === 3 && riskMemory.memories.every((item) => item.agentId === "risk-auditor" && taskIds.includes(item.taskId)),
+      privateMemorySurvivedWithoutCrossAgentLeakage: (() => {
+        const belongsToAgent = (response, agentId) =>
+          response.memories.every((item) => item.agentId === agentId);
+        const missionMemories = (response) =>
+          response.memories.filter((item) => taskIds.includes(item.taskId));
+        return belongsToAgent(scoutMemory, "data-scout")
+          && missionMemories(scoutMemory).length === 1
+          && belongsToAgent(quantMemory, "quant-strategist")
+          && missionMemories(quantMemory).length === 1
+          && belongsToAgent(uxMemory, "ux-intelligence")
+          && missionMemories(uxMemory).length === 1
+          && belongsToAgent(riskMemory, "risk-auditor")
+          && missionMemories(riskMemory).length === 3;
+      })(),
+      sourceSensitivityPrivateMemorySurvivedReload: (() => {
+        const scout = scoutMemory.memories.filter((item) => item.taskId === browserSourceSensitivityRecovery.sourceTaskId);
+        const quant = quantMemory.memories.filter((item) => item.taskId === browserSourceSensitivityRecovery.quantTaskId);
+        const risk = riskMemory.memories.filter((item) =>
+          [browserSourceSensitivityRecovery.sourceRiskTaskId, browserSourceSensitivityRecovery.quantRiskTaskId].includes(item.taskId));
+        return scout.length === 1 && scout.every((item) => item.agentId === "data-scout")
+          && quant.length === 1 && quant.every((item) => item.agentId === "quant-strategist")
+          && risk.length === 2 && risk.every((item) => item.agentId === "risk-auditor");
+      })(),
       allPersistedRecordsRetainTaskRunOwnership: runsForMission.every((run) =>
         tasks.some((task) => task.taskId === run.taskId && task.agentId === run.agentId)
       ) && toolsForMission.every((item) => runsForMission.some((run) =>
