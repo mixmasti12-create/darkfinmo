@@ -863,6 +863,90 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
 });
 
 
+
+test("UX observation idempotent recovery respects the eight-entry in-memory cap", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-memory-cap-"));
+  let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(currentTime),
+  });
+  const companion = createLocalAgentOsServer({
+    core,
+    token: "test-agent-os-ux-cap-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    now: () => new Date(currentTime),
+    schedulerIntervalMs: 60_000,
+    webSearch: { search: async () => ({ results: [] }) },
+  });
+  t.after(async () => {
+    await companion.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+  };
+  const mission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Verify the UX observation memory cap.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-node-ux-cap-01",
+    sourceCoordinationMessageId: "coord-message-node-ux-cap-01",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-node-ux-cap-01",
+  });
+  const createObservation = async observation => fetch(
+    base + "/missions/" + mission.missionId + "/handoff-tasks",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ agentId: "ux-intelligence", observation }),
+    },
+  );
+
+  const expiredObservation = "Owner observation A: the primary mobile action is difficult to locate after scrolling.";
+  const first = await createObservation(expiredObservation);
+  assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  const firstTaskId = firstBody.task.taskId;
+  assert.equal(core.getTask(firstTaskId).input.observationHash,
+    hashFirstPartyExperienceObservation(expiredObservation));
+
+  // Expire the first observation logically. Creating subsequent entries prunes it.
+  currentTime += 16 * 60 * 1000;
+  for (const letter of ["B", "C", "D", "E", "F", "G", "H", "I"]) {
+    const observation = "Owner observation " + letter
+      + ": review the first-party product flow and its next action on a narrow mobile screen.";
+    const response = await createObservation(observation);
+    assert.equal(response.status, 201);
+  }
+
+  // Reuse of the original idempotent task must not bypass the eight-entry cap.
+  const recovery = await createObservation(expiredObservation);
+  assert.equal(recovery.status, 429);
+  assert.equal((await recovery.json()).error, "ux_observation_memory_full");
+
+  // A ninth distinct observation remains rejected too, proving the map was not
+  // expanded by the failed recovery path.
+  const overflow = await createObservation(
+    "Owner observation J: assess the loading state and clarity of the product response.",
+  );
+  assert.equal(overflow.status, 429);
+  assert.equal((await overflow.json()).error, "ux_observation_memory_full");
+
+  const persistedFirstTask = core.getTask(firstTaskId);
+  assert.ok(persistedFirstTask);
+  assert.equal(persistedFirstTask.status, "queued");
+  assert.equal(persistedFirstTask.input.observationHash,
+    hashFirstPartyExperienceObservation(expiredObservation));
+  assert.deepEqual(Object.keys(persistedFirstTask.input).sort(), ["handoffDispatchKey", "observationHash"]);
+  assert.equal(JSON.stringify(persistedFirstTask).includes(expiredObservation), false);
+  assert.equal(core.getMission(mission.missionId).tasks.length, 9);
+});
+
 test("UX Intelligence runs a native-approved ephemeral observation, resumes after expiry and receives independent Risk review", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-ephemeral-"));
   let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
