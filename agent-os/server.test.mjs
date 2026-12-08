@@ -899,7 +899,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   });
   assert.equal(quantRunResponse.status, 200);
   const quantRun = await quantRunResponse.json();
-  assert.equal(quantRun.status, "completed");
+  assert.equal(quantRun.status, "completed", JSON.stringify(quantRun));
   assert.equal(quantRun.taskId, quantTask.task.taskId);
   assert.match(quantRun.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(quantModelCalls, 2);
