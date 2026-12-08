@@ -179,3 +179,60 @@ export async function extractBrowserQuantSourceCandidates(evidenceFacts, sourceT
   }
   return candidates;
 }
+
+
+function isRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+export function validateBrowserQuantSourceCandidateLineage({
+  binding,
+  candidateReview,
+  expectedCandidate,
+  calculation,
+  evidenceFactIds,
+  requestedCalculation,
+}) {
+  if (!isRecord(binding) || !isRecord(candidateReview) || !isRecord(expectedCandidate)
+    || !isRecord(calculation) || !isRecord(calculation.inputs)
+    || !isRecord(requestedCalculation) || !Array.isArray(evidenceFactIds)) return false;
+  const inputs = calculation.inputs;
+  const storedBinding = inputs.sourceBinding;
+  const snapshot = inputs.sourceCandidateSnapshot;
+  if (!isRecord(storedBinding) || !isRecord(snapshot)) return false;
+  const sameNumber = (left, right) => Number.isFinite(Number(left)) && Number.isFinite(Number(right))
+    && Math.abs(Number(left) - Number(right)) <= 1e-8;
+  return calculation.operation === "scenario_sensitivity"
+    && binding.sourceTaskId === expectedCandidate.sourceTaskId
+    && binding.candidateId === expectedCandidate.candidateId
+    && binding.sourceFactId === expectedCandidate.sourceFactId
+    && candidateReview.sourceTaskId === expectedCandidate.sourceTaskId
+    && candidateReview.candidateId === expectedCandidate.candidateId
+    && candidateReview.sourceFactId === expectedCandidate.sourceFactId
+    && candidateReview.normalizedValue === expectedCandidate.normalizedValue
+    && candidateReview.unitKey === expectedCandidate.unitKey
+    && candidateReview.metricKey === expectedCandidate.metricKey
+    && candidateReview.reportingPeriodKey === expectedCandidate.reportingPeriodKey
+    && candidateReview.retrievedAtUtc === expectedCandidate.retrievedAtUtc
+    && candidateReview.claimTruthStatus === "not_assessed"
+    && candidateReview.sourceIndependenceStatus === "not_assessed"
+    && candidateReview.interpretation === "illustrative_sensitivity_not_forecast"
+    && evidenceFactIds.includes(String(expectedCandidate.sourceFactId))
+    && inputs.baseValue === expectedCandidate.normalizedValue
+    && storedBinding.sourceTaskId === expectedCandidate.sourceTaskId
+    && storedBinding.candidateId === expectedCandidate.candidateId
+    && storedBinding.sourceFactId === expectedCandidate.sourceFactId
+    && snapshot.sourceTaskId === expectedCandidate.sourceTaskId
+    && snapshot.candidateId === expectedCandidate.candidateId
+    && snapshot.sourceFactId === expectedCandidate.sourceFactId
+    && snapshot.entityKey === expectedCandidate.entityKey
+    && snapshot.metricKey === expectedCandidate.metricKey
+    && snapshot.reportingPeriodKey === expectedCandidate.reportingPeriodKey
+    && snapshot.normalizedValue === expectedCandidate.normalizedValue
+    && snapshot.unitKey === expectedCandidate.unitKey
+    && snapshot.retrievedAtUtc === expectedCandidate.retrievedAtUtc
+    && !Object.prototype.hasOwnProperty.call(requestedCalculation, "baseValue")
+    && sameNumber(inputs.bullChangePercent, requestedCalculation.bullChangePercent)
+    && sameNumber(inputs.baseChangePercent, requestedCalculation.baseChangePercent)
+    && sameNumber(inputs.stressChangePercent, requestedCalculation.stressChangePercent);
+}
