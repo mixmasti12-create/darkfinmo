@@ -43,6 +43,14 @@ function cleanExcerpt(value) {
     : "";
 }
 
+/**
+ * Normalize text captured from a public page before hashing and candidate
+ * extraction. Reuse the same control-character policy as Risk intake.
+ */
+export function sanitizeEntityCoreCapturedPageExcerpt(value) {
+  return cleanExcerpt(value);
+}
+
 function isFreshSourceCapture(value, now = Date.now()) {
   const timestamp = Date.parse(value ?? "");
   return Number.isFinite(timestamp)
