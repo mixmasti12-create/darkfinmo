@@ -541,7 +541,7 @@ export function createLocalAgentOsServer(options = {}) {
             return;
           }
           const query = typeof body.query === "string" ? body.query.trim() : "";
-          if (!query || query.length > 240 || /[\\u0000-\\u001f\\u007f]/.test(query)) {
+          if (!query || query.length > 240 || /[\u0000-\u001f\u007f]/.test(query)) {
             send(res, 400, { error: "invalid_handoff_task_query", message: "Data Scout query must contain 1–240 safe characters." });
             return;
           }
