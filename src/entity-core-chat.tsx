@@ -2960,6 +2960,7 @@ export function EntityCoreChat() {
           item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
+        const savedQuantitativeSynthesis = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
 
@@ -3006,12 +3007,12 @@ export function EntityCoreChat() {
             ...(scoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),
-            ...(quantOutput?.output?.quantitativeSynthesis
-              ? { quantitativeSynthesis: quantOutput.output.quantitativeSynthesis as EntityCapabilityCheckpointQuantitativeSynthesis }
+            ...(quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis
+              ? { quantitativeSynthesis: (quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis) as EntityCapabilityCheckpointQuantitativeSynthesis }
               : {}),
           };
         }
-        if (quantOutput) financeQuantCompleted = true;
+        if (quantOutput || savedQuantitativeSynthesis) financeQuantCompleted = true;
         const savedQuantitativeReview = getSavedCheckpoint("quantitative-integrity-review")?.output?.quantitativeReview;
         const rawQuantitativeReview = quantRiskOutput?.output?.quantitativeReview ?? savedQuantitativeReview;
         if (rawQuantitativeReview && typeof rawQuantitativeReview === "object"
