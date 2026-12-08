@@ -272,6 +272,39 @@ test("Browser Agent OS does not expose an older Risk-passed candidate while a ne
   assert.equal(latest.readiness, "latest_data_scout_task_not_risk_passed");
 });
 
+test("Browser Agent OS fails closed when completed Data Scout tasks have tied or invalid ordering timestamps", async () => {
+  const ambiguousTasks = [
+    {
+      taskId: "task-browser-source-scout-tied",
+      completedAt: "2026-12-08T10:15:00.000Z",
+    },
+    {
+      taskId: "task-browser-source-scout-missing-time",
+    },
+    {
+      taskId: "task-browser-source-scout-invalid-time",
+      completedAt: "not-a-date",
+    },
+  ];
+
+  for (const extra of ambiguousTasks) {
+    const { core, stores, missionId } = await fixture();
+    stores.tasks.push({
+      taskId: extra.taskId,
+      missionId,
+      agentId: "data-scout",
+      taskType: "finance_research",
+      status: "completed",
+      verificationStatus: "pending",
+      ...(extra.completedAt ? { completedAt: extra.completedAt } : {}),
+    });
+    const result = await core.listQuantSourceCandidates(missionId);
+    assert.equal(result.candidates.length, 0);
+    assert.equal(result.sourceTaskId, null);
+    assert.equal(result.readiness, "data_scout_task_completion_order_ambiguous");
+  }
+});
+
 test("Browser Agent OS rejects candidate projection while a mission critical veto is open", async () => {
   const { core, stores, missionId, sourceTaskId } = await fixture();
   stores.riskVetoes.push({ missionId, critical: true, status: "open" });

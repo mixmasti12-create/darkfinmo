@@ -1534,11 +1534,28 @@ export class BrowserAgentOSCore {
     const missionTasks = tasks.filter((item) => item.missionId === missionId);
     const completedDataScoutTasks = missionTasks
       .filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research"
-        && item.status === "completed")
-      .sort((left, right) => String(right.completedAt ?? "").localeCompare(String(left.completedAt ?? "")));
-    const latestDataScoutTask = completedDataScoutTasks[0];
-    if (!latestDataScoutTask) {
+        && item.status === "completed");
+    if (completedDataScoutTasks.length === 0) {
       return { missionId, sourceTaskId: null, candidates: [], readiness: "no_completed_data_scout_task" };
+    }
+    // Never choose an arbitrary "latest" source when multiple completed
+    // Data Scout tasks have tied or missing completion timestamps. Node Agent
+    // OS applies the same fail-closed ordering rule at resolution time.
+    let latestDataScoutTask = completedDataScoutTasks[0];
+    if (completedDataScoutTasks.length > 1) {
+      const completionTimes = completedDataScoutTasks.map((task) => Date.parse(String(task.completedAt ?? "")));
+      if (completionTimes.some((value) => !Number.isFinite(value))
+        || new Set(completionTimes).size !== completionTimes.length) {
+        return {
+          missionId,
+          sourceTaskId: null,
+          candidates: [],
+          readiness: "data_scout_task_completion_order_ambiguous",
+        };
+      }
+      const orderedTasks = completedDataScoutTasks.slice().sort((left, right) =>
+        Date.parse(String(right.completedAt)) - Date.parse(String(left.completedAt)));
+      latestDataScoutTask = orderedTasks[0];
     }
     if (sourceTaskId && sourceTaskId !== latestDataScoutTask.taskId) {
       return {
