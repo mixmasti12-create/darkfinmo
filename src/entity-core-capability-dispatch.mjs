@@ -604,9 +604,11 @@ function capabilityOutput(outcome) {
   const summary = typeof outcome.summary === "string" && outcome.summary.trim()
     ? outcome.summary.trim().slice(0, 500)
     : "The capability handler returned no task summary.";
-  const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
-    ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
-    : [];
+  const rawEvidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
+    ? outcome.evidenceMemoryIds
+    : Array.isArray(outcome.evidenceRefs) ? outcome.evidenceRefs : [];
+  const evidenceRefs = [...new Set(rawEvidenceRefs
+    .filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40);
   const rawSources = Array.isArray(outcome.sources) ? outcome.sources.slice(0, 6) : [];
   const sources = rawSources.flatMap((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)
