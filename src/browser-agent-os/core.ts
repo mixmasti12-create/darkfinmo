@@ -3006,6 +3006,7 @@ export class BrowserAgentOSCore {
     let sourceCandidateLineagePass = true;
     const targetInput = targetTask.input && typeof targetTask.input === "object" && !Array.isArray(targetTask.input)
       ? targetTask.input as Record<string, unknown> : {};
+    const bindingPresent = targetInput.sourceBinding !== undefined;
     const binding = targetInput.sourceBinding && typeof targetInput.sourceBinding === "object" && !Array.isArray(targetInput.sourceBinding)
       ? targetInput.sourceBinding as Record<string, unknown> : null;
     const toolOutput = output.toolOutput && typeof output.toolOutput === "object" && !Array.isArray(output.toolOutput)
@@ -3013,7 +3014,7 @@ export class BrowserAgentOSCore {
     const candidateReview = toolOutput.quantSourceCandidateReview
       && typeof toolOutput.quantSourceCandidateReview === "object" && !Array.isArray(toolOutput.quantSourceCandidateReview)
       ? toolOutput.quantSourceCandidateReview as Record<string, unknown> : null;
-    if (binding || candidateReview) {
+    if (bindingPresent || candidateReview) {
       sourceCandidateLineagePass = false;
       if (targetTask.agentId === "quant-strategist" && binding && candidateReview
         && typeof binding.sourceTaskId === "string"
@@ -3037,7 +3038,7 @@ export class BrowserAgentOSCore {
           ? calculationInputs.sourceBinding as Record<string, unknown> : {};
         const sourceSnapshot = calculationInputs.sourceCandidateSnapshot && typeof calculationInputs.sourceCandidateSnapshot === "object" && !Array.isArray(calculationInputs.sourceCandidateSnapshot)
           ? calculationInputs.sourceCandidateSnapshot as Record<string, unknown> : {};
-        const expectedCandidate = currentMatches[0];
+        const expectedCandidate = currentMatches[0] ?? {};
         const requestedCalculation = targetInput.calculation && typeof targetInput.calculation === "object" && !Array.isArray(targetInput.calculation)
           ? targetInput.calculation as Record<string, unknown> : {};
         const sameNumber = (left: unknown, right: unknown) => Number.isFinite(Number(left)) && Number.isFinite(Number(right))
