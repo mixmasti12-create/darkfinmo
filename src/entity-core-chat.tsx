@@ -52,7 +52,7 @@ import {
 } from "./entity-core-handoff-receipt-correlation.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts } from "./entity-core-capability-dispatch.mjs";
+import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
 import {
   createBrowserWebLLMProvider,
@@ -694,17 +694,8 @@ function textValueForResearch(value: unknown, max = 220): string {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 }
 
-const FINANCE_TICKER_STOP_WORDS = new Set([
-  "US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI",
-  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"
-]);
 function isInstrumentResearchQuery(query: string): boolean {
-  if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
-    return true;
-  }
-  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query.trim())) return true;
-  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [])
-    .some((token) => !FINANCE_TICKER_STOP_WORDS.has(token));
+  return isEntityCoreInstrumentResearchRequest(query);
 }
 function isWorldBankMacroQuery(query: string): boolean {
   return /\b(?:gdp|gross domestic product|inflation|consumer prices?|unemployment|employment rate|poverty|population|economic growth|trade balance|current account|public debt|carbon emissions|co2 emissions)\b/i.test(query);
