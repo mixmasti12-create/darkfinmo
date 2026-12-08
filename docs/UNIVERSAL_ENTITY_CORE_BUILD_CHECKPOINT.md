@@ -86,35 +86,6 @@ Support idempotency, bounded retries, leases, cancellation, pause/resume, reconn
 
 **Next acceptance work:** full Entity Core browser-reload and cold-process recovery; broader financial-statement extraction coverage and live-source validation; claim-truth/source-independence corroboration; stronger outcome metrics and operational acceptance across all six roles. Keep the three runtime ledgers and private memories separate.
 
-## Non-negotiable architecture
-
-1. **Entity Core:** one chat interface, conversation history, uploads, projects/workspaces, research, coding, tasks, activity, memory, models and connections.
-2. **DarkFinMo Core:** identity/account ownership, stable task ledger, permissions, scheduler, event bus, shared evidence, checkpoints, audit trail, evaluation and bounded evolution.
-3. **Universal Orchestrator:** receives every chat request; decomposes objectives; selects tools, models and agents; manages dependencies/retries/cancellation; returns a final result to the original conversation.
-4. **Agent OS:** independent roles with identity, objectives, reasoning loop, private memory, skills/tools, workspace, permissions, execution history and checkpoints. Initial six roles:
-   - Commander — plans, delegates, coordinates and synthesizes.
-   - Data Scout — research, source discovery and evidence extraction.
-   - Quant Strategist — calculations, quantitative analysis and scenario modelling.
-   - Risk Auditor — challenges assumptions, checks sources and can veto unsafe/unsupported results.
-   - UX Intelligence — interface, usability, accessibility and workflow quality.
-   - Evolution Agent / Meta-Improver — studies failures and proposes evaluated improvements.
-5. **Shared Core / Event Bus:** routes tasks and approved evidence between agents without merging their identities or private memories.
-6. **Model Centre:** one provider-neutral registry and gateway for browser-local WebLLM, compatible Android-local runtimes where supported, Ollama, llama.cpp and optional compatible remote providers. Every model has capabilities, hardware requirements, cost/privacy classification, permissions, availability, assignment, usage and fallback. No frontend API-key exposure. Free-first default; no paid dependency without explicit approval.
-7. **Tool and Skill Registry:** all current and future adapters registered with schema, executor, permissions, data boundary, execution location, health, rate/cost limits and evidence requirements. A capability is not marked available merely because it appears in a registry.
-8. **Shared persistence:** one canonical account-owned task/evidence/event record. IndexedDB is a browser cache/offline workspace, not a competing master ledger. Neon/Postgres may be the shared persistence layer after exact candidate-branch binding and migration validation.
-9. **Website + Android:** same Core APIs, task lifecycle, permissions, task IDs, event stream, evidence and conversation linkage. Android becomes an execution companion after secure pairing, session-renewal design, approved task executor and real-device testing.
-10. **Safety boundary:** no autonomous real-money trading or paper trading. No arbitrary shell, unrestricted device access, credential disclosure, unapproved repository writes, merges, deployments, service changes or production database mutation. External write actions require least-privilege permissions and per-action approval. Evolution cannot change its own permissions or silently deploy changes.
-
-## Standard task lifecycle
-
-`message → task → plan → permission check → execution → evidence → verification → final answer`
-
-Required durable fields: task ID, conversation ID, account/user owner, objective, plan/version, selected agents/tools/models, permission decisions, status, timestamps, checkpoints, evidence references, outputs, errors and final response reference.
-
-Statuses: `created`, `planned`, `running`, `waiting_for_input`, `waiting_for_approval`, `blocked`, `completed`, `failed`, `cancelled`.
-
-Support idempotency, bounded retries, leases, cancellation, pause/resume, reconnect recovery and traceable agent/tool/model events.
-
 ## Historical Digital Workforce maturity snapshot — 2026-12-06 (superseded)
 
 This is an evidence-based implementation snapshot, not a percentage-complete claim.
