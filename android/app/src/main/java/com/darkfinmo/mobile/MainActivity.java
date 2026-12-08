@@ -661,7 +661,9 @@ public final class MainActivity extends Activity {
                 && !("/models/chat".equals(path) && "POST".equals(method))
                 && !("/models/inspect".equals(path) && "POST".equals(method))
                 && !("/models/assign".equals(path) && "POST".equals(method))
-                && !("/models/recommend".equals(path) && "POST".equals(method))) {
+                && !("/models/recommend".equals(path) && "POST".equals(method))
+                && !(path != null && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$")
+                    && "GET".equals(method) && (body == null || body.length() == 0))) {
             replyProxy.postMessage(errorResponse(requestId, "The local Agent OS route is not allowlisted."));
             return;
         }
@@ -839,7 +841,8 @@ public final class MainActivity extends Activity {
                 && !("/models/assign".equals(path) && "POST".equals(method))
                 && !("/models/recommend".equals(path) && "POST".equals(method))
                 && !("/missions".equals(path) && "POST".equals(method))
-                && !("GET".equals(method) && path.matches("^/missions/by-source-message/[A-Za-z0-9_-]{1,180}$"))) {
+                && !("GET".equals(method) && path.matches("^/missions/by-source-message/[A-Za-z0-9_-]{1,180}$"))
+                && !("GET".equals(method) && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$"))) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
@@ -849,7 +852,8 @@ public final class MainActivity extends Activity {
             connection.setConnectTimeout(3_000);
             connection.setReadTimeout("/models/chat".equals(path) ? 120_000
                     : "/models/recommend".equals(path) ? 20_000
-                    : "/missions".equals(path) ? 20_000 : 8_000);
+                    : "/missions".equals(path) ? 20_000
+                    : path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$") ? 25_000 : 8_000);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
             connection.setRequestProperty("Accept", "application/json");
