@@ -234,6 +234,7 @@ export function createAgentRuntime(options = {}) {
       news_research: new Set(["news.source.triage", "agent.task.request", "agent.task.children.inspect"]),
       ux_audit: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
       ux_observation_review: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
+      first_party_experience_review: new Set(["ux.observation.review"]),
     };
     const uxAllowedTools = agentId === "ux-intelligence"
       ? uxTaskToolFamilies[task.taskType] ?? new Set(["agent.task.request", "agent.task.children.inspect"])
@@ -328,7 +329,9 @@ export function createAgentRuntime(options = {}) {
     };
     const taskSpecificInstruction = task.taskType === "quantitative_review"
       ? "This Quant Strategist handoff must use only the one deterministic tool and exact toolInput in task.input.calculation. Do not change, infer, round or supplement the owner-approved numeric inputs. Run that calculation, cite its recorded calc_id and explain arithmetic only; do not forecast prices or probabilities or make buy, sell, hold or investment recommendations."
-      : "";
+      : task.taskType === "first_party_experience_review"
+        ? "This is a privacy-bounded UX Intelligence review. The raw owner observation is not present in your context and must not be requested, reconstructed or invented. Call ux.observation.review exactly once with toolInput { observationHash: task.input.observationHash }. Do not use other tools or create child tasks. Summarize only the returned six-dimension mention index and its caveats; do not claim live-site, DOM, screenshot, telemetry, customer-account, accessibility-conformance or usability-study inspection."
+        : "";
     const result = await modelCentre.generate({
       agentId,
       messages: [
@@ -485,6 +488,16 @@ export function createAgentRuntime(options = {}) {
             if (!["quant.decimal.calculate", "quant.scenario.create"].includes(expectedToolId)
               || !expectedInput || typeof expectedInput !== "object" || !executedExpectedCalculation) {
               throw fail("quantitative_calculation_missing", "Quant Strategist cannot complete without recording the exact owner-approved deterministic calculation.", 409);
+            }
+          }
+          if (task.taskType === "first_party_experience_review") {
+            const expectedHash = task.input?.observationHash;
+            const executedReview = state.toolResults.some(item =>
+              item.toolId === "ux.observation.review"
+              && item.result?.reviewType === "owner-supplied-first-party-observation-index"
+              && item.result?.observationHash === expectedHash);
+            if (!/^sha256:[a-f0-9]{64}$/.test(expectedHash ?? "") || !executedReview) {
+              throw fail("ux_observation_review_missing", "UX Intelligence cannot complete without a recorded review of the exact owner-approved observation hash.", 409);
             }
           }
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
