@@ -2,27 +2,27 @@ const MAX_SOURCE_EXCERPT_CHARS = 2_200;
 const MAX_CANDIDATES = 3;
 
 const FINANCIAL_METRICS = Object.freeze([
-  ["revenue", /\\b(revenue|net sales|turnover)\\b/gi],
-  ["net_income", /\\b(net income|net profit|profit after tax|PAT)\\b/gi],
-  ["earnings_per_share", /\\b(earnings per share|EPS)\\b/gi],
-  ["share_price", /\\b(share price|stock price|closing price|trading price)\\b/gi],
-  ["policy_rate", /\\b(repo rate|policy rate|bank rate|federal funds rate)\\b/gi],
-  ["inflation", /\\b(inflation|consumer price index|CPI|wholesale price index|WPI)\\b/gi],
-  ["gdp", /\\b(GDP|gross domestic product)\\b/gi],
-  ["market_capitalization", /\\b(market capitalization|market capitalisation|market cap)\\b/gi],
-  ["dividend", /\\b(dividend|dividend per share|payout ratio)\\b/gi],
-  ["debt", /\\b(total debt|borrowings|outstanding debt|liabilities)\\b/gi],
+  ["revenue", /\b(revenue|net sales|turnover)\b/gi],
+  ["net_income", /\b(net income|net profit|profit after tax|PAT)\b/gi],
+  ["earnings_per_share", /\b(earnings per share|EPS)\b/gi],
+  ["share_price", /\b(share price|stock price|closing price|trading price)\b/gi],
+  ["policy_rate", /\b(repo rate|policy rate|bank rate|federal funds rate)\b/gi],
+  ["inflation", /\b(inflation|consumer price index|CPI|wholesale price index|WPI)\b/gi],
+  ["gdp", /\b(GDP|gross domestic product)\b/gi],
+  ["market_capitalization", /\b(market capitalization|market capitalisation|market cap)\b/gi],
+  ["dividend", /\b(dividend|dividend per share|payout ratio)\b/gi],
+  ["debt", /\b(total debt|borrowings|outstanding debt|liabilities)\b/gi],
 ]);
 
-const ENTITY_PATTERN = /\\b([A-Z][A-Za-z0-9&.'’()-]*(?:\\s+[A-Z][A-Za-z0-9&.'’()-]*){0,4}\\s+(?:Inc\\.?|Incorporated|Corp\\.?|Corporation|Ltd\\.?|Limited|LLC|PLC))\\b/;
+const ENTITY_PATTERN = /\b([A-Z][A-Za-z0-9&.'’()-]*(?:\s+[A-Z][A-Za-z0-9&.'’()-]*){0,4}\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC))\b/;
 const AUTHORITY_ENTITIES = Object.freeze([
-  ["reserve_bank_of_india", /\\b(?:Reserve Bank of India|RBI)\\b/i],
-  ["securities_and_exchange_board_of_india", /\\b(?:Securities and Exchange Board of India|SEBI)\\b/i],
-  ["national_stock_exchange_of_india", /\\b(?:National Stock Exchange of India|NSE)\\b/i],
-  ["bombay_stock_exchange", /\\b(?:Bombay Stock Exchange|BSE)\\b/i],
-  ["federal_reserve", /\\b(?:Federal Reserve(?: System)?|the Fed)\\b/i],
-  ["european_central_bank", /\\b(?:European Central Bank|ECB)\\b/i],
-  ["bank_of_england", /\\b(?:Bank of England|BoE)\\b/i],
+  ["reserve_bank_of_india", /\b(?:Reserve Bank of India|RBI)\b/i],
+  ["securities_and_exchange_board_of_india", /\b(?:Securities and Exchange Board of India|SEBI)\b/i],
+  ["national_stock_exchange_of_india", /\b(?:National Stock Exchange of India|NSE)\b/i],
+  ["bombay_stock_exchange", /\b(?:Bombay Stock Exchange|BSE)\b/i],
+  ["federal_reserve", /\b(?:Federal Reserve(?: System)?|the Fed)\b/i],
+  ["european_central_bank", /\b(?:European Central Bank|ECB)\b/i],
+  ["bank_of_england", /\b(?:Bank of England|BoE)\b/i],
 ]);
 
 const DEFAULT_ASSUMPTIONS = Object.freeze({
@@ -37,7 +37,7 @@ function isRecord(value) {
 
 function cleanExcerpt(value) {
   return typeof value === "string"
-    ? value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ").trim().slice(0, MAX_SOURCE_EXCERPT_CHARS)
+    ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim().slice(0, MAX_SOURCE_EXCERPT_CHARS)
     : "";
 }
 
@@ -65,8 +65,8 @@ export async function sha256EntityCoreSourceText(value) {
 }
 
 function normalizePeriod(value) {
-  const normalized = String(value ?? "").replace(/\\s+/g, " ").trim();
-  const fiscal = normalized.match(/^FY\\s?(\\d{4})(?:[-/ ](\\d{2,4}))?$/i);
+  const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
+  const fiscal = normalized.match(/^FY\s?(\d{4})(?:[-/ ](\d{2,4}))?$/i);
   if (fiscal) {
     const startYear = Number(fiscal[1]);
     if (!fiscal[2]) return "FY:" + fiscal[1];
@@ -78,7 +78,7 @@ function normalizePeriod(value) {
     if (endYear < startYear || endYear > startYear + 2) return null;
     return "FY:" + fiscal[1] + "-" + String(endYear);
   }
-  const quarter = normalized.match(/^Q([1-4])\\s+(?:FY\\s?)?(\\d{4})$/i);
+  const quarter = normalized.match(/^Q([1-4])\s+(?:FY\s?)?(\d{4})$/i);
   return quarter ? "Q" + quarter[1] + ":" + quarter[2] : null;
 }
 
@@ -89,9 +89,9 @@ function getEntity(sentence) {
   if (corporateMatches.length === 1) {
     const corporate = corporateMatches[0][1];
     return {
-      key: corporate.toLowerCase().replace(/\\bincorporated\\b/g, "inc")
-        .replace(/\\bcorporation\\b/g, "corp").replace(/\\blimited\\b/g, "ltd")
-        .replace(/[.,]/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, "_"),
+      key: corporate.toLowerCase().replace(/\bincorporated\b/g, "inc")
+        .replace(/\bcorporation\b/g, "corp").replace(/\blimited\b/g, "ltd")
+        .replace(/[.,]/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, "_"),
       label: corporate.replace(/[.,]+$/, "").trim(),
     };
   }
@@ -110,8 +110,8 @@ function getMetric(sentence) {
 
 function parseNumericValue(sentence, periodLabel) {
   const withoutPeriod = sentence.replace(periodLabel, " ");
-  const pattern = /(?:(₹|INR\\b|Rs\\.?|USD\\b|EUR\\b|GBP\\b|\\$|€|£)\\s*)?(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*(%|percent\\b|bps\\b|basis points\\b|lakh\\b|crore\\b|million\\b|billion\\b|trillion\\b)?/gi;
-  const matches = [...withoutPeriod.matchAll(pattern)].filter((match) => /\\d/.test(match[2] ?? ""));
+  const pattern = /(?:(₹|INR\b|Rs\.?|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|percent\b|bps\b|basis points\b|lakh\b|crore\b|million\b|billion\b|trillion\b)?/gi;
+  const matches = [...withoutPeriod.matchAll(pattern)].filter((match) => /\d/.test(match[2] ?? ""));
   if (matches.length !== 1) return null;
 
   const [, rawCurrency, rawNumber, rawUnit] = matches[0];
@@ -152,8 +152,8 @@ function parseNumericValue(sentence, periodLabel) {
 }
 
 function sentencesFrom(text) {
-  return text.replace(/\\r/g, "\\n").split(/(?<=[.!?])\\s+|\\n+/u)
-    .map((item) => item.replace(/\\s+/g, " ").trim())
+  return text.replace(/\r/g, "\n").split(/(?<=[.!?])\s+|\n+/u)
+    .map((item) => item.replace(/\s+/g, " ").trim())
     .filter((item) => item.length >= 30 && item.length <= 500);
 }
 
@@ -201,7 +201,7 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
       const normalizedSentence = sentence.toLowerCase().replace(/[^a-z0-9%₹$€£]+/g, " ").trim();
       if (seen.has(normalizedSentence)) continue;
       seen.add(normalizedSentence);
-      const periodMatch = sentence.match(/\\b(?:FY\\s?\\d{4}(?:[-/ ]\\d{2,4})?|Q[1-4]\\s+(?:FY\\s?)?\\d{4})\\b/i);
+      const periodMatch = sentence.match(/\b(?:FY\s?\d{4}(?:[-/ ]\d{2,4})?|Q[1-4]\s+(?:FY\s?)?\d{4})\b/i);
       if (!periodMatch) continue;
       const reportingPeriodKey = normalizePeriod(periodMatch[0]);
       const entity = getEntity(sentence);
@@ -210,7 +210,7 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
       if (!reportingPeriodKey || !entity || !metricKey || !numeric) continue;
       const sentenceHash = await sha256EntityCoreSourceText(sentence);
       if (!sentenceHash) continue;
-      const candidateDigest = await sha256EntityCoreSourceText(url + "\\n" + capturedHash + "\\n" + sentenceHash);
+      const candidateDigest = await sha256EntityCoreSourceText(url + "\n" + capturedHash + "\n" + sentenceHash);
       if (!candidateDigest) continue;
       candidates.push({
         candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
@@ -225,7 +225,7 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
         entityKey: entity.key,
         entityLabel: entity.label,
         metricKey,
-        reportingPeriod: periodMatch[0].replace(/\\s+/g, " ").trim(),
+        reportingPeriod: periodMatch[0].replace(/\s+/g, " ").trim(),
         reportingPeriodKey,
         displayValue: numeric.displayValue,
         normalizedValue: numeric.normalizedValue,
