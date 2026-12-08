@@ -607,6 +607,55 @@ test("Finance Quant capability output carries a bounded exact commentary record 
   assert.deepEqual(result.quantitativeSynthesis, synthesis);
 });
 
+test("Quant Risk capability output preserves the full bounded review receipt", async () => {
+  const review = {
+    verificationStatus: "passed",
+    summary: "Quant material and commentary checks passed.",
+    checks: [
+      { checkId: "review_material_present", status: "passed" },
+      { checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "passed" },
+    ],
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-risk-audit",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: review.summary,
+      quantitativeReview: review,
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-risk-audit"),
+    step: { stepId: "audit-finance-quantitative-output", executorId: "entity-core-finance-news-risk-audit", agentId: "risk-auditor" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.quantitativeReview, review);
+});
+
+test("Quant Risk capability output blocks a malformed review receipt", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-risk-audit",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Invalid review.",
+      quantitativeReview: {
+        verificationStatus: "passed",
+        summary: "Invalid status disagreement.",
+        checks: [{ checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "failed" }],
+      },
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-risk-audit"),
+    step: { stepId: "audit-finance-quantitative-output", executorId: "entity-core-finance-news-risk-audit", agentId: "risk-auditor" },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+});
+
 test("Finance Quant capability output blocks a malformed completed commentary artifact", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news-quant",
