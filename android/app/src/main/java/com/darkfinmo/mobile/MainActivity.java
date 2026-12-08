@@ -648,6 +648,247 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void dispatchNodeAgentHandoffTask(
+            String requestId, String accountId, String missionId,
+            String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
+            String agentId, String query, String targetTaskId, String subject,
+            JavaScriptReplyProxy replyProxy
+    ) {
+        boolean dataScout = "data-scout".equals(agentId);
+        boolean riskAuditor = "risk-auditor".equals(agentId);
+        String safeQuery = query == null ? "" : query.trim();
+        String safeTarget = targetTaskId == null ? "" : targetTaskId.trim();
+        if (accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+                || missionId == null || !missionId.matches("^[A-Za-z0-9_-]{1,180}$")
+                || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
+                || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
+                || sourceDispatchReceiptId == null || !sourceDispatchReceiptId.equals("dispatch_receipt_" + sourceCoordinationMessageId)
+                || (!dataScout && !riskAuditor)
+                || (dataScout && (safeQuery.isEmpty() || safeQuery.length() > 240
+                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty()))
+                || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$") || !safeQuery.isEmpty()))
+                || subject == null || subject.trim().isEmpty() || subject.length() > 160
+                || subject.matches(".*[\\u0000-\\u001f\\u007f].*")) {
+            replyProxy.postMessage(errorResponse(requestId, "The Node specialist task request is invalid or exceeds its limits."));
+            return;
+        }
+        String approvalKey = accountId + ":" + sourceCoordinationMessageId + ":" + agentId + ":" + safeTarget;
+        if (!pendingNodeTaskApprovals.add(approvalKey)) {
+            replyProxy.postMessage(errorResponse(requestId, "A native approval for this Node specialist task is already open."));
+            return;
+        }
+        localAgentExecutor.execute(() -> {
+            try {
+                String token = credentialStore.getLocalAgentToken(accountId);
+                if (token == null) throw new SecurityException("Pair the Node Agent OS companion to this signed-in account first.");
+                JSONObject snapshot = requestLocalAgentOs("/missions/" + missionId + "/handoff", "GET", null, token);
+                JSONObject mission = snapshot.optJSONObject("mission");
+                if (!isExactNodeHandoffOrigin(mission, missionId, sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId)) {
+                    throw new SecurityException("The Node mission does not match the exact accepted Entity Core source tuple.");
+                }
+                if (riskAuditor && !isNodeRiskTargetReady(mission, safeTarget)) {
+                    throw new SecurityException("Risk Auditor may review only the exact completed, unverified Data Scout task in this mission.");
+                }
+                JSONObject existingTask = findNodeHandoffTask(mission, agentId, safeTarget);
+                runOnUiThread(() -> showNodeHandoffTaskApprovalDialog(
+                        requestId, approvalKey, accountId, missionId, sourceEntityTaskId,
+                        sourceCoordinationMessageId, sourceDispatchReceiptId, agentId,
+                        safeQuery, safeTarget, subject, existingTask, replyProxy));
+            } catch (Exception error) {
+                pendingNodeTaskApprovals.remove(approvalKey);
+                postLocalAgentReply(replyProxy, errorResponseObject(
+                        requestId, "Node task preparation failed. No specialist task was executed."));
+            }
+        });
+    }
+
+    private void showNodeHandoffTaskApprovalDialog(
+            String requestId, String approvalKey, String accountId, String missionId,
+            String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
+            String agentId, String query, String targetTaskId, String subject,
+            JSONObject existingTask, JavaScriptReplyProxy replyProxy
+    ) {
+        if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
+            pendingNodeTaskApprovals.remove(approvalKey);
+            postLocalAgentReply(replyProxy, errorResponseObject(requestId, "Return to the trusted DarkFinMo page before approving Node specialist work."));
+            return;
+        }
+        boolean riskAuditor = "risk-auditor".equals(agentId);
+        String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
+        String existingStatus = existingTask == null ? "not_created" : existingTask.optString("status", "");
+        String details = riskAuditor
+                ? "Risk Auditor will independently inspect Data Scout task " + targetTaskId + "."
+                : "Data Scout will search permitted public finance sources for:\n" + query;
+        String message = "Entity Core request:\n" + subject
+                + "\n\nNode mission: " + missionId
+                + "\nSource Entity Core task: " + sourceEntityTaskId
+                + "\nSource coordination message: " + sourceCoordinationMessageId
+                + "\n\n" + details
+                + "\n\nExisting task: " + (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus)
+                + "\n\nOnly this exact assigned task may be run. Execution uses the locally assigned model and permitted local tools. If the model is unavailable, the task remains queued. No trade, broker order, external financial transaction, permission change, secret access or production deployment will occur.";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(riskAuditor ? "Approve & run Risk Auditor?" : "Approve & run Data Scout?")
+                .setMessage(message)
+                .setNegativeButton("Cancel", (ignored, which) -> {
+                    pendingNodeTaskApprovals.remove(approvalKey);
+                    postLocalAgentReply(replyProxy, nodeHandoffTaskApprovalResponse(
+                            requestId, false, true, false, missionId, null, agentId, null,
+                            "cancelled", null, null, null, sourceEntityTaskId,
+                            sourceCoordinationMessageId, sourceDispatchReceiptId));
+                })
+                .setPositiveButton("Approve & run exact task", (ignored, which) -> {
+                    if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
+                        pendingNodeTaskApprovals.remove(approvalKey);
+                        postLocalAgentReply(replyProxy, errorResponseObject(requestId, "The trusted DarkFinMo page is no longer active."));
+                        return;
+                    }
+                    localAgentExecutor.execute(() -> {
+                        try {
+                            String token = credentialStore.getLocalAgentToken(accountId);
+                            if (token == null) throw new SecurityException("The Node Agent OS pairing no longer belongs to this account.");
+                            JSONObject before = requestLocalAgentOs("/missions/" + missionId + "/handoff", "GET", null, token);
+                            JSONObject mission = before.optJSONObject("mission");
+                            if (!isExactNodeHandoffOrigin(mission, missionId, sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId)) {
+                                throw new SecurityException("The Node mission origin changed before execution.");
+                            }
+                            if (riskAuditor && !isNodeRiskTargetReady(mission, targetTaskId)) {
+                                throw new SecurityException("The exact Data Scout task is no longer eligible for Risk review.");
+                            }
+                            JSONObject taskBody = new JSONObject().put("agentId", agentId);
+                            if (riskAuditor) taskBody.put("targetTaskId", targetTaskId);
+                            else taskBody.put("query", query);
+                            JSONObject taskResponse = requestLocalAgentOs(
+                                    "/missions/" + missionId + "/handoff-tasks", "POST", taskBody, token);
+                            JSONObject task = taskResponse.optJSONObject("task");
+                            if (task == null || !missionId.equals(task.optString("missionId", ""))
+                                    || !agentId.equals(task.optString("agentId", ""))
+                                    || !task.optString("taskId", "").matches("^[A-Za-z0-9_-]{1,180}$")) {
+                                throw new IOException("Node Agent OS returned a task outside the confirmed handoff contract.");
+                            }
+                            String taskId = task.getString("taskId");
+                            String status = task.optString("status", "");
+                            String runStatus = "not_claimable";
+                            String runId = null;
+                            String outputHash = task.optString("outputHash", null);
+                            String errorCode = null;
+                            if ("queued".equals(status)) {
+                                JSONObject run = requestLocalAgentOs("/tasks/" + taskId + "/run", "POST",
+                                        new JSONObject().put("agentId", agentId), token);
+                                runStatus = run.optString("status", "unknown");
+                                runId = run.isNull("runId") ? null : run.optString("runId", null);
+                                outputHash = run.isNull("outputHash") ? outputHash : run.optString("outputHash", null);
+                                errorCode = run.isNull("errorCode") ? null : run.optString("errorCode", null);
+                                JSONObject after = requestLocalAgentOs("/missions/" + missionId + "/handoff", "GET", null, token);
+                                JSONObject afterMission = after.optJSONObject("mission");
+                                if (!isExactNodeHandoffOrigin(afterMission, missionId, sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId)) {
+                                    throw new SecurityException("The Node mission origin changed before the final task status read.");
+                                }
+                                JSONObject afterTask = findNodeHandoffTask(afterMission, agentId, targetTaskId);
+                                if (afterTask == null || !taskId.equals(afterTask.optString("taskId", ""))) {
+                                    throw new SecurityException("The exact Node task is missing from the final mission snapshot.");
+                                }
+                                status = afterTask.optString("status", status);
+                                if (outputHash == null || outputHash.isEmpty()) outputHash = afterTask.optString("outputHash", null);
+                            } else if ("completed".equals(status)) {
+                                runStatus = "already_completed";
+                            } else if ("running".equals(status)) {
+                                runStatus = "already_running";
+                                errorCode = "task_already_running";
+                            } else {
+                                errorCode = "task_not_queued";
+                            }
+                            postLocalAgentReply(replyProxy, nodeHandoffTaskApprovalResponse(
+                                    requestId, true, false, taskResponse.optBoolean("reused", false),
+                                    missionId, taskId, agentId, status, runStatus, runId,
+                                    outputHash, errorCode, sourceEntityTaskId,
+                                    sourceCoordinationMessageId, sourceDispatchReceiptId));
+                        } catch (Exception error) {
+                            postLocalAgentReply(replyProxy, errorResponseObject(
+                                    requestId, "Node specialist execution could not be confirmed. No other queued task was selected; inspect the exact mission before retrying."));
+                        } finally {
+                            pendingNodeTaskApprovals.remove(approvalKey);
+                        }
+                    });
+                })
+                .setOnCancelListener(ignored -> {
+                    pendingNodeTaskApprovals.remove(approvalKey);
+                    postLocalAgentReply(replyProxy, nodeHandoffTaskApprovalResponse(
+                            requestId, false, true, false, missionId, null, agentId, null,
+                            "cancelled", null, null, null, sourceEntityTaskId,
+                            sourceCoordinationMessageId, sourceDispatchReceiptId));
+                })
+                .setCancelable(true)
+                .create();
+        dialog.show();
+    }
+
+    private static boolean isExactNodeHandoffOrigin(
+            JSONObject mission, String missionId, String sourceEntityTaskId,
+            String sourceCoordinationMessageId, String sourceDispatchReceiptId
+    ) {
+        return mission != null
+                && missionId.equals(mission.optString("missionId", ""))
+                && "finance_only".equals(mission.optString("scope", ""))
+                && "node-agent-os".equals(mission.optString("targetRuntime", ""))
+                && sourceEntityTaskId.equals(mission.optString("sourceEntityTaskId", ""))
+                && sourceCoordinationMessageId.equals(mission.optString("sourceCoordinationMessageId", ""))
+                && sourceDispatchReceiptId.equals(mission.optString("sourceDispatchReceiptId", ""));
+    }
+
+    private static JSONObject findNodeHandoffTask(JSONObject mission, String agentId, String targetTaskId) {
+        JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
+        if (tasks == null) return null;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null || !agentId.equals(task.optString("agentId", ""))) continue;
+            if ("data-scout".equals(agentId) && "finance_research".equals(task.optString("taskType", ""))) return task;
+            if ("risk-auditor".equals(agentId) && "risk_review".equals(task.optString("taskType", ""))
+                    && targetTaskId.equals(task.optString("targetTaskId", ""))) return task;
+        }
+        return null;
+    }
+
+    private static boolean isNodeRiskTargetReady(JSONObject mission, String targetTaskId) {
+        JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
+        if (tasks == null) return false;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null || !targetTaskId.equals(task.optString("taskId", ""))) continue;
+            return "data-scout".equals(task.optString("agentId", ""))
+                    && "finance_research".equals(task.optString("taskType", ""))
+                    && "completed".equals(task.optString("status", ""))
+                    && "pending".equals(task.optString("verificationStatus", ""))
+                    && task.optString("outputHash", "").matches("^sha256:[a-f0-9]{64}$");
+        }
+        return false;
+    }
+
+    private static JSONObject nodeHandoffTaskApprovalResponse(
+            String requestId, boolean approved, boolean cancelled, boolean reused,
+            String missionId, String taskId, String agentId, String taskStatus,
+            String runStatus, String runId, String outputHash, String errorCode,
+            String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId
+    ) {
+        try {
+            JSONObject result = new JSONObject()
+                    .put("approved", approved).put("cancelled", cancelled).put("reused", reused)
+                    .put("missionId", missionId)
+                    .put("taskId", taskId == null ? JSONObject.NULL : taskId)
+                    .put("agentId", agentId)
+                    .put("taskStatus", taskStatus == null ? JSONObject.NULL : taskStatus)
+                    .put("runStatus", runStatus == null ? JSONObject.NULL : runStatus)
+                    .put("runId", runId == null ? JSONObject.NULL : runId)
+                    .put("outputHash", outputHash == null ? JSONObject.NULL : outputHash)
+                    .put("errorCode", errorCode == null ? JSONObject.NULL : errorCode)
+                    .put("sourceEntityTaskId", sourceEntityTaskId)
+                    .put("sourceCoordinationMessageId", sourceCoordinationMessageId)
+                    .put("sourceDispatchReceiptId", sourceDispatchReceiptId);
+            return new JSONObject().put("requestId", requestId).put("ok", true).put("result", result);
+        } catch (JSONException error) {
+            return errorResponseObject(requestId, "The Node specialist task result could not be created.");
+        }
+    }
+
     private void dispatchLocalAgentRequest(
             String requestId,
             String accountId,
