@@ -551,20 +551,52 @@ function assessDataScoutSourceEvidence(factIds, evidenceFacts) {
   };
 }
 
+function validCapturedDate(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) return null;
+  return value;
+}
+
 function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFacts) {
   const factsById = new Map((Array.isArray(evidenceFacts) ? evidenceFacts : []).map(fact => [fact.factId, fact]));
   const eligibleFactIds = (Array.isArray(sourceEvidenceAssessment?.sourceChecks) ? sourceEvidenceAssessment.sourceChecks : [])
     .filter(item => item.status === "official_page_capture" && item.passed === true)
     .map(item => item.factId);
   const sourceFactIds = eligibleFactIds.slice(0, 3);
-  const sources = sourceFactIds.map(factId => {
-    const payload = JSON.parse(factsById.get(factId).content);
+  const sourceRecords = sourceFactIds.map(factId => {
+    const fact = factsById.get(factId);
+    const payload = JSON.parse(fact.content);
+    return { factId, fact, payload };
+  });
+  const sources = sourceRecords.map(({ payload }) => ({
+    url: payload.sourceUrl,
+    title: payload.title,
+    text: payload.excerpt,
+    retrievedAt: payload.retrievedAtUtc,
+    publicationDate: payload.publicationDate ?? null,
+  }));
+  const sourceDateProvenance = sourceRecords.map(({ factId, fact, payload }, sourceIndex) => {
+    const suppliedDate = validCapturedDate(payload.publicationDate);
+    const publicationDateSource = typeof payload.publicationDateSource === "string"
+      && payload.publicationDateSource.length <= 100
+      && /^(?:meta(?::[a-z0-9:_-]+)?|time:datetime)$/i.test(payload.publicationDateSource)
+      ? payload.publicationDateSource : null;
+    const publicationDate = payload.publicationDateStatus === "metadata_extracted_not_independently_verified"
+      && suppliedDate && publicationDateSource ? suppliedDate : null;
     return {
-      url: payload.sourceUrl,
-      title: payload.title,
-      text: payload.excerpt,
-      retrievedAt: payload.retrievedAtUtc,
-      publicationDate: payload.publicationDate ?? null,
+      sourceIndex,
+      sourceFactId: factId,
+      publicationDate,
+      publicationDateStatus: publicationDate
+        ? "metadata_extracted_not_independently_verified"
+        : "not_extracted_or_invalid",
+      publicationDateSource: publicationDate ? publicationDateSource : null,
+      retrievedAtUtc: fact.retrievedAtUtc,
+      eventDateStatus: "not_classified",
     };
   });
   const review = buildEvidenceReview(sources);
@@ -572,6 +604,8 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     ...review,
     reviewStatus: sourceFactIds.length > 0 ? review.status : "no_official_page_capture",
     sourceFactIds,
+    sourceDateProvenance,
+    eventDateInferencePolicy: "Date mentions in claim text are unclassified candidates; Risk Auditor does not infer event, reporting or publication semantics.",
     sourceSelectionTruncated: eligibleFactIds.length > sourceFactIds.length,
     claimTruthStatus: "not_assessed",
     sourceIndependenceStatus: "not_assessed",
@@ -579,11 +613,11 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     limitations: [
       ...review.limitations,
       "The sourceFactIds array maps each candidate's sourceIndex to the exact official-page evidence fact used by this Risk review.",
+      "Source publication metadata and source retrieval timestamps are projected separately; body-date mentions remain unclassified and are not promoted to event dates.",
       "This deterministic lexical review does not verify the statement, issuer identity, source independence or accounting interpretation.",
     ],
   };
 }
-
 export function buildCommanderMissionReadiness(mission, {
   artifacts = [],
   verificationReceipts = [],
