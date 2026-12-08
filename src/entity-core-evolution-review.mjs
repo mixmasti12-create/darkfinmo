@@ -519,23 +519,6 @@ export async function runEntityCoreEvolutionReview(input) {
   ];
   for (let index = 0; index < recommendations.length; index += 1) {
     const item = recommendations[index];
-    const recommendationLines = [
-      "Target agent: " + item.targetAgentId,
-      "Observation: " + item.observation,
-      "Recommendation: " + item.recommendation,
-      "Risk Auditor: " + (item.riskReview.passed ? "passed · awaiting human approval" : "review required"),
-      "Doctrine activation: no · human approval required",
-    ];
-    if (item.targetedResearchPlan) {
-      const plan = item.targetedResearchPlan;
-      recommendationLines.push(
-        "Suggested re-research objective: " + plan.objective,
-        ...plan.questions.map((value) => "Question: " + value),
-        ...plan.evidenceToCollect.map((value) => "Evidence: " + value),
-        ...plan.acceptanceCriteria.map((value) => "Acceptance: " + value),
-        "Research remains a proposal; no task was created or dispatched.",
-      );
-    }
     artifacts.push(makeArtifact(
       "Improvement proposal " + (index + 1) + ": " + item.title,
       serializeEvolutionProposal(item),
