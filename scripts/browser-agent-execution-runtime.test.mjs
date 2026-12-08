@@ -237,6 +237,132 @@ test("all specialist ledger writes are atomically fenced by the exact active run
 
 
 
+test("Browser Agent OS revalidates active tool permission immediately before local execution", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const task = {
+    taskId: "task-permission-revoked-before-tool",
+    missionId: "mission-permission-revoked-before-tool",
+    parentTaskId: null,
+    requestedByAgentId: "commander",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Record the supplied public finance source with provenance.",
+    status: "running",
+    input: {
+      sources: [{
+        sourceName: "Owner-supplied source capture",
+        publicationDate: "2026-12-06",
+        eventDate: "2026-12-06",
+        claim: "A supplied test source is available for provenance recording.",
+        sourceLocation: "https://issuer.example/filings/test",
+        retrievedAtUtc: "2026-12-07T00:00:00.000Z",
+        content: "Synthetic source excerpt for the permission-revocation regression.",
+      }],
+    },
+  };
+  const context = {
+    agent: {
+      agentId: "data-scout",
+      displayName: "Data Scout",
+      status: "active",
+      permissions: ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"],
+      operatingInstructions: "Preserve source provenance and identify unsupported claims.",
+    },
+    mission: {
+      missionId: task.missionId,
+      objective: "Record the supplied public finance source with provenance.",
+      status: "running",
+      scope: "finance_only",
+      priority: 3,
+    },
+    task,
+    privateMemories: [],
+    evidence: [],
+    calculations: [],
+    priorArtifacts: [],
+    delegatedChildren: [],
+    inboxMessages: [],
+    allowedTools: [{
+      toolId: "public-web-search",
+      permission: "finance.research.readonly",
+      executable: true,
+      status: "enabled",
+    }],
+    modelAssignment: { agentId: "data-scout", modelName: modelId },
+  };
+  const contextReads = [];
+  const evidenceWrites = [];
+  const invocationWrites = [];
+  const failureWrites = [];
+  let modelCalls = 0;
+  const api = async (path, method = "GET", body) => {
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "data-scout", modelName: modelId }] };
+    }
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId: task.missionId,
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: [{ ...task, status: "queued" }],
+      }] };
+    }
+    if (path === "/runtime/claim-next") {
+      return { status: "claimed", agentId: "data-scout", task, runId: "run-permission-revoked", latestCheckpoint: null };
+    }
+    if (path.startsWith("/runtime/context?")) {
+      contextReads.push(path);
+      if (contextReads.length === 2) {
+        // Mirrors BrowserAgentOSCore.getTaskContext after the persisted tool
+        // permission has been revoked between initial context load and execution.
+        throw new Error("Agent data-scout is missing tool permission: finance.research.readonly.");
+      }
+      return context;
+    }
+    if (path === "/runtime/evidence") {
+      evidenceWrites.push(body);
+      return { factId: "unexpected-evidence-write" };
+    }
+    if (path === "/runtime/invocations") {
+      invocationWrites.push(body);
+      return { saved: true };
+    }
+    if (path === "/runtime/fail") {
+      failureWrites.push(body);
+      return { saved: true };
+    }
+    throw new Error("Unexpected Browser Agent OS API route: " + path);
+  };
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => {
+      modelCalls += 1;
+      return { content: JSON.stringify({
+        summary: "The supplied source capture was recorded.",
+        findings: [],
+        limitations: [],
+        openQuestions: [],
+        confidence: 0.5,
+        evidenceFactIds: [],
+        calculationIds: [],
+        requestReview: false,
+        reviewReason: "",
+        delegations: [],
+      }) };
+    },
+  };
+
+  const result = await runBrowserAgentTask(api, modelKernel, "data-scout", undefined, task.missionId);
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /missing tool permission: finance\.research\.readonly/i);
+  assert.equal(contextReads.length, 2, "execution must reload the persisted role/task context before using a tool");
+  assert.equal(evidenceWrites.length, 0, "the revoked tool must not write source evidence");
+  assert.equal(modelCalls, 0, "model inference must not start after tool authorization fails");
+  assert.equal(invocationWrites.length, 1);
+  assert.equal(invocationWrites[0].status, "failed", "the denied attempt remains auditable");
+  assert.equal(failureWrites.length, 1, "the claimed task is terminally failed rather than reported as completed");
+});
+
 test("specialist model assignment is refreshed after local tool work and before browser inference", async () => {
   const initialModel = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
   const replacementModel = "SmolLM2-360M-Instruct-q4f32_1-MLC";
