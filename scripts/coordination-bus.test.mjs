@@ -134,12 +134,12 @@ test("The cross-system bus rejects same-system messages and unknown identities",
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
     recipientId: "shell",
-  }), /registered Agent OS identity/);
+  }), /registered Browser\/Node Agent OS identity/);
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
     senderSystem: "agent-os",
     senderId: "unknown-agent",
-  }), /registered Agent OS identity/);
+  }), /registered Browser\/Node Agent OS identity/);
 });
 
 test("Messages reject dangerous execution, credential and production-release requests", () => {
@@ -364,7 +364,7 @@ test("Only a Commander can attach a Finance mission to a correlated Entity Core 
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
   assert.match(core, /function isEntityCoreCommanderHandoff/);
   assert.match(core, /dispatchTargetRuntime\(message.recipientSystem\)/);
-  assert.match(core, /existing\.recipientId === "commander"/);
+  assert.match(core, /message\.recipientId === "commander"/);
   assert.match(core, /existing\.entityTaskRef/);
   assert.match(core, /terminalStatuses/);
   assert.match(core, /Only the addressed recipient may update this message/);
