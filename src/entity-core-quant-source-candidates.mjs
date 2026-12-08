@@ -467,3 +467,119 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     checks,
   };
 }
+
+export function normalizeEntityCoreQuantSourceCandidateReview(value) {
+  if (!isRecord(value) || value.version !== 1
+    || !["passed", "not_available", "ambiguous", "invalid_capture"].includes(value.status)
+    || !Number.isInteger(value.capturedPageCount) || value.capturedPageCount < 0 || value.capturedPageCount > 6
+    || !Number.isInteger(value.candidateCount) || value.candidateCount < 0 || value.candidateCount > MAX_CANDIDATES
+    || typeof value.summary !== "string" || value.summary.length > 500
+    || !Array.isArray(value.checks) || value.checks.length > 8) return null;
+  const checks = value.checks.flatMap((item) =>
+    isRecord(item) && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status)
+      ? [{ checkId: item.checkId, status: item.status }]
+      : []);
+  if (checks.length !== value.checks.length) return null;
+  const candidate = value.status === "passed" && isRecord(value.candidate) ? value.candidate : null;
+  if (value.status === "passed" && (!candidate || value.candidateCount !== 1)) return null;
+  if (value.status !== "passed" && value.candidate != null) return null;
+  if (candidate) {
+    const safeUrl = safeHttpsUrl(candidate.sourceUrl);
+    if (!safeUrl || typeof candidate.candidateId !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+      || typeof candidate.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
+      || typeof candidate.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
+      || !Number.isFinite(Date.parse(candidate.sourcePageRetrievedAt ?? ""))
+      || !Number.isFinite(candidate.normalizedValue) || candidate.normalizedValue <= 0 || candidate.normalizedValue > 1e15
+      || !Number.isFinite(candidate.displayValue) || candidate.displayValue <= 0
+      || typeof candidate.entityKey !== "string" || candidate.entityKey.length > 120
+      || typeof candidate.entityLabel !== "string" || candidate.entityLabel.length > 220
+      || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
+      || typeof candidate.reportingPeriod !== "string" || candidate.reportingPeriod.length > 30
+      || typeof candidate.reportingPeriodKey !== "string" || candidate.reportingPeriodKey.length > 30
+      || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
+      || typeof candidate.displayUnit !== "string" || candidate.displayUnit.length > 40
+      || candidate.claimTruthStatus !== "not_assessed"
+      || candidate.sourceIndependenceStatus !== "not_assessed"
+      || candidate.interpretation !== "illustrative_sensitivity_not_forecast") return null;
+  }
+  return {
+    version: 1,
+    status: value.status,
+    capturedPageCount: value.capturedPageCount,
+    candidateCount: value.candidateCount,
+    candidate: candidate ? {
+      ...candidate,
+      sourceUrl: safeHttpsUrl(candidate.sourceUrl),
+      sourcePageRetrievedAt: new Date(candidate.sourcePageRetrievedAt).toISOString(),
+    } : null,
+    checks,
+    summary: value.summary.trim(),
+  };
+}
+
+export function normalizeEntityCoreQuantSourceSensitivity(value) {
+  if (!isRecord(value) || value.version !== 1 || value.operation !== "scenario_sensitivity"
+    || typeof value.candidateId !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(value.candidateId)
+    || !safeHttpsUrl(value.sourceUrl)
+    || typeof value.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sourcePageHash)
+    || typeof value.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sentenceHash)
+    || !Number.isFinite(Date.parse(value.sourcePageRetrievedAt ?? ""))
+    || typeof value.entityKey !== "string" || value.entityKey.length > 120
+    || typeof value.entityLabel !== "string" || value.entityLabel.length > 220
+    || typeof value.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(value.metricKey)
+    || typeof value.reportingPeriodKey !== "string" || value.reportingPeriodKey.length > 30
+    || !Number.isFinite(value.baseValue) || value.baseValue <= 0 || value.baseValue > 1e15
+    || typeof value.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(value.unitKey)
+    || typeof value.displayUnit !== "string" || value.displayUnit.length > 40
+    || value.claimTruthStatus !== "not_assessed"
+    || value.sourceIndependenceStatus !== "not_assessed"
+    || value.interpretation !== "illustrative_sensitivity_not_forecast"
+    || !isRecord(value.assumptions)
+    || !Array.isArray(value.scenarios) || value.scenarios.length !== 3
+    || typeof value.note !== "string" || value.note.length > 500
+    || typeof value.resultHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.resultHash)) return null;
+  const assumptions = {
+    bullChangePercent: Number(value.assumptions.bullChangePercent),
+    baseChangePercent: Number(value.assumptions.baseChangePercent),
+    stressChangePercent: Number(value.assumptions.stressChangePercent),
+  };
+  if (Object.values(assumptions).some((number) => !Number.isFinite(number) || number < -100 || number > 1000)) return null;
+  const expectedLabels = ["Bull", "Base", "Stress"];
+  const scenarios = value.scenarios.map((item, index) => ({
+    label: item?.label,
+    changePercent: item?.changePercent,
+    value: item?.value,
+    expectedChange: [assumptions.bullChangePercent, assumptions.baseChangePercent, assumptions.stressChangePercent][index],
+  }));
+  if (scenarios.some((item, index) => item.label !== expectedLabels[index]
+    || item.changePercent !== item.expectedChange
+    || !Number.isFinite(item.value)
+    || item.value < 0
+    || Math.abs(item.value - Number((value.baseValue * (1 + item.expectedChange / 100)).toFixed(8))) > 1e-8)) return null;
+  return {
+    version: 1,
+    operation: "scenario_sensitivity",
+    candidateId: value.candidateId,
+    sourceUrl: safeHttpsUrl(value.sourceUrl),
+    sourcePageHash: value.sourcePageHash,
+    sourcePageRetrievedAt: new Date(value.sourcePageRetrievedAt).toISOString(),
+    sentenceHash: value.sentenceHash,
+    entityKey: value.entityKey,
+    entityLabel: value.entityLabel,
+    metricKey: value.metricKey,
+    reportingPeriodKey: value.reportingPeriodKey,
+    baseValue: value.baseValue,
+    unitKey: value.unitKey,
+    displayUnit: value.displayUnit,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "illustrative_sensitivity_not_forecast",
+    assumptions,
+    scenarios: scenarios.map(({ label, changePercent, value: scenarioValue }) => ({
+      label, changePercent, value: scenarioValue,
+    })),
+    note: value.note.trim(),
+    resultHash: value.resultHash,
+  };
+}
