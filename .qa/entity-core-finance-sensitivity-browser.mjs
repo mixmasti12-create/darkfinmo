@@ -38,6 +38,10 @@ async function readFinanceTask() {
       const sourceReviewCheckpoint = checkpoint("risk-review");
       const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
       const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
+      const instrumentCheckpoint = checkpoint("instrument-research");
+      const instrumentSources = Array.isArray(instrumentCheckpoint?.output?.sources)
+        ? instrumentCheckpoint.output.sources : [];
+      const capturedPage = instrumentSources.find((item) => item?.pageStatus === "retrieved-unverified") ?? null;
       const verifications = (state?.executionVerifications ?? [])
         .filter((item) => item.taskId === task.taskId);
       const invocations = (state?.executionToolInvocations ?? [])
@@ -66,6 +70,8 @@ async function readFinanceTask() {
           summary: item.summary,
           output: item.output ?? null,
         })),
+        sourcePageExcerpt: capturedPage?.pageExcerpt ?? null,
+        sourcePageHash: capturedPage?.pageExcerptSha256 ?? null,
         candidateReview: sourceReviewCheckpoint?.output?.quantSourceCandidateReview ?? null,
         sensitivity: sensitivityCheckpoint?.output?.quantSourceSensitivity ?? null,
         riskReview: quantRiskCheckpoint?.output?.quantitativeReview ?? null,
@@ -243,6 +249,10 @@ try {
   const beforeReload = await readFinanceTask();
   assert.ok(beforeReload, "The canonical Entity Core Finance & News task must be persisted.");
   assert.equal(beforeReload.status, "completed");
+  assert.equal(beforeReload.sourcePageExcerpt, pageExcerpt,
+    "The browser page-text sanitizer must preserve every printable source character.");
+  assert.equal(beforeReload.sourcePageHash, expectedPageHash,
+    "The persisted digest must cover the exact captured page excerpt.");
   assert.ok(beforeReload.taskId && beforeReload.traceId && beforeReload.executionRunId,
     "The completed workflow retains canonical task, trace and execution-run identities.");
   assert.equal(beforeReload.candidateReview?.status, "passed",
@@ -310,6 +320,8 @@ try {
   assert.equal(afterReload.traceId, beforeReload.traceId, "Reload must preserve the exact trace identity.");
   assert.equal(afterReload.executionRunId, beforeReload.executionRunId, "Reload must preserve the exact execution-run identity.");
   assert.equal(afterReload.status, "completed");
+  assert.equal(afterReload.sourcePageExcerpt, pageExcerpt);
+  assert.equal(afterReload.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.candidateReview?.candidate?.candidateId, beforeReload.candidateReview.candidate.candidateId);
   assert.equal(afterReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.sensitivity?.resultHash, beforeReload.sensitivity.resultHash);
