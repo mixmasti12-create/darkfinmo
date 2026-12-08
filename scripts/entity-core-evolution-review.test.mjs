@@ -386,6 +386,10 @@ test("Entity Core chat exposes review only as an explicit local-model action and
   const { readFile } = await import("node:fs/promises");
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /Review with Evolution Agent/);
+  assert.match(chat, /Prepare Data Scout follow-up/);
+  assert.match(chat, /setDraft\(prompt\)/);
+  assert.match(chat, /setResearchEnabled\(true\)/);
+  assert.match(chat, /no task is created until you press Send/);
   assert.match(chat, /runEntityCoreEvolutionReview\(\{/);
   assert.match(chat, /linkedMissionSnapshot: linkedMission\.snapshot/);
   assert.match(chat, /sourceCoordinationMessageId !== task\.coordinationMessageId/);
