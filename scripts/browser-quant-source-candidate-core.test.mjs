@@ -240,6 +240,26 @@ test("Browser Agent OS rejects candidate projection when evidence content hash o
   assert.equal(stale.readiness, "no_unambiguous_numeric_claim_candidates");
 });
 
+test("Browser Agent OS does not expose an older Risk-passed candidate while a newer Data Scout task awaits review", async () => {
+  const { core, stores, missionId, sourceTaskId } = await fixture();
+  stores.tasks.push({
+    taskId: "task-browser-source-scout-newer-pending",
+    missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "pending",
+    completedAt: "2026-12-08T10:30:00.000Z",
+  });
+  const result = await core.listQuantSourceCandidates(missionId, sourceTaskId);
+  assert.equal(result.candidates.length, 0);
+  assert.equal(result.sourceTaskId, "task-browser-source-scout-newer-pending");
+  assert.equal(result.readiness, "source_task_not_latest_completed_data_scout_task");
+  const latest = await core.listQuantSourceCandidates(missionId);
+  assert.equal(latest.candidates.length, 0);
+  assert.equal(latest.readiness, "latest_data_scout_task_not_risk_passed");
+});
+
 test("Browser Agent OS rejects candidate projection while a mission critical veto is open", async () => {
   const { core, stores, missionId, sourceTaskId } = await fixture();
   stores.riskVetoes.push({ missionId, critical: true, status: "open" });
