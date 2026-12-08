@@ -310,6 +310,7 @@ public final class MainActivity extends Activity {
                             payload.optString("agentId", ""),
                             payload.optString("query", ""),
                             payload.optString("targetTaskId", ""),
+                            payload.optJSONObject("calculation"),
                             payload.optString("subject", ""),
                             replyProxy
                     );
@@ -670,22 +671,33 @@ public final class MainActivity extends Activity {
     private void dispatchNodeAgentHandoffTask(
             String requestId, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, String subject,
+            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
             JavaScriptReplyProxy replyProxy
     ) {
         boolean dataScout = "data-scout".equals(agentId);
+        boolean quantStrategist = "quant-strategist".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
         String safeQuery = query == null ? "" : query.trim();
         String safeTarget = targetTaskId == null ? "" : targetTaskId.trim();
+        String calculationToolId = calculation == null ? "" : calculation.optString("toolId", "");
+        JSONObject calculationInput = calculation == null ? null : calculation.optJSONObject("toolInput");
+        boolean validQuantCalculation = quantStrategist && calculation != null
+                && ("quant.decimal.calculate".equals(calculationToolId)
+                    || "quant.scenario.create".equals(calculationToolId))
+                && calculationInput != null && calculation.length() <= 2
+                && calculation.toString().length() <= 4096;
         if (accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
                 || missionId == null || !missionId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceDispatchReceiptId == null || !sourceDispatchReceiptId.equals("dispatch_receipt_" + sourceCoordinationMessageId)
-                || (!dataScout && !riskAuditor)
+                || (!dataScout && !quantStrategist && !riskAuditor)
                 || (dataScout && (safeQuery.isEmpty() || safeQuery.length() > 240
-                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty()))
-                || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$") || !safeQuery.isEmpty()))
+                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null))
+                || (quantStrategist && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
+                    || !safeQuery.isEmpty() || !validQuantCalculation))
+                || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
+                    || !safeQuery.isEmpty() || calculation != null))
                 || subject == null || subject.trim().isEmpty() || subject.length() > 160
                 || subject.matches(".*[\\u0000-\\u001f\\u007f].*")) {
             replyProxy.postMessage(errorResponse(requestId, "The Node specialist task request is invalid or exceeds its limits."));
@@ -706,13 +718,16 @@ public final class MainActivity extends Activity {
                     throw new SecurityException("The Node mission does not match the exact accepted Entity Core source tuple.");
                 }
                 if (riskAuditor && !isNodeRiskTargetReady(mission, safeTarget)) {
-                    throw new SecurityException("Risk Auditor may review only the exact completed, unverified Data Scout task in this mission.");
+                    throw new SecurityException("Risk Auditor may review only an exact completed, unverified Data Scout or Quant Strategist task in this mission.");
+                }
+                if (quantStrategist && !isNodeQuantSourceReady(mission, safeTarget)) {
+                    throw new SecurityException("Quant Strategist requires the exact Data Scout task to pass Risk Auditor verification first.");
                 }
                 JSONObject existingTask = findNodeHandoffTask(mission, agentId, safeTarget);
                 runOnUiThread(() -> showNodeHandoffTaskApprovalDialog(
                         requestId, approvalKey, accountId, missionId, sourceEntityTaskId,
                         sourceCoordinationMessageId, sourceDispatchReceiptId, agentId,
-                        safeQuery, safeTarget, subject, existingTask, replyProxy));
+                        safeQuery, safeTarget, calculation, subject, existingTask, replyProxy));
             } catch (Exception error) {
                 pendingNodeTaskApprovals.remove(approvalKey);
                 postLocalAgentReply(replyProxy, errorResponseObject(
@@ -724,7 +739,7 @@ public final class MainActivity extends Activity {
     private void showNodeHandoffTaskApprovalDialog(
             String requestId, String approvalKey, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, String subject,
+            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
             JSONObject existingTask, JavaScriptReplyProxy replyProxy
     ) {
         if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
@@ -733,11 +748,14 @@ public final class MainActivity extends Activity {
             return;
         }
         boolean riskAuditor = "risk-auditor".equals(agentId);
+        boolean quantStrategist = "quant-strategist".equals(agentId);
         String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
         String existingStatus = existingTask == null ? "not_created" : existingTask.optString("status", "");
         String details = riskAuditor
-                ? "Risk Auditor will independently inspect Data Scout task " + targetTaskId + "."
-                : "Data Scout will search permitted public finance sources for:\n" + query;
+                ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
+                : quantStrategist
+                    ? "Quant Strategist will execute only this owner-approved deterministic calculation against the Risk-verified Data Scout task " + targetTaskId + ":\n" + calculation
+                    : "Data Scout will search permitted public finance sources for:\n" + query;
         String message = "Entity Core request:\n" + subject
                 + "\n\nNode mission: " + missionId
                 + "\nSource Entity Core task: " + sourceEntityTaskId
@@ -746,7 +764,8 @@ public final class MainActivity extends Activity {
                 + "\n\nExisting task: " + (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus)
                 + "\n\nOnly this exact assigned task may be run. Execution uses the locally assigned model and permitted local tools. If the model is unavailable, the task remains queued. No trade, broker order, external financial transaction, permission change, secret access or production deployment will occur.";
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(riskAuditor ? "Approve & run Risk Auditor?" : "Approve & run Data Scout?")
+                .setTitle(riskAuditor ? "Approve & run Risk Auditor?"
+                        : quantStrategist ? "Approve & run Quant Strategist?" : "Approve & run Data Scout?")
                 .setMessage(message)
                 .setNegativeButton("Cancel", (ignored, which) -> {
                     pendingNodeTaskApprovals.remove(approvalKey);
@@ -771,11 +790,15 @@ public final class MainActivity extends Activity {
                                 throw new SecurityException("The Node mission origin changed before execution.");
                             }
                             if (riskAuditor && !isNodeRiskTargetReady(mission, targetTaskId)) {
-                                throw new SecurityException("The exact Data Scout task is no longer eligible for Risk review.");
+                                throw new SecurityException("The exact specialist task is no longer eligible for Risk review.");
+                            }
+                            if (quantStrategist && !isNodeQuantSourceReady(mission, targetTaskId)) {
+                                throw new SecurityException("The exact Data Scout source is no longer Risk-verified for Quant execution.");
                             }
                             JSONObject taskBody = new JSONObject().put("agentId", agentId);
-                            if (riskAuditor) taskBody.put("targetTaskId", targetTaskId);
-                            else taskBody.put("query", query);
+                            if (riskAuditor || quantStrategist) taskBody.put("targetTaskId", targetTaskId);
+                            if (quantStrategist) taskBody.put("calculation", calculation);
+                            if (dataScout) taskBody.put("query", query);
                             JSONObject taskResponse = requestLocalAgentOs(
                                     "/missions/" + missionId + "/handoff-tasks", "POST", taskBody, token);
                             JSONObject task = taskResponse.optJSONObject("task");
@@ -861,10 +884,27 @@ public final class MainActivity extends Activity {
             JSONObject task = tasks.optJSONObject(i);
             if (task == null || !agentId.equals(task.optString("agentId", ""))) continue;
             if ("data-scout".equals(agentId) && "finance_research".equals(task.optString("taskType", ""))) return task;
+            if ("quant-strategist".equals(agentId) && "quantitative_review".equals(task.optString("taskType", ""))
+                    && targetTaskId.equals(task.optString("targetTaskId", ""))) return task;
             if ("risk-auditor".equals(agentId) && "risk_review".equals(task.optString("taskType", ""))
                     && targetTaskId.equals(task.optString("targetTaskId", ""))) return task;
         }
         return null;
+    }
+
+    private static boolean isNodeQuantSourceReady(JSONObject mission, String targetTaskId) {
+        JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
+        if (tasks == null) return false;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null || !targetTaskId.equals(task.optString("taskId", ""))) continue;
+            return "data-scout".equals(task.optString("agentId", ""))
+                    && "finance_research".equals(task.optString("taskType", ""))
+                    && "completed".equals(task.optString("status", ""))
+                    && "passed".equals(task.optString("verificationStatus", ""))
+                    && task.optString("outputHash", "").matches("^sha256:[a-f0-9]{64}$");
+        }
+        return false;
     }
 
     private static boolean isNodeRiskTargetReady(JSONObject mission, String targetTaskId) {
@@ -873,8 +913,10 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < tasks.length(); i++) {
             JSONObject task = tasks.optJSONObject(i);
             if (task == null || !targetTaskId.equals(task.optString("taskId", ""))) continue;
-            return "data-scout".equals(task.optString("agentId", ""))
-                    && "finance_research".equals(task.optString("taskType", ""))
+            String taskAgent = task.optString("agentId", "");
+            String taskType = task.optString("taskType", "");
+            return (("data-scout".equals(taskAgent) && "finance_research".equals(taskType))
+                    || ("quant-strategist".equals(taskAgent) && "quantitative_review".equals(taskType)))
                     && "completed".equals(task.optString("status", ""))
                     && "pending".equals(task.optString("verificationStatus", ""))
                     && task.optString("outputHash", "").matches("^sha256:[a-f0-9]{64}$");
