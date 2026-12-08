@@ -3,7 +3,6 @@ import {
   validateTaskHandoffEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 
-const TARGET_RUNTIME = "browser-agent-os";
 const EXECUTABLE_AGENT_IDS = new Set([
   "data-scout",
   "quant-strategist",
@@ -86,7 +85,7 @@ function correlateAgentMissionReceipts(input, targetRuntime, recipientSystem) {
     || mission.scope !== "finance_only"
     || requiredText(mission.sourceEntityTaskId, "Mission source Entity Core task ID") !== sourceTaskId
     || requiredText(mission.sourceCoordinationMessageId, "Mission source coordination message ID") !== coordinationMessageId
-    || (mission.targetRuntime !== undefined && mission.targetRuntime !== targetRuntime)) {
+    || (mission.targetRuntime != null && mission.targetRuntime !== targetRuntime)) {
     fail("mission_origin_mismatch", "The Agent OS mission does not identify this exact source task, accepted coordination message and runtime.");
   }
   if (targetRuntime === "node-agent-os") {
@@ -382,7 +381,8 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
   if (!["browser-agent-os", "node-agent-os"].includes(targetRuntime)) {
     fail("invalid_terminal_receipt", "Terminal receipt target runtime is not supported.");
   }
-  if (!isPlainObject(summary) || summary.sourceTaskId !== sourceTaskId
+  if (!isPlainObject(summary) || summary.targetRuntime !== targetRuntime
+    || summary.sourceTaskId !== sourceTaskId
     || summary.coordinationMessageId !== coordinationMessageId || summary.missionId !== missionId
     || summary.taskCoverage !== "complete" || summary.receiptCoverage !== "complete"
     || !Array.isArray(summary.targetTaskIds) || summary.targetTaskIds.length !== summary.targetTaskCount
