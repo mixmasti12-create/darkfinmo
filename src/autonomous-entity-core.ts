@@ -1432,7 +1432,7 @@ function sanitizeCapabilityCheckpointOutput(
       }
     : null;
   return {
-    ...(sources.length ? { sources } : {}),
+    ...(Array.isArray(value.sources) ? { sources } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
