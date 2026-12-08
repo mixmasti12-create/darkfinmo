@@ -197,17 +197,17 @@ try {
   // asserting on its rendered trace, and report persisted stage details on
   // failure instead of hiding the executor's actual disposition behind a UI timeout.
   const workflowDeadline = Date.now() + 35_000;
-  let beforeReload = await readFinanceTask();
-  while (!beforeReload || ["created", "running"].includes(beforeReload.status)) {
+  let currentFinanceTask = await readFinanceTask();
+  while (!currentFinanceTask || ["created", "running"].includes(currentFinanceTask.status)) {
     if (Date.now() >= workflowDeadline) break;
     await page.waitForTimeout(250);
-    beforeReload = await readFinanceTask();
+    currentFinanceTask = await readFinanceTask();
   }
-  if (!beforeReload || beforeReload.status !== "completed") {
+  if (!currentFinanceTask || currentFinanceTask.status !== "completed") {
     const traceText = await trace.innerText().catch(() => "");
     const bodyText = await page.locator("body").innerText().catch(() => "");
     throw new Error("Finance & News task did not complete. Persisted diagnostic state: "
-      + JSON.stringify({ calls, pageErrors, task: beforeReload, traceText: traceText.slice(-5_000), bodyText: bodyText.slice(-1_500) }));
+      + JSON.stringify({ calls, pageErrors, task: currentFinanceTask, traceText: traceText.slice(-5_000), bodyText: bodyText.slice(-1_500) }));
   }
   await trace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
   const report = page.locator(".entity-chat-message.is-assistant").filter({
