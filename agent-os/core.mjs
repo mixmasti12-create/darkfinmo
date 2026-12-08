@@ -67,6 +67,27 @@ function parseTask(row) {
     createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
   };
 }
+function parseEntityCoreHandoffReceipt(row) {
+  return {
+    receiptId: row.receipt_id,
+    sourceRuntime: "entity-core",
+    targetRuntime: row.target_runtime,
+    sourceAccountId: row.source_account_id,
+    sourceTaskId: row.source_task_id,
+    sourceMessageId: row.source_message_id,
+    sourcePayloadHash: row.source_payload_hash,
+    requestSummary: row.request_summary,
+    idempotencyKey: row.idempotency_key,
+    outcome: row.outcome,
+    targetMissionId: row.target_mission_id,
+    requestedAt: row.requested_at,
+    expiresAt: row.expires_at,
+    decidedAt: row.decided_at,
+    decidedByAgentId: row.decided_by_agent_id,
+    decisionReason: row.decision_reason,
+  };
+}
+
 function parseTaskVerificationReceipt(row) {
   return {
     verificationId: row.verification_id,
@@ -159,6 +180,36 @@ export function createAgentOS(options = {}) {
 
 
   ].join("\n"));
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS entity_core_handoff_receipts (
+      receipt_id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      source_account_id TEXT NOT NULL,
+      source_task_id TEXT NOT NULL,
+      source_message_id TEXT NOT NULL,
+      source_payload_hash TEXT NOT NULL,
+      request_summary TEXT NOT NULL,
+      target_runtime TEXT NOT NULL CHECK(target_runtime='node-agent-os'),
+      outcome TEXT NOT NULL CHECK(outcome IN ('pending','accepted','rejected','expired')),
+      target_mission_id TEXT REFERENCES missions(mission_id),
+      requested_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      decided_at TEXT,
+      decided_by_agent_id TEXT REFERENCES agent_registry(agent_id),
+      decision_reason TEXT,
+      UNIQUE(source_account_id,source_task_id,source_message_id),
+      CHECK(
+        (outcome='pending' AND target_mission_id IS NULL AND decided_at IS NULL AND decided_by_agent_id IS NULL)
+        OR (outcome='accepted' AND target_mission_id IS NOT NULL AND decided_at IS NOT NULL AND decided_by_agent_id='commander')
+        OR (outcome IN ('rejected','expired') AND target_mission_id IS NULL AND decided_at IS NOT NULL AND decided_by_agent_id='commander')
+      )
+    );
+    CREATE INDEX IF NOT EXISTS entity_core_handoff_pending_idx
+      ON entity_core_handoff_receipts(outcome,requested_at);
+    CREATE INDEX IF NOT EXISTS entity_core_handoff_mission_idx
+      ON entity_core_handoff_receipts(target_mission_id);
+  `);
 
   const modelInvocationColumns = new Set(db.prepare("PRAGMA table_info(model_inference_runs)").all().map(column => column.name));
   const modelInvocationMigrations = [
