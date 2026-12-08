@@ -414,17 +414,40 @@ test("UX review and local task history use dedicated capability implementations 
 
 
 
-test("GitHub and Render are separately registered Data Scout handlers with task-linked source evidence", async () => {
+test("GitHub and Render use Data Scout intake, Commander draft, Risk review and receipt-bound publication", async () => {
   const [chat, dispatch, connector] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-chat-connectors.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(chat, /const executeSelectedConnectorCapability = async \(expectedKind: "github" \| "render"\)/);
-  assert.match(chat, /const executeGithubReadOnlyCapability = async \(\) =>\s*executeSelectedConnectorCapability\("github"\)/);
-  assert.match(chat, /const executeRenderReadOnlyCapability = async \(\) =>\s*executeSelectedConnectorCapability\("render"\)/);
-  assert.match(chat, /"entity-core-github-readonly": \(\) => executeGithubReadOnlyCapability\(\)/);
-  assert.match(chat, /"entity-core-render-readonly": \(\) => executeRenderReadOnlyCapability\(\)/);
+  assert.match(chat, /const executeSelectedConnectorCapability = async \(\s*expectedKind: EntityCoreConnectorProvider,\s*input: UniversalEntityExecutorInput,/);
+  assert.match(chat, /const readSelectedConnectorFresh = async/);
+  assert.match(chat, /const restoreSelectedConnectorRead = async/);
+  assert.match(chat, /const executeSelectedConnectorSynthesisCapability = async/);
+  assert.match(chat, /const executeSelectedConnectorCommanderRiskAuditCapability = async/);
+  assert.match(chat, /const executeSelectedConnectorPublishCapability = async/);
+  assert.match(chat, /createEntityCoreConnectorEvidenceManifest\(expectedKind, connectorRead\)/);
+  assert.ok(chat.includes("{ connectorEvidenceManifest },"));
+  assert.match(chat, /context no longer matches its Data Scout intake manifest/);
+  assert.match(chat, /getPriorConnectorManifest\(priorOutputs, "refresh-selected-resource-for-risk"\)/);
+  assert.ok(chat.includes("expectedManifest: freshDataScoutManifest ?? undefined"));
+  assert.ok(chat.includes("dataScoutManifest: dataScoutManifest ?? undefined"));
+  assert.match(chat, /Commander publication requires a persisted passing Risk Auditor verification/);
+  assert.match(chat, /"entity-core-github-synthesis": \(input\) =>/);
+  assert.match(chat, /"entity-core-render-synthesis": \(input\) =>/);
+  assert.match(chat, /"entity-core-github-commander-risk-audit": \(input\) =>/);
+  assert.match(chat, /"entity-core-render-commander-risk-audit": \(input\) =>/);
+  assert.match(chat, /"entity-core-github-publish": \(input\) =>/);
+  assert.match(chat, /"entity-core-render-publish": \(input\) =>/);
+  const readHandlerStart = chat.indexOf("const executeSelectedConnectorCapability");
+  const readHandlerEnd = chat.indexOf("const executeSelectedConnectorSynthesisCapability", readHandlerStart);
+  assert.ok(readHandlerStart >= 0 && readHandlerEnd > readHandlerStart);
+  assert.doesNotMatch(chat.slice(readHandlerStart, readHandlerEnd), /executeConversationCompletionPipeline/);
+  const riskHandlerStart = chat.indexOf("const executeSelectedConnectorCommanderRiskAuditCapability");
+  const publishHandlerStart = chat.indexOf("const executeSelectedConnectorPublishCapability", riskHandlerStart);
+  assert.ok(riskHandlerStart >= 0 && publishHandlerStart > riskHandlerStart);
+  assert.doesNotMatch(chat.slice(riskHandlerStart, publishHandlerStart), /readSelectedConnectorFresh|runEntityGithubReadOnly|runEntityRenderReadOnly/);
+  assert.match(chat, /connectorReadResult = null;\s*connectorEvidenceManifest = null;\s*const connectorRead = await readSelectedConnectorFresh/);
   assert.match(chat, /if \(connectorIntent !== expectedKind\)/);
   assert.match(chat, /runEntityGithubReadOnly\(connectorQuery, \{ accessToken \}\)/);
   assert.match(chat, /runEntityRenderReadOnly\(connectorQuery, \{ accessToken \}\)/);
@@ -432,14 +455,17 @@ test("GitHub and Render are separately registered Data Scout handlers with task-
   assert.match(connector, /export async function runEntityRenderReadOnly/);
   assert.match(chat, /connectorReadResult = connectorRead/);
   assert.match(chat, /connectorRead\.needsInput\?\.length/);
-  assert.match(chat, /The selected-resource connector handler did not supply a completed read-only result/);
   assert.match(chat, /const connectorEvidenceSources = connectorReadResult\?\.handled && !connectorReadResult\.needsInput\?\.length/);
   assert.match(chat, /const evidenceSources = \[...research\.sources, ...connectorEvidenceSources\]/);
+  assert.match(chat, /Selected-resource report constraints/);
   assert.match(chat, /connectorIntent !== "github" && connectorIntent !== "render"/);
-  assert.match(chat, /taskState = activeState;\s*await executeConversationCompletionPipeline\(\)/);
-
-  assert.match(dispatch, /capabilityId: "general\.github-readonly"[\s\S]*?executorId: "entity-core-github-readonly"[\s\S]*?agentId: "data-scout"/);
-  assert.match(dispatch, /capabilityId: "general\.render-readonly"[\s\S]*?executorId: "entity-core-render-readonly"[\s\S]*?agentId: "data-scout"/);
+  for (const provider of ["github", "render"]) {
+    assert.match(dispatch, new RegExp('capabilityId: "general\\.' + provider + '-readonly"[\\s\\S]*?executorId: "entity-core-' + provider + '-readonly"[\\s\\S]*?agentId: "data-scout"'));
+    assert.match(dispatch, /stepId: "read-selected-resource"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId,[\s\S]*?dependsOn: \[\]/);
+    assert.match(dispatch, /stepId: "refresh-selected-resource-for-risk"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId,[\s\S]*?dependsOn: \["synthesize-selected-resource-report"\]/);
+    assert.match(dispatch, new RegExp('stepId: "audit-selected-resource-report"[\\s\\S]*?agentId: "risk-auditor"[\\s\\S]*?dependsOn: \\["refresh-selected-resource-for-risk"\\]'));
+    assert.match(dispatch, new RegExp('stepId: "publish-selected-resource-report"[\\s\\S]*?agentId: "commander"[\\s\\S]*?dependsOn: \\["audit-selected-resource-report"\\]'));
+  }
   assert.match(connector, /method: "GET"/);
   assert.match(connector, /The selected resource is not authorized for this account/);
   assert.match(connector, /The selected resource was not found or is no longer shared/);

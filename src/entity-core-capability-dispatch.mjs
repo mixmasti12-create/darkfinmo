@@ -149,6 +149,42 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executionMode: "deterministic-audit",
   },
   {
+    capabilityId: "general.github-readonly",
+    executorId: "entity-core-github-synthesis",
+    agentId: "commander",
+    executionMode: "model-synthesis",
+  },
+  {
+    capabilityId: "general.github-readonly",
+    executorId: "entity-core-github-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.github-readonly",
+    executorId: "entity-core-github-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    executorId: "entity-core-render-synthesis",
+    agentId: "commander",
+    executionMode: "model-synthesis",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    executorId: "entity-core-render-commander-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    executorId: "entity-core-render-publish",
+    agentId: "commander",
+    executionMode: "deterministic-audit",
+  },
+  {
     capabilityId: "general.first-party-experience-review",
     executorId: "entity-core-ux-review-risk-audit",
     agentId: "risk-auditor",
@@ -284,10 +320,13 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   }
   const isPublicResearch = capabilityId === "general.public-web-research";
   const isLocalDocumentAnalysis = capabilityId === "general.local-document-analysis";
+  const isGitHubReadOnly = capabilityId === "general.github-readonly";
+  const isRenderReadOnly = capabilityId === "general.render-readonly";
+  const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
   const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isPublicResearch || isExperienceReview
+  const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
@@ -376,6 +415,49 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
             dependsOn: ["audit-local-document-analysis"],
           },
         ]
+    : isSelectedConnectorReadOnly
+      ? [
+          {
+            stepId: "read-selected-resource",
+            instruction: "Data Scout reads only the explicitly selected " + (isGitHubReadOnly ? "GitHub repository" : "Render service") + " through the authenticated read-only connector and records a bounded context digest plus safe source links.",
+            expectedOutcome: "A selected-resource read result and metadata-only connector evidence manifest, or an explicit wait-for-input state.",
+            agentId: "data-scout",
+            executorId,
+            dependsOn: [],
+          },
+          {
+            stepId: "synthesize-selected-resource-report",
+            instruction: "Commander synthesizes the freshly fetched selected-resource context into an unpublished report tied to the exact Data Scout provider/context manifest.",
+            expectedOutcome: "A bounded report draft with source links, provider scope and context digest, or an explicit local-model wait state.",
+            agentId: "commander",
+            executorId: isGitHubReadOnly ? "entity-core-github-synthesis" : "entity-core-render-synthesis",
+            dependsOn: ["read-selected-resource"],
+          },
+          {
+            stepId: "refresh-selected-resource-for-risk",
+            instruction: "Data Scout re-fetches the same explicitly selected provider resource through the authenticated read-only connector after Commander synthesis, recording a new bounded context digest and safe source links.",
+            expectedOutcome: "A fresh selected-resource manifest for Risk Auditor comparison, or an explicit wait-for-input state.",
+            agentId: "data-scout",
+            executorId,
+            dependsOn: ["synthesize-selected-resource-report"],
+          },
+          {
+            stepId: "audit-selected-resource-report",
+            instruction: "Risk Auditor independently rebuilds the Commander report and compares its provider scope, context digest and source links against both the original Data Scout intake and the fresh Data Scout re-read. Block if either manifest differs.",
+            expectedOutcome: "A task/run/step/invocation-bound Commander output-integrity verification using Data Scout evidence only.",
+            agentId: "risk-auditor",
+            executorId: isGitHubReadOnly ? "entity-core-github-commander-risk-audit" : "entity-core-render-commander-risk-audit",
+            dependsOn: ["refresh-selected-resource-for-risk"],
+          },
+          {
+            stepId: "publish-selected-resource-report",
+            instruction: "Commander publishes the selected-resource report and closes the task only after the exact persisted Risk Auditor verification passes.",
+            expectedOutcome: "A read-only report with a persisted passing independent verification bound to the Commander and Risk execution receipts.",
+            agentId: "commander",
+            executorId: isGitHubReadOnly ? "entity-core-github-publish" : "entity-core-render-publish",
+            dependsOn: ["audit-selected-resource-report"],
+          },
+        ]
       : isExperienceReview
         ? [
             {
@@ -462,6 +544,43 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
     createdAt: now.toISOString(),
     selectedAgentIds,
     steps,
+  };
+}
+
+function normalizeConnectorEvidenceManifest(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const provider = value.provider;
+  if (provider !== "github" && provider !== "render") return null;
+  if (!Number.isSafeInteger(value.contextCharacters)
+    || value.contextCharacters < 1 || value.contextCharacters > 12_000
+    || typeof value.contextSha256 !== "string"
+    || !/^sha256:[a-f0-9]{64}$/.test(value.contextSha256)
+    || !Array.isArray(value.sources) || value.sources.length > 6) return null;
+  const sources = [];
+  for (const item of value.sources) {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
+      || typeof item.url !== "string" || item.url.length > 2048) return null;
+    let url;
+    try {
+      url = new URL(item.url);
+      const host = url.hostname.toLowerCase();
+      const allowed = provider === "github"
+        ? host === "github.com"
+        : host === "dashboard.render.com" || host.endsWith(".onrender.com");
+      if (url.protocol !== "https:" || url.username || url.password || !allowed) return null;
+    } catch { return null; }
+    sources.push({
+      title: item.title.trim(),
+      url: url.href,
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 80) : null,
+    });
+  }
+  return {
+    provider,
+    contextCharacters: value.contextCharacters,
+    contextSha256: value.contextSha256,
+    sources,
   };
 }
 
@@ -564,6 +683,7 @@ function capabilityOutput(outcome) {
       };
     }
   }
+  const connectorEvidenceManifest = normalizeConnectorEvidenceManifest(outcome.connectorEvidenceManifest);
   const rawCommanderReport = outcome.commanderReport;
   let commanderReport = null;
   if (rawCommanderReport && typeof rawCommanderReport === "object" && !Array.isArray(rawCommanderReport)
@@ -581,6 +701,8 @@ function capabilityOutput(outcome) {
         ? { needs: rawCommanderReport.needs } : {}),
       ...(typeof rawCommanderReport.modelId === "string" && rawCommanderReport.modelId.length <= 180
         ? { modelId: rawCommanderReport.modelId } : {}),
+      ...(normalizeConnectorEvidenceManifest(rawCommanderReport.connectorEvidenceManifest)
+        ? { connectorEvidenceManifest: normalizeConnectorEvidenceManifest(rawCommanderReport.connectorEvidenceManifest) } : {}),
       ...(Array.isArray(rawCommanderReport.localDocumentManifest)
         && rawCommanderReport.localDocumentManifest.length >= 1
         && rawCommanderReport.localDocumentManifest.length <= 3
@@ -649,6 +771,7 @@ function capabilityOutput(outcome) {
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
+    ...(connectorEvidenceManifest ? { connectorEvidenceManifest } : {}),
     ...(Array.isArray(outcome.fileManifest)
       && outcome.fileManifest.length >= 1
       && outcome.fileManifest.length <= 3

@@ -26,6 +26,15 @@ const LOCAL_DOCUMENT_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_local_manifest",
   "privacy_and_untrusted_input_limits_preserved",
 ]);
+const CONNECTOR_REPORT_REVIEW_CHECK_IDS = new Set([
+  "commander_report_present",
+  "report_matches_deterministic_rebuild",
+  "connector_provider_matches_selected_scope",
+  "data_scout_manifest_matches_fresh_read",
+  "connector_context_digest_matches_fresh_read",
+  "accepted_source_links_match_fresh_read",
+  "read_only_and_unverified_claims_boundary_preserved",
+]);
 
 function requireText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -326,6 +335,10 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         && bindings.has("synthesize-public-evidence");
       const localDocumentCommanderReportExpected = binding.executorId === "entity-core-local-documents-commander-risk-audit"
         && bindings.has("synthesize-local-document-analysis");
+      const selectedConnectorCommanderReportExpected = [
+        "entity-core-github-commander-risk-audit",
+        "entity-core-render-commander-risk-audit",
+      ].includes(binding.executorId) && bindings.has("synthesize-selected-resource-report");
       if (agentId === "risk-auditor" && commanderReportExpected) {
         const reviewedCommander = priorOutputs.find((item) =>
           item?.stepId === "synthesize-finance-report"
@@ -494,6 +507,63 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               ...output,
               taskDisposition: "blocked",
               summary: "Risk Auditor blocked publication because the local-document Commander report failed deterministic integrity verification.",
+              error: reviewSummary,
+              commanderReportIntegrityStatus: "failed",
+            };
+      }
+
+
+      if (agentId === "risk-auditor" && selectedConnectorCommanderReportExpected) {
+        const reviewedCommander = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-selected-resource-report"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const rawChecks = Array.isArray(output?.commanderReportReview?.checks)
+          ? output.commanderReportReview.checks : [];
+        const validChecksById = new Map(rawChecks
+          .filter((item) => item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.checkId === "string"
+            && CONNECTOR_REPORT_REVIEW_CHECK_IDS.has(item.checkId)
+            && ["passed", "failed", "not_applicable"].includes(item.status))
+          .map((item) => [item.checkId, item]));
+        const reviewChecks = Array.from(CONNECTOR_REPORT_REVIEW_CHECK_IDS, (checkId) => ({
+          checkId,
+          status: reviewedCommander && validChecksById.get(checkId)?.status === "passed" ? "passed" : "failed",
+        }));
+        const checksPassed = reviewChecks.every((item) => item.status === "passed");
+        const commanderVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedCommander?.output?.commanderReport)
+          && checksPassed;
+        const reviewSummary = commanderVerified
+          ? (typeof output.summary === "string" ? output.summary : "Risk Auditor verified the selected-resource Commander report.")
+          : "Selected-resource Commander output-integrity review failed: provider scope, fresh context digest, source links, deterministic reconstruction or read-only limitations did not pass.";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "commander",
+          reviewedStepId: "synthesize-selected-resource-report",
+          reviewScope: "connected-system-report-integrity",
+          reviewedOutput: reviewedCommander?.output ?? {
+            summary: "Commander did not return a selected-resource report.",
+            evidenceRefs: [],
+          },
+          reviewSummary,
+          reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: commanderVerified ? "passed" : "failed",
+        });
+        finalOutput = commanderVerified
+          ? {
+              ...output,
+              summary: reviewSummary + " Provider content and operational claims remain unverified.",
+              commanderReportIntegrityStatus: "passed",
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: "Risk Auditor blocked publication because the selected-resource Commander report failed deterministic integrity verification.",
               error: reviewSummary,
               commanderReportIntegrityStatus: "failed",
             };

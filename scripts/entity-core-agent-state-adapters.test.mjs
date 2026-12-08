@@ -661,3 +661,154 @@ test("verification adapter accepts only the exact account-bound public-research 
   assert.equal(state.executionVerifications[0].reviewedToolOutputHash, target.outputHash);
   assert.equal(state.executionVerifications[0].reviewerToolOutputHash, reviewer.outputHash);
 });
+
+test("verification adapter accepts only the exact provider-bound selected-resource Commander report and Risk receipts", async () => {
+  let state = createInitialEntityState();
+  const ownerAccountId = "11111111-1111-4111-8111-111111111111";
+  const otherAccountId = "22222222-2222-4222-8222-222222222222";
+  let sequence = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    now: () => new Date("2026-12-08T06:00:00.000Z"),
+    makeId: (prefix) => prefix + "-connector-" + (++sequence),
+  });
+  const task = { taskId: "connector-report-task-1", traceId: "connector-report-trace-1", executionRunId: "connector-report-run-1" };
+  const manifest = {
+    provider: "github",
+    contextCharacters: 142,
+    contextSha256: "sha256:" + "a".repeat(64),
+    sources: [{
+      title: "example/project · README",
+      url: "https://github.com/example/project",
+      publishedAt: null,
+    }],
+  };
+  const commanderOutput = {
+    taskDisposition: "completed",
+    summary: "Commander prepared a selected-resource report.",
+    evidenceRefs: [],
+    commanderReport: {
+      reportText: "Repository summary\\nEvidence boundary: selected read-only resource.",
+      draftAnswer: "Repository summary",
+      evidenceRefs: [],
+      connectorEvidenceManifest: manifest,
+    },
+  };
+  const reviewChecks = [
+    { checkId: "commander_report_present", status: "passed" },
+    { checkId: "report_matches_deterministic_rebuild", status: "passed" },
+    { checkId: "connector_provider_matches_selected_scope", status: "passed" },
+    { checkId: "data_scout_manifest_matches_fresh_read", status: "passed" },
+    { checkId: "connector_context_digest_matches_fresh_read", status: "passed" },
+    { checkId: "accepted_source_links_match_fresh_read", status: "passed" },
+    { checkId: "read_only_and_unverified_claims_boundary_preserved", status: "passed" },
+  ];
+  const riskOutput = {
+    taskDisposition: "completed",
+    summary: "Risk Auditor verified the fresh connector report.",
+    commanderReportReview: { checks: reviewChecks },
+  };
+  async function recordTool(agentId, stepId, toolId, output) {
+    const started = await adapters.toolInvocations.start({
+      ...task,
+      stepId,
+      agentId,
+      toolId,
+      capabilityId: "general.github-readonly",
+      accountId: ownerAccountId,
+      permissionKeys: ["entity.evidence.review"],
+      inputManifest: { stepId },
+    });
+    const finished = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return finished.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const target = await recordTool(
+    "commander",
+    "synthesize-selected-resource-report",
+    "entity-core-github-synthesis",
+    commanderOutput,
+  );
+  const reviewer = await recordTool(
+    "risk-auditor",
+    "audit-selected-resource-report",
+    "entity-core-github-commander-risk-audit",
+    riskOutput,
+  );
+  const valid = {
+    ...task,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "commander",
+    reviewedStepId: "synthesize-selected-resource-report",
+    reviewerStepId: "audit-selected-resource-report",
+    reviewedToolInvocationId: target.invocationId,
+    reviewedToolOutputHash: target.outputHash,
+    reviewerToolInvocationId: reviewer.invocationId,
+    reviewScope: "connected-system-report-integrity",
+    reviewedOutput: commanderOutput,
+    reviewSummary: "Fresh GitHub context digest, source links and report envelope matched.",
+    reviewChecks,
+    evidenceRefs: [],
+    verificationStatus: "passed",
+    accountId: ownerAccountId,
+  };
+
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewChecks: reviewChecks.slice(0, 6) }),
+    /complete unique deterministic suite/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewedStepId: "different-synthesis-step" }),
+    /exact Commander draft and Risk Auditor review steps/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewerStepId: "different-audit-step" }),
+    /exact Commander draft and Risk Auditor review steps/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, accountId: otherAccountId }),
+    /exact successful, account-bound Risk Auditor tool invocation/,
+  );
+
+  const wrongTarget = await recordTool(
+    "commander",
+    "synthesize-selected-resource-report",
+    "entity-core-render-synthesis",
+    commanderOutput,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid,
+      reviewedToolInvocationId: wrongTarget.invocationId,
+      reviewedToolOutputHash: wrongTarget.outputHash,
+    }),
+    /exact provider-specific Commander synthesis tool invocation/,
+  );
+
+  const wrongReviewer = await recordTool(
+    "risk-auditor",
+    "audit-selected-resource-report",
+    "entity-core-render-commander-risk-audit",
+    riskOutput,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid,
+      reviewerToolInvocationId: wrongReviewer.invocationId,
+    }),
+    /exact provider-specific Risk Auditor tool invocation/,
+  );
+
+  assert.equal(state.executionVerifications.length, 0);
+  await adapters.verifications.record(valid);
+  assert.equal(state.executionVerifications.length, 1);
+  assert.equal(state.executionVerifications[0].reviewScope, "connected-system-report-integrity");
+  assert.equal(state.executionVerifications[0].reviewedToolInvocationId, target.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolInvocationId, reviewer.invocationId);
+  assert.equal(state.executionVerifications[0].reviewedToolOutputHash, target.outputHash);
+  assert.equal(state.executionVerifications[0].reviewerToolOutputHash, reviewer.outputHash);
+});

@@ -1261,8 +1261,8 @@ async function submitConnectorChat(page, {
         && /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
     "Persisted connector evidence must retain its HTTPS source URL and retrieval timestamp.");
     assert.ok(task.traceEvents.some((event) =>
-      event.summary === "Connector returned read-only evidence for the selected GitHub repository."
-        || event.summary === "Connector returned read-only evidence for the selected Render service."),
+      event.summary === "Data Scout returned the selected GitHub repository read-only context and recorded only its bounded digest and safe source links."
+        || event.summary === "Data Scout returned the selected Render service read-only context and recorded only its bounded digest and safe source links."),
     "A completed provider read must be visible as successful in the task trace.");
     assert.ok(task.traceEvents.some((event) =>
       event.eventType === "step_started"
@@ -1273,9 +1273,9 @@ async function submitConnectorChat(page, {
   } else {
     assert.ok(String(task.summary ?? "").includes(expectedText),
       "The task ledger must retain the same connector blocker shown in the chat.");
-    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected GitHub repository."), false,
+    assert.equal(task.traceSummaries.includes("Data Scout returned the selected GitHub repository read-only context and recorded only its bounded digest and safe source links."), false,
       "A denied or unselected connector read must never be logged as successful evidence retrieval.");
-    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected Render service."), false,
+    assert.equal(task.traceSummaries.includes("Data Scout returned the selected Render service read-only context and recorded only its bounded digest and safe source links."), false,
       "A denied or unselected connector read must never be logged as successful evidence retrieval.");
     assert.ok(task.traceSummaries.some((summary) =>
       summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),

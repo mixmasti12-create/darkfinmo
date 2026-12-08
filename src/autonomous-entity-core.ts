@@ -230,7 +230,28 @@ export interface EntityCapabilityCheckpointFileManifestEntry {
   extractedTextSha256: string;
 }
 
+export interface EntityCapabilityCheckpointConnectorEvidenceManifest {
+  provider: "github" | "render";
+  contextCharacters: number;
+  contextSha256: string;
+  sources: readonly {
+    title: string;
+    url: string;
+    publishedAt: string | null;
+  }[];
+}
+
+export interface EntityCapabilityCheckpointCommanderReportReview {
+  checks: readonly {
+    checkId: string;
+    status: "passed" | "failed" | "not_applicable";
+  }[];
+}
+
 export interface EntityCapabilityCheckpointOutput {
+  /** Connector content stays ephemeral; only the provider, bounded digest and safe source links are checkpointed. */
+  connectorEvidenceManifest?: EntityCapabilityCheckpointConnectorEvidenceManifest;
+  commanderReportReview?: EntityCapabilityCheckpointCommanderReportReview;
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
@@ -420,7 +441,7 @@ export interface EntityCoreExecutionVerification {
   reviewerToolInvocationId?: string;
   reviewerToolOutputHash?: string;
   accountId?: string | null;
-  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity";
+  reviewScope: "source-provenance" | "quantitative-output-integrity" | "experience-report-integrity" | "commander-output-integrity" | "public-research-output-integrity" | "connected-system-report-integrity";
   verificationStatus: "passed" | "failed";
   reviewedOutputHash: string;
   reviewOutputHash: string;
