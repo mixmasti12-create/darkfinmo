@@ -152,8 +152,9 @@ function parseNumericValue(sentence, periodLabel) {
 }
 
 function sentencesFrom(text) {
-  return text.replace(/\r/g, "\n").split(/(?<=[.!?])\s+|\n+/u)
-    .map((item) => item.replace(/\s+/g, " ").trim())
+  const protectedText = text.replace(/\b(Inc|Ltd|Corp|Co)\.\s/gi, "$1§ ");
+  return protectedText.replace(/\r/g, "\n").split(/(?<=[.!?])\s+|\n+/u)
+    .map((item) => item.replace(/§ /g, ". ").replace(/\s+/g, " ").trim())
     .filter((item) => item.length >= 30 && item.length <= 500);
 }
 
