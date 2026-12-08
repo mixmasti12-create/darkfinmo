@@ -756,6 +756,27 @@ function buildFinanceResearchAnswer(
   } else if (research.quantitativeSynthesis?.status === "failed") {
     sections.push("", "Quant Strategist model synthesis", research.quantitativeSynthesis.message);
   }
+  if (research.quantSourceSensitivity) {
+    const sensitivity = research.quantSourceSensitivity;
+    sections.push(
+      "",
+      "Source-bound hypothetical sensitivity (not a forecast)",
+      "Source: " + sensitivity.sourceUrl,
+      "Page excerpt SHA-256: " + sensitivity.sourcePageHash,
+      "Entity / metric / reporting period: " + sensitivity.entityLabel + " / " + sensitivity.metricKey + " / " + sensitivity.reportingPeriodKey,
+      "Source-reported numeric value used as the arithmetic base: " + sensitivity.baseValue + " " + sensitivity.displayUnit,
+      ...sensitivity.scenarios.map((scenario) =>
+        scenario.label + " case (" + scenario.changePercent + "%): " + scenario.value + " " + sensitivity.displayUnit),
+      "Claim truth and source independence remain unassessed. These cases are arithmetic sensitivities only, not predictions, probabilities, price targets or recommendations.",
+    );
+  } else if (research.quantSourceCandidateReview) {
+    sections.push(
+      "",
+      "Source-bound sensitivity",
+      research.quantSourceCandidateReview.summary,
+      "No source-derived numeric sensitivity was generated.",
+    );
+  }
   if (research.sources.length) {
     sections.push("", "Public source leads (not yet independently verified)");
     for (const [index, source] of research.sources.slice(0, MAX_RESEARCH_SOURCES).entries()) {
@@ -6558,6 +6579,10 @@ export function EntityCoreChat() {
                     ? "Quant Strategist analyzed Data Scout's Risk-reviewed instrument evidence."
                     : "Quant Strategist completed analysis with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                  ...(financeResearchResult.quantSourceCandidateReview
+                    ? { quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview } : {}),
+                  ...(financeResearchResult.quantSourceSensitivity
+                    ? { quantSourceSensitivity: financeResearchResult.quantSourceSensitivity } : {}),
                   ...(financeResearchResult.quantitativeSynthesis
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
                   ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
@@ -6582,6 +6607,7 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
+                  quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
                 };
               }
