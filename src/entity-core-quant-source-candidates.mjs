@@ -161,15 +161,21 @@ function sentencesFrom(text) {
 function sameCandidate(left, right) {
   return isRecord(left) && isRecord(right)
     && left.candidateId === right.candidateId
+    && left.sourceIndex === right.sourceIndex
     && left.sourceUrl === right.sourceUrl
+    && left.sourceTitle === right.sourceTitle
     && left.sourcePageHash === right.sourcePageHash
     && left.sourcePageRetrievedAt === right.sourcePageRetrievedAt
     && left.sentenceHash === right.sentenceHash
     && left.entityKey === right.entityKey
+    && left.entityLabel === right.entityLabel
     && left.metricKey === right.metricKey
+    && left.reportingPeriod === right.reportingPeriod
     && left.reportingPeriodKey === right.reportingPeriodKey
+    && left.displayValue === right.displayValue
     && left.normalizedValue === right.normalizedValue
     && left.unitKey === right.unitKey
+    && left.displayUnit === right.displayUnit
     && left.claimTruthStatus === "not_assessed"
     && right.claimTruthStatus === "not_assessed"
     && left.sourceIndependenceStatus === "not_assessed"
@@ -313,7 +319,13 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     || candidate.interpretation !== "illustrative_sensitivity_not_forecast"
     || typeof candidate.candidateId !== "string"
     || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+    || !safeHttpsUrl(candidate.sourceUrl)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
+    || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
+    || !Number.isFinite(Date.parse(candidate.sourcePageRetrievedAt ?? ""))
+    || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
+    || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
+    || !Number.isFinite(Number(candidate.displayValue)) || Number(candidate.displayValue) <= 0
     || !Number.isFinite(Number(candidate.normalizedValue))
     || Number(candidate.normalizedValue) <= 0) {
     throw new Error("A Risk-reviewed, unverified numeric source candidate is required.");
@@ -489,6 +501,8 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
   if (candidate) {
     const safeUrl = safeHttpsUrl(candidate.sourceUrl);
     if (!safeUrl || typeof candidate.candidateId !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+      || !Number.isInteger(candidate.sourceIndex) || candidate.sourceIndex < 0 || candidate.sourceIndex > 5
+      || typeof candidate.sourceTitle !== "string" || candidate.sourceTitle.length > 220
       || typeof candidate.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
       || typeof candidate.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
       || !Number.isFinite(Date.parse(candidate.sourcePageRetrievedAt ?? ""))
