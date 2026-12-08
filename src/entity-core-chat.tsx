@@ -4032,7 +4032,9 @@ export function EntityCoreChat() {
               sourceCandidate,
               sensitivity,
               researchAuditResult.evidenceMemoryIds,
-              sourceRiskVerification ?? {},
+              sourceRiskVerification
+                ? sourceRiskVerification as unknown as Record<string, unknown>
+                : {},
             );
           } else if (auditedCandidates.length === 1) {
             sourceReview = {
