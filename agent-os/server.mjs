@@ -302,7 +302,8 @@ export function createLocalAgentOsServer(options = {}) {
               verificationStatus: task.verificationStatus,
               outputHash: task.outputHash ?? null,
               attempts: task.attempts,
-              ...(task.agentId === "risk-auditor" && task.taskType === "risk_review"
+              ...((task.agentId === "risk-auditor" && task.taskType === "risk_review"
+                || task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
                 && typeof task.input?.targetTaskId === "string"
                 ? { targetTaskId: task.input.targetTaskId } : {}),
             })),
