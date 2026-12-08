@@ -1,6 +1,7 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
@@ -1624,7 +1625,6 @@ export class BrowserAgentOSCore {
         || (fact.freshness as Record<string, unknown>).status !== "fresh") continue;
       integrityCheckedFacts.push(fact);
     }
-    const { extractBrowserQuantSourceCandidates } = await import("./quant-source-candidates.mjs");
     const candidates = await extractBrowserQuantSourceCandidates(integrityCheckedFacts, String(sourceTask.taskId));
     return {
       missionId,
@@ -3019,10 +3019,7 @@ export class BrowserAgentOSCore {
       if (targetTask.agentId === "quant-strategist" && binding && candidateReview
         && typeof binding.sourceTaskId === "string"
         && typeof binding.candidateId === "string"
-        && typeof binding.sourceFactId === "string"
-        && binding.sourceTaskId === candidateReview.sourceTaskId
-        && binding.candidateId === candidateReview.candidateId
-        && binding.sourceFactId === candidateReview.sourceFactId) {
+        && typeof binding.sourceFactId === "string") {
         const currentProjection = await this.listQuantSourceCandidates(targetTask.missionId, binding.sourceTaskId);
         const currentCandidates = Array.isArray(currentProjection.candidates)
           ? currentProjection.candidates as Array<Record<string, unknown>> : [];
@@ -3032,49 +3029,18 @@ export class BrowserAgentOSCore {
             && item.sourceFactId === binding.sourceFactId);
         const linkedCalculations = calculationIds.map((id) => missionCalculations.get(id)).filter(Boolean);
         const calculation = linkedCalculations.length === 1 ? linkedCalculations[0] : null;
-        const calculationInputs = calculation?.inputs && typeof calculation.inputs === "object" && !Array.isArray(calculation.inputs)
-          ? calculation.inputs as Record<string, unknown> : {};
-        const storedBinding = calculationInputs.sourceBinding && typeof calculationInputs.sourceBinding === "object" && !Array.isArray(calculationInputs.sourceBinding)
-          ? calculationInputs.sourceBinding as Record<string, unknown> : {};
-        const sourceSnapshot = calculationInputs.sourceCandidateSnapshot && typeof calculationInputs.sourceCandidateSnapshot === "object" && !Array.isArray(calculationInputs.sourceCandidateSnapshot)
-          ? calculationInputs.sourceCandidateSnapshot as Record<string, unknown> : {};
-        const expectedCandidate = currentMatches[0] ?? {};
         const requestedCalculation = targetInput.calculation && typeof targetInput.calculation === "object" && !Array.isArray(targetInput.calculation)
           ? targetInput.calculation as Record<string, unknown> : {};
-        const sameNumber = (left: unknown, right: unknown) => Number.isFinite(Number(left)) && Number.isFinite(Number(right))
-          && Math.abs(Number(left) - Number(right)) <= 1e-8;
         sourceCandidateLineagePass = currentMatches.length === 1
-          && Boolean(expectedCandidate)
-          && calculation?.operation === "scenario_sensitivity"
           && linkedCalculations.length === 1
-          && calculationInputs.baseValue === expectedCandidate.normalizedValue
-          && storedBinding.sourceTaskId === binding.sourceTaskId
-          && storedBinding.candidateId === binding.candidateId
-          && storedBinding.sourceFactId === binding.sourceFactId
-          && sourceSnapshot.candidateId === expectedCandidate.candidateId
-          && sourceSnapshot.sourceFactId === expectedCandidate.sourceFactId
-          && sourceSnapshot.entityKey === expectedCandidate.entityKey
-          && sourceSnapshot.metricKey === expectedCandidate.metricKey
-          && sourceSnapshot.reportingPeriodKey === expectedCandidate.reportingPeriodKey
-          && sourceSnapshot.normalizedValue === expectedCandidate.normalizedValue
-          && sourceSnapshot.unitKey === expectedCandidate.unitKey
-          && sourceSnapshot.retrievedAtUtc === expectedCandidate.retrievedAtUtc
-          && evidenceIds.includes(String(expectedCandidate.sourceFactId))
-          && candidateReview.sourceTaskId === expectedCandidate.sourceTaskId
-          && candidateReview.candidateId === expectedCandidate.candidateId
-          && candidateReview.sourceFactId === expectedCandidate.sourceFactId
-          && candidateReview.normalizedValue === expectedCandidate.normalizedValue
-          && candidateReview.unitKey === expectedCandidate.unitKey
-          && candidateReview.metricKey === expectedCandidate.metricKey
-          && candidateReview.reportingPeriodKey === expectedCandidate.reportingPeriodKey
-          && candidateReview.retrievedAtUtc === expectedCandidate.retrievedAtUtc
-          && candidateReview.claimTruthStatus === "not_assessed"
-          && candidateReview.sourceIndependenceStatus === "not_assessed"
-          && candidateReview.interpretation === "illustrative_sensitivity_not_forecast"
-          && !Object.prototype.hasOwnProperty.call(requestedCalculation, "baseValue")
-          && sameNumber(calculationInputs.bullChangePercent, requestedCalculation.bullChangePercent)
-          && sameNumber(calculationInputs.baseChangePercent, requestedCalculation.baseChangePercent)
-          && sameNumber(calculationInputs.stressChangePercent, requestedCalculation.stressChangePercent);
+          && validateBrowserQuantSourceCandidateLineage({
+            binding,
+            candidateReview,
+            expectedCandidate: currentMatches[0],
+            calculation: calculation ?? {},
+            evidenceFactIds: evidenceIds,
+            requestedCalculation,
+          });
       }
     }
     const targetRunBound = targetRun.taskId === targetTaskId &&
