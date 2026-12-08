@@ -63,6 +63,8 @@ async function readFinanceTask() {
           status: item.status,
           agentId: item.agentId,
           executorId: item.executorId,
+          summary: item.summary,
+          output: item.output ?? null,
         })),
         candidateReview: sourceReviewCheckpoint?.output?.quantSourceCandidateReview ?? null,
         sensitivity: sensitivityCheckpoint?.output?.quantSourceSensitivity ?? null,
@@ -191,6 +193,22 @@ try {
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
+  // The task ledger is authoritative. Wait for a terminal task state before
+  // asserting on its rendered trace, and report persisted stage details on
+  // failure instead of hiding the executor's actual disposition behind a UI timeout.
+  const workflowDeadline = Date.now() + 35_000;
+  let beforeReload = await readFinanceTask();
+  while (!beforeReload || ["created", "running"].includes(beforeReload.status)) {
+    if (Date.now() >= workflowDeadline) break;
+    await page.waitForTimeout(250);
+    beforeReload = await readFinanceTask();
+  }
+  if (!beforeReload || beforeReload.status !== "completed") {
+    const traceText = await trace.innerText().catch(() => "");
+    const bodyText = await page.locator("body").innerText().catch(() => "");
+    throw new Error("Finance & News task did not complete. Persisted diagnostic state: "
+      + JSON.stringify({ calls, pageErrors, task: beforeReload, traceText: traceText.slice(-5_000), bodyText: bodyText.slice(-1_500) }));
+  }
   await trace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
   const report = page.locator(".entity-chat-message.is-assistant").filter({
     hasText: /Finance & News research report/i,
