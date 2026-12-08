@@ -438,12 +438,12 @@ function projectExecutionReceipt(run, task, traces, artifacts, checkpoints, invo
  */
 export function createNodeAgentOSHandoffProjection(options = {}) {
   const core = options.core;
-  if (!core || typeof core.listMissions !== "function"
-    || typeof core.listEvidence !== "function"
-    || typeof core.listModelInvocations !== "function"
-    || typeof core.listRuns !== "function" || typeof core.listTrace !== "function"
-    || typeof core.listCheckpoints !== "function" || typeof core.listArtifacts !== "function") {
-    throw new Error("Node Agent OS handoff projection requires mission, run, trace, artifact, checkpoint, evidence and model-invocation read adapters.");
+  if (!core || typeof core.listMissions !== "function" || typeof core.getMission !== "function"
+    || typeof core.listEvidence !== "function" || typeof core.listRiskVetoes !== "function"
+    || typeof core.listModelInvocations !== "function" || typeof core.listRuns !== "function"
+    || typeof core.listTrace !== "function" || typeof core.listCheckpoints !== "function"
+    || typeof core.listArtifacts !== "function") {
+    throw new Error("Node Agent OS handoff projection requires mission, risk-veto, run, trace, artifact, checkpoint, evidence and model-invocation read adapters.");
   }
   const now = options.now ?? (() => new Date());
   if (typeof now !== "function") throw new Error("Handoff projection clock must be a function.");
@@ -454,26 +454,46 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const evidenceLimit = boundedLimit(input.evidenceLimit, 100, MAX_EVIDENCE);
     const invocationLimit = boundedLimit(input.invocationLimit, 100, MAX_MODEL_INVOCATIONS);
     const receiptLimit = boundedLimit(input.receiptLimit, 200, MAX_MODEL_INVOCATIONS);
+    const riskVetoLimit = boundedLimit(input.riskVetoLimit, 100, 200);
     const toolInvocationLimit = boundedLimit(input.toolInvocationLimit, 12, 12);
+    const requestedMissionId = input.missionId == null || input.missionId === ""
+      ? null : requiredText(input.missionId, "missionId", 100);
 
-    const missions = core.listMissions(missionLimit);
+    const missions = requestedMissionId
+      ? [core.getMission(requestedMissionId)].filter(Boolean)
+      : core.listMissions(missionLimit);
+    if (requestedMissionId && missions.length === 0) {
+      throw Object.assign(new Error("Node Agent OS mission was not found."), { code: "mission_not_found" });
+    }
     if (!Array.isArray(missions)) throw new Error("Node Agent OS returned an invalid mission list.");
+    const missionsById = new Map(missions.map((mission) => [mission.missionId, mission]));
     const allTasks = missions.flatMap((mission) =>
       Array.isArray(mission?.tasks) ? mission.tasks : []
     );
     const taskRows = allTasks.slice(0, taskLimit).map((row) => {
-      const mission = missions.find((item) => item.missionId === row.missionId);
+      const mission = missionsById.get(row.missionId);
       return {
         ...row,
         sourceEntityTaskId: mission?.sourceEntityTaskId ?? null,
         sourceCoordinationMessageId: mission?.sourceCoordinationMessageId ?? null,
       };
     });
-    const evidenceRows = core.listEvidence(null, evidenceLimit);
-    const invocationRows = core.listModelInvocations({ limit: invocationLimit });
-    const runRows = core.listRuns({ limit: receiptLimit });
-    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows) || !Array.isArray(runRows)) {
-      throw new Error("Node Agent OS returned an invalid evidence, invocation or run list.");
+    const evidenceRows = core.listEvidence(requestedMissionId, evidenceLimit);
+    const invocationRows = core.listModelInvocations({
+      limit: invocationLimit,
+      ...(requestedMissionId ? { missionId: requestedMissionId } : {}),
+    });
+    const runRows = core.listRuns({
+      limit: receiptLimit,
+      ...(requestedMissionId ? { missionId: requestedMissionId } : {}),
+    });
+    const riskVetoRowsByMission = missions.map((mission) => ({
+      missionId: mission.missionId,
+      rows: core.listRiskVetoes({ missionId: mission.missionId, limit: riskVetoLimit }),
+    }));
+    if (!Array.isArray(evidenceRows) || !Array.isArray(invocationRows) || !Array.isArray(runRows)
+      || riskVetoRowsByMission.some((item) => !Array.isArray(item.rows))) {
+      throw new Error("Node Agent OS returned an invalid evidence, Risk veto, invocation or run list.");
     }
     const tracesByMission = new Map(missions.map((mission) => [
       mission.missionId,
@@ -511,9 +531,53 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
         evidenceRows,
       );
     });
+    const allRiskVetoRows = riskVetoRowsByMission.flatMap((item) => item.rows);
+    const riskVetoes = projectRows(allRiskVetoRows, "vetoId", (row) => {
+      const missionId = requiredText(row.missionId, "risk veto missionId", 100);
+      if (!missionsById.has(missionId)) {
+        const error = new TypeError("Risk veto belongs to a mission outside this exact projection.");
+        error.code = "source_correlation_mismatch";
+        throw error;
+      }
+      const taskId = requiredText(row.taskId, "risk veto taskId", 100);
+      if (!taskMap.has(taskId) || taskMap.get(taskId).missionId !== missionId) {
+        const error = new TypeError("Risk veto task does not belong to its source mission.");
+        error.code = "source_correlation_mismatch";
+        throw error;
+      }
+      const issuedByAgentId = requiredText(row.issuedByAgentId, "risk veto issuer", 80);
+      if (issuedByAgentId !== "risk-auditor") {
+        const error = new TypeError("Only the Risk Auditor can issue a projected Risk veto.");
+        error.code = "invalid_source_record";
+        throw error;
+      }
+      if (typeof row.critical !== "boolean" || !["open", "resolved"].includes(row.status)) {
+        const error = new TypeError("Risk veto has an unsupported status.");
+        error.code = "invalid_source_record";
+        throw error;
+      }
+      const createdAt = requiredText(row.createdAt, "risk veto createdAt", 40);
+      if (!Number.isFinite(Date.parse(createdAt))) {
+        const error = new TypeError("Risk veto timestamp is invalid.");
+        error.code = "invalid_source_record";
+        throw error;
+      }
+      return {
+        vetoId: requiredText(row.vetoId, "risk veto ID", 100),
+        missionRef: { runtime: SOURCE_RUNTIME, kind: "mission", id: missionId },
+        taskId,
+        issuedByAgentId,
+        critical: row.critical,
+        status: row.status,
+        createdAt: new Date(createdAt).toISOString(),
+      };
+    });
 
     const clockValue = now();
-    const generatedAt = (clockValue instanceof Date ? clockValue : new Date(clockValue)).toISOString();
+    const clock = clockValue instanceof Date ? clockValue : new Date(clockValue);
+    if (!Number.isFinite(clock.getTime())) throw new Error("Handoff projection clock returned an invalid date.");
+    const generatedAt = clock.toISOString();
+    const riskVetoOmittedByLimit = riskVetoRowsByMission.filter((item) => item.rows.length >= riskVetoLimit).length;
     return Object.freeze({
       projectionVersion: NODE_AGENT_OS_HANDOFF_PROJECTION_VERSION,
       sourceRuntime: SOURCE_RUNTIME,
@@ -523,11 +587,13 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
       evidence: evidence.projected,
       modelInvocations: modelInvocations.projected,
       executionReceipts: receipts.projected,
+      riskVetoes: riskVetoes.projected,
       skipped: Object.freeze({
         tasks: tasks.skipped,
         evidence: evidence.skipped,
         modelInvocations: modelInvocations.skipped,
         executionReceipts: receipts.skipped,
+        riskVetoes: riskVetoes.skipped,
       }),
       summary: Object.freeze({
         tasks: Object.freeze({
@@ -554,6 +620,12 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
           skipped: receipts.skipped.length,
           omittedByLimit: Math.max(0, runRows.length - receiptLimit),
         }),
+        riskVetoes: Object.freeze({
+          sourceRows: allRiskVetoRows.length,
+          projected: riskVetoes.projected.length,
+          skipped: riskVetoes.skipped.length,
+          omittedByLimit: riskVetoOmittedByLimit,
+        }),
       }),
       metadataCoverage: Object.freeze({
         taskApproval: "not_recorded_by_source_runtime",
@@ -568,6 +640,7 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
           ? "persisted_source_owned_metadata_refs; payloads_not_exported"
           : "not_persisted_by_node_agent_os; omitted_not_inferred_from_model_calls",
         executionReceipts: "derived_read_only_from_source_runs_artifacts_checkpoints_traces_model_and_evidence_refs",
+        riskVetoes: "mission_scoped_source_owned_metadata; raw_reasons_not_exported",
       }),
     });
   }
