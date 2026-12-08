@@ -279,7 +279,9 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     'stored.stepId === "analyze-finance-instrument"',
     "stored.outputHash === quantSynthesis.modelInvocation.outputHash",
     "quantitative-integrity-review",
-    "financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(",
+    "const quantitativeIntegrityReview = reviewEntityCoreQuantitativeOutput(",
+    "financeQuantReviewResult = {",
+    "reviewEntityCoreQuantSourceSensitivity({",
     "persistedInvocationMatch",
   ]) assert.ok(quantRisk.includes(item), "Quant-output Risk stage must own " + item);
 
