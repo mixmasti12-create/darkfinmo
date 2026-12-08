@@ -274,7 +274,7 @@ test("correlates Node Agent OS terminal receipts with the exact native-confirmed
   assert.equal(result.taskCoverage, "complete");
   assert.equal(result.receiptCoverage, "complete");
   assert.equal(result.closeoutAssessment.ready, true);
-  assert.equal(result.verifiedSpecialistTaskCount, 1);
+  assert.equal(result.closeoutAssessment.verifiedSpecialistTaskCount, 1);
   assert.equal(result.riskVetoCoverage, "complete");
 });
 
