@@ -7,6 +7,10 @@ import { createModelCentre } from "./model-centre.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { BUILTIN_TOOL_SCHEMAS, validateToolInput } from "./tool-contracts.mjs";
+import {
+  hashFirstPartyExperienceObservation,
+  normalizeFirstPartyExperienceObservation,
+} from "./ux-first-party-observation.mjs";
 import { createRoundTableEngine } from "./round-table.mjs";
 import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
@@ -99,6 +103,8 @@ export function createLocalAgentOsServer(options = {}) {
     now: options.now,
   });
   const handoffProjection = createNodeAgentOSHandoffProjection({ core, now: options.now });
+  // UX observation text must remain process-local and bounded; only its hash is persisted.
+  const ephemeralUxObservations = new Map();
   const performanceReporter = createAgentPerformanceReporter({ core, now: options.now });
   const modelProvider = options.modelProvider ?? process.env.DARKFINMO_MODEL_PROVIDER ?? "ollama";
   const modelOrigin = options.modelOrigin ?? (
@@ -120,6 +126,7 @@ export function createLocalAgentOsServer(options = {}) {
     webSearch: options.webSearch,
     readTelemetry: options.readTelemetry,
     aggregateFeedback: options.aggregateFeedback,
+    ephemeralUxObservations,
     now: options.now,
   });
   const agentRuntime = options.agentRuntime ?? createAgentRuntime({
@@ -306,6 +313,9 @@ export function createLocalAgentOsServer(options = {}) {
                 || task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
                 && typeof task.input?.targetTaskId === "string"
                 ? { targetTaskId: task.input.targetTaskId } : {}),
+              ...(task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"
+                && /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
+                ? { observationHash: task.input.observationHash } : {}),
             })),
           },
           handoffProjection: projected,
@@ -596,6 +606,28 @@ export function createLocalAgentOsServer(options = {}) {
             calculation: { toolId: calculation.toolId, toolInput: calculation.toolInput },
             handoffDispatchKey: dispatchKey,
           };
+        } else if (agentId === "ux-intelligence") {
+          if (Object.keys(body).some(key => !["agentId", "observation"].includes(key))) {
+            send(res, 400, { error: "invalid_ux_handoff_request", message: "UX Intelligence accepts only one owner-supplied observation through this native handoff." });
+            return;
+          }
+          let observation;
+          let observationHash;
+          try {
+            observation = normalizeFirstPartyExperienceObservation(body.observation);
+            observationHash = hashFirstPartyExperienceObservation(observation);
+          } catch (error) {
+            send(res, 400, { error: "invalid_ux_observation", message: String(error?.message ?? error).slice(0, 240) });
+            return;
+          }
+          if (ephemeralUxObservations.size >= 8) {
+            send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
+            return;
+          }
+          taskType = "first_party_experience_review";
+          objective = "Create a deterministic six-dimension coverage index from one owner-supplied first-party UX observation. Do not inspect live pages, telemetry, customer accounts or external systems.";
+          dispatchKey = mission.sourceCoordinationMessageId + ":ux-intelligence:first_party_experience_review:" + observationHash.slice(-16);
+          taskInput = { observationHash, handoffDispatchKey: dispatchKey };
         } else if (agentId === "risk-auditor") {
           if (Object.keys(body).some(key => !["agentId", "targetTaskId"].includes(key))) {
             send(res, 400, { error: "invalid_handoff_task_request", message: "Risk Auditor handoff accepts only agentId and the exact targetTaskId." });
@@ -630,6 +662,9 @@ export function createLocalAgentOsServer(options = {}) {
             send(res, 409, { error: "handoff_task_conflict", message: "This source handoff already owns a different task with the same dispatch key." });
             return;
           }
+          if (agentId === "ux-intelligence" && existing.status !== "completed") {
+            ephemeralUxObservations.set(existing.taskId, observation);
+          }
           send(res, 200, {
             reused: true,
             task: {
@@ -656,6 +691,7 @@ export function createLocalAgentOsServer(options = {}) {
           missionId: mission.missionId, agentId, requestedByAgentId: "commander",
           taskType, objective, input: taskInput,
         });
+        if (agentId === "ux-intelligence") ephemeralUxObservations.set(task.taskId, observation);
         send(res, 201, {
           reused: false,
           task: {
@@ -670,7 +706,7 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "POST" && exactTaskRunMatch) {
         const body = await readBody(req);
         if (Object.keys(body).some(key => key !== "agentId")
-          || typeof body.agentId !== "string" || !["data-scout", "quant-strategist", "risk-auditor"].includes(body.agentId)) {
+          || typeof body.agentId !== "string" || !["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(body.agentId)) {
           send(res, 400, { error: "invalid_exact_task_run", message: "Exact Node handoff execution requires one approved specialist agent ID." });
           return;
         }
@@ -687,7 +723,9 @@ export function createLocalAgentOsServer(options = {}) {
           ? sourceMessageId + ":data-scout:finance_research"
           : body.agentId === "quant-strategist"
             ? sourceMessageId + ":quant-strategist:quantitative_review:" + targetTaskId
-            : sourceMessageId + ":risk-auditor:risk_review:" + targetTaskId;
+            : body.agentId === "ux-intelligence"
+              ? sourceMessageId + ":ux-intelligence:first_party_experience_review:" + String(requestedTask.input?.observationHash ?? "").slice(-16)
+              : sourceMessageId + ":risk-auditor:risk_review:" + targetTaskId;
         const quantSourceReady = body.agentId === "quant-strategist"
           && sourceMission.tasks.some(task => task.taskId === targetTaskId
             && task.agentId === "data-scout" && task.taskType === "finance_research"
@@ -697,7 +735,9 @@ export function createLocalAgentOsServer(options = {}) {
           ? ["handoffDispatchKey", "limit", "query"]
           : body.agentId === "quant-strategist"
             ? ["calculation", "handoffDispatchKey", "targetTaskId"]
-            : ["handoffDispatchKey", "targetTaskId"];
+            : body.agentId === "ux-intelligence"
+              ? ["handoffDispatchKey", "observationHash"]
+              : ["handoffDispatchKey", "targetTaskId"];
         const actualInputKeys = Object.keys(requestedTask.input ?? {}).sort();
         const inputShapeValid = actualInputKeys.length === expectedInputKeys.length
           && expectedInputKeys.every((key, index) => key === actualInputKeys[index]);
@@ -713,11 +753,20 @@ export function createLocalAgentOsServer(options = {}) {
             } catch { quantCalculationValid = false; }
           }
         }
+        const uxObservationReady = body.agentId === "ux-intelligence"
+          && requestedTask.agentId === "ux-intelligence"
+          && requestedTask.taskType === "first_party_experience_review"
+          && /^sha256:[a-f0-9]{64}$/.test(requestedTask.input?.observationHash ?? "")
+          && (() => {
+            const raw = ephemeralUxObservations.get(requestedTask.taskId);
+            return typeof raw === "string" && hashFirstPartyExperienceObservation(raw) === requestedTask.input.observationHash;
+          })();
         const riskTargetReady = body.agentId === "risk-auditor"
           && /^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId)
           && sourceMission.tasks.some(task => task.taskId === targetTaskId
             && ((task.agentId === "data-scout" && task.taskType === "finance_research")
-              || (task.agentId === "quant-strategist" && task.taskType === "quantitative_review"))
+              || (task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
+              || (task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"))
             && task.status === "completed" && task.verificationStatus === "pending"
             && /^sha256:[a-f0-9]{64}$/.test(task.outputHash ?? ""));
         const exactHandoffTask = sourceMission.scope === "finance_only"
@@ -734,11 +783,21 @@ export function createLocalAgentOsServer(options = {}) {
             : body.agentId === "quant-strategist"
               ? requestedTask.agentId === "quant-strategist" && requestedTask.taskType === "quantitative_review"
                 && quantSourceReady && quantCalculationValid
-              : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
-                && riskTargetReady);
+              : body.agentId === "ux-intelligence"
+                ? uxObservationReady
+                : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
+                  && riskTargetReady);
         if (!exactHandoffTask) {
           send(res, 409, { error: "task_not_owner_approved_handoff_work", message: "Exact task execution is limited to valid, source-linked Node handoff tasks." });
           return;
+        }
+        if (body.agentId === "ux-intelligence") {
+          const rawObservation = ephemeralUxObservations.get(requestedTaskId);
+          if (typeof rawObservation !== "string"
+            || hashFirstPartyExperienceObservation(rawObservation) !== requestedTask.input?.observationHash) {
+            send(res, 409, { error: "ux_observation_expired", message: "The observation is not available in process memory. Resubmit it through native owner approval to resume this exact task." });
+            return;
+          }
         }
         if (typeof agentRuntime.runTask !== "function") {
           send(res, 503, { error: "exact_task_run_unavailable", message: "The Node Agent Runtime does not expose exact-task execution." });
