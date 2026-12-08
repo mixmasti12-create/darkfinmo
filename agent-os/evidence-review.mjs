@@ -144,13 +144,19 @@ function numericMentions(sentence) {
 
 function periodMentions(sentence) {
   const found = [];
+  let reportingText = sentence;
+  // A complete day-month-year date is not a monthly reporting period. Remove
+  // validated full dates before scanning month/year period labels.
+  for (const dateMention of extractExplicitCalendarDateMentions(sentence)) {
+    reportingText = reportingText.split(dateMention.text).join(" ");
+  }
   const patterns = [
     /\bFY\s?\d{4}(?:[-/ ]\d{2,4})?\b/gi,
     /\bQ[1-4](?:\s+FY)?\s?\d{4}\b/gi,
     /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/gi,
   ];
   for (const pattern of patterns) {
-    for (const match of sentence.matchAll(pattern)) {
+    for (const match of reportingText.matchAll(pattern)) {
       const value = match[0].replace(/\s+/g, " ").trim();
       if (!found.includes(value)) found.push(value);
     }
