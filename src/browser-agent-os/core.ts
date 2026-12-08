@@ -3,7 +3,7 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
-import { isActionableResearchGapRecord } from "./research-followup-contract.ts";
+import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
@@ -4024,6 +4024,32 @@ export class BrowserAgentOSCore {
     }
   }
 
+  async validateQueuedResearchFollowupExecution(
+    proposalIdInput: string,
+    taskIdInput: string,
+  ): Promise<Record<string, unknown>> {
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const taskId = cleanText(taskIdInput, "research follow-up taskId", 120);
+    const [proposal, task] = await Promise.all([
+      this.getOne<Record<string, unknown>>("researchFollowups", proposalId),
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+    ]);
+    if (!proposal || !task) {
+      throw new Error("Targeted research execution requires an existing stored proposal and Data Scout task.");
+    }
+    assertQueuedResearchFollowupExecutionMatches(proposal, task, proposalId, taskId);
+    // Re-check current source records, both review/proposal hashes and open
+    // critical vetoes immediately before the only permitted network operation.
+    await this.assertResearchFollowupIntegrity(proposal);
+    return {
+      valid: true,
+      proposalId,
+      taskId,
+      proposalHash: proposal.proposalHash,
+      query: proposal.query,
+    };
+  }
+
   async decideResearchFollowup(
     proposalIdInput: string,
     decision: "approve" | "reject",
@@ -4402,6 +4428,15 @@ export class BrowserAgentOSCore {
         status: url.searchParams.get("status"),
         limit: limit(80),
       }) };
+    }
+    const queuedResearchValidation = route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/);
+    if (method === "GET" && queuedResearchValidation) {
+      const taskId = url.searchParams.get("taskId");
+      if (!taskId) throw new Error("taskId is required to validate targeted research execution.");
+      return this.validateQueuedResearchFollowupExecution(
+        decodeURIComponent(queuedResearchValidation[1]),
+        taskId,
+      );
     }
     const researchFollowupAction = route.match(/^\/learning\/research-followups\/([^/]+)\/(approve|reject|queue)$/);
     if (method === "POST" && researchFollowupAction) {
