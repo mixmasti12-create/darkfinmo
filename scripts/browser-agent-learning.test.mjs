@@ -171,3 +171,14 @@ test("Research follow-up queue recovery cannot bypass approval or reuse a mismat
   assert.match(queue, /An existing Data Scout task does not match the approved research proposal/);
   assert.match(queue, /A queued research proposal has no matching Data Scout task/);
 });
+
+
+test("queued research execution validation route is a valid slash-escaped regular expression", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const routeLine = core.split("\n").find((line) => line.includes("const queuedResearchValidation = route.match("));
+  assert.ok(routeLine, "Queued research validation route must be registered.");
+  assert.ok(routeLine.includes(String.raw`route.match(/^\\/learning\\/research-followups\\/([^/]+)\\/validate-queued-task$/)`),
+    "The route matcher must escape each URL slash once, not twice.");
+  assert.doesNotMatch(routeLine, /\\\\\\//,
+    "The route matcher must not contain doubled slash escapes.");
+});
