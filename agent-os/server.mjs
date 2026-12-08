@@ -453,6 +453,11 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
       if (req.method === "GET" && path === "/missions") { send(res, 200, { missions: core.listMissions(Number(url.searchParams.get("limit") ?? 50)) }); return; }
+      const sourceMessageMissionMatch = path.match(/^\\/missions\\/by-source-message\\/([A-Za-z0-9_-]{1,180})$/);
+      if (req.method === "GET" && sourceMessageMissionMatch) {
+        send(res, 200, { mission: core.getMissionBySourceCoordinationMessageId(sourceMessageMissionMatch[1]) });
+        return;
+      }
       if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
       const missionTaskMatch = path.match(/^\/missions\/([A-Za-z0-9_-]+)\/tasks$/);
       if (req.method === "POST" && missionTaskMatch) {
