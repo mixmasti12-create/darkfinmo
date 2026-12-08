@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getBrowserCoordinationBusClient } from "./client";
 import { getBrowserAgentOSClient } from "../browser-agent-os/client";
+import {
+  createNativeNodeAgentOSHandoffMission,
+  isNativeDeviceRunnerAvailable,
+} from "../device-runner-native";
 import { reconcileEntityCoreMissionTerminalReceipt } from "../entity-core-mission-terminal-reconciliation.mjs";
 import type { EntityCoreMissionTerminalReconciliationResult } from "../entity-core-mission-terminal-reconciliation.mjs";
 import type { EntityTaskRecord } from "../autonomous-entity-core";
@@ -29,10 +33,10 @@ type DispatchOutcomeReceipt = {
   sourceRuntime: "entity-core";
   sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
   sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
-  targetRuntime: "browser-agent-os";
+  targetRuntime: "browser-agent-os" | "node-agent-os";
   targetRecipientId: "commander";
   outcome: "accepted" | "rejected" | "expired";
-  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string } | null;
+  targetMissionRef: { runtime: "browser-agent-os" | "node-agent-os"; kind: "mission"; id: string } | null;
   decidedAt: string;
   expiresAt: string | null;
 };
@@ -80,7 +84,9 @@ const KNOWLEDGE_KINDS: Array<{ value: CoordinationKnowledgeKind; label: string }
 ];
 
 function actorName(system: CoordinationSystem, id: string): string {
-  return system === "entity-core" ? "Entity Core" : AGENTS.find((agent) => agent.id === id)?.name ?? id;
+  if (system === "entity-core") return "Entity Core";
+  if (system === "node-agent-os") return id === "commander" ? "Node Agent OS Commander" : "Node Agent OS";
+  return AGENTS.find((agent) => agent.id === id)?.name ?? id;
 }
 function readableDate(value: string): string {
   const date = new Date(value);
@@ -94,12 +100,18 @@ type CoordinationPanelProps = {
   system: CoordinationSystem;
   entityTasks?: readonly EntityTaskRecord[];
   onTerminalReceiptReconciled?: (result: EntityCoreMissionTerminalReconciliationResult) => Promise<void>;
+  onNodeMissionHandoffAccepted?: (input: {
+    taskId: string;
+    coordinationMessageId: string;
+    missionId: string;
+  }) => Promise<void>;
 };
 
 export function CoordinationPanel({
   system,
   entityTasks = [],
   onTerminalReceiptReconciled,
+  onNodeMissionHandoffAccepted,
 }: CoordinationPanelProps) {
   const client = useMemo(() => getBrowserCoordinationBusClient(), []);
   const [activeView, setActiveView] = useState<"messages" | "knowledge">("messages");
@@ -115,6 +127,7 @@ export function CoordinationPanel({
 
   const [agentIdentity, setAgentIdentity] = useState<AgentId>("commander");
   const [recipientAgent, setRecipientAgent] = useState<AgentId>("commander");
+  const [recipientRuntime, setRecipientRuntime] = useState<"agent-os" | "node-agent-os">("agent-os");
   const [messageType, setMessageType] = useState<CoordinationMessageType>("handoff");
   const [messageSubject, setMessageSubject] = useState("");
   const [messageBody, setMessageBody] = useState("");
@@ -184,15 +197,21 @@ export function CoordinationPanel({
     if (!messageSubject.trim() || !messageBody.trim()) return;
     setBusy(true); setError(""); setNotice("");
     try {
+      if (system === "entity-core" && recipientRuntime === "node-agent-os" && messageType !== "handoff") {
+        throw new Error("Node Agent OS accepts only explicit Commander work handoffs from Entity Core.");
+      }
       await client.request("/messages", "POST", {
         senderSystem: system,
         senderId: actorId,
-        recipientSystem: system === "entity-core" ? "agent-os" : "entity-core",
-        recipientId: system === "entity-core" ? recipientAgent : "entity-core",
+        recipientSystem: system === "entity-core" ? recipientRuntime : "entity-core",
+        recipientId: system === "entity-core"
+          ? recipientRuntime === "node-agent-os" ? "commander" : recipientAgent
+          : "entity-core",
         messageType,
         subject: messageSubject.trim(),
         body: messageBody.trim(),
-        missionRef: missionRef.trim() || null,
+        missionRef: system === "entity-core" && recipientRuntime === "node-agent-os"
+          ? null : missionRef.trim() || null,
       });
       setMessageSubject("");
       setMessageBody("");
@@ -203,7 +222,7 @@ export function CoordinationPanel({
     } finally {
       setBusy(false);
     }
-  }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, refresh, system]);
+  }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, recipientRuntime, refresh, system]);
 
   const syncTargetDispatchCheckpoint = useCallback(async (
     message: CoordinationMessage,
