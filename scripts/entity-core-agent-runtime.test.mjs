@@ -1618,7 +1618,7 @@ test("public-research report integrity binds its exact draft, accepted URLs and 
     acceptedSourceUrls: [sources[0].url],
   });
   assert.equal(tampered.verificationStatus, "failed");
-  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
   assert.throws(() => buildEntityCorePublicResearchReportText(draftAnswer, [{
@@ -1796,7 +1796,7 @@ test("local-document report integrity binds extracted-text digests and the exact
     expectedManifest: manifest,
   });
   assert.equal(tampered.verificationStatus, "failed");
-  assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "local_document_manifest_matches_intake" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_local_manifest" && item.status === "failed"));
   assert.throws(() => buildEntityCoreLocalDocumentReportText(draftAnswer, []), /one to 3 selected file manifests/);
