@@ -516,7 +516,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
               agentId: "commander",
               executorId: "entity-core-finance-news-synthesis",
-              dependsOn: ["audit-finance-evidence"],
+              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
             {
               stepId: "audit-finance-report",
