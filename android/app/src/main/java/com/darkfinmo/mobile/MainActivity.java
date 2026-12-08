@@ -421,7 +421,7 @@ public final class MainActivity extends Activity {
             String subject,
             JavaScriptReplyProxy replyProxy
     ) {
-        if (expiresAtEpochMs <= System.currentTimeMillis()
+        if (expiresAtEpochMs <= 0L
                 || accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
@@ -452,6 +452,9 @@ public final class MainActivity extends Activity {
                         existingMission, sourceEntityTaskId, sourceCoordinationMessageId,
                         sourceDispatchReceiptId, objective)) {
                     throw new SecurityException("A Node mission with this source message exists but its origin or objective does not match.");
+                }
+                if (existingMission == null && expiresAtEpochMs <= System.currentTimeMillis()) {
+                    throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
                 }
                 runOnUiThread(() -> showNodeAgentMissionApprovalDialog(
                         requestId, approvalKey, accountId, sourceEntityTaskId,
@@ -507,9 +510,6 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(previouslyFoundMission == null ? "Create mission" : "Use existing mission",
                         (ignored, which) -> localAgentExecutor.execute(() -> {
                             try {
-                                if (System.currentTimeMillis() >= expiresAtEpochMs) {
-                                    throw new SecurityException("The Entity Core handoff expired before mission creation was confirmed.");
-                                }
                                 if (webView == null || webView.getUrl() == null
                                         || !isAppOrigin(Uri.parse(webView.getUrl()))) {
                                     throw new SecurityException("The trusted DarkFinMo page is no longer active.");
@@ -525,6 +525,9 @@ public final class MainActivity extends Activity {
                                         "GET", null, bearerToken);
                                 JSONObject mission = lookup.optJSONObject("mission");
                                 boolean reused = mission != null;
+                                if (mission == null && System.currentTimeMillis() >= expiresAtEpochMs) {
+                                    throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
+                                }
                                 if (mission != null) {
                                     if (!isExactNodeHandoffMission(mission, sourceEntityTaskId,
                                             sourceCoordinationMessageId, sourceDispatchReceiptId, objective)) {
