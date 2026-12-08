@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createLocalAgentOsServer } from "./server.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 
 test("loopback companion requires a bearer token for operational endpoints", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-"));
@@ -529,6 +530,232 @@ test("local companion runs one independent queued agent through its assigned mod
   assert.equal(JSON.stringify(performance).includes("Find an official RBI policy publication."), false);
 });
 
+
+test("Node handoff creates idempotent specialist work and runs exact tasks through independent Risk verification", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-handoff-specialist-run-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  let dataScoutModelCalls = 0;
+  let riskModelCalls = 0;
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
+      { agentId: "risk-auditor", modelName: "local-test-model", modelAvailable: true },
+    ],
+    async generate(input) {
+      if (input.agentId === "data-scout") {
+        dataScoutModelCalls += 1;
+        return {
+          modelName: "local-test-model",
+          output: dataScoutModelCalls === 1 ? {
+            decision: "call_tool",
+            actionSummary: "Search the configured official finance-source index.",
+            toolId: "finance.public_search",
+            toolInput: { query: "official RBI monetary policy statement", limit: 3 },
+            resultSummary: "",
+            evidenceFactIds: [],
+          } : {
+            decision: "complete",
+            actionSummary: "Summarize the retrieved official-domain leads without treating them as verified claims.",
+            toolId: "",
+            toolInput: {},
+            resultSummary: "One official-domain search lead was collected with a retrieval timestamp. The original publisher page remains unverified.",
+            evidenceFactIds: [],
+          },
+        };
+      }
+      if (input.agentId === "risk-auditor") {
+        riskModelCalls += 1;
+        return {
+          modelName: "local-test-model",
+          output: riskModelCalls === 1 ? {
+            decision: "call_tool",
+            actionSummary: "Independently inspect the exact Data Scout task artifact and evidence references.",
+            toolId: "risk.artifact.verify",
+            toolInput: { targetTaskId: input.messages?.[1]?.content?.match(/targetTaskId[^A-Za-z0-9_-]*([A-Za-z0-9_-]+)/)?.[1] ?? "" },
+            resultSummary: "",
+            evidenceFactIds: [],
+          } : {
+            decision: "complete",
+            actionSummary: "Complete the independent artifact integrity review.",
+            toolId: "",
+            toolInput: {},
+            resultSummary: "The target artifact integrity checks were recorded independently. External publisher claims remain unverified.",
+            evidenceFactIds: [],
+          },
+        };
+      }
+      throw new Error("Unexpected model role in the Node handoff test: " + input.agentId);
+    },
+    async generateLearningReview() {
+      throw new Error("Evolution learning is not part of this foreground handoff acceptance test.");
+    },
+  };
+  const webSearch = {
+    async search(query) {
+      return {
+        provider: "deterministic-test-search",
+        searchNode: "official-finance-fixture",
+        retrievedAt: "2026-12-08T12:00:00.000Z",
+        newsOnlyFallback: false,
+        results: [{
+          title: "RBI monetary policy statement — test lead",
+          url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=fixture",
+          snippet: "Synthetic test snippet; this does not represent a live search result.",
+          engine: "deterministic-test-search",
+          retrievedAt: "2026-12-08T12:00:00.000Z",
+          publishedDate: null,
+          publicationDateStatus: "not_provided",
+        }],
+      };
+    },
+  };
+  const toolExecutors = createTrustedToolExecutors({ core, webSearch });
+  const companion = createLocalAgentOsServer({
+    core,
+    token: "test-agent-os-node-handoff-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre,
+    toolExecutors,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => {
+    await companion.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+  };
+  const origin = {
+    createdByAgentId: "commander",
+    objective: "Research an official finance-source query and independently review the result.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-node-dispatch-01",
+    sourceCoordinationMessageId: "coord-message-node-dispatch-01",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-node-dispatch-01",
+  };
+  const mission = core.createMission(origin);
+
+  const unrelated = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "analysis",
+    objective: "An unrelated higher-priority Data Scout task must remain untouched.",
+    priority: 5,
+    input: { note: "This task is not part of the owner-approved handoff." },
+  });
+
+  const denied = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agentId: "data-scout", query: "official RBI monetary policy statement" }),
+  });
+  assert.equal(denied.status, 401);
+
+  const unsupported = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "quant-strategist", query: "unapproved role" }),
+  });
+  assert.equal(unsupported.status, 400);
+
+  const invalidFields = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", query: "official RBI monetary policy statement", taskType: "permission_escalation" }),
+  });
+  assert.equal(invalidFields.status, 400);
+
+  const selectedTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", query: "official RBI monetary policy statement" }),
+  });
+  assert.equal(selectedTaskResponse.status, 201);
+  const selectedTask = await selectedTaskResponse.json();
+  assert.equal(selectedTask.reused, false);
+  assert.equal(selectedTask.task.agentId, "data-scout");
+  assert.equal(selectedTask.task.taskType, "finance_research");
+  assert.equal(selectedTask.task.status, "queued");
+
+  const retriedTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", query: "official RBI monetary policy statement" }),
+  });
+  assert.equal(retriedTaskResponse.status, 200);
+  const retriedTask = await retriedTaskResponse.json();
+  assert.equal(retriedTask.reused, true);
+  assert.equal(retriedTask.task.taskId, selectedTask.task.taskId);
+  assert.equal(core.getMission(mission.missionId).tasks.filter(task => task.agentId === "data-scout" && task.taskType === "finance_research").length, 1);
+  assert.equal(JSON.stringify(selectedTask).includes("official RBI monetary policy statement"), false);
+
+  const wrongOwnerRun = await fetch(base + "/tasks/" + selectedTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
+  });
+  assert.equal(wrongOwnerRun.status, 200);
+  const wrongOwnerResult = await wrongOwnerRun.json();
+  assert.equal(wrongOwnerResult.status, "blocked");
+  assert.equal(wrongOwnerResult.errorCode, "task_not_claimable");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "queued");
+
+  const dataRunResponse = await fetch(base + "/tasks/" + selectedTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
+  });
+  assert.equal(dataRunResponse.status, 200);
+  const dataRun = await dataRunResponse.json();
+  assert.equal(dataRun.status, "completed");
+  assert.equal(dataRun.taskId, selectedTask.task.taskId);
+  assert.match(dataRun.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(dataScoutModelCalls, 2);
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "completed");
+
+  const riskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: selectedTask.task.taskId }),
+  });
+  assert.equal(riskTaskResponse.status, 201);
+  const riskTask = await riskTaskResponse.json();
+  assert.equal(riskTask.task.agentId, "risk-auditor");
+  assert.equal(riskTask.task.taskType, "risk_review");
+  assert.equal(riskTask.task.status, "queued");
+
+  const riskRetry = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: selectedTask.task.taskId }),
+  });
+  assert.equal(riskRetry.status, 200);
+  assert.equal((await riskRetry.json()).task.taskId, riskTask.task.taskId);
+
+  const riskRunResponse = await fetch(base + "/tasks/" + riskTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
+  });
+  assert.equal(riskRunResponse.status, 200);
+  const riskRun = await riskRunResponse.json();
+  assert.equal(riskRun.status, "completed");
+  assert.equal(riskRun.taskId, riskTask.task.taskId);
+  assert.equal(riskModelCalls, 2);
+
+  const persistedMission = core.getMission(mission.missionId);
+  assert.equal(persistedMission.tasks.find(task => task.taskId === selectedTask.task.taskId).verificationStatus, "passed");
+  assert.equal(persistedMission.tasks.find(task => task.taskId === riskTask.task.taskId).status, "completed");
+  const verification = core.listTaskVerificationReceipts({ taskId: selectedTask.task.taskId })[0];
+  assert.ok(verification);
+  assert.equal(verification.reviewerTaskId, riskTask.task.taskId);
+  assert.equal(verification.reviewerAgentId, "risk-auditor");
+
+  const handoffResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
+  assert.equal(handoffResponse.status, 200);
+  const handoff = await handoffResponse.json();
+  const taskRows = handoff.mission.tasks;
+  assert.ok(taskRows.some(task => task.taskId === selectedTask.task.taskId && task.verificationStatus === "passed"));
+  assert.ok(taskRows.some(task => task.taskId === riskTask.task.taskId && task.targetTaskId === selectedTask.task.taskId));
+  const serialized = JSON.stringify(handoff);
+  assert.equal(serialized.includes("official RBI monetary policy statement"), false);
+  assert.equal(serialized.includes("An unrelated higher-priority Data Scout task"), false);
+});
 
 test("authenticated companion exposes two-round Round Table status, debate and transcript history", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-round-table-api-"));
