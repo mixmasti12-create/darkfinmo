@@ -4092,6 +4092,12 @@ export class BrowserAgentOSCore {
     const proposal = await this.getOne<Record<string, unknown>>("researchFollowups", proposalId);
     if (!proposal) throw new Error("Research follow-up proposal was not found.");
     const missionId = cleanText(proposal.missionId, "research follow-up missionId", 100);
+    const proposalStatus = String(proposal.status ?? "");
+    if (!["approved", "queueing", "queued"].includes(proposalStatus)) {
+      throw new Error("Approve the Risk-reviewed research proposal before creating its Data Scout task.");
+    }
+    await this.assertResearchFollowupIntegrity(proposal);
+
     const existingTasks = await this.getAll<Record<string, unknown>>("tasks");
     const existingTask = existingTasks.find((task) =>
       task.missionId === missionId &&
@@ -4100,6 +4106,17 @@ export class BrowserAgentOSCore {
       (task.input as Record<string, unknown>).researchFollowupId === proposalId
     );
     if (existingTask) {
+      const existingInput = existingTask.input as Record<string, unknown>;
+      const sourceReferencesMatch = JSON.stringify(existingInput.sourceReferences) === JSON.stringify(proposal.sourceReferences);
+      const taskMatchesProposal = existingTask.taskType === "finance_research"
+        && existingTask.objective === proposal.objective
+        && existingInput.requestType === "targeted_research_followup"
+        && existingInput.proposalHash === proposal.proposalHash
+        && existingInput.autoDispatch === false
+        && sourceReferencesMatch;
+      if (!taskMatchesProposal) {
+        throw new Error("An existing Data Scout task does not match the approved research proposal; queue recovery was blocked.");
+      }
       const recovered = {
         ...proposal, status: "queued", queuedTaskId: existingTask.taskId,
         queuedAt: proposal.queuedAt ?? existingTask.createdAt ?? nowIso(),
@@ -4115,10 +4132,9 @@ export class BrowserAgentOSCore {
       });
       return { proposal: recovered, task: existingTask, reused: true };
     }
-    if (proposal.status !== "approved" && proposal.status !== "queueing") {
-      throw new Error("Approve the Risk-reviewed research proposal before creating its Data Scout task.");
+    if (proposalStatus === "queued") {
+      throw new Error("A queued research proposal has no matching Data Scout task; automatic recreation was blocked.");
     }
-    await this.assertResearchFollowupIntegrity(proposal);
     const timestamp = nowIso();
     const queueClaimId = makeId("research-queue");
     let claimed = false;
