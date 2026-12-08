@@ -166,6 +166,47 @@ try {
     const acceptedReceipt = accepted.dispatchReceipt;
     const repeatedAcceptedReceipt = repeatedAccepted.dispatchReceipt;
 
+    // Node Agent OS is a distinct Coordination Bus recipient. A Browser Agent OS
+    // identity must not be able to accept or create a Node-target receipt.
+    const nodeDraft = {
+      ...draft,
+      recipientSystem: "node-agent-os",
+      recipientId: "commander",
+      subject: "Review Entity Core task 45 for Node Agent OS",
+      entityTaskRef: "entity-task-node-idempotency-45",
+    };
+    const nodeMessage = await left.sendMessage(nodeDraft);
+    if (!nodeMessage.expiresAt) throw new Error("A Node Commander handoff must persist its own expiry timestamp.");
+    let wrongNodeRecipientRejected = false;
+    try {
+      await left.updateMessageStatus({
+        messageId: nodeMessage.messageId,
+        status: "completed",
+        actorSystem: "agent-os",
+        actorId: "commander",
+        missionRef: "wrong-browser-mission-45",
+      });
+    } catch (error) {
+      wrongNodeRecipientRejected = /addressed recipient/.test(String(error?.message ?? error));
+    }
+    const nodeAccepted = await left.updateMessageStatus({
+      messageId: nodeMessage.messageId,
+      status: "completed",
+      actorSystem: "node-agent-os",
+      actorId: "commander",
+      missionRef: "node-approved-mission-45",
+    });
+    const repeatedNodeAccepted = await right.updateMessageStatus({
+      messageId: nodeMessage.messageId,
+      status: "completed",
+      actorSystem: "node-agent-os",
+      actorId: "commander",
+      missionRef: "node-approved-mission-45",
+    });
+    const nodeReceipt = nodeAccepted.dispatchReceipt;
+    const repeatedNodeReceipt = repeatedNodeAccepted.dispatchReceipt;
+    const nodeMessages = await left.listMessages("node-agent-os");
+
     const rejectedMessage = await left.sendMessage({
       ...draft,
       subject: "Reject Entity Core task 43",
@@ -220,6 +261,7 @@ try {
     });
     const dispatchReceipts = await left.listDispatchReceipts();
     const repeatedAcceptedReceiptId = repeatedAcceptedReceipt?.receiptId;
+    const repeatedNodeReceiptId = repeatedNodeReceipt?.receiptId;
     let terminalDecisionMutationRejected = false;
     try {
       await left.updateMessageStatus({
@@ -256,6 +298,18 @@ try {
       expiredReceiptOutcome: expired.dispatchReceipt?.outcome,
       dispatchReceiptCount: dispatchReceipts.length,
       duplicateAfterAcceptanceMessageId: duplicateAfterAcceptance.messageId,
+      nodeMessageId: nodeMessage.messageId,
+      nodeMessageStatus: nodeMessage.status,
+      nodeRecipientCount: nodeMessages.length,
+      nodeAcceptedStatus: nodeAccepted.status,
+      nodeWrongRecipientRejected: wrongNodeRecipientRejected,
+      nodeReceiptTargetRuntime: nodeReceipt?.targetRuntime,
+      nodeReceiptOutcome: nodeReceipt?.outcome,
+      nodeReceiptId: nodeReceipt?.receiptId,
+      repeatedNodeReceiptId,
+      nodeReceiptMissionRuntime: nodeReceipt?.targetMissionRef?.runtime,
+      nodeReceiptMissionId: nodeReceipt?.targetMissionRef?.id,
+      nodeRetryMessageId: (await right.sendMessage(nodeDraft)).messageId,
       persistedStatus: persisted?.status,
       persistedMissionRef: persisted?.missionRef,
       messageCount: messages.length,
@@ -279,11 +333,21 @@ try {
   assert.equal(firstPass.rejectedReceiptOutcome, "rejected");
   assert.equal(firstPass.expiredStatus, "expired");
   assert.equal(firstPass.expiredReceiptOutcome, "expired");
-  assert.equal(firstPass.dispatchReceiptCount, 3, "Accepted, rejected and expired handoffs each need one durable receipt.");
+  assert.equal(firstPass.dispatchReceiptCount, 4, "Browser accepted/rejected/expired and Node accepted handoffs each need one durable receipt.");
+  assert.equal(firstPass.nodeRecipientCount, 1);
+  assert.equal(firstPass.nodeMessageStatus, "pending");
+  assert.equal(firstPass.nodeAcceptedStatus, "completed");
+  assert.equal(firstPass.nodeWrongRecipientRejected, true, "A Browser Agent OS actor cannot accept a Node-target handoff.");
+  assert.equal(firstPass.nodeReceiptTargetRuntime, "node-agent-os");
+  assert.equal(firstPass.nodeReceiptMissionRuntime, "node-agent-os");
+  assert.equal(firstPass.nodeReceiptMissionId, "node-approved-mission-45");
+  assert.equal(firstPass.nodeReceiptOutcome, "accepted");
+  assert.equal(firstPass.nodeReceiptId, firstPass.repeatedNodeReceiptId);
+  assert.equal(firstPass.nodeRetryMessageId, firstPass.nodeMessageId);
   assert.equal(firstPass.duplicateAfterAcceptanceMessageId, firstPass.firstMessageId);
   assert.equal(firstPass.persistedStatus, "completed");
   assert.equal(firstPass.persistedMissionRef, "commander-approved-mission-42");
-  assert.equal(firstPass.messageCount, 4, "The legacy message and three idempotent handoffs must remain.");
+  assert.equal(firstPass.messageCount, 5, "The legacy message and four Browser/Node handoffs must remain.");
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
@@ -291,8 +355,10 @@ try {
     const Runtime = globalThis.__darkfinmoCoordinationBusAcceptance.BrowserCoordinationBusCore;
     const core = new Runtime();
     const messages = await core.listMessages("agent-os");
+    const nodeMessages = await core.listMessages("node-agent-os");
     const receipts = await core.listDispatchReceipts();
     const message = messages.find((item) => item.entityTaskRef === "entity-task-idempotency-42");
+    const nodeMessage = nodeMessages.find((item) => item.entityTaskRef === "entity-task-node-idempotency-45");
     const duplicate = await core.sendMessage({
       senderSystem: "entity-core",
       senderId: "entity-core",
@@ -313,18 +379,33 @@ try {
       receiptCount: receipts.length,
       receiptOutcomes: receipts.map((item) => item.outcome).sort(),
       acceptedReceiptPersisted: receipts.some((item) => item.sourceMessageId === message?.messageId
-        && item.outcome === "accepted" && item.targetMissionRef?.id === "commander-approved-mission-42"),
+        && item.outcome === "accepted" && item.targetRuntime === "browser-agent-os"
+        && item.targetMissionRef?.runtime === "browser-agent-os"
+        && item.targetMissionRef?.id === "commander-approved-mission-42"),
+      nodeMessageCount: nodeMessages.length,
+      nodeMessageId: nodeMessage?.messageId,
+      nodeMessageStatus: nodeMessage?.status,
+      nodeMissionRef: nodeMessage?.missionRef,
+      nodeReceiptPersisted: receipts.some((item) => item.sourceMessageId === nodeMessage?.messageId
+        && item.outcome === "accepted" && item.targetRuntime === "node-agent-os"
+        && item.targetMissionRef?.runtime === "node-agent-os"
+        && item.targetMissionRef?.id === "node-approved-mission-45"),
     };
   });
 
   assert.equal(afterReload.messageCount, 4);
+  assert.equal(afterReload.nodeMessageCount, 1);
+  assert.equal(afterReload.nodeMessageId, firstPass.nodeMessageId);
+  assert.equal(afterReload.nodeMessageStatus, "completed");
+  assert.equal(afterReload.nodeMissionRef, "node-approved-mission-45");
+  assert.equal(afterReload.nodeReceiptPersisted, true);
   assert.equal(afterReload.messageId, firstPass.firstMessageId);
   assert.equal(afterReload.status, "completed");
   assert.equal(afterReload.missionRef, "commander-approved-mission-42");
   assert.equal(afterReload.retryMessageId, firstPass.firstMessageId);
   assert.equal(afterReload.retryStatus, "completed");
-  assert.equal(afterReload.receiptCount, 3, "Terminal receipts must survive reload.");
-  assert.deepEqual(afterReload.receiptOutcomes, ["accepted", "expired", "rejected"]);
+  assert.equal(afterReload.receiptCount, 4, "Browser and Node terminal receipts must survive reload.");
+  assert.deepEqual(afterReload.receiptOutcomes, ["accepted", "accepted", "expired", "rejected"]);
   assert.equal(afterReload.acceptedReceiptPersisted, true);
   assert.deepEqual(pageErrors, [], "Coordination dispatch receipt acceptance must not produce browser errors.");
   console.log("PASS: coordination bus schema v1→v3 migration, concurrent idempotent handoffs, Commander-only accepted/rejected/expired outcomes, immutable receipts and reload persistence.");
