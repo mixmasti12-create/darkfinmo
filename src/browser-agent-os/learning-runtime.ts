@@ -1,4 +1,5 @@
 import { parseAgentJson } from "./runtime-contract.mjs";
+import { isActionableResearchGapRecord } from "./research-followup-contract.ts";
 import type { AgentOSApi, RuntimeModelKernel } from "./execution-runtime";
 
 type JsonObject = Record<string, unknown>;
@@ -24,6 +25,16 @@ function parseModel(content: string, label: string): JsonObject {
   if (JSON.stringify(parsed).length > 10_000) throw new Error(label + " exceeded the structured-output budget.");
   return parsed;
 }
+async function sha256Canonical(value: unknown): Promise<string> {
+  if (!globalThis.crypto?.subtle) throw new Error("Web Crypto is unavailable for Risk review hash validation.");
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+function reviewCallId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (!uuid) throw new Error("A secure browser-generated Risk review correlation ID is unavailable.");
+  return "review-call-" + uuid;
+}
 async function infer(
   kernel: RuntimeModelKernel,
   agentId: "commander" | "risk-auditor" | "evolution-agent",
@@ -41,6 +52,7 @@ async function infer(
 export interface LearningRunResult {
   review: JsonObject;
   rules: JsonObject[];
+  researchFollowups: JsonObject[];
   automaticReview: boolean;
   modelWeightsChanged: false;
   evolutionMemorySaved: boolean;
@@ -64,7 +76,7 @@ export async function runBrowserLearningReview(
   }
   const encoded = encodeURIComponent(missionId);
   const [missionData, runs, trace, evidence, calculations, vetoes, verifications, artifacts, evolutionMemoryData] = await Promise.all([
-    api<{ missions: Array<JsonObject & { missionId: string; objective: string }> }>("/missions?limit=120"),
+    api<{ missions: Array<JsonObject & { missionId: string; objective: string; tasks?: JsonObject[] }> }>("/missions?limit=120"),
     api<{ runs: JsonObject[] }>("/runs?limit=120"),
     api<{ trace: JsonObject[] }>("/trace?missionId=" + encoded + "&limit=120"),
     api<{ evidence: JsonObject[] }>("/evidence?missionId=" + encoded + "&limit=100"),
@@ -83,6 +95,9 @@ export async function runBrowserLearningReview(
   const missionVetoes = vetoes.vetoes.slice(0, 20);
   const missionVerifications = verifications.verifications.slice(0, 20);
   const missionArtifacts = artifacts.artifacts.slice(0, 20);
+  const missionTasks = (Array.isArray(mission.tasks) ? mission.tasks : [])
+    .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+    .slice(0, 60) as JsonObject[];
   const priorEvolutionMemory = evolutionMemoryData.memories.slice(0, 12).map((item) => ({
     missionId: typeof item.missionId === "string" ? item.missionId : null,
     title: typeof item.title === "string" ? item.title.slice(0, 180) : "Untitled prior review",
@@ -90,15 +105,26 @@ export async function runBrowserLearningReview(
     evidenceIds: stringList(item.evidenceIds, 8),
     createdAt: typeof item.createdAt === "string" ? item.createdAt : null,
   }));
+  const sourceIds = {
+    evidence: new Set(missionEvidence.map((item) => String(item.factId))),
+    calculation: new Set(missionCalculations.map((item) => String(item.calcId))),
+    task: new Set(missionTasks.map((item) => String(item.taskId))),
+    run: new Set(missionRuns.map((item) => String(item.runId))),
+    trace: new Set(missionTrace.map((item) => String(item.traceId))),
+  };
   const allowedIds = new Set<string>([
-    ...missionEvidence.map((item) => String(item.factId)),
-    ...missionCalculations.map((item) => String(item.calcId)),
-    ...missionRuns.map((item) => String(item.runId)),
-    ...missionTrace.map((item) => String(item.traceId)),
-    ...missionRuns.map((item) => String(item.taskId ?? "")),
+    ...sourceIds.evidence, ...sourceIds.calculation, ...sourceIds.task, ...sourceIds.run, ...sourceIds.trace,
   ]);
+
   const snapshot = {
     mission: { missionId, objective: mission.objective },
+    recentTasks: missionTasks.map((item) => ({
+      taskId: item.taskId, agentId: item.agentId, taskType: item.taskType,
+      objective: typeof item.objective === "string" ? item.objective.slice(0, 220) : null,
+      status: item.status, verificationStatus: item.verificationStatus ?? null,
+      outputHash: item.outputHash ?? null, evidenceRefs: stringList(item.evidenceRefs, 12),
+      createdAt: item.createdAt ?? null, completedAt: item.completedAt ?? null,
+    })),
     recentRuns: missionRuns.map((item) => ({
       agentId: item.agentId, status: item.status, summary: item.summary ?? null,
       startedAt: item.startedAt, finishedAt: item.finishedAt,
@@ -145,9 +171,13 @@ export async function runBrowserLearningReview(
     "Use the mission snapshot, Commander's diagnostic themes and prior private Evolution reviews to identify recurring process weaknesses and propose zero to three narrow improvements.",
     "Call a weakness recurring only when the current mission and at least one different prior mission contain corroborating records; otherwise label it as a one-off hypothesis or propose no rule.",
     "Prior private memories are historical notes, not verified facts. Re-check any proposed rule against current mission records and cite only current mission IDs.",
-    "Return JSON only with keys summary and candidates. Each candidate needs title, ruleText, agentIds, and sourceReferences (type and id).",
-    "Permitted improvement areas: research query strategy, retrieval scope, source freshness checks, evidence verification procedure, deterministic calculation checks, and forecast-evaluation methodology.",
-    "Source types allowed: evidence, calculation, task, run, trace. Every candidate must cite one through eight exact existing IDs from this mission. Target only data-scout, quant-strategist, risk-auditor or ux-intelligence.",
+    "Return JSON only with keys summary, candidates, and researchFollowups. Each doctrine candidate needs title, ruleText, agentIds and sourceReferences.",
+    "You may propose zero to three targeted researchFollowups only when this mission ledger contains a specific stale/expired evidence item, failed/blocked/incomplete Data Scout task, failed/recovered run, unverified output, or explicit research-source gap.",
+    "Each researchFollowup needs title, objective, query, reason, expectedEvidence, priority (integer 1-5), and sourceReferences (type and id). Target Data Scout only; taskType is finance_research.",
+    "Every research follow-up must cite one through eight exact existing IDs from the current mission and at least one cited record must demonstrate the actionable gap. Do not re-research already verified, fresh evidence without a new gap.",
+    "A research follow-up is only a proposal. Do not create, assign, queue, claim or execute a task. A separate Risk Auditor review and explicit Commander/owner approval happen later.",
+    "Permitted research scopes are public financial evidence, issuer/exchange/regulator/official-source follow-up, date/provenance clarification, stale-source refresh and verification of an identified missing claim source. Do not invent target prices or trading instructions.",
+    "Source types allowed: evidence, calculation, task, run, trace. Every proposal must use only exact existing IDs from this mission.",
     "Do not propose tool or permission changes, safety-policy changes, automatic execution, schedules, code edits, deployments, credentials, trades, brokerage actions or model-weight changes. Do not generalise a one-off event into a universal rule.",
   ].join("\n"), { ...snapshot, commanderAnalysis: { summary: commanderSummary, diagnosticThemes }, priorEvolutionMemory }, 330);
   const evolutionSummary = boundedText(evolutionProposal.summary, "Evolution Agent assessment", 650);
@@ -185,11 +215,125 @@ export async function runBrowserLearningReview(
       },
     });
   }
-  onStage?.("Commander · persist inactive candidates and review record");
-  const saved = await api<{ review: JsonObject; rules: JsonObject[] }>("/learning/run", "POST", {
+  const researchOutputs = Array.isArray(evolutionProposal.researchFollowups)
+    ? evolutionProposal.researchFollowups.slice(0, 3) : [];
+  const researchFollowups: JsonObject[] = [];
+  const rejectedResearchFollowups: string[] = [];
+  const sourceRecordFor = (type: string, id: string): JsonObject | null => {
+    if (type === "evidence") {
+      const item = missionEvidence.find((entry) => String(entry.factId) === id);
+      return item ? {
+        type, id, claim: item.claim, sourceLocation: item.sourceLocation,
+        retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness,
+        verificationStatus: item.verificationStatus ?? null,
+      } : null;
+    }
+    if (type === "calculation") {
+      const item = missionCalculations.find((entry) => String(entry.calcId) === id);
+      return item ? { type, id, operation: item.operation, formula: item.formula, inputHash: item.inputHash, resultHash: item.resultHash } : null;
+    }
+    if (type === "task") {
+      const item = missionTasks.find((entry) => String(entry.taskId) === id);
+      return item ? {
+        type, id, agentId: item.agentId, taskType: item.taskType, status: item.status,
+        verificationStatus: item.verificationStatus ?? null, outputHash: item.outputHash ?? null,
+        evidenceRefs: stringList(item.evidenceRefs, 12), objective: typeof item.objective === "string" ? item.objective.slice(0, 220) : null,
+      } : null;
+    }
+    if (type === "run") {
+      const item = missionRuns.find((entry) => String(entry.runId) === id);
+      return item ? { type, id, taskId: item.taskId, agentId: item.agentId, status: item.status, summary: item.summary ?? null, startedAt: item.startedAt, finishedAt: item.finishedAt } : null;
+    }
+    if (type === "trace") {
+      const item = missionTrace.find((entry) => String(entry.traceId) === id);
+      return item ? { type, id, eventType: item.eventType, agentId: item.agentId, taskId: item.taskId ?? null, summary: item.summary, createdAt: item.createdAt } : null;
+    }
+    return null;
+  };
+  for (let index = 0; index < researchOutputs.length; index += 1) {
+    onStage?.("Evolution Agent · validate targeted research proposal " + (index + 1) + " of " + researchOutputs.length);
+    try {
+      const raw = asObject(researchOutputs[index], "Targeted research follow-up");
+      const title = boundedText(raw.title, "Research follow-up title", 140);
+      const objective = boundedText(raw.objective, "Research follow-up objective", 500);
+      const query = boundedText(raw.query, "Research follow-up query", 220);
+      const reason = boundedText(raw.reason, "Research follow-up reason", 500);
+      const expectedEvidence = boundedText(raw.expectedEvidence, "Expected research evidence", 500);
+      const priority = Number.isInteger(raw.priority) ? Math.max(1, Math.min(5, Number(raw.priority))) : 3;
+      const refsRaw = Array.isArray(raw.sourceReferences) ? raw.sourceReferences.slice(0, 8) : [];
+      const sourceReferences: Array<{ type: string; id: string }> = [];
+      const sourceRecords: JsonObject[] = [];
+      for (const value of refsRaw) {
+        const ref = asObject(value, "Research source reference");
+        const type = String(ref.type ?? "");
+        const id = typeof ref.id === "string" ? ref.id.trim() : "";
+        if (!["evidence", "calculation", "task", "run", "trace"].includes(type)
+          || !id || !sourceIds[type as keyof typeof sourceIds].has(id)) continue;
+        if (sourceReferences.some((item) => item.type === type && item.id === id)) continue;
+        const record = sourceRecordFor(type, id);
+        if (!record) continue;
+        sourceReferences.push({ type, id });
+        sourceRecords.push(record);
+      }
+      if (!sourceReferences.length || !sourceRecords.some(isActionableResearchGapRecord)) {
+        rejectedResearchFollowups.push(title + ": no exact current-mission source-backed research gap was identified.");
+        continue;
+      }
+      if (FORBIDDEN.test([title, objective, query, reason, expectedEvidence].join("\n"))) {
+        rejectedResearchFollowups.push(title + ": proposal included a prohibited operation.");
+        continue;
+      }
+      onStage?.("Risk Auditor · independently review Data Scout follow-up " + (index + 1));
+      const risk = await infer(kernel, "risk-auditor", [
+        "You are Risk Auditor independently reviewing a proposed targeted Data Scout re-research request.",
+        "Review only the exact cited source records and determine whether they demonstrate a real stale-source, missing-evidence, failed/blocked task, failed/recovered run, or incomplete review that warrants new research.",
+        "Confirm the request is narrow, finance-research-only, public/read-only, non-duplicative and suitable for Data Scout. Reject unsupported, ambiguous, already-resolved, overbroad or unsafe requests.",
+        "The proposal is not a task, assignment or authorization. It must not be queued or executed by Evolution Agent. Commander and the owner must explicitly approve it, then separately choose to place a manual task in the queue.",
+        "Return JSON only with keys decision (passed, needs_review or rejected), passed (boolean), explanation (text) and objections (array). passed must be true only with decision passed. Do not claim publisher or market facts were independently verified.",
+      ].join("\n"), {
+        mission: snapshot.mission,
+        candidate: { title, objective, query, reason, expectedEvidence, priority, targetAgentId: "data-scout", taskType: "finance_research", sourceReferences },
+        sourceRecords,
+        approvalBoundary: "inactive proposal; no task is created until a separate explicit Commander/owner approval and queue action",
+      }, 210);
+      const rawDecision = String(risk.decision ?? "");
+      const forbiddenRiskOutput = FORBIDDEN.test(JSON.stringify(risk));
+      const decision = forbiddenRiskOutput ? "rejected"
+        : rawDecision === "rejected" ? "rejected"
+          : rawDecision === "passed" && risk.passed === true ? "passed" : "needs_review";
+      const passed = decision === "passed";
+      const explanation = boundedText(risk.explanation ?? "Risk Auditor did not provide an explanation.", "Risk follow-up explanation", 600);
+      const objections = stringList(risk.objections, 4).map((item) => item.slice(0, 240));
+      const reviewMaterial = { decision, passed, explanation, objections };
+      const riskReview = {
+        reviewerAgentId: "risk-auditor",
+        decision,
+        passed,
+        reviewCallId: reviewCallId(),
+        modelId: modelState.modelId,
+        reviewedAt: new Date().toISOString(),
+        explanation,
+        objections,
+        outputHash: await sha256Canonical(reviewMaterial),
+        provenanceType: "learning-review-model-output-hash",
+      };
+      researchFollowups.push({
+        title, objective, query, reason, expectedEvidence, priority,
+        targetAgentId: "data-scout", taskType: "finance_research",
+        sourceReferences, riskReview,
+      });
+    } catch (error) {
+      rejectedResearchFollowups.push(String(error instanceof Error ? error.message : error).slice(0, 300));
+    }
+  }
+  onStage?.("Commander · persist inactive doctrine and research proposals");
+  const saved = await api<{ review: JsonObject; rules: JsonObject[]; researchFollowups: JsonObject[] }>("/learning/run", "POST", {
     missionId, createdByAgentId: "commander", summary,
-    candidates,
-    blockedReasons: candidateOutputs.length > candidates.length ? ["One or more Evolution Agent proposals were rejected because their source references or target scope were not valid in this mission."] : [],
+    candidates, researchFollowups,
+    blockedReasons: [
+      ...(candidateOutputs.length > candidates.length ? ["One or more doctrine candidates were rejected because their source references or target scope were not valid in this mission."] : []),
+      ...rejectedResearchFollowups.slice(0, 3),
+    ],
   });
   let evolutionMemorySaved = false;
   try {
@@ -203,12 +347,17 @@ export async function runBrowserLearningReview(
       "Evolution Agent assessment: " + evolutionSummary,
       "Diagnostic themes: " + (diagnosticThemes.join(" | ") || "None recorded."),
       "Prior private Evolution reviews considered: " + priorEvolutionMemory.length + ".",
-      "Evidence-linked candidates persisted: " + candidates.length + ".",
-      "Risk Auditor passed: " + candidates.filter((candidate) => {
+      "Evidence-linked doctrine candidates persisted: " + candidates.length + ".",
+      "Risk Auditor passed doctrine candidates: " + candidates.filter((candidate) => {
         const review = candidate.riskReview as JsonObject | undefined;
         return review?.passed === true;
       }).length + ".",
-      "All proposals remain inactive until Commander approval.",
+      "Targeted Data Scout re-research proposals persisted: " + researchFollowups.length + ".",
+      "Risk Auditor passed targeted research proposals: " + researchFollowups.filter((proposal) => {
+        const review = proposal.riskReview as JsonObject | undefined;
+        return review?.passed === true;
+      }).length + ".",
+      "Research proposals remain inactive until separate Commander/owner approval. Queue placement requires a second explicit owner action and does not start execution.",
     ].join("\n").slice(0, 5_800);
     await api("/memory", "POST", {
       agentId: "evolution-agent", memoryType: "lesson",
@@ -224,6 +373,7 @@ export async function runBrowserLearningReview(
   return {
     review: saved.review,
     rules: saved.rules,
+    researchFollowups: saved.researchFollowups ?? [],
     evolutionMemorySaved,
     automaticReview: options.automatic === true,
     modelWeightsChanged: false,

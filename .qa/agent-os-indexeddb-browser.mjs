@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { build as viteBuild } from "vite";
 import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+const browserAgentOsCore = await readFile(resolve(process.cwd(), "src/browser-agent-os/core.ts"), "utf8");
+const schemaVersionMatch = browserAgentOsCore.match(/BROWSER_AGENT_OS_SCHEMA_VERSION\s*=\s*(\d+)/);
+assert.ok(schemaVersionMatch, "The production Browser Agent OS schema version must be declared.");
+const browserAgentOsSchemaVersion = Number(schemaVersionMatch[1]);
+assert.ok(Number.isSafeInteger(browserAgentOsSchemaVersion) && browserAgentOsSchemaVersion >= 1,
+  "The production Browser Agent OS schema version must be a positive integer.");
 
 function chunksOf(result) {
   const outputs = Array.isArray(result) ? result : [result];
@@ -82,7 +89,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const firstPass = await page.evaluate(async ({ modelId }) => {
+  const firstPass = await page.evaluate(async ({ modelId, browserAgentOsSchemaVersion }) => {
     const modelName = modelId;
     const runtime = window.__darkfinmoAcceptanceRuntime;
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
@@ -312,7 +319,7 @@ try {
     };
 
     const setAgentPermissions = async (agentId, nextPermissions = null) => {
-      const opening = indexedDB.open("darkfinmo-agent-os-browser", 7);
+      const opening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
       const db = await new Promise((resolve, reject) => {
         opening.onsuccess = () => resolve(opening.result);
         opening.onerror = () => reject(opening.error ?? new Error("Could not open the Agent OS authorization test database."));
@@ -1193,13 +1200,156 @@ try {
       resultStatuses: runs.map((item) => [item.agentId,item.status]),
       apiRequests: apiCalls.length,
     };
-  }, { modelId });
+  }, { modelId, browserAgentOsSchemaVersion });
+
+  const researchFollowupLifecycle = await page.evaluate(async () => {
+    const runtime = window.__darkfinmoAcceptanceRuntime;
+    if (!runtime) throw new Error("The Browser Agent OS runtime bundle is unavailable for targeted research acceptance.");
+    const client = new runtime.BrowserAgentOSClient();
+    const request = (path, method = "GET", body) => client.request(path, method, body);
+    const mission = await request("/missions", "POST", {
+      objective: "Exercise a governed Data Scout re-research proposal in an isolated Chromium mission.",
+      scope: "finance_only",
+      priority: 2,
+    });
+    const seedTask = await request("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      complexity: "standard",
+      objective: "Seed a failed research request and expired public-source capture for Evolution review.",
+      input: {
+        sources: [{
+          sourceName: "Prior official source capture",
+          publicationDate: "2020-01-01",
+          eventDate: "2020-01-01",
+          claim: "The earlier source capture is no longer current.",
+          sourceLocation: "https://www.rbi.org.in/Scripts/NotificationUser.aspx",
+          retrievedAtUtc: "2020-01-01T00:00:00.000Z",
+          content: "Synthetic acceptance fixture: prior official source excerpt.",
+        }],
+      },
+    });
+    const claim = await request("/runtime/claim-next", "POST", {
+      agentId: "data-scout", missionId: mission.missionId, taskId: seedTask.taskId,
+    });
+    if (claim.status !== "claimed" || !claim.runId) {
+      throw new Error("The seeded Data Scout task could not be claimed for its failure fixture.");
+    }
+    const staleEvidence = await request("/runtime/evidence", "POST", {
+      agentId: "data-scout",
+      taskId: seedTask.taskId,
+      runId: claim.runId,
+      idempotencyKey: seedTask.taskId + ":expired-source-fixture",
+      sourceName: "Prior official source capture",
+      publicationDate: "2020-01-01",
+      eventDate: "2020-01-01",
+      claim: "The earlier source capture is no longer current.",
+      sourceLocation: "https://www.rbi.org.in/Scripts/NotificationUser.aspx",
+      content: "Synthetic acceptance fixture: prior official source excerpt.",
+      retrievedAtUtc: "2020-01-01T00:00:00.000Z",
+      ttlSeconds: 60,
+    });
+    if (staleEvidence.freshness?.status !== "stale") {
+      throw new Error("The re-research source fixture must be stale before it can trigger a follow-up proposal.");
+    }
+    await request("/runtime/fail", "POST", {
+      agentId: "data-scout", taskId: seedTask.taskId, runId: claim.runId,
+      reason: "Synthetic acceptance fixture: original research source could not be refreshed.",
+    });
+
+    const decision = "passed";
+    const passed = true;
+    const explanation = "The cited failed Data Scout task and expired source capture justify a narrow public-source re-search. This is a review fixture, not proof of publisher truth.";
+    const objections = [];
+    const reviewMaterial = { decision, passed, explanation, objections };
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(reviewMaterial)));
+    const outputHash = "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const review = await request("/learning/run", "POST", {
+      missionId: mission.missionId,
+      createdByAgentId: "commander",
+      summary: "Synthetic acceptance review: one failed Data Scout task and an expired source support a bounded targeted follow-up.",
+      candidates: [],
+      researchFollowups: [{
+        title: "Refresh the expired RBI source lead",
+        objective: "Find a current official public source relevant to the stale source lead.",
+        query: "RBI policy circular official source update",
+        reason: "The prior Data Scout task failed and its official-source capture has expired.",
+        expectedEvidence: "A current official RBI source result or a clearly reported no-results outcome.",
+        priority: 2,
+        sourceReferences: [{ type: "evidence", id: staleEvidence.factId }, { type: "task", id: seedTask.taskId }],
+        riskReview: {
+          reviewerAgentId: "risk-auditor",
+          decision,
+          passed,
+          explanation,
+          objections,
+          reviewCallId: "review-call-chromium-followup-fixture",
+          modelId: "synthetic-risk-review-fixture",
+          reviewedAt: new Date().toISOString(),
+          outputHash,
+        },
+      }],
+    });
+    if (review.researchFollowups?.length !== 1) throw new Error("Expected exactly one persisted targeted research proposal.");
+    const proposal = review.researchFollowups[0];
+    const withoutOwnerApproval = async (path, body) => {
+      try { await request(path, "POST", body); return false; }
+      catch { return true; }
+    };
+    const approvalRoute = "/learning/research-followups/" + encodeURIComponent(proposal.proposalId) + "/approve";
+    const queueRoute = "/learning/research-followups/" + encodeURIComponent(proposal.proposalId) + "/queue";
+    const approvalWithoutOwnerRejected = await withoutOwnerApproval(approvalRoute, { actorAgentId: "commander" });
+    if (!approvalWithoutOwnerRejected) throw new Error("Research proposal approval unexpectedly succeeded without explicit owner approval.");
+    const queueWithoutOwnerRejected = await withoutOwnerApproval(queueRoute, { actorAgentId: "commander" });
+    if (!queueWithoutOwnerRejected) throw new Error("Research proposal queue unexpectedly succeeded without explicit owner approval.");
+
+    const approved = await request(approvalRoute, "POST", { actorAgentId: "commander", ownerApproval: true });
+    if (approved.status !== "approved" || approved.ownerApprovedAt == null) {
+      throw new Error("The Risk-reviewed research proposal did not persist explicit Commander/owner approval.");
+    }
+    const queued = await request(queueRoute, "POST", { actorAgentId: "commander", ownerApproval: true });
+    if (queued.proposal.status !== "queued" || queued.task.status !== "queued" || queued.task.input?.autoDispatch !== false) {
+      throw new Error("The approved follow-up did not create an inactive manual Data Scout task.");
+    }
+    const repeated = await request(queueRoute, "POST", { actorAgentId: "commander", ownerApproval: true });
+    if (repeated.reused !== true || repeated.task.taskId !== queued.task.taskId) {
+      throw new Error("Repeated queue actions must recover the same Data Scout task rather than duplicate it.");
+    }
+    const automaticClaim = await request("/runtime/claim-next", "POST", {
+      agentId: "data-scout",
+      missionId: mission.missionId,
+      taskId: queued.task.taskId,
+      autoDispatchOnly: true,
+    });
+    if (automaticClaim.status !== "idle") {
+      throw new Error("A targeted research follow-up must not be eligible for automatic dispatch.");
+    }
+    const stored = await request("/learning/research-followups?missionId=" + encodeURIComponent(mission.missionId));
+    if (stored.proposals?.length !== 1 || stored.proposals[0].proposalHash !== queued.proposal.proposalHash) {
+      throw new Error("Targeted research proposal lineage did not persist in its IndexedDB store.");
+    }
+    await client.dispose();
+    return {
+      missionId: mission.missionId,
+      proposalId: proposal.proposalId,
+      proposalHash: proposal.proposalHash,
+      seedTaskId: seedTask.taskId,
+      seedEvidenceId: staleEvidence.factId,
+      queuedTaskId: queued.task.taskId,
+      queuedTaskStatus: queued.task.status,
+      queueReusedSameTask: repeated.reused === true,
+      approvalWithoutOwnerRejected,
+      queueWithoutOwnerRejected,
+      automaticClaimStatus: automaticClaim.status,
+    };
+  });
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -1211,7 +1361,7 @@ try {
     const request = (path) => client.request(path);
     const [
       missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,
-      scoutMemory,quantMemory,uxMemory,riskMemory,dispatchCheckpoints,
+      scoutMemory,quantMemory,uxMemory,riskMemory,dispatchCheckpoints,researchFollowupData,
     ] = await Promise.all([
       request("/missions?limit=80"),
       request("/evidence?missionId=" + encodeURIComponent(missionId)),
@@ -1228,9 +1378,13 @@ try {
       request("/memory?agentId=ux-intelligence"),
       request("/memory?agentId=risk-auditor"),
       request("/dispatch-checkpoints?limit=100"),
+      request("/learning/research-followups?missionId=" + encodeURIComponent(researchFollowupLifecycle.missionId)),
     ]);
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
+    const researchMission = missionList.missions.find((item) => item.missionId === researchFollowupLifecycle.missionId);
+    const researchTask = researchMission?.tasks?.find((item) => item.taskId === researchFollowupLifecycle.queuedTaskId);
+    const researchProposal = researchFollowupData.proposals?.find((item) => item.proposalId === researchFollowupLifecycle.proposalId);
     const checkpointsForMission = checkpoints.checkpoints.filter((item) => taskIds.includes(item.taskId));
     const crossRuntimeFixture = dispatchCheckpointFixtures.crossRuntime;
     const sourceMessages = await coordination.listMessages("entity-core", 200);
@@ -1333,6 +1487,15 @@ try {
       allArtifactsSurvivedReload: artifacts.artifacts.length === 6,
       allIndependentVerificationsSurvivedReload: verifications.verifications.length === 3
         && verifications.verifications.every((item) => item.passed === true),
+      targetedResearchProposalSurvivedReload: researchProposal?.status === "queued"
+        && researchProposal.proposalHash === researchFollowupLifecycle.proposalHash
+        && researchProposal.queuedTaskId === researchFollowupLifecycle.queuedTaskId,
+      targetedResearchTaskSurvivedReloadAsManualOnly: researchTask?.status === "queued"
+        && researchTask.agentId === "data-scout"
+        && researchTask.taskType === "finance_research"
+        && researchTask.input?.requestType === "targeted_research_followup"
+        && researchTask.input?.autoDispatch === false
+        && researchTask.input?.researchFollowupId === researchFollowupLifecycle.proposalId,
       sourceStillUnverified: evidence.evidence.length === 1 && evidence.evidence[0].verificationStatus === "unverified_search_lead",
       deterministicCalculationStillPresent: calculations.calculations.length === 1
         && calculations.calculations[0].result.percentChange === 5,
@@ -1366,11 +1529,18 @@ try {
     taskIds: firstPass.taskIds,
     dispatchCheckpointFixtures: firstPass.dispatchCheckpointFixtures,
     terminalCloseout: firstPass.terminalCloseout,
+    researchFollowupLifecycle,
   });
 
   for (const [name, passed] of Object.entries(reloadResult.assertions)) {
     assert.equal(passed, true, "IndexedDB reload persistence: " + name);
   }
+  assert.equal(researchFollowupLifecycle.approvalWithoutOwnerRejected, true);
+  assert.equal(researchFollowupLifecycle.queueWithoutOwnerRejected, true);
+  assert.equal(researchFollowupLifecycle.queuedTaskStatus, "queued");
+  assert.equal(researchFollowupLifecycle.queueReusedSameTask, true);
+  assert.equal(researchFollowupLifecycle.automaticClaimStatus, "idle");
+
 
   // Simulate a second interruption: the source-owned receipt committed, but
   // the target-owned checkpoint has not yet been reconciled. Reload both runtimes

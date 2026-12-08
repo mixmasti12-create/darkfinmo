@@ -3,13 +3,14 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
+import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 7;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 8;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -124,6 +125,7 @@ const STORES = Object.freeze({
   doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
   debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
+  researchFollowups: { keyPath: "proposalId", indexes: [["missionId", "missionId"], ["status", "status"], ["createdAt", "createdAt"]] },
   schedules: { keyPath: "scheduleId", indexes: [["agentId", "agentId"], ["enabled", "enabled"]] },
   models: { keyPath: "modelName", indexes: [["installed", "installed"]] },
   assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
@@ -146,7 +148,7 @@ const STORES = Object.freeze({
 const CLOUD_SNAPSHOT_STORE_NAMES = [
   "missions", "tasks", "messages", "memories", "evidence", "calculations",
   "artifacts", "runs", "checkpoints", "trace", "workspaceEntries", "doctrine",
-  "debates", "learningReviews", "schedules", "models", "assignments",
+  "debates", "learningReviews", "researchFollowups", "schedules", "models", "assignments",
   "benchmarks", "invocations", "toolInvocations", "verifications", "riskVetoes",
   "workerTicks", "commissioningReports", "dispatchCheckpoints",
 ] as const satisfies readonly (keyof typeof STORES)[];
@@ -1500,7 +1502,7 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "researchFollowups" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
@@ -3677,6 +3679,8 @@ export class BrowserAgentOSCore {
     if (!mission) throw new Error("Learning review requires an existing finance mission.");
     const summary = cleanText(input.summary, "learning summary", 900);
     if (!Array.isArray(input.candidates) || input.candidates.length > 3) throw new Error("A learning review may propose at most three doctrine candidates.");
+    const researchInputs = input.researchFollowups === undefined ? [] : input.researchFollowups;
+    if (!Array.isArray(researchInputs) || researchInputs.length > 3) throw new Error("A learning review may propose at most three targeted Data Scout follow-ups.");
     const [facts, calculations, tasks, runs, traces] = await Promise.all([
       this.getAll<Record<string, unknown>>("evidence"),
       this.getAll<Record<string, unknown>>("calculations"),
@@ -3687,6 +3691,7 @@ export class BrowserAgentOSCore {
     const reviewId = makeId("review");
     const createdAt = nowIso();
     const rules: Array<Record<string, unknown>> = [];
+    const researchFollowups: Array<Record<string, unknown>> = [];
     for (const raw of input.candidates) {
       const candidate = jsonObject(raw, "Doctrine candidate", 8_000);
       const title = cleanText(candidate.title, "Doctrine title", 160);
@@ -3747,19 +3752,505 @@ export class BrowserAgentOSCore {
       };
       rules.push(rule);
     }
+    for (const raw of researchInputs) {
+      const candidate = jsonObject(raw, "Targeted research follow-up", 8_000);
+      const title = cleanText(candidate.title, "Research follow-up title", 140);
+      const objective = cleanText(candidate.objective, "Research follow-up objective", 500);
+      const query = cleanText(candidate.query, "Research follow-up query", 220);
+      const reason = cleanText(candidate.reason, "Research follow-up reason", 500);
+      const expectedEvidence = cleanText(candidate.expectedEvidence, "Expected research evidence", 500);
+      if (FORBIDDEN_TEXT.test([title, objective, query, reason, expectedEvidence].join("\n"))) {
+        throw new Error("Research follow-up contains a prohibited execution or privileged-access request.");
+      }
+      const refsRaw = Array.isArray(candidate.sourceReferences)
+        ? candidate.sourceReferences.slice(0, 8).map((value) => jsonObject(value, "Research follow-up source reference", 300))
+        : [];
+      if (refsRaw.length < 1 || refsRaw.length > 8) throw new Error("Each research follow-up must cite one through eight existing mission records.");
+      const normalizedRefs: Array<{ type: string; id: string }> = [];
+      let actionableGap = false;
+      for (const ref of refsRaw) {
+        const type = String(ref.type ?? "");
+        const id = cleanText(ref.id, "Research follow-up source ID", 160);
+        let exists = false;
+        let signal = false;
+        if (type === "evidence") {
+          const fact = facts.find((item) => item.factId === id && item.missionId === missionId);
+          exists = Boolean(fact);
+          if (fact) {
+            const freshness = fact.freshness && typeof fact.freshness === "object"
+              ? fact.freshness as Record<string, unknown> : {};
+            const expiry = Date.parse(String(freshness.expiresAt ?? ""));
+            signal = freshness.status !== "fresh" || !Number.isFinite(expiry) || expiry < Date.now();
+          }
+        } else if (type === "calculation") {
+          const calc = calculations.find((item) => item.calcId === id && item.missionId === missionId);
+          exists = Boolean(calc);
+          if (calc) {
+            const hashes = await sha256Json(calc.inputs) === calc.inputHash
+              && await sha256Json(calc.result) === calc.resultHash;
+            const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+            const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+              const actual = (calc.result as Record<string, unknown>)?.[key];
+              return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+            });
+            if (!hashes || !recomputed) throw new Error("Research follow-up cannot cite a calculation with an integrity or recomputation mismatch.");
+          }
+        } else if (type === "task") {
+          const task = tasks.find((item) => item.taskId === id && item.missionId === missionId);
+          exists = Boolean(task);
+          if (task) {
+            const status = String(task.status ?? "");
+            signal = ["failed", "blocked", "interrupted", "waiting_for_input"].includes(status)
+              || (status === "completed" && task.verificationStatus !== "passed")
+              || (status === "completed" && (!Array.isArray(task.evidenceRefs) || task.evidenceRefs.length === 0));
+          }
+        } else if (type === "run") {
+          const run = runs.find((item) => item.runId === id && item.missionId === missionId);
+          exists = Boolean(run);
+          if (run) signal = ["failed", "recovered"].includes(String(run.status ?? ""));
+        } else if (type === "trace") {
+          const event = traces.find((item) => item.traceId === id && item.missionId === missionId);
+          exists = Boolean(event);
+          if (event) {
+            const signalText = String(event.eventType ?? "") + " " + String(event.summary ?? "");
+            signal = /fail|block|stale|unavailable|timeout|incomplete|gap|missing|rejected|retry|abstain/i.test(signalText);
+          }
+        }
+        if (!exists) throw new Error("Research follow-up source reference is missing or outside this mission: " + type + "/" + id);
+        actionableGap ||= signal;
+        normalizedRefs.push({ type, id });
+      }
+      if (!actionableGap) {
+        throw new Error("A targeted research follow-up requires a source-backed failure, stale/expired evidence, missing evidence or incomplete-review signal.");
+      }
+      const riskReviewInput = jsonObject(candidate.riskReview, "Risk Auditor research follow-up review", 3_000);
+      if (riskReviewInput.reviewerAgentId !== "risk-auditor") {
+        throw new Error("Each targeted research follow-up requires a separate Risk Auditor review.");
+      }
+      const decision = riskReviewInput.decision;
+      if (!["passed", "needs_review", "rejected"].includes(String(decision))) {
+        throw new Error("Risk Auditor research follow-up decision must be passed, needs_review or rejected.");
+      }
+      const passed = decision === "passed" && riskReviewInput.passed === true;
+      if ((decision === "passed") !== (riskReviewInput.passed === true)) {
+        throw new Error("Risk Auditor pass status must match its decision.");
+      }
+      const explanation = cleanText(riskReviewInput.explanation, "Risk Auditor follow-up explanation", 600);
+      const objections = Array.isArray(riskReviewInput.objections)
+        ? riskReviewInput.objections.slice(0, 4).map((item) => cleanText(item, "Risk Auditor objection", 240))
+        : [];
+      const reviewCallId = cleanText(riskReviewInput.reviewCallId, "Risk review call ID", 120);
+      const reviewModelId = cleanText(riskReviewInput.modelId, "Risk review model ID", 180);
+      const reviewedAt = cleanText(riskReviewInput.reviewedAt, "Risk review timestamp", 40);
+      if (!Number.isFinite(Date.parse(reviewedAt))) throw new Error("Risk Auditor follow-up review requires a valid review timestamp.");
+      const outputHash = cleanText(riskReviewInput.outputHash, "Risk review output hash", 80);
+      const reviewMaterial = { decision, passed, explanation, objections };
+      if (!/^(?:sha256:)?[a-f0-9]{64}$/i.test(outputHash) || await sha256Json(reviewMaterial) !== outputHash) {
+        throw new Error("Risk Auditor research follow-up output hash does not match its recorded review.");
+      }
+      const riskStatus = decision === "passed" && passed ? "passed" : decision === "rejected" ? "rejected" : "needs_review";
+      const priority = Number.isInteger(candidate.priority) ? Math.max(1, Math.min(5, Number(candidate.priority))) : 3;
+      const riskReview = {
+        reviewerAgentId: "risk-auditor",
+        decision,
+        passed,
+        reviewCallId,
+        modelId: reviewModelId,
+        reviewedAt: new Date(reviewedAt).toISOString(),
+        explanation,
+        objections,
+        outputHash,
+        provenanceType: "learning-review-model-output-hash",
+      };
+      const proposalMaterial = {
+        title, objective, query, reason, expectedEvidence, priority,
+        targetAgentId: "data-scout", taskType: "finance_research",
+        sourceReferences: normalizedRefs, riskStatus, riskReview,
+      };
+      researchFollowups.push({
+        proposalId: makeId("research"),
+        reviewId,
+        missionId,
+        ...proposalMaterial,
+        proposalHash: await sha256Json(proposalMaterial),
+        status: riskStatus === "passed" ? "candidate" : riskStatus,
+        createdAt,
+        updatedAt: createdAt,
+        approvedByAgentId: null,
+        approvedAt: null,
+        ownerApprovedAt: null,
+        queueClaimId: null,
+        queuedTaskId: null,
+        queuedAt: null,
+      });
+    }
+
     const review = {
       reviewId, missionId, createdByAgentId: "commander",
-      status: rules.some((rule) => rule.status === "needs_review") ? "completed_with_review_needed" : "completed",
-      summary, candidateCount: rules.length, blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
+      status: rules.some((rule) => rule.status === "needs_review") || researchFollowups.some((item) => item.status === "needs_review") ? "completed_with_review_needed" : "completed",
+      summary, candidateCount: rules.length, researchFollowupCount: researchFollowups.length,
+      blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
       createdAt, completedAt: createdAt,
     };
     const trace = makeTrace("learning_review_completed", summary, "commander", missionId, { reviewId, candidateCount: rules.length, status: review.status });
-    await this.write(["learningReviews", "doctrine", "trace"], (tx) => {
+    const tracesToWrite = [
+      trace,
+      ...researchFollowups.map((proposal) => makeTrace(
+        "research_followup_proposed",
+        "Evolution Agent proposed an inactive, Risk-reviewed Data Scout follow-up; no task was queued.",
+        "evolution-agent", missionId,
+        { proposalId: proposal.proposalId, proposalHash: proposal.proposalHash, riskStatus: proposal.riskStatus, sourceReferenceCount: Array.isArray(proposal.sourceReferences) ? proposal.sourceReferences.length : 0 },
+      )),
+    ];
+    await this.write(["learningReviews", "doctrine", "researchFollowups", "trace"], (tx) => {
       tx.objectStore("learningReviews").add(review);
       for (const rule of rules) tx.objectStore("doctrine").add(rule);
-      tx.objectStore("trace").add(trace);
+      for (const proposal of researchFollowups) tx.objectStore("researchFollowups").add(proposal);
+      for (const item of tracesToWrite) tx.objectStore("trace").add(item);
     });
-    return { review, rules };
+    return { review, rules, researchFollowups };
+  }
+
+  async listResearchFollowups(input: { missionId?: string | null; status?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const [all, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("researchFollowups"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
+    return sortedNewest(all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId) &&
+      (!input.status || item.status === input.status)
+    ), input.limit ?? 100).map((proposal) => {
+      const task = typeof proposal.queuedTaskId === "string"
+        ? tasks.find((item) => item.taskId === proposal.queuedTaskId && item.missionId === proposal.missionId)
+        : null;
+      return task ? {
+        ...proposal,
+        taskStatus: task.status,
+        taskVerificationStatus: task.verificationStatus ?? "not_recorded",
+        taskCompletedAt: task.completedAt ?? null,
+      } : proposal;
+    });
+  }
+
+  private async assertResearchFollowupIntegrity(proposal: Record<string, unknown>): Promise<void> {
+    const missionId = cleanText(proposal.missionId, "research follow-up missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Research follow-up mission no longer exists.");
+    const sourceReferences = Array.isArray(proposal.sourceReferences)
+      ? proposal.sourceReferences as Array<{ type: string; id: string }>
+      : [];
+    if (sourceReferences.length < 1 || sourceReferences.length > 8) throw new Error("Research follow-up source references are missing or invalid.");
+    const [facts, calculations, tasks, runs, traces, vetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("trace"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    for (const ref of sourceReferences) {
+      const exists = ref.type === "evidence"
+        ? facts.some((item) => item.factId === ref.id && item.missionId === missionId)
+        : ref.type === "calculation"
+          ? calculations.some((item) => item.calcId === ref.id && item.missionId === missionId)
+          : ref.type === "task"
+            ? tasks.some((item) => item.taskId === ref.id && item.missionId === missionId)
+            : ref.type === "run"
+              ? runs.some((item) => item.runId === ref.id && item.missionId === missionId)
+              : ref.type === "trace"
+                ? traces.some((item) => item.traceId === ref.id && item.missionId === missionId)
+                : false;
+      if (!exists) throw new Error("Research follow-up source reference is no longer available: " + ref.type + "/" + ref.id);
+      if (ref.type === "calculation") {
+        const calc = calculations.find((item) => item.calcId === ref.id && item.missionId === missionId)!;
+        const hashes = await sha256Json(calc.inputs) === calc.inputHash && await sha256Json(calc.result) === calc.resultHash;
+        const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+        const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+          const actual = (calc.result as Record<string, unknown>)?.[key];
+          return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+        });
+        if (!hashes || !recomputed) throw new Error("Research follow-up calculation failed integrity or independent recomputation.");
+      }
+    }
+    const gapStillExists = sourceReferences.some((ref) => {
+      if (ref.type === "evidence") {
+        const item = facts.find((value) => value.factId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({ type: "evidence", freshness: item.freshness }));
+      }
+      if (ref.type === "task") {
+        const item = tasks.find((value) => value.taskId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({
+          type: "task", status: item.status, verificationStatus: item.verificationStatus,
+          evidenceRefs: item.evidenceRefs,
+        }));
+      }
+      if (ref.type === "run") {
+        const item = runs.find((value) => value.runId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({ type: "run", status: item.status }));
+      }
+      if (ref.type === "trace") {
+        const item = traces.find((value) => value.traceId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({
+          type: "trace", eventType: item.eventType, summary: item.summary,
+        }));
+      }
+      return false;
+    });
+    if (!gapStillExists) {
+      throw new Error("The targeted research gap has been resolved or is no longer supported by the cited source records.");
+    }
+    const riskReview = proposal.riskReview && typeof proposal.riskReview === "object"
+      ? proposal.riskReview as Record<string, unknown> : {};
+    const decision = String(riskReview.decision ?? "");
+    const passed = riskReview.passed === true;
+    if (riskReview.reviewerAgentId !== "risk-auditor" || decision !== "passed" || !passed) {
+      throw new Error("Research follow-up requires a passing independent Risk Auditor review.");
+    }
+    const reviewMaterial = {
+      decision,
+      passed,
+      explanation: String(riskReview.explanation ?? ""),
+      objections: Array.isArray(riskReview.objections) ? riskReview.objections : [],
+    };
+    if (typeof riskReview.outputHash !== "string" || await sha256Json(reviewMaterial) !== riskReview.outputHash) {
+      throw new Error("Research follow-up Risk review output hash changed.");
+    }
+    const proposalMaterial = {
+      title: proposal.title,
+      objective: proposal.objective,
+      query: proposal.query,
+      reason: proposal.reason,
+      expectedEvidence: proposal.expectedEvidence,
+      priority: proposal.priority,
+      targetAgentId: proposal.targetAgentId,
+      taskType: proposal.taskType,
+      sourceReferences,
+      riskStatus: proposal.riskStatus,
+      riskReview,
+    };
+    if (proposal.riskStatus !== "passed" || typeof proposal.proposalHash !== "string"
+      || await sha256Json(proposalMaterial) !== proposal.proposalHash) {
+      throw new Error("Research follow-up proposal hash changed after Risk Auditor review.");
+    }
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      throw new Error("An open critical Risk Auditor veto blocks this research follow-up.");
+    }
+  }
+
+  async validateQueuedResearchFollowupExecution(
+    proposalIdInput: string,
+    taskIdInput: string,
+  ): Promise<Record<string, unknown>> {
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const taskId = cleanText(taskIdInput, "research follow-up taskId", 120);
+    const [proposal, task] = await Promise.all([
+      this.getOne<Record<string, unknown>>("researchFollowups", proposalId),
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+    ]);
+    if (!proposal || !task) {
+      throw new Error("Targeted research execution requires an existing stored proposal and Data Scout task.");
+    }
+    assertQueuedResearchFollowupExecutionMatches(proposal, task, proposalId, taskId);
+    // Re-check current source records, both review/proposal hashes and open
+    // critical vetoes immediately before the only permitted network operation.
+    await this.assertResearchFollowupIntegrity(proposal);
+    return {
+      valid: true,
+      proposalId,
+      taskId,
+      proposalHash: proposal.proposalHash,
+      query: proposal.query,
+    };
+  }
+
+  async decideResearchFollowup(
+    proposalIdInput: string,
+    decision: "approve" | "reject",
+    input: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander" || input.ownerApproval !== true) {
+      throw new Error("A separate explicit owner action through Commander is required to approve or reject a research follow-up.");
+    }
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const proposal = await this.getOne<Record<string, unknown>>("researchFollowups", proposalId);
+    if (!proposal) throw new Error("Research follow-up proposal was not found.");
+    if (!["candidate", "needs_review"].includes(String(proposal.status))) {
+      throw new Error("Only a pending research follow-up proposal can be decided.");
+    }
+    const timestamp = nowIso();
+    if (decision === "reject") {
+      const updated = {
+        ...proposal,
+        status: "rejected",
+        decidedByAgentId: "commander",
+        ownerApprovedAt: timestamp,
+        decidedAt: timestamp,
+        decisionReason: typeof input.reason === "string" ? input.reason.slice(0, 400) : "Rejected by Commander.",
+        updatedAt: timestamp,
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(updated);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_rejected",
+          "Commander rejected the proposed targeted Data Scout re-research request.",
+          "commander", String(proposal.missionId),
+          { proposalId, proposalHash: proposal.proposalHash },
+        ));
+      });
+      return updated;
+    }
+    if (proposal.status !== "candidate" || proposal.riskStatus !== "passed") {
+      throw new Error("A targeted research follow-up cannot be approved without a passing Risk Auditor review.");
+    }
+    await this.assertResearchFollowupIntegrity(proposal);
+    const updated = {
+      ...proposal,
+      status: "approved",
+      approvedByAgentId: "commander",
+      approvedAt: timestamp,
+      ownerApprovedAt: timestamp,
+      updatedAt: timestamp,
+    };
+    await this.write(["researchFollowups", "trace"], (tx) => {
+      tx.objectStore("researchFollowups").put(updated);
+      tx.objectStore("trace").add(makeTrace(
+        "research_followup_approved",
+        "Commander and the owner explicitly approved an inactive targeted Data Scout research proposal. No task was queued.",
+        "commander", String(proposal.missionId),
+        { proposalId, proposalHash: proposal.proposalHash, targetAgentId: "data-scout" },
+      ));
+    });
+    return updated;
+  }
+
+  async queueResearchFollowup(proposalIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander" || input.ownerApproval !== true) {
+      throw new Error("A separate explicit owner action through Commander is required to queue a Data Scout task.");
+    }
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const proposal = await this.getOne<Record<string, unknown>>("researchFollowups", proposalId);
+    if (!proposal) throw new Error("Research follow-up proposal was not found.");
+    const missionId = cleanText(proposal.missionId, "research follow-up missionId", 100);
+    const proposalStatus = String(proposal.status ?? "");
+    if (!["approved", "queueing", "queued"].includes(proposalStatus)) {
+      throw new Error("Approve the Risk-reviewed research proposal before creating its Data Scout task.");
+    }
+    await this.assertResearchFollowupIntegrity(proposal);
+
+    const existingTasks = await this.getAll<Record<string, unknown>>("tasks");
+    const existingTask = existingTasks.find((task) =>
+      task.missionId === missionId &&
+      task.agentId === "data-scout" &&
+      task.input && typeof task.input === "object" &&
+      (task.input as Record<string, unknown>).researchFollowupId === proposalId
+    );
+    if (existingTask) {
+      const existingInput = existingTask.input as Record<string, unknown>;
+      const sourceReferencesMatch = JSON.stringify(existingInput.sourceReferences) === JSON.stringify(proposal.sourceReferences);
+      const taskMatchesProposal = existingTask.taskType === "finance_research"
+        && existingTask.objective === proposal.objective
+        && existingInput.requestType === "targeted_research_followup"
+        && existingInput.proposalHash === proposal.proposalHash
+        && existingInput.autoDispatch === false
+        && sourceReferencesMatch;
+      if (!taskMatchesProposal) {
+        throw new Error("An existing Data Scout task does not match the approved research proposal; queue recovery was blocked.");
+      }
+      const recovered = {
+        ...proposal, status: "queued", queuedTaskId: existingTask.taskId,
+        queuedAt: proposal.queuedAt ?? existingTask.createdAt ?? nowIso(),
+        queueClaimId: null, updatedAt: nowIso(),
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(recovered);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_queue_recovered",
+          "Recovered an already-created manual Data Scout task for this research proposal.",
+          "commander", missionId, { proposalId, taskId: existingTask.taskId },
+        ));
+      });
+      return { proposal: recovered, task: existingTask, reused: true };
+    }
+    if (proposalStatus === "queued") {
+      throw new Error("A queued research proposal has no matching Data Scout task; automatic recreation was blocked.");
+    }
+    const timestamp = nowIso();
+    const queueClaimId = makeId("research-queue");
+    let claimed = false;
+    await this.write(["researchFollowups"], (tx) => {
+      const store = tx.objectStore("researchFollowups");
+      const request = store.get(proposalId);
+      request.onsuccess = () => {
+        const current = request.result as Record<string, unknown> | undefined;
+        if (!current) throw new Error("Research follow-up proposal was not found during queue claim.");
+        if (current.status === "approved") {
+          store.put({ ...current, status: "queueing", queueClaimId, queueClaimedAt: timestamp, updatedAt: timestamp });
+          claimed = true;
+          return;
+        }
+        if (current.status === "queueing") {
+          const claimedAt = Date.parse(String(current.queueClaimedAt ?? ""));
+          if (!Number.isFinite(claimedAt) || Date.now() - claimedAt > 120_000) {
+            store.put({ ...current, status: "queueing", queueClaimId, queueClaimedAt: timestamp, updatedAt: timestamp });
+            claimed = true;
+          }
+        }
+      };
+    });
+    if (!claimed) {
+      throw new Error("Another Commander action is already queueing this research proposal. Refresh the proposal state before retrying.");
+    }
+    try {
+      const task = await this.enqueueTask(missionId, {
+        agentId: "data-scout",
+        requestedByAgentId: "commander",
+        taskType: "finance_research",
+        complexity: "standard",
+        priority: Number(proposal.priority ?? 3),
+        objective: String(proposal.objective),
+        input: {
+          requestType: "targeted_research_followup",
+          targetAgentId: "data-scout",
+          researchFollowupId: proposalId,
+          proposalHash: proposal.proposalHash,
+          query: proposal.query,
+          reason: proposal.reason,
+          expectedEvidence: proposal.expectedEvidence,
+          sourceReferences: proposal.sourceReferences,
+          autoDispatch: false,
+        },
+      });
+      const completedAt = nowIso();
+      const queued = {
+        ...proposal,
+        status: "queued",
+        queueClaimId: null,
+        queuedTaskId: task.taskId,
+        queuedAt: completedAt,
+        updatedAt: completedAt,
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(queued);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_task_queued",
+          "Commander placed the approved targeted research request in the manual Data Scout queue. Execution has not started.",
+          "commander", missionId, { proposalId, taskId: task.taskId, proposalHash: proposal.proposalHash, automaticDispatch: false },
+        ));
+      });
+      return { proposal: queued, task, reused: false };
+    } catch (error) {
+      await this.write(["researchFollowups"], (tx) => {
+        const store = tx.objectStore("researchFollowups");
+        const request = store.get(proposalId);
+        request.onsuccess = () => {
+          const current = request.result as Record<string, unknown> | undefined;
+          if (current?.status === "queueing" && current.queueClaimId === queueClaimId) {
+            store.put({ ...current, status: "approved", queueClaimId: null, queueClaimedAt: null, updatedAt: nowIso() });
+          }
+        };
+      });
+      throw error;
+    }
   }
 
   async decideDoctrine(ruleIdInput: string, decision: "approve" | "reject", input: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -3932,10 +4423,43 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/status") {
       const [reviews, rules] = await Promise.all([this.getAll<Record<string, unknown>>("learningReviews"), this.getAll<Record<string, unknown>>("doctrine")]);
       const latest = sortedNewest(reviews, 1)[0];
-      return { due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null, lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null, pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length, approvedRules: rules.filter((item) => item.status === "approved").length };
+      const researchFollowups = await this.getAll<Record<string, unknown>>("researchFollowups");
+      return {
+        due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null,
+        lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null,
+        pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length,
+        approvedRules: rules.filter((item) => item.status === "approved").length,
+        pendingResearchFollowups: researchFollowups.filter((item) => ["candidate", "needs_review", "approved", "queueing"].includes(String(item.status))).length,
+        queuedResearchFollowups: researchFollowups.filter((item) => item.status === "queued").length,
+      };
     }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
+    if (method === "GET" && route === "/learning/research-followups") {
+      return { proposals: await this.listResearchFollowups({
+        missionId: url.searchParams.get("missionId"),
+        status: url.searchParams.get("status"),
+        limit: limit(80),
+      }) };
+    }
+    const queuedResearchValidation = route.match(
+      new RegExp("^/learning/research-followups/([^/]+)/validate-queued-task$"),
+    );
+    if (method === "GET" && queuedResearchValidation) {
+      const taskId = url.searchParams.get("taskId");
+      if (!taskId) throw new Error("taskId is required to validate targeted research execution.");
+      return this.validateQueuedResearchFollowupExecution(
+        decodeURIComponent(queuedResearchValidation[1]),
+        taskId,
+      );
+    }
+    const researchFollowupAction = route.match(/^\/learning\/research-followups\/([^/]+)\/(approve|reject|queue)$/);
+    if (method === "POST" && researchFollowupAction) {
+      const proposalId = decodeURIComponent(researchFollowupAction[1]);
+      const action = researchFollowupAction[2];
+      if (action === "queue") return this.queueResearchFollowup(proposalId, body);
+      return this.decideResearchFollowup(proposalId, action as "approve" | "reject", body);
+    }
     if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
     if (method === "POST" && route === "/runtime/claim-next") {

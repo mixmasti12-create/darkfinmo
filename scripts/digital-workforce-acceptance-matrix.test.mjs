@@ -141,8 +141,8 @@ test("Data Scout, Quant Strategist and Risk Auditor own distinct bounded executi
   );
   assert.equal(
     BROWSER_AGENT_TOOL_REGISTRY.find((tool) => tool.toolId === "public-web-search").scope,
-    "user_supplied_sources",
-    "Browser Data Scout reviews user-supplied captures; this is not proof of live web retrieval",
+    "public_finance_search_and_user_supplied_sources",
+    "Browser Data Scout uses free read-only public search and user-supplied captures; returned search leads remain unverified",
   );
   assert.ok(ENTITY_CORE_AGENT_PROFILES["data-scout"].permissions.includes("entity.research.read"));
   assert.ok(ENTITY_CORE_AGENT_PROFILES["data-scout"].permissions.includes("entity.evidence.record"));

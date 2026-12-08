@@ -998,3 +998,160 @@ test("Browser Agent OS runs Data Scout, Quant, UX and independent Risk review th
   assert.equal(waitCalls.length, 3);
   assert.equal(failedTasks.length, 0);
 });
+
+
+test("approved targeted Data Scout follow-up runs the free public search adapter only after a manual claim", async () => {
+  const missionId = "mission-targeted-followup";
+  const taskId = "task-targeted-followup";
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const runId = "run-targeted-followup";
+  const proposalId = "research-followup-1";
+  const proposalHash = "a".repeat(64);
+  const task = {
+    taskId, missionId, parentTaskId: null, requestedByAgentId: "commander",
+    agentId: "data-scout", taskType: "finance_research", status: "queued",
+    objective: "Re-search the identified public-source gap.",
+    input: {
+      requestType: "targeted_research_followup", targetAgentId: "data-scout",
+      researchFollowupId: proposalId, proposalHash,
+      query: "RBI policy circular official source update",
+      reason: "The previously captured source has expired.",
+      expectedEvidence: "Find a current official RBI circular or record an explicit no-results outcome.",
+      sourceReferences: [{ type: "evidence", id: "fact-stale-1" }],
+      autoDispatch: false,
+    },
+  };
+  const mission = {
+    missionId, scope: "finance_only", intakeSource: "commander-created",
+    objective: "Run an explicitly approved source follow-up.", tasks: [task],
+  };
+  const context = {
+    agent: {
+      agentId: "data-scout", displayName: "Data Scout", status: "active",
+      permissions: ["tasks.execute", "tools.execute", "finance.research.readonly"],
+      operatingInstructions: "Preserve source provenance and identify gaps.",
+    },
+    mission: { missionId, objective: mission.objective, status: "running", scope: "finance_only", priority: 3 },
+    task,
+    privateMemories: [],
+    evidence: [{ factId: "fact-stale-1", claim: "An older search lead.", sourceLocation: "https://www.rbi.org.in/", retrievedAtUtc: "2020-01-01T00:00:00.000Z", freshness: "stale" }],
+    calculations: [],
+    priorArtifacts: [],
+    delegatedChildren: [],
+    inboxMessages: [],
+    allowedTools: [{ toolId: "public-web-search", permission: "finance.research.readonly", executable: true, status: "enabled" }],
+    modelAssignment: { agentId: "data-scout", modelName: modelId },
+  };
+  const apiCalls = [];
+  const evidenceWrites = [];
+  const timeline = [];
+  let validationCalls = 0;
+  let searchCalls = 0;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    timeline.push("search");
+    searchCalls += 1;
+    assert.equal(url, "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update");
+    assert.equal(options?.credentials, "same-origin");
+    return {
+      ok: true,
+      json: async () => ({
+        status: "ok",
+        query: task.input.query,
+        provider: "Free public HTML search",
+        searchNode: "search.example.test (HTML)",
+        retrievedAt: "2026-12-08T10:30:00.000Z",
+        newsOnlyFallback: false,
+        warning: "Search excerpts are unverified; inspect original publisher pages.",
+        results: [{
+          title: "RBI circular update",
+          url: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          snippet: "An unverified excerpt from the search result.",
+          engine: "SearXNG",
+          publishedDate: "2026-12-07",
+          publicationDateStatus: "available",
+          retrievedAt: "2026-12-08T10:30:00.000Z",
+        }],
+      }),
+    };
+  };
+  const api = async (path, method = "GET", body) => {
+    apiCalls.push({ path, method, body });
+    if (path === "/models/assignments") return { assignments: [{ agentId: "data-scout", modelName: modelId }] };
+    if (path === "/missions?limit=200") return { missions: [mission] };
+    if (path === "/runtime/claim-next") {
+      assert.equal(body.taskId, taskId);
+      assert.equal(body.autoDispatchOnly, undefined, "this is a manual foreground task claim");
+      task.status = "running";
+      return { status: "claimed", agentId: "data-scout", task, runId, latestCheckpoint: null };
+    }
+    if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/learning/research-followups/" + proposalId + "/validate-queued-task?taskId=" + taskId) {
+      validationCalls += 1;
+      timeline.push("validate");
+      return { valid: true, proposalId, taskId, proposalHash, query: task.input.query };
+    }
+    if (path === "/runtime/evidence") {
+      evidenceWrites.push(body);
+      return {
+        factId: "fact-research-result-1",
+        sourceName: body.sourceName,
+        publicationDate: body.publicationDate,
+        eventDate: body.eventDate,
+        claim: body.claim,
+        sourceLocation: body.sourceLocation,
+        retrievedAtUtc: body.retrievedAtUtc,
+        freshness: "fresh",
+        content: body.content,
+        verificationStatus: "unverified_search_lead",
+      };
+    }
+    if (path === "/runtime/invocations" || path === "/runtime/checkpoint"
+      || path === "/runtime/model-invocations" || path === "/runtime/complete" || path === "/memory") {
+      return { saved: true, summary: "Follow-up completed with unverified search leads." };
+    }
+    if (path === "/runtime/wait-children") return { waiting: false, blocked: false };
+    throw new Error("Unexpected targeted follow-up API route: " + path);
+  };
+  const kernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async (messages) => {
+      assert.match(messages[1].content, /targetedResearchFollowup/);
+      assert.match(messages[1].content, /fact-stale-1/);
+      return { content: JSON.stringify({
+        summary: "Data Scout found one new public search lead.",
+        findings: ["An RBI result is available for original-page inspection."],
+        limitations: ["Search snippet is not a verified publisher claim; the original page was not fetched."],
+        openQuestions: ["Does the original page substantiate the expected evidence?"],
+        confidence: 0.35,
+        evidenceFactIds: ["fact-research-result-1"],
+        calculationIds: [],
+        requestReview: false,
+        reviewReason: "",
+        delegations: [],
+      }) };
+    },
+  };
+  try {
+    const result = await runBrowserAgentTask(api, kernel, "data-scout", undefined, missionId, undefined, { taskId });
+    assert.equal(result.status, "completed");
+    assert.equal(validationCalls, 1);
+    assert.equal(searchCalls, 1);
+    assert.deepEqual(timeline, ["validate", "search"], "stored approval validation must happen before public search");
+    assert.equal(evidenceWrites.length, 1);
+    assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
+    assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
+    assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
+    assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:30:00.000Z");
+    const invocation = apiCalls.find((call) => call.path === "/runtime/invocations");
+    assert.equal(invocation.body.toolId, "public-web-search");
+    assert.equal(invocation.body.output.retrievalMode, "free_public_web_search");
+    assert.equal(invocation.body.output.sourceClaimsVerified, false);
+    assert.equal(invocation.body.output.originalPublisherPagesFetched, false);
+    const claim = apiCalls.find((call) => call.path === "/runtime/claim-next");
+    assert.equal(claim.body.autoDispatchOnly, undefined);
+    assert.equal(task.input.autoDispatch, false);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
