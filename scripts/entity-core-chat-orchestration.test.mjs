@@ -447,7 +447,7 @@ test("GitHub and Render use Data Scout intake, Commander draft, Risk review and 
   const publishHandlerStart = chat.indexOf("const executeSelectedConnectorPublishCapability", riskHandlerStart);
   assert.ok(riskHandlerStart >= 0 && publishHandlerStart > riskHandlerStart);
   assert.doesNotMatch(chat.slice(riskHandlerStart, publishHandlerStart), /readSelectedConnectorFresh|runEntityGithubReadOnly|runEntityRenderReadOnly/);
-  assert.match(chat, /connectorReadResult = null;\\s*connectorEvidenceManifest = null;\\s*const connectorRead = await readSelectedConnectorFresh/);
+  assert.match(chat, /connectorReadResult = null;\s*connectorEvidenceManifest = null;\s*const connectorRead = await readSelectedConnectorFresh/);
   assert.match(chat, /if \(connectorIntent !== expectedKind\)/);
   assert.match(chat, /runEntityGithubReadOnly\(connectorQuery, \{ accessToken \}\)/);
   assert.match(chat, /runEntityRenderReadOnly\(connectorQuery, \{ accessToken \}\)/);
