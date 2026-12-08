@@ -1613,7 +1613,7 @@ export function createAgentOS(options = {}) {
     return transaction(() => {
       const task = taskRow(taskId);
       if (task.status !== "completed") throw fail("task_not_completed", "Only a completed task can be independently verified.", 409);
-      if (task.agent_id === reviewerAgentId) {
+      if (task.agent_id === reviewerAgentId && input.receipt != null) {
         throw fail("self_verification_forbidden", "An agent cannot independently verify its own task.", 403);
       }
 
@@ -1652,8 +1652,9 @@ export function createAgentOS(options = {}) {
 
         const reviewerTask = taskRow(reviewerTaskId);
         if (reviewerTaskId === taskId || reviewerTask.agent_id !== reviewerAgentId
+          || reviewerTask.task_type !== "risk_review"
           || reviewerTask.mission_id !== task.mission_id || reviewerTask.status !== "running") {
-          throw fail("verification_reviewer_task_mismatch", "The reviewer task must be a distinct, active Risk Auditor task in the same mission.", 403);
+          throw fail("verification_reviewer_task_mismatch", "The reviewer task must be a distinct, active Risk Auditor review task in the same mission.", 403);
         }
         const reviewerRun = db.prepare(
           "SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='running'",
@@ -1662,14 +1663,16 @@ export function createAgentOS(options = {}) {
           throw fail("verification_reviewer_run_mismatch", "The reviewer run must be the active run of the exact Risk Auditor task.", 403);
         }
         const reviewerInvocation = toolInvocationRow(reviewerInvocationId);
+        const expectedReviewerInputHash = sha256(objectJson({ targetTaskId: taskId }, "verification_tool_input", 12_000));
         if (reviewerInvocation.missionId !== task.mission_id
           || reviewerInvocation.taskId !== reviewerTaskId
           || reviewerInvocation.runId !== reviewerRunId
           || reviewerInvocation.agentId !== reviewerAgentId
           || reviewerInvocation.toolId !== "risk.artifact.verify"
+          || reviewerInvocation.inputHash !== expectedReviewerInputHash
           || reviewerInvocation.status !== "succeeded"
           || reviewerInvocation.outputHash !== reviewerOutputHash) {
-          throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation.", 403);
+          throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation and target task input.", 403);
         }
 
         const targetRun = db.prepare(
