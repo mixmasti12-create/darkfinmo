@@ -789,9 +789,11 @@ export function createTrustedToolExecutors(options = {}) {
       validMissionContext(context);
       if (context.agentId !== "risk-auditor") throw fail("risk_auditor_only", "Only the Risk Auditor can use this independent artifact verifier.", 403);
       const targetTaskId = record(input.targetTaskId, "target_task_id", 100);
+      if (targetTaskId === context.taskId) throw fail("self_verification_forbidden", "Risk Auditor cannot verify its own review task.", 403);
       const mission = core.getMission(context.missionId);
       const task = mission.tasks.find(item => item.taskId === targetTaskId);
       if (!task) throw fail("artifact_task_not_found", "The target task must belong to this mission.", 404);
+      if (task.agentId === "risk-auditor") throw fail("self_verification_forbidden", "Risk Auditor cannot review another Risk Auditor task in this workflow.", 403);
       const artifacts = core.listArtifacts(context.missionId).filter(item => item.taskId === targetTaskId);
       const artifact = artifacts[0] ?? null;
       const factIds = artifact && Array.isArray(artifact.content?.evidenceFactIds) ? artifact.content.evidenceFactIds : [];
@@ -806,8 +808,10 @@ export function createTrustedToolExecutors(options = {}) {
         verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
+      const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
       const checks = {
         taskCompleted: task.status === "completed",
+        targetRunBound: Boolean(targetRunId),
         artifactExists: Boolean(artifact),
         artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
         evidenceLinksExist,
@@ -816,24 +820,20 @@ export function createTrustedToolExecutors(options = {}) {
         independentRecalculationsPass,
       };
       const passed = Object.values(checks).every(Boolean);
-      let verification = null;
-      if (task.status === "completed" && task.verificationStatus === "pending") {
-        verification = core.verifyTask({
-          reviewerAgentId: "risk-auditor", taskId: targetTaskId, passed,
-          critical: !passed,
-          reason: passed
-            ? "Integrity checks passed: stored artifact hash and all evidence IDs match this mission ledger. Factual truth and forecast quality are not established."
-            : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", "),
-        });
-      }
+      const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);
+      const verificationReason = passed
+        ? "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
+        : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
         summary: passed
           ? "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
-          : "Artifact integrity review failed; a critical risk veto was issued where eligible.",
+          : "Artifact integrity review failed; a critical risk veto will be recorded after the reviewer invocation succeeds.",
         result: {
-          targetTaskId, checks, calculationReviews,
-          verificationStatus: verification?.task.verificationStatus ?? task.verificationStatus,
-          vetoId: verification?.vetoId ?? null,
+          targetTaskId, targetRunId, targetArtifactId: artifact?.artifactId ?? null,
+          targetArtifactHash: artifact?.contentHash ?? null,
+          checks, calculationReviews, verificationPassed: passed,
+          shouldRecordVerification, verificationReason,
+          verificationStatus: task.verificationStatus,
         },
         evidenceFactIds: factIds.filter(id => knownIds.has(id)),
         calcIds: calcIds.filter(id => calculationsById.has(id)),
