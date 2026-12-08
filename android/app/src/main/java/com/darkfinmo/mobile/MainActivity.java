@@ -311,6 +311,8 @@ public final class MainActivity extends Activity {
                             payload.optString("query", ""),
                             payload.optString("targetTaskId", ""),
                             payload.optJSONObject("calculation"),
+                            payload.has("sourceCandidate"),
+                            payload.optJSONObject("sourceCandidate"),
                             payload.optString("observation", ""),
                             payload.optString("subject", ""),
                             replyProxy
@@ -672,7 +674,8 @@ public final class MainActivity extends Activity {
     private void dispatchNodeAgentHandoffTask(
             String requestId, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
+            String agentId, String query, String targetTaskId, JSONObject calculation,
+            boolean sourceCandidateProvided, JSONObject sourceCandidate, String observation,
             String subject, JavaScriptReplyProxy replyProxy
     ) {
         boolean dataScout = "data-scout".equals(agentId);
@@ -695,6 +698,16 @@ public final class MainActivity extends Activity {
                     || "quant.scenario.create".equals(calculationToolId))
                 && calculationInput != null && calculation.length() <= 2
                 && calculation.toString().length() <= 4096;
+        boolean validSourceCandidateReference = sourceCandidate != null
+                && sourceCandidate.length() == 2
+                && sourceCandidate.optString("candidateId", "").matches("^claim_[a-f0-9]{20}$")
+                && sourceCandidate.optString("sourceFactId", "").matches("^[A-Za-z0-9_-]{1,100}$");
+        boolean validSourceBoundScenario = "quant.scenario.create".equals(calculationToolId)
+                && calculationInput != null && calculationInput.length() == 3
+                && calculationInput.has("bullChangePercent")
+                && calculationInput.has("baseChangePercent")
+                && calculationInput.has("stressChangePercent")
+                && !calculationInput.has("baseValue");
         if (accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
                 || missionId == null || !missionId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
@@ -704,7 +717,10 @@ public final class MainActivity extends Activity {
                 || (dataScout && (safeQuery.isEmpty() || safeQuery.length() > 240
                     || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null || !safeObservation.isEmpty()))
                 || (quantStrategist && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
-                    || !safeQuery.isEmpty() || !validQuantCalculation || !safeObservation.isEmpty()))
+                    || !safeQuery.isEmpty() || !validQuantCalculation || !safeObservation.isEmpty()
+                    || (sourceCandidateProvided && (!validSourceCandidateReference || !validSourceBoundScenario))))
+                || (sourceCandidateProvided != (sourceCandidate != null))
+                || (!quantStrategist && sourceCandidateProvided)
                 || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
                     || !safeQuery.isEmpty() || calculation != null || !safeObservation.isEmpty()))
                 || (uxIntelligence && (!validUxObservation || !safeQuery.isEmpty() || !safeTarget.isEmpty() || calculation != null))
@@ -713,7 +729,8 @@ public final class MainActivity extends Activity {
             replyProxy.postMessage(errorResponse(requestId, "The Node specialist task request is invalid or exceeds its limits."));
             return;
         }
-        String approvalKey = accountId + ":" + sourceCoordinationMessageId + ":" + agentId + ":" + safeTarget;
+        String approvalKey = accountId + ":" + sourceCoordinationMessageId + ":" + agentId + ":" + safeTarget
+                + (sourceCandidateProvided ? ":" + sourceCandidate.optString("candidateId", "") : "");
         if (!pendingNodeTaskApprovals.add(approvalKey)) {
             replyProxy.postMessage(errorResponse(requestId, "A native approval for this Node specialist task is already open."));
             return;
@@ -733,11 +750,22 @@ public final class MainActivity extends Activity {
                 if (quantStrategist && !isNodeQuantSourceReady(mission, safeTarget)) {
                     throw new SecurityException("Quant Strategist requires the exact Data Scout task to pass Risk Auditor verification first.");
                 }
-                JSONObject existingTask = uxIntelligence ? null : findNodeHandoffTask(mission, agentId, safeTarget);
+                JSONObject sourceCandidateDetails = null;
+                if (sourceCandidateProvided) {
+                    sourceCandidateDetails = findNodeQuantSourceCandidate(mission, safeTarget, sourceCandidate);
+                    if (sourceCandidateDetails == null) {
+                        throw new SecurityException("The selected Quant source candidate is no longer present in the exact Risk-reviewed mission snapshot.");
+                    }
+                }
+                JSONObject existingTask = uxIntelligence ? null
+                        : findNodeHandoffTask(mission, agentId, safeTarget,
+                            sourceCandidateProvided ? sourceCandidate.optString("candidateId", "") : "");
+                JSONObject approvedCandidateDetails = sourceCandidateDetails;
                 runOnUiThread(() -> showNodeHandoffTaskApprovalDialog(
                         requestId, approvalKey, accountId, missionId, sourceEntityTaskId,
                         sourceCoordinationMessageId, sourceDispatchReceiptId, agentId,
-                        safeQuery, safeTarget, calculation, safeObservation, subject, existingTask, replyProxy));
+                        safeQuery, safeTarget, calculation, sourceCandidateProvided, sourceCandidate,
+                        approvedCandidateDetails, safeObservation, subject, existingTask, replyProxy));
             } catch (Exception error) {
                 pendingNodeTaskApprovals.remove(approvalKey);
                 postLocalAgentReply(replyProxy, errorResponseObject(
@@ -749,8 +777,9 @@ public final class MainActivity extends Activity {
     private void showNodeHandoffTaskApprovalDialog(
             String requestId, String approvalKey, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
-            String subject, JSONObject existingTask, JavaScriptReplyProxy replyProxy
+            String agentId, String query, String targetTaskId, JSONObject calculation,
+            boolean sourceCandidateProvided, JSONObject sourceCandidate, JSONObject sourceCandidateDetails,
+            String observation, String subject, JSONObject existingTask, JavaScriptReplyProxy replyProxy
     ) {
         if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
             pendingNodeTaskApprovals.remove(approvalKey);
