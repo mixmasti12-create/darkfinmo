@@ -1,4 +1,5 @@
 import { parseAgentJson } from "./runtime-contract.mjs";
+import { isActionableResearchGapRecord } from "./research-followup-contract.ts";
 import type { AgentOSApi, RuntimeModelKernel } from "./execution-runtime";
 
 type JsonObject = Record<string, unknown>;
@@ -249,22 +250,6 @@ export async function runBrowserLearningReview(
     }
     return null;
   };
-  const hasActionableGap = (records: JsonObject[]): boolean => records.some((record) => {
-    if (record.type === "evidence") {
-      const freshness = asObject(record.freshness ?? {}, "Evidence freshness");
-      return freshness.status !== "fresh";
-    }
-    if (record.type === "task") {
-      const status = String(record.status ?? "");
-      return ["failed", "blocked", "interrupted", "waiting_for_input"].includes(status)
-        || (status === "completed" && record.verificationStatus !== "passed")
-        || (status === "completed" && stringList(record.evidenceRefs, 12).length === 0);
-    }
-    if (record.type === "run") return ["failed", "recovered"].includes(String(record.status ?? ""));
-    if (record.type === "trace") return /fail|block|stale|unavailable|timeout|incomplete|gap|missing|rejected|retry|abstain/i
-      .test(String(record.eventType ?? "") + " " + String(record.summary ?? ""));
-    return false;
-  });
   for (let index = 0; index < researchOutputs.length; index += 1) {
     onStage?.("Evolution Agent · validate targeted research proposal " + (index + 1) + " of " + researchOutputs.length);
     try {
@@ -290,7 +275,7 @@ export async function runBrowserLearningReview(
         sourceReferences.push({ type, id });
         sourceRecords.push(record);
       }
-      if (!sourceReferences.length || !hasActionableGap(sourceRecords)) {
+      if (!sourceReferences.length || !sourceRecords.some(isActionableResearchGapRecord)) {
         rejectedResearchFollowups.push(title + ": no exact current-mission source-backed research gap was identified.");
         continue;
       }
