@@ -22,7 +22,7 @@ export function isActionableResearchGapRecord(record: Record<string, unknown>): 
       return ["failed", "recovered"].includes(String(record.status ?? ""));
     case "trace": {
       const text = String(record.eventType ?? "") + " " + String(record.summary ?? "");
-      const resolved = /\\b(?:gap|issue|source|task|run)\\b.{0,80}\\b(?:resolved|closed|cleared|completed|passed|verified)\\b|\\b(?:resolved|closed|cleared|completed|passed|verified)\\b.{0,80}\\b(?:gap|issue|source|task|run)\\b/i;
+      const resolved = /\b(?:gap|issue|source|task|run)\b.{0,80}\b(?:resolved|closed|cleared|completed|passed|verified)\b|\b(?:resolved|closed|cleared|completed|passed|verified)\b.{0,80}\b(?:gap|issue|source|task|run)\b/i;
       if (resolved.test(text)) return false;
       return /fail|block|stale|unavailable|timeout|incomplete|gap|missing|rejected|retry|abstain/i.test(text);
     }
