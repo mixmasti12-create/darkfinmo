@@ -277,15 +277,20 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               : chatReview.summary + " " + materialReview.summary;
         const reviewChecks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
-          ...(output?.taskDisposition === "completed" ? materialReview.checks : [
+          ...(output?.taskDisposition === "completed" ? [] : [
             { checkId: "risk_audit_step_completed", status: "failed" },
           ]),
           ...(chatReviewChecks.length ? chatReviewChecks : [
             { checkId: "quantitative_commentary_review_receipt_present", status: "failed" },
           ]),
-          ...(quantCommentaryCompleted && !persistedInvocationCheckPassed ? [
-            { checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "failed" },
-          ] : []),
+          {
+            checkId: "agent_runtime_quantitative_material_rechecked",
+            status: materialReview.verificationStatus === "passed" ? "passed" : "failed",
+          },
+          ...(quantCommentaryCompleted && !persistedInvocationCheckPassed
+            && !chatReviewChecks.some((item) => item?.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step")
+            ? [{ checkId: "quant_synthesis_invocation_persisted_for_exact_task_step", status: "failed" }]
+            : []),
         ];
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
