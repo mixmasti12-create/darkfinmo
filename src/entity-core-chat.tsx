@@ -758,15 +758,17 @@ function buildFinanceResearchAnswer(
   }
   if (research.quantSourceSensitivity) {
     const sensitivity = research.quantSourceSensitivity;
+    const displayScale = sensitivity.baseValue / sensitivity.displayValue;
+    const formatSourceValue = (value: number) => Number((value / displayScale).toFixed(4)).toLocaleString("en-US");
     sections.push(
       "",
       "Source-bound hypothetical sensitivity (not a forecast)",
       "Source: " + sensitivity.sourceUrl,
       "Page excerpt SHA-256: " + sensitivity.sourcePageHash,
       "Entity / metric / reporting period: " + sensitivity.entityLabel + " / " + sensitivity.metricKey + " / " + sensitivity.reportingPeriodKey,
-      "Source-reported numeric value used as the arithmetic base: " + sensitivity.baseValue + " " + sensitivity.displayUnit,
+      "Source-reported numeric value used as the arithmetic base: " + formatSourceValue(sensitivity.baseValue) + " " + sensitivity.displayUnit,
       ...sensitivity.scenarios.map((scenario) =>
-        scenario.label + " case (" + scenario.changePercent + "%): " + scenario.value + " " + sensitivity.displayUnit),
+        scenario.label + " case (" + scenario.changePercent + "%): " + formatSourceValue(scenario.value) + " " + sensitivity.displayUnit),
       "Claim truth and source independence remain unassessed. These cases are arithmetic sensitivities only, not predictions, probabilities, price targets or recommendations.",
     );
   } else if (research.quantSourceCandidateReview) {
