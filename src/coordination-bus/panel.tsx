@@ -940,6 +940,25 @@ export function CoordinationPanel({
                         && nodeMissionReceipt && sourceTask?.status === "delegated"
                         && sourceTask.linkedMissionId === nodeMissionReceipt.targetMissionRef?.id
                         && !savedTerminalReceipt && onTerminalReceiptReconciled && isNativeDeviceRunnerAvailable());
+                      const nodeMissionId = nodeMissionReceipt?.targetMissionRef?.id ?? "";
+                      const nodeSnapshot = nodeMissionId ? nodeMissionSnapshots[nodeMissionId] : undefined;
+                      const nodeDataScoutTask = nodeSnapshot?.tasks.find(task =>
+                        task.agentId === "data-scout" && task.taskType === "finance_research");
+                      const nodeRiskTask = nodeDataScoutTask
+                        ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
+                          && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
+                        : undefined;
+                      const nodeSourceIsLinked = Boolean(sourceTask?.status === "delegated"
+                        && sourceTask.linkedMissionId === nodeMissionId);
+                      const canRunNodeDataScout = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable()
+                        && (!nodeDataScoutTask || nodeDataScoutTask.status === "queued"));
+                      const canRunNodeRiskReview = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable() && nodeDataScoutTask
+                        && nodeDataScoutTask.status === "completed"
+                        && nodeDataScoutTask.verificationStatus === "pending"
+                        && nodeDataScoutTask.outputHash
+                        && (!nodeRiskTask || nodeRiskTask.status === "queued"));
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -967,7 +986,7 @@ export function CoordinationPanel({
                             <>
                               {nodeMissionReceipt ? (
                                 <>
-                                  <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. The mission is queued; no specialist task has been created or started.</small>
+                                  <small>Node mission accepted · {nodeMissionReceipt.targetMissionRef?.id} · source receipt {nodeMissionReceipt.receiptId}. Specialist work requires a separate native owner approval for each task.</small>
                                   {sourceTask && (sourceTask.status !== "delegated"
                                     || sourceTask.linkedMissionId !== nodeMissionReceipt.targetMissionRef?.id)
                                     && onNodeMissionHandoffAccepted ? (
@@ -976,6 +995,33 @@ export function CoordinationPanel({
                                         {busy ? "Linking Entity Core task…" : "Sync Node mission to Entity Core task"}
                                       </button>
                                     ) : null}
+                                  {nodeMissionReceipt && nodeSourceIsLinked ? (
+                                    <>
+                                      {nodeDataScoutTask ? (
+                                        <small>Data Scout · {nodeDataScoutTask.status} · verification {nodeDataScoutTask.verificationStatus ?? "pending"}
+                                          {nodeDataScoutTask.outputHash ? " · " + nodeDataScoutTask.outputHash.slice(0, 19) + "…" : ""}</small>
+                                      ) : null}
+                                      {canRunNodeDataScout ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => sourceTask && void dispatchNodeHandoffTask(item, sourceTask, "data-scout")} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeDataScoutTask ? "Approve & run queued Data Scout task" : "Approve & run Data Scout"}
+                                        </button>
+                                      ) : null}
+                                      {canRunNodeRiskReview && nodeDataScoutTask ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => sourceTask && void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeDataScoutTask.taskId)} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeRiskTask ? "Approve & run queued Risk Auditor review" : "Approve & run Risk Auditor review"}
+                                        </button>
+                                      ) : null}
+                                      {nodeDataScoutTask?.verificationStatus === "passed" ? (
+                                        <small>Risk Auditor independently verified the Data Scout task. The original publisher claims remain subject to factual source validation.</small>
+                                      ) : null}
+                                      {nodeDataScoutTask && ["failed", "blocked"].includes(nodeDataScoutTask.status) ? (
+                                        <small>Data Scout work did not complete successfully. A new owner-reviewed recovery task is required; no automatic retry was started.</small>
+                                      ) : null}
+                                      {!nodeSnapshot ? <small>Loading the exact Node mission task status from the paired local companion…</small> : null}
+                                    </>
+                                  ) : null}
                                 </>
                               ) : canCreateOrRecoverNodeMission && sourceTask ? (
                                 <>
