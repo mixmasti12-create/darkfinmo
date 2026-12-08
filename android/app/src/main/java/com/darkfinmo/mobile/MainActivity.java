@@ -749,8 +749,8 @@ public final class MainActivity extends Activity {
     private void showNodeHandoffTaskApprovalDialog(
             String requestId, String approvalKey, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
-            JSONObject existingTask, JavaScriptReplyProxy replyProxy
+            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
+            String subject, JSONObject existingTask, JavaScriptReplyProxy replyProxy
     ) {
         if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
             pendingNodeTaskApprovals.remove(approvalKey);
@@ -760,13 +760,16 @@ public final class MainActivity extends Activity {
         boolean dataScout = "data-scout".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
         boolean quantStrategist = "quant-strategist".equals(agentId);
+        boolean uxIntelligence = "ux-intelligence".equals(agentId);
         String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
         String existingStatus = existingTask == null ? "not_created" : existingTask.optString("status", "");
         String details = riskAuditor
                 ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
                 : quantStrategist
                     ? "Quant Strategist will execute only this owner-approved deterministic calculation after the Data Scout artifact-integrity review has passed for task " + targetTaskId + ":\n" + calculation
-                    : "Data Scout will search permitted public finance sources for:\n" + query;
+                    : uxIntelligence
+                        ? "UX Intelligence will create a six-dimension mention index from this owner-supplied observation. It is processed in memory only, not retained in the task ledger, and expires from process memory after 15 minutes:\n\n" + observation
+                        : "Data Scout will search permitted public finance sources for:\n" + query;
         String message = "Entity Core request:\n" + subject
                 + "\n\nNode mission: " + missionId
                 + "\nSource Entity Core task: " + sourceEntityTaskId
@@ -776,7 +779,8 @@ public final class MainActivity extends Activity {
                 + "\n\nOnly this exact assigned task may be run. Execution uses the locally assigned model and permitted local tools. If the model is unavailable, the task remains queued. No trade, broker order, external financial transaction, permission change, secret access or production deployment will occur.";
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(riskAuditor ? "Approve & run Risk Auditor?"
-                        : quantStrategist ? "Approve & run Quant Strategist?" : "Approve & run Data Scout?")
+                        : quantStrategist ? "Approve & run Quant Strategist?"
+                        : uxIntelligence ? "Approve & run UX Intelligence?" : "Approve & run Data Scout?")
                 .setMessage(message)
                 .setNegativeButton("Cancel", (ignored, which) -> {
                     pendingNodeTaskApprovals.remove(approvalKey);
@@ -810,6 +814,7 @@ public final class MainActivity extends Activity {
                             if (riskAuditor || quantStrategist) taskBody.put("targetTaskId", targetTaskId);
                             if (quantStrategist) taskBody.put("calculation", calculation);
                             if (dataScout) taskBody.put("query", query);
+                            if (uxIntelligence) taskBody.put("observation", observation);
                             JSONObject taskResponse = requestLocalAgentOs(
                                     "/missions/" + missionId + "/handoff-tasks", "POST", taskBody, token);
                             JSONObject task = taskResponse.optJSONObject("task");
@@ -836,7 +841,9 @@ public final class MainActivity extends Activity {
                                 if (!isExactNodeHandoffOrigin(afterMission, missionId, sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId)) {
                                     throw new SecurityException("The Node mission origin changed before the final task status read.");
                                 }
-                                JSONObject afterTask = findNodeHandoffTask(afterMission, agentId, targetTaskId);
+                                JSONObject afterTask = uxIntelligence
+                                        ? findNodeHandoffTaskById(afterMission, taskId)
+                                        : findNodeHandoffTask(afterMission, agentId, targetTaskId);
                                 if (afterTask == null || !taskId.equals(afterTask.optString("taskId", ""))) {
                                     throw new SecurityException("The exact Node task is missing from the final mission snapshot.");
                                 }
@@ -888,6 +895,16 @@ public final class MainActivity extends Activity {
                 && sourceDispatchReceiptId.equals(mission.optString("sourceDispatchReceiptId", ""));
     }
 
+    private static JSONObject findNodeHandoffTaskById(JSONObject mission, String taskId) {
+        JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
+        if (tasks == null) return null;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task != null && taskId.equals(task.optString("taskId", ""))) return task;
+        }
+        return null;
+    }
+
     private static JSONObject findNodeHandoffTask(JSONObject mission, String agentId, String targetTaskId) {
         JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
         if (tasks == null) return null;
@@ -927,7 +944,8 @@ public final class MainActivity extends Activity {
             String taskAgent = task.optString("agentId", "");
             String taskType = task.optString("taskType", "");
             return (("data-scout".equals(taskAgent) && "finance_research".equals(taskType))
-                    || ("quant-strategist".equals(taskAgent) && "quantitative_review".equals(taskType)))
+                    || ("quant-strategist".equals(taskAgent) && "quantitative_review".equals(taskType))
+                    || ("ux-intelligence".equals(taskAgent) && "first_party_experience_review".equals(taskType)))
                     && "completed".equals(task.optString("status", ""))
                     && "pending".equals(task.optString("verificationStatus", ""))
                     && task.optString("outputHash", "").matches("^sha256:[a-f0-9]{64}$");
