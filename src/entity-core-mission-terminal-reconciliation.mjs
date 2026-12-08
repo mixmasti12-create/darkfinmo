@@ -174,7 +174,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
   if (mission.scope !== "finance_only"
     || mission.sourceEntityTaskId !== sourceTaskId
     || mission.sourceCoordinationMessageId !== messageId
-    || (mission.targetRuntime !== undefined && mission.targetRuntime !== targetRuntime)
+    || (mission.targetRuntime != null && mission.targetRuntime !== targetRuntime)
     || (targetRuntime === "node-agent-os" && mission.sourceDispatchReceiptId !== dispatchReceipt.receiptId)) {
     fail("mission_origin_mismatch", "The target mission does not retain this exact Entity Core task and accepted message lineage.");
   }
