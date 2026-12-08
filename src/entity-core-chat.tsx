@@ -584,7 +584,7 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
       source.pageRetrievedAt = pageRetrievedAt;
       const pageExcerpt = pageText
-        .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ")
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
         .trim()
         .slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
       source.pageExcerpt = pageExcerpt;
