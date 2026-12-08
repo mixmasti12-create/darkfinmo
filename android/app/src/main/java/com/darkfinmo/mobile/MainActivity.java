@@ -763,6 +763,9 @@ public final class MainActivity extends Activity {
         boolean uxIntelligence = "ux-intelligence".equals(agentId);
         String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
         String existingStatus = existingTask == null ? "not_created" : existingTask.optString("status", "");
+        String existingTaskSummary = uxIntelligence
+                ? "An existing task with this exact observation hash will be recovered instead of duplicated."
+                : (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus);
         String details = riskAuditor
                 ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
                 : quantStrategist
@@ -775,7 +778,7 @@ public final class MainActivity extends Activity {
                 + "\nSource Entity Core task: " + sourceEntityTaskId
                 + "\nSource coordination message: " + sourceCoordinationMessageId
                 + "\n\n" + details
-                + "\n\nExisting task: " + (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus)
+                + "\n\nExisting task: " + existingTaskSummary
                 + "\n\nOnly this exact assigned task may be run. Execution uses the locally assigned model and permitted local tools. If the model is unavailable, the task remains queued. No trade, broker order, external financial transaction, permission change, secret access or production deployment will occur.";
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(riskAuditor ? "Approve & run Risk Auditor?"
