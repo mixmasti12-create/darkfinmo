@@ -82,18 +82,22 @@ test("Mission Control exposes a pause/resume control and reports the actual page
 
 
 test("completed auto-dispatched research missions trigger one governed learning review after Risk Auditor finishes", async () => {
-  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
-  const learning = await read("src/browser-agent-os/learning-runtime.ts");
+  const [runtime, learning, gate] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-agent-os/learning-runtime.ts"),
+    read("src/browser-agent-os/learning-gate.mjs"),
+  ]);
   assert.match(runtime, /runBrowserLearningReview/);
   assert.match(runtime, /\/learning\/reviews\?limit=120/);
-  assert.match(runtime, /primaryResearchTasks/);
-  assert.match(runtime, /allPrimaryTasksReviewed/);
-  assert.match(runtime, /completedRiskReviews/);
-  assert.match(runtime, /allTasksTerminal/);
+  assert.match(runtime, /isBrowserLearningReviewEligible/);
+  assert.match(runtime, /isBrowserLearningReviewEligible\(tasks\)/);
+  assert.match(gate, /primaryResearchTasks/);
+  assert.match(gate, /completedQuantTasks/);
+  assert.match(gate, /allTasksTerminal/);
   assert.match(runtime, /recentLearningAttempts/);
   assert.match(runtime, /10 \* 60_000/);
   assert.match(runtime, /\{ automatic: true \}/);
-  assert.match(runtime, /All candidates remain inactive until Commander approval/);
+  assert.match(learning, /All candidates remain inactive until Commander approval/);
   assert.match(learning, /automaticReview: options\.automatic === true/);
   assert.match(learning, /modelWeightsChanged: false/);
   assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
@@ -204,22 +208,27 @@ test("Playwright acceptance verifies Assist mode by default and explicit auto-ru
 });
 
 test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
-  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
-  const execution = await read("src/browser-agent-os/execution-runtime.ts");
-  assert.match(runtime, /"reuters\.com"/);
-  assert.match(runtime, /"ft\.com"/);
-  assert.match(runtime, /sourceCategory: approved\.category/);
-  assert.match(runtime, /publisherLeads = leads\.filter\(\(item\) => item\.sourceCategory === "publisher"\)/);
+  const [runtime, execution, gate] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/learning-gate.mjs"),
+  ]);
+  assert.match(runtime, /"reuters\\.com"/);
+  assert.match(runtime, /"ft\\.com"/);
+  assert.match(runtime, /sourceCategory: approved\\.category/);
+  assert.match(runtime, /publisherLeads = leads\\.filter\\(\\(item\\) => item\\.sourceCategory === "publisher"\\)/);
   assert.match(runtime, /agentId: "ux-intelligence"/);
   assert.match(runtime, /taskType: "news_research"/);
-  assert.match(runtime, /publisher: item\.sourceName/);
-  assert.match(runtime, /eventDate\?: unknown/);
-  assert.match(runtime, /const eventDate = cleanText\(item\.eventDate, 80\)/);
-  assert.match(runtime, /eventDate: eventDate \|\| null/);
-  assert.match(runtime, /newsArticles: publisherLeads\.map/);
+  assert.match(runtime, /publisher: item\\.sourceName/);
+  assert.match(runtime, /eventDate\\?: unknown/);
+  assert.match(runtime, /const eventDate = cleanText\\(item\\.eventDate, 80\\)/);
+  assert.match(runtime, /eventDate: eventDate \\|\\| null/);
+  assert.match(runtime, /newsArticles: publisherLeads\\.map/);
   assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
   assert.match(execution, /independentCorroborationPerformed: false/);
-  assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
+  assert.match(runtime, /isBrowserLearningReviewEligible\\(tasks\\)/);
+  assert.match(gate, /review\\.input\\.targetTaskId === task\\.taskId/);
+  assert.match(gate, /task\\.verificationStatus === "passed"/);
 });
 
 test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
