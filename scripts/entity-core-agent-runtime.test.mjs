@@ -1037,9 +1037,10 @@ function validQuantitativeReviewMaterial() {
 }
 
 test("Risk Auditor records a distinct Quant integrity review and blocks Commander when Quant output is missing review material", async () => {
-  async function executeFinanceGraph({ includeQuantMaterial }) {
+  async function executeFinanceGraph({ includeQuantMaterial, sourceRiskPass = true }) {
     let state = createInitialEntityState();
     let commanderCalls = 0;
+    let quantCalls = 0;
     let commanderPriorOutputs = [];
     const executionPlan = {
       version: 1,
@@ -1056,28 +1057,36 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
           dependsOn: [],
         },
         {
-          stepId: "analyze-finance-instrument",
-          instruction: "Resolve an instrument and return bounded quantitative metadata.",
-          expectedOutcome: "A structured instrument research result or explicit limitation.",
-          agentId: "quant-strategist",
-          executorId: "entity-core-finance-news-quant",
+          stepId: "audit-finance-evidence",
+          instruction: "Review Data Scout source provenance before Quant executes.",
+          expectedOutcome: "A passing source-provenance review or a blocking disposition.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-finance-news-risk-audit",
           dependsOn: ["collect-finance-evidence"],
         },
         {
-          stepId: "audit-finance-evidence",
-          instruction: "Review Data Scout provenance and Quant output integrity.",
-          expectedOutcome: "Two separate review records and a fail-closed downstream disposition.",
+          stepId: "analyze-finance-instrument",
+          instruction: "Resolve an instrument only after the exact source Risk receipt passes.",
+          expectedOutcome: "A structured instrument research result or explicit limitation.",
+          agentId: "quant-strategist",
+          executorId: "entity-core-finance-news-quant",
+          dependsOn: ["audit-finance-evidence"],
+        },
+        {
+          stepId: "audit-finance-quantitative-output",
+          instruction: "Independently review the exact Quant output and persisted invocation.",
+          expectedOutcome: "A separate quantitative integrity receipt or blocking disposition.",
           agentId: "risk-auditor",
           executorId: "entity-core-finance-news-risk-audit",
           dependsOn: ["analyze-finance-instrument"],
         },
         {
           stepId: "synthesize-finance-report",
-          instruction: "Synthesize only after Risk review.",
-          expectedOutcome: "A report carrying the review outcome.",
+          instruction: "Synthesize only after source and quantitative Risk gates pass.",
+          expectedOutcome: "A report carrying both independent review outcomes.",
           agentId: "commander",
           executorId: "entity-core-finance-news-synthesis",
-          dependsOn: ["audit-finance-evidence"],
+          dependsOn: ["audit-finance-quantitative-output"],
         },
       ],
     };
@@ -1089,7 +1098,9 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
           summary: "Data Scout collected two timestamped source leads.",
           evidenceRefs: ["memory-finance-1"],
         }),
-        "entity-core-finance-news-quant": async () => ({
+        "entity-core-finance-news-quant": async () => {
+          quantCalls += 1;
+          return {
           taskDisposition: "completed",
           summary: "Quant Strategist returned instrument research and quantitative status.",
           evidenceRefs: [],
@@ -1112,11 +1123,13 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
               outputHash: "sha256:" + "a".repeat(64),
             },
           } : {}),
-        }),
-        "entity-core-finance-news-risk-audit": async () => ({
+          };
+        },
+        "entity-core-finance-news-risk-audit": async (input) => ({
           taskDisposition: "completed",
-          summary: "Risk Auditor completed source provenance checks.",
-          evidenceRefs: ["memory-finance-1"],
+          summary: "Risk Auditor completed the " + input.step.stepId + " review.",
+          evidenceRefs: input.step.stepId === "audit-finance-evidence" && !sourceRiskPass
+            ? [] : ["memory-finance-1"],
         }),
         "entity-core-finance-news-synthesis": async (input) => {
           commanderCalls += 1;
@@ -1178,12 +1191,13 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
       conversationId: "finance-conversation",
     });
     const result = await orchestrator.execute(planned.task, { userInitiated: true });
-    return { state, result, commanderCalls, commanderPriorOutputs };
+    return { state, result, commanderCalls, quantCalls, commanderPriorOutputs };
   }
 
   const passed = await executeFinanceGraph({ includeQuantMaterial: true });
   assert.equal(passed.result.status, "completed");
   assert.equal(passed.commanderCalls, 1);
+  assert.equal(passed.quantCalls, 1);
   assert.equal(passed.state.executionVerifications.length, 2);
   const sourceReview = passed.state.executionVerifications.find((item) => item.reviewScope === "source-provenance");
   const quantReview = passed.state.executionVerifications.find((item) => item.reviewScope === "quantitative-output-integrity");
@@ -1193,6 +1207,8 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.ok(sourceReview.reviewerToolInvocationId);
   assert.ok(sourceReview.reviewerToolOutputHash);
   assert.equal(sourceReview.reviewerStepId, "audit-finance-evidence");
+  assert.equal(sourceReview.verificationId ? sourceReview.reviewedStepId : null, "collect-finance-evidence");
+  assert.equal(quantReview.reviewerStepId, "audit-finance-quantitative-output");
   assert.equal(quantReview.reviewedAgentId, "quant-strategist");
   assert.equal(quantReview.reviewedStepId, "analyze-finance-instrument");
   assert.equal(quantReview.verificationStatus, "passed");
@@ -1203,7 +1219,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.ok(quantReview.reviewerToolInvocationId);
   assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "investment_plan_not_fabricated" && item.status === "passed"));
   assert.equal(quantReview.claimsIndependentlyVerified, false);
-  const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-evidence");
+  const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-quantitative-output");
   assert.equal(riskOutput.output.quantitativeReviewStatus, "passed");
   assert.match(riskOutput.output.summary, /underlying publisher and market claims were not independently verified/);
 
@@ -1216,9 +1232,18 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.equal(failedQuantReview.verificationStatus, "failed");
   assert.ok(failedQuantReview.reviewChecks.some((item) => item.checkId === "review_material_present" && item.status === "failed"));
   const riskInvocation = blocked.state.executionToolInvocations.find((item) =>
-    item.agentId === "risk-auditor" && item.stepId === "audit-finance-evidence");
-  assert.equal(riskInvocation.status, "succeeded", "the Risk tool executed, but its disposition blocks dependent synthesis");
+    item.agentId === "risk-auditor" && item.stepId === "audit-finance-quantitative-output");
+  assert.equal(riskInvocation.status, "succeeded", "the Quant Risk tool executed, but its disposition blocks dependent synthesis");
   assert.equal(riskInvocation.resultDisposition, "blocked");
+
+  const sourceBlocked = await executeFinanceGraph({ includeQuantMaterial: true, sourceRiskPass: false });
+  assert.equal(sourceBlocked.result.status, "blocked");
+  assert.equal(sourceBlocked.quantCalls, 0, "Quant must not start when the source Risk receipt fails.");
+  assert.equal(sourceBlocked.commanderCalls, 0, "Commander must not start when source Risk fails.");
+  const failedSourceReview = sourceBlocked.state.executionVerifications.find((item) =>
+    item.reviewScope === "source-provenance");
+  assert.equal(failedSourceReview.verificationStatus, "failed");
+  assert.equal(failedSourceReview.reviewerStepId, "audit-finance-evidence");
 });
 
 test("Risk Auditor independently verifies the UX Intelligence report and fail-closes inconsistent output", async () => {
