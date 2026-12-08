@@ -7,6 +7,7 @@ import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createLocalAgentOsServer } from "./server.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 import { hashFirstPartyExperienceObservation } from "./ux-first-party-observation.mjs";
 
 test("loopback companion requires a bearer token for operational endpoints", async (t) => {
@@ -537,7 +538,8 @@ test("local companion runs one independent queued agent through its assigned mod
 
 test("Node handoff creates idempotent specialist work and runs exact tasks through independent Risk verification", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-handoff-specialist-run-"));
-  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  const dbPath = join(dir, "agent-os.sqlite");
+  let core = createAgentOS({ dbPath });
   let dataScoutModelCalls = 0;
   let riskModelCalls = 0;
   let quantModelCalls = 0;
@@ -651,38 +653,43 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
     },
   };
   const officialSourceText = "The Reserve Bank of India reported its repo rate at 6.50 percent for FY 2026 in its official monetary policy statement.";
-  const toolExecutors = createTrustedToolExecutors({
-    core, webSearch,
-    fetchImpl: async () => ({
-      ok: true, status: 200,
-      headers: {
-        get(name) {
-          const key = String(name).toLowerCase();
-          if (key === "content-type") return "text/html; charset=utf-8";
-          if (key === "content-length") return "512";
-          return null;
-        },
+  const financeFetch = async () => ({
+    ok: true, status: 200,
+    headers: {
+      get(name) {
+        const key = String(name).toLowerCase();
+        if (key === "content-type") return "text/html; charset=utf-8";
+        if (key === "content-length") return "512";
+        return null;
       },
-      text: async () => "<html><head><title>RBI monetary policy statement</title><meta name=\"article:published_time\" content=\"2026-12-08T10:00:00Z\"></head><body><p>" + officialSourceText + "</p></body></html>",
-    }),
+    },
+    text: async () => "<html><head><title>RBI monetary policy statement</title><meta name=\"article:published_time\" content=\"2026-12-08T10:00:00Z\"></head><body><p>" + officialSourceText + "</p></body></html>",
   });
-  const companion = createLocalAgentOsServer({
+  const createToolExecutors = (activeCore) => createTrustedToolExecutors({
+    core: activeCore,
+    webSearch,
+    fetchImpl: financeFetch,
+  });
+  const token = "test-agent-os-node-handoff-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  let toolExecutors = createToolExecutors(core);
+  const createCompanion = () => createLocalAgentOsServer({
     core,
-    token: "test-agent-os-node-handoff-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    token,
     modelCentre,
     toolExecutors,
     schedulerIntervalMs: 60_000,
   });
+  let companion = createCompanion();
   t.after(async () => {
-    await companion.close();
-    core.close();
+    try { await companion.close(); } catch {}
+    try { core.close(); } catch {}
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const bound = await companion.start(0);
-  const base = "http://127.0.0.1:" + bound.port;
+  let bound = await companion.start(0);
+  let base = "http://127.0.0.1:" + bound.port;
   const headers = {
-    Authorization: "Bearer " + companion.token,
+    Authorization: "Bearer " + token,
     "Content-Type": "application/json",
   };
   const origin = {
@@ -966,6 +973,109 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(quantRiskResult.quantSourceCandidateReview.sourceFactId, sourceCandidate.sourceFactId);
   assert.equal(quantRiskResult.quantSourceCandidateReview.claimTruthStatus, "not_assessed");
   assert.equal(quantRiskResult.quantSourceCandidateReview.sourceIndependenceStatus, "not_assessed");
+
+  // Capture the full candidate-derived sensitivity lineage before restarting
+  // the entire local Agent OS companion against the same SQLite database.
+  const sourceCandidateBeforeRestart = resolveRiskPassedDataScoutCandidate(
+    core, mission.missionId, selectedTask.task.taskId, sourceCandidate,
+  );
+  assert.equal(sourceCandidateBeforeRestart.baseValue, candidate.contextNormalization.numericValue.normalizedValue);
+  assert.equal(sourceCandidateBeforeRestart.candidateStatus, "candidate_unverified");
+  assert.equal(sourceCandidateBeforeRestart.claimTruthStatus, "not_assessed");
+
+  const sourceFactBeforeRestart = core.listEvidence(mission.missionId, 500)
+    .find(item => item.factId === sourceCandidate.sourceFactId);
+  const sourceTaskBeforeRestart = core.getMission(mission.missionId).tasks
+    .find(item => item.taskId === selectedTask.task.taskId);
+  const quantTaskBeforeRestart = core.getMission(mission.missionId).tasks
+    .find(item => item.taskId === quantTask.task.taskId);
+  const quantArtifactBeforeRestart = core.listArtifacts(mission.missionId)
+    .find(item => item.taskId === quantTask.task.taskId);
+  const quantRiskArtifactBeforeRestart = core.listArtifacts(mission.missionId)
+    .find(item => item.taskId === quantRiskTask.task.taskId);
+  const quantCalculationBeforeRestart = core.listQuantCalculations(mission.missionId)
+    .find(item => item.taskId === quantTask.task.taskId);
+  const quantVerificationBeforeRestart = core.listTaskVerificationReceipts({
+    missionId: mission.missionId,
+    taskId: quantTask.task.taskId,
+  })[0];
+  assert.ok(sourceFactBeforeRestart && sourceTaskBeforeRestart && quantTaskBeforeRestart);
+  assert.ok(quantArtifactBeforeRestart && quantRiskArtifactBeforeRestart && quantCalculationBeforeRestart);
+  assert.ok(quantVerificationBeforeRestart);
+  const quantRiskInvocationBeforeRestart = core.listToolInvocations({
+    taskId: quantRiskTask.task.taskId,
+    runId: quantVerificationBeforeRestart.reviewerRunId,
+    agentId: "risk-auditor",
+    limit: 100,
+  }).find(item => item.invocationId === quantVerificationBeforeRestart.reviewerInvocationId);
+  assert.ok(quantRiskInvocationBeforeRestart);
+  assert.equal(quantCalculationBeforeRestart.operation, "scenario_sensitivity");
+  assert.equal(quantCalculationBeforeRestart.inputs.baseValue, sourceCandidateBeforeRestart.baseValue);
+
+  await companion.close();
+  core.close();
+  core = createAgentOS({ dbPath });
+  toolExecutors = createToolExecutors(core);
+  companion = createCompanion();
+  bound = await companion.start(0);
+  base = "http://127.0.0.1:" + bound.port;
+
+  const recoveredMission = core.getMission(mission.missionId);
+  assert.ok(recoveredMission);
+  const recoveredSourceTask = recoveredMission.tasks.find(item => item.taskId === selectedTask.task.taskId);
+  const recoveredQuantTask = recoveredMission.tasks.find(item => item.taskId === quantTask.task.taskId);
+  const recoveredQuantRiskTask = recoveredMission.tasks.find(item => item.taskId === quantRiskTask.task.taskId);
+  assert.equal(recoveredSourceTask.verificationStatus, "passed");
+  assert.equal(recoveredQuantTask.status, "completed");
+  assert.equal(recoveredQuantTask.verificationStatus, "passed");
+  assert.equal(recoveredQuantRiskTask.status, "completed");
+
+  const sourceFactAfterRestart = core.listEvidence(mission.missionId, 500)
+    .find(item => item.factId === sourceCandidate.sourceFactId);
+  const quantArtifactAfterRestart = core.listArtifacts(mission.missionId)
+    .find(item => item.taskId === quantTask.task.taskId);
+  const quantRiskArtifactAfterRestart = core.listArtifacts(mission.missionId)
+    .find(item => item.taskId === quantRiskTask.task.taskId);
+  const quantCalculationAfterRestart = core.listQuantCalculations(mission.missionId)
+    .find(item => item.taskId === quantTask.task.taskId);
+  const quantVerificationAfterRestart = core.listTaskVerificationReceipts({
+    missionId: mission.missionId,
+    taskId: quantTask.task.taskId,
+  })[0];
+  const quantRiskInvocationAfterRestart = core.listToolInvocations({
+    taskId: quantRiskTask.task.taskId,
+    runId: quantVerificationBeforeRestart.reviewerRunId,
+    agentId: "risk-auditor",
+    limit: 100,
+  }).find(item => item.invocationId === quantVerificationBeforeRestart.reviewerInvocationId);
+
+  assert.deepEqual(sourceFactAfterRestart, sourceFactBeforeRestart);
+  assert.deepEqual(quantArtifactAfterRestart, quantArtifactBeforeRestart);
+  assert.deepEqual(quantRiskArtifactAfterRestart, quantRiskArtifactBeforeRestart);
+  assert.deepEqual(quantCalculationAfterRestart, quantCalculationBeforeRestart);
+  assert.deepEqual(quantVerificationAfterRestart, quantVerificationBeforeRestart);
+  assert.deepEqual(quantRiskInvocationAfterRestart, quantRiskInvocationBeforeRestart);
+
+  const sourceCandidateAfterRestart = resolveRiskPassedDataScoutCandidate(
+    core, mission.missionId, selectedTask.task.taskId, sourceCandidate,
+  );
+  assert.deepEqual(sourceCandidateAfterRestart, sourceCandidateBeforeRestart);
+  assert.equal(quantCalculationAfterRestart.inputs.baseValue, sourceCandidateAfterRestart.baseValue);
+  assert.equal(quantVerificationAfterRestart.targetTaskId, quantTask.task.taskId);
+  assert.equal(quantVerificationAfterRestart.targetArtifactId, quantArtifactAfterRestart.artifactId);
+  assert.equal(quantVerificationAfterRestart.targetArtifactHash, quantArtifactAfterRestart.contentHash);
+  assert.equal(quantVerificationAfterRestart.reviewerTaskId, quantRiskTask.task.taskId);
+  assert.equal(quantVerificationAfterRestart.reviewerInvocationId, quantRiskInvocationAfterRestart.invocationId);
+  assert.equal(quantVerificationAfterRestart.reviewerInputHash, quantRiskInvocationAfterRestart.inputHash);
+  assert.equal(quantVerificationAfterRestart.reviewerOutputHash, quantRiskInvocationAfterRestart.outputHash);
+
+  const recoveredHandoffResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
+  assert.equal(recoveredHandoffResponse.status, 200);
+  const recoveredHandoff = await recoveredHandoffResponse.json();
+  assert.equal(recoveredHandoff.mission.quantSourceCandidates.length, 1);
+  assert.equal(recoveredHandoff.mission.quantSourceCandidates[0].candidateId, sourceCandidate.candidateId);
+  assert.equal(recoveredHandoff.mission.closeoutReadiness.verifiedDeliverableCount, 2);
+
   const finalHandoffSnapshotResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
   assert.equal(finalHandoffSnapshotResponse.status, 200);
   const finalHandoffSnapshot = await finalHandoffSnapshotResponse.json();
