@@ -4,7 +4,7 @@
 
 ## Current resume checkpoint — 9 December 2026
 
-**Verified repository baseline:** `main` is `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3`; PR #404 is merged and post-merge GitHub CI, browser smoke and CircleCI passed. Its synthetic Finance & News workflow survives same-profile Entity Core IndexedDB reload with exact task/trace/run identity, captured source hash, Risk-reviewed candidate, deterministic Quant sensitivity, separate quantitative Risk receipt and Commander/report Risk publication gates.
+**Verified repository baseline:** `main` is `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3`; PR #404 and PR #405 are merged. PR #405's exact pre-merge GitHub CI, browser smoke and CircleCI passed; the new post-merge main checks are still running. Its synthetic Finance & News workflow survives same-profile Entity Core IndexedDB reload with exact task/trace/run identity, captured source hash, Risk-reviewed candidate, deterministic Quant sensitivity, separate quantitative Risk receipt and Commander/report Risk publication gates.
 
 **Entity Core process-kill recovery — PR #405 [MERGED as `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3`]:** exact head `33443fb81d1d478104b7a1387f16254964140ad5` implements a document-scoped execution identity and startup interruption of prior-document tasks after the exclusive profile lock is acquired. The persistent-profile Chromium acceptance SIGKILLs the Node worker and its Chromium descendants, restarts against the same browser profile, and explicitly resumes the original task. It verifies unchanged task/trace identity, a new execution-run ID, reuse of the completed public-search checkpoint (including a legitimate empty `sources: []` result without repeating the request), and completion of the existing Risk-reviewed report. Test inputs are synthetic and the proof is Linux/Chromium-specific; host power-loss and cross-device recovery remain unproven.
 
@@ -12,7 +12,7 @@
 
 **Current maturity:** L1 assisted workflows are substantially present; selected L2 role/runtime/task lanes are accepted; all-six-role L2 is still open. L3 autonomous departments and L4 governed organization management are not released. Node, Browser Agent OS and Entity Core task/evidence ledgers and private memories remain separate. No hosted worker or recurring schedule is commissioned, and autonomous real-money trading remains prohibited.
 
-**Next work after PR #405:** complete physical paired-Android UX/Risk execution and restart recovery; prove source-linked tool-to-deliverable-to-independent-review work for all six roles across supported runtimes; qualify permitted live public sources, source rights, corroboration and publication/event/retrieval dates; build qualifying real Model Centre v4 task cohorts; and test free-tier worker resilience only on an isolated branch with explicit approval before any commissioning.
+**Next work after PR #405:** complete physical paired-Android UX/Risk execution;  prove source-linked tool-to-deliverable-to-independent-review work for all six roles across supported runtimes; qualify permitted live public sources, source rights, corroboration and publication/event/retrieval dates; build qualifying real Model Centre v4 task cohorts; and test free-tier worker resilience only on an isolated branch with explicit approval before any commissioning.
 
 ## Product outcome
 
