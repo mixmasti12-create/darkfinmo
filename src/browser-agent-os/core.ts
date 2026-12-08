@@ -1532,21 +1532,33 @@ export class BrowserAgentOSCore {
       return { missionId, sourceTaskId: null, candidates: [], readiness: "mission_not_available" };
     }
     const missionTasks = tasks.filter((item) => item.missionId === missionId);
-    const candidatesByDate = missionTasks
+    const completedDataScoutTasks = missionTasks
       .filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research"
-        && item.status === "completed" && item.verificationStatus === "passed")
+        && item.status === "completed")
       .sort((left, right) => String(right.completedAt ?? "").localeCompare(String(left.completedAt ?? "")));
-    const sourceTask = sourceTaskId
-      ? candidatesByDate.find((item) => item.taskId === sourceTaskId)
-      : candidatesByDate[0];
-    if (!sourceTask) {
+    const latestDataScoutTask = completedDataScoutTasks[0];
+    if (!latestDataScoutTask) {
+      return { missionId, sourceTaskId: null, candidates: [], readiness: "no_completed_data_scout_task" };
+    }
+    if (sourceTaskId && sourceTaskId !== latestDataScoutTask.taskId) {
       return {
         missionId,
-        sourceTaskId: null,
+        sourceTaskId: latestDataScoutTask.taskId,
         candidates: [],
-        readiness: sourceTaskId ? "source_task_not_latest_risk_passed_research" : "no_risk_passed_data_scout_task",
+        readiness: "source_task_not_latest_completed_data_scout_task",
       };
     }
+    // A newer completed Data Scout task must not leave a prior Risk-passed
+    // source selectable while the latest result is still awaiting review.
+    if (latestDataScoutTask.verificationStatus !== "passed") {
+      return {
+        missionId,
+        sourceTaskId: latestDataScoutTask.taskId,
+        candidates: [],
+        readiness: "latest_data_scout_task_not_risk_passed",
+      };
+    }
+    const sourceTask = latestDataScoutTask;
     if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
       return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "blocked_critical_veto" };
     }
