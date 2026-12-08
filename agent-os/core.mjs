@@ -1677,14 +1677,14 @@ export function createAgentOS(options = {}) {
         }
         const reviewerInvocation = toolInvocationRow(reviewerInvocationId);
         const expectedReviewerInputHash = sha256(objectJson({ targetTaskId: taskId }, "verification_tool_input", 12_000));
-        if (reviewerInvocation.missionId !== task.mission_id
-          || reviewerInvocation.taskId !== reviewerTaskId
-          || reviewerInvocation.runId !== reviewerRunId
-          || reviewerInvocation.agentId !== reviewerAgentId
-          || reviewerInvocation.toolId !== "risk.artifact.verify"
-          || reviewerInvocation.inputHash !== expectedReviewerInputHash
+        if (reviewerInvocation.mission_id !== task.mission_id
+          || reviewerInvocation.task_id !== reviewerTaskId
+          || reviewerInvocation.run_id !== reviewerRunId
+          || reviewerInvocation.agent_id !== reviewerAgentId
+          || reviewerInvocation.tool_id !== "risk.artifact.verify"
+          || reviewerInvocation.input_hash !== expectedReviewerInputHash
           || reviewerInvocation.status !== "succeeded"
-          || reviewerInvocation.outputHash !== reviewerOutputHash) {
+          || reviewerInvocation.output_hash !== reviewerOutputHash) {
           throw fail("verification_invocation_mismatch", "The reviewer receipt must match the exact successful Risk Auditor verification-tool invocation and target task input.", 403);
         }
 
