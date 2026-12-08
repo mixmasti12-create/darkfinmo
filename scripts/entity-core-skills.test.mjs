@@ -57,6 +57,12 @@ test("multi-agent skills fail closed when one required specialist executor is mi
   const finance = skillIndex(getEntityCoreSkills(capabilities, withoutQuant));
   assert.equal(finance.get("finance-news.direct-research")?.registered, false);
 
+  const withoutQuantRiskReview = completeExecutors.filter((id) =>
+    id !== "entity-core-finance-news-quant-risk-audit");
+  const financeWithoutQuantRiskReview = skillIndex(getEntityCoreSkills(capabilities, withoutQuantRiskReview));
+  assert.equal(financeWithoutQuantRiskReview.get("finance-news.direct-research")?.registered, false,
+    "Finance & News stays unavailable until its separate Quant output Risk review is registered.");
+
   const withoutCommanderRiskReview = completeExecutors.filter((id) =>
     id !== "entity-core-finance-news-commander-risk-audit");
   const financeWithoutCommanderRiskReview = skillIndex(getEntityCoreSkills(capabilities, withoutCommanderRiskReview));
