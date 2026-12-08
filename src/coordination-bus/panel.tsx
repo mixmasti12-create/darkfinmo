@@ -394,6 +394,93 @@ export function CoordinationPanel({
     }
   }, [agentIdentity, client, dispatchReceipts, refresh, syncTargetDispatchCheckpoint, system]);
 
+  const createNodeAgentHandoff = useCallback(async (message: CoordinationMessage, sourceTask: EntityTaskRecord) => {
+    if (system !== "entity-core" || !onNodeMissionHandoffAccepted
+      || message.senderSystem !== "entity-core"
+      || message.recipientSystem !== "node-agent-os"
+      || message.recipientId !== "commander"
+      || message.messageType !== "handoff"
+      || !message.entityTaskRef
+      || sourceTask.taskId !== message.entityTaskRef
+      || (sourceTask.status !== "waiting-for-approval" && sourceTask.status !== "delegated")
+      || (message.status !== "pending" && message.status !== "read" && message.status !== "completed")) {
+      throw new Error("This Node handoff is not eligible for native mission creation or recovery.");
+    }
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const expectedReceiptId = "dispatch_receipt_" + message.messageId;
+      let receipt = dispatchReceipts.find((candidate) => candidate.sourceMessageId === message.messageId) ?? null;
+      let missionId: string;
+      if (receipt) {
+        if (receipt.outcome !== "accepted"
+          || receipt.targetRuntime !== "node-agent-os"
+          || receipt.targetMissionRef?.runtime !== "node-agent-os"
+          || receipt.targetMissionRef.id !== message.missionRef
+          || receipt.receiptId !== expectedReceiptId) {
+          throw new Error("An existing dispatch receipt does not match this exact Node Agent OS handoff.");
+        }
+        missionId = receipt.targetMissionRef.id;
+      } else {
+        if (!isNativeDeviceRunnerAvailable()) {
+          throw new Error("Open this handoff in the DarkFinMo Android companion to confirm Node mission creation.");
+        }
+        const objective = sourceTask.query.trim();
+        if (!objective || objective.length > 500) {
+          throw new Error("The originating Entity Core request is outside the 500-character Node mission objective limit.");
+        }
+        const nativeResult = await createNativeNodeAgentOSHandoffMission({
+          sourceEntityTaskId: sourceTask.taskId,
+          sourceCoordinationMessageId: message.messageId,
+          sourceDispatchReceiptId: expectedReceiptId,
+          objective,
+          subject: message.subject,
+        });
+        if (nativeResult.cancelled) {
+          setNotice("Native confirmation cancelled. The Entity Core handoff remains pending and no Node mission was created.");
+          return;
+        }
+        if (!nativeResult.approved || !nativeResult.missionId) {
+          throw new Error("The Android companion did not confirm Node mission creation.");
+        }
+        missionId = nativeResult.missionId;
+        const decision = await client.request<{ dispatchReceipt?: DispatchOutcomeReceipt }>(
+          "/messages/status", "POST", {
+            messageId: message.messageId,
+            status: "completed",
+            missionRef: missionId,
+            actorSystem: "node-agent-os",
+            actorId: "commander",
+          },
+        );
+        receipt = decision.dispatchReceipt
+          ?? (await client.request<{ receipts: DispatchOutcomeReceipt[] }>("/dispatch-receipts?limit=150"))
+            .receipts.find((candidate) => candidate.sourceMessageId === message.messageId)
+          ?? null;
+        if (!receipt || receipt.receiptId !== expectedReceiptId
+          || receipt.outcome !== "accepted"
+          || receipt.targetRuntime !== "node-agent-os"
+          || receipt.targetMissionRef?.runtime !== "node-agent-os"
+          || receipt.targetMissionRef.id !== missionId) {
+          throw new Error("The Node mission exists, but its exact source-owned accepted dispatch receipt could not be confirmed. Retry to recover the same mission.");
+        }
+      }
+
+      await onNodeMissionHandoffAccepted({
+        taskId: sourceTask.taskId,
+        coordinationMessageId: message.messageId,
+        missionId,
+      });
+      setNotice("Node Agent OS mission " + missionId
+        + " is persisted and linked to Entity Core. No specialist tasks were created or started; execution remains a separate approval.");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [client, dispatchReceipts, onNodeMissionHandoffAccepted, refresh, system]);
+
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
     if (system !== "entity-core" || !onTerminalReceiptReconciled
       || message.senderSystem !== "entity-core" || message.senderId !== "entity-core"
@@ -564,11 +651,29 @@ export function CoordinationPanel({
               </label>
             )}
             {system === "entity-core" ? (
-              <label>Recipient agent
-                <select value={recipientAgent} onChange={(event) => setRecipientAgent(event.target.value as AgentId)}>
-                  {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                </select>
-              </label>
+              <>
+                <label>Target runtime
+                  <select value={recipientRuntime} onChange={(event) => {
+                    const next = event.target.value as "agent-os" | "node-agent-os";
+                    setRecipientRuntime(next);
+                    if (next === "node-agent-os") setMessageType("handoff");
+                  }}>
+                    <option value="agent-os">Browser Agent OS</option>
+                    <option value="node-agent-os">Node Agent OS · Android companion</option>
+                  </select>
+                </label>
+                {recipientRuntime === "node-agent-os" ? (
+                  <label>Recipient agent
+                    <input value="Node Agent OS Commander" readOnly />
+                  </label>
+                ) : (
+                  <label>Recipient agent
+                    <select value={recipientAgent} onChange={(event) => setRecipientAgent(event.target.value as AgentId)}>
+                      {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                    </select>
+                  </label>
+                )}
+              </>
             ) : (
               <label>Recipient system
                 <input value="Entity Core" readOnly />
@@ -576,7 +681,9 @@ export function CoordinationPanel({
             )}
             <label>Message type
               <select value={messageType} onChange={(event) => setMessageType(event.target.value as CoordinationMessageType)}>
-                {MESSAGE_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {(system === "entity-core" && recipientRuntime === "node-agent-os"
+                  ? MESSAGE_TYPES.filter((item) => item.value === "handoff")
+                  : MESSAGE_TYPES).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
             <label>Subject
@@ -585,13 +692,20 @@ export function CoordinationPanel({
             <label>Message
               <textarea value={messageBody} onChange={(event) => setMessageBody(event.target.value)} maxLength={2400} rows={4} required placeholder="Share a bounded request, observation or review question. Do not include credentials or private account data." />
             </label>
-            <label>Mission reference <span>(optional)</span>
-              <input value={missionRef} onChange={(event) => setMissionRef(event.target.value)} maxLength={120} placeholder="Local mission ID or reference" />
-            </label>
-            <button className="coordination-primary" type="submit" disabled={busy || !messageSubject.trim() || !messageBody.trim()}>
-              {busy ? "Saving…" : "Send local message"}
+            {!(system === "entity-core" && recipientRuntime === "node-agent-os") ? (
+              <label>Mission reference <span>(optional)</span>
+                <input value={missionRef} onChange={(event) => setMissionRef(event.target.value)} maxLength={120} placeholder="Local mission ID or reference" />
+              </label>
+            ) : (
+              <small>Node mission references are assigned only after an explicit native Android confirmation.</small>
+            )}
+            <button className="coordination-primary" type="submit" disabled={busy || !messageSubject.trim() || !messageBody.trim()
+              || (system === "entity-core" && recipientRuntime === "node-agent-os" && messageType !== "handoff")}>
+              {busy ? "Saving…" : system === "entity-core" && recipientRuntime === "node-agent-os" ? "Save Node Commander handoff" : "Send local message"}
             </button>
-            <small>Delivery means persisted in the recipient inbox. Automatic agent replies and task execution are commissioned in a later phase.</small>
+            {system === "entity-core" && recipientRuntime === "node-agent-os"
+              ? <small>This saves a pending inbox handoff only. A Node mission is created only after a separate native Android confirmation; no specialist task is started.</small>
+              : <small>Delivery means persisted in the recipient inbox. Automatic agent replies and task execution are commissioned in a later phase.</small>}
           </form>
 
           <div className="coordination-records">
