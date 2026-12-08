@@ -82,6 +82,7 @@ import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
   reviewEntityCoreQuantSourceSensitivity,
+  sanitizeEntityCoreCapturedPageExcerpt,
   sha256EntityCoreSourceText,
 } from "./entity-core-quant-source-candidates.mjs";
 import type {
@@ -583,10 +584,7 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
       source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
       source.pageRetrievedAt = pageRetrievedAt;
-      const pageExcerpt = pageText
-        .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ")
-        .trim()
-        .slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
       source.pageExcerpt = pageExcerpt;
       source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
@@ -701,7 +699,12 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
-    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial(data),
+    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial({
+      ...data,
+      // Keep the bounded search-result count aligned with the same rows used
+      // to build Data Scout's source list.
+      research: { ...research, results: rows },
+    }),
   };
 }
 
