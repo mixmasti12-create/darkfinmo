@@ -51,7 +51,11 @@ async function fixture(overrides = {}) {
     summary: "Captured issuer source evidence.",
     findings: ["One source capture was recorded."],
     limitations: ["The financial claim remains unverified."],
-    toolOutput: { retrievalMode: "user_supplied_local_import", sourceCount: 1, networkRequests: 0 },
+    toolOutput: {
+      retrievalMode: overrides.sourceRetrievalMode ?? "user_supplied_local_import",
+      sourceCount: 1,
+      networkRequests: 0,
+    },
     evidenceFactIds: [sourceFact.factId],
     calculationIds: [],
   };
@@ -204,9 +208,7 @@ test("Browser Agent OS exposes source candidates only after the exact invocation
 });
 
 test("Browser Agent OS excludes free public-search snippets from Quant source candidates", async () => {
-  const { core, stores, missionId, sourceTaskId } = await fixture();
-  const sourceArtifact = stores.artifacts.find(item => item.taskId === sourceTaskId);
-  sourceArtifact.content.toolOutput.retrievalMode = "free_public_web_search";
+  const { core, missionId, sourceTaskId } = await fixture({ sourceRetrievalMode: "free_public_web_search" });
   const result = await core.listQuantSourceCandidates(missionId, sourceTaskId);
   assert.equal(result.candidates.length, 0);
   assert.equal(result.readiness, "source_retrieval_mode_not_candidate_eligible");
