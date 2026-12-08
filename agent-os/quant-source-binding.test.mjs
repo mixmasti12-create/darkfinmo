@@ -304,6 +304,60 @@ test("Node Quant fails closed when Data Scout completion order is ambiguous", ()
   );
 });
 
+test("Node Quant rejects stale or expired Data Scout source evidence at projection and execution", () => {
+  const f = fixture();
+  f.stores.facts[0].freshness.status = "stale";
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_fact_stale",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant rejects source evidence whose stored content hash no longer matches", () => {
+  const f = fixture();
+  f.stores.facts[0].contentSha256 = "sha256:" + "b".repeat(64);
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_fact_hash_mismatch",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant rejects source URL metadata that no longer matches the captured publisher payload", () => {
+  const f = fixture();
+  f.stores.facts[0].sourceLocation = "https://unrelated.example/issuer-release";
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_fact_payload_mismatch",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant rejects retrieval timestamps that no longer match the source capture payload", () => {
+  const f = fixture();
+  const payload = JSON.parse(f.stores.facts[0].content);
+  payload.retrievedAtUtc = "2026-12-09T10:05:00.000Z";
+  f.stores.facts[0].content = JSON.stringify(payload);
+  f.stores.facts[0].contentSha256 = hashText(f.stores.facts[0].content);
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_fact_payload_mismatch",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant rejects malformed official-page source payloads even when their content hash is recomputed", () => {
+  const f = fixture();
+  f.stores.facts[0].content = "{not valid JSON";
+  f.stores.facts[0].contentSha256 = hashText(f.stores.facts[0].content);
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_fact_payload_invalid",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
 test("Node Quant rejects a receipt when the exact verifier invocation is absent", () => {
   const f = fixture();
   f.stores.invocations.length = 0;
