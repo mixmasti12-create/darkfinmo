@@ -2112,23 +2112,24 @@ export function heartbeatEntityTaskExecution(
 
 /**
  * Recover unfinished browser tasks after the caller has obtained the exclusive
- * profile execution lock. Startup passes interruptAllUnfinishedImmediately=true:
- * owning the lock proves no other foreground tab is currently executing, so a
- * recent heartbeat from a previous browser process must not delay recovery.
- * The periodic watcher passes false and therefore respects fresh heartbeats
- * from other sessions while interrupting only expired/invalid leases.
+ * profile execution lock. Startup passes interruptPriorDocumentImmediately=true:
+ * a task owned by an older document session is interrupted immediately even if
+ * its heartbeat is fresh. A task already owned by the current document is left
+ * alone, so a React remount cannot interrupt work just resumed in this document.
+ * The periodic watcher passes false and respects fresh heartbeats from other
+ * sessions while interrupting only expired/invalid leases.
  */
 export function interruptUnfinishedEntityTasks(
   state: EntityState,
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
   currentSessionId?: string,
-  interruptAllUnfinishedImmediately = true,
+  interruptPriorDocumentImmediately = true,
 ): EntityState {
   const nowMs = now.getTime();
   const pending = (state.tasks ?? []).filter((task) => {
     if (task.status !== "created" && task.status !== "running") return false;
-    if (!currentSessionId || interruptAllUnfinishedImmediately) return true;
+    if (!currentSessionId || interruptPriorDocumentImmediately) return true;
     const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
     const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
