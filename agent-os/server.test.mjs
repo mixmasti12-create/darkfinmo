@@ -1129,7 +1129,43 @@ test("Node source-message mission lookup is bearer-authenticated and returns onl
   assert.equal(created.status, 201);
   const createdMission = await created.json();
   assert.equal(createdMission.status, "queued");
+  assert.equal(createdMission.targetRuntime, "node-agent-os");
   assert.equal(createdMission.tasks.length, 0);
+
+  const duplicate = await fetch(base + "/missions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      createdByAgentId: "commander",
+      objective,
+      priority: 3,
+      scope: "finance_only",
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId: sourceTaskId,
+      sourceCoordinationMessageId: messageId,
+      sourceDispatchReceiptId: receiptId,
+    }),
+  });
+  assert.equal(duplicate.status, 201);
+  assert.equal((await duplicate.json()).missionId, createdMission.missionId);
+  assert.equal(companion.core.listMissions(10).length, 1);
+
+  const conflict = await fetch(base + "/missions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      createdByAgentId: "commander",
+      objective: "A different objective must not replace the accepted Node mission.",
+      priority: 3,
+      scope: "finance_only",
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId: sourceTaskId,
+      sourceCoordinationMessageId: messageId,
+      sourceDispatchReceiptId: receiptId,
+    }),
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).error, "source_handoff_conflict");
 
   const lookup = await fetch(base + "/missions/by-source-message/" + messageId, { headers });
   assert.equal(lookup.status, 200);
