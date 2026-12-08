@@ -38,6 +38,52 @@ test("searches a no-key public metasearch node and normalizes results safely", a
   assert.equal(result.retrievedAt, "2026-10-16T12:00:00.000Z");
   assert.equal(result.cache.hit, false);
 });
+test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-result provider lineage", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://alpha.example.test", "https://beta.example.test"],
+    fetchImpl: async (rawUrl) => {
+      const url = new URL(rawUrl);
+      if (url.hostname === "alpha.example.test") {
+        return jsonResponse({ results: [
+          { title: "Official policy page", url: "https://finance.example.test/policy#top", content: "Policy excerpt." },
+          { title: "Alpha-only result", url: "https://finance.example.test/alpha" },
+        ] });
+      }
+      if (url.hostname === "beta.example.test") {
+        return jsonResponse({ results: [
+          { title: "Policy page duplicate", url: "https://finance.example.test/policy#section", content: "Duplicate excerpt." },
+          { title: "Beta-only result", url: "https://finance.example.test/beta" },
+        ] });
+      }
+      if (url.hostname === "html.duckduckgo.com") {
+        return jsonResponse({ results: [
+          { title: "Policy page again", url: "https://finance.example.test/policy", content: "Another excerpt." },
+          { title: "DuckDuckGo-only result", url: "https://finance.example.test/duckduckgo" },
+        ] });
+      }
+      throw new Error("Unexpected search host: " + url.hostname);
+    },
+    now: () => Date.parse("2026-12-08T12:00:00.000Z"),
+  });
+  const result = await service.search("official finance policy");
+  assert.equal(result.searchStrategy, "parallel_multi_source_aggregation");
+  assert.equal(result.newsOnlyFallback, false);
+  assert.equal(result.searchSourceCount, 3);
+  assert.equal(result.searchAttemptCount, 3);
+  assert.deepEqual(result.searchSources.map(source => source.status), ["ok", "ok", "ok"]);
+  assert.equal(result.resultCount, 4, "identical publisher URLs are merged across search pages");
+  const policy = result.results.find(item => item.url === "https://finance.example.test/policy");
+  assert.ok(policy);
+  assert.equal(policy.searchProviderCount, 3);
+  assert.deepEqual(policy.searchProviders, [
+    "alpha.example.test (SearXNG HTML)",
+    "beta.example.test (SearXNG HTML)",
+    "DuckDuckGo HTML",
+  ]);
+  assert.ok(result.results.every(item => item.retrievedAt === result.retrievedAt));
+  assert.match(result.warning, /not independent publisher corroboration/i);
+});
+
 test("passes a validated time range to public metasearch and returns the requested filter", async () => {
   let requestedUrl = "";
   const fixedNow = Date.parse("2026-10-16T12:00:00.000Z");
@@ -144,7 +190,7 @@ test("uses a five-minute cache to avoid repeating external searches", async () =
   time += 12_000;
   const first = await service.search("market risk");
   const next = await service.search("MARKET RISK");
-  assert.equal(calls, 1);
+  assert.equal(calls, 2, "one metasearch node and DuckDuckGo are queried for the uncached search");
   assert.equal(next.cache.hit, true);
   assert.equal(next.cache.ageSeconds, 12);
   assert.equal(next.retrievedAt, first.retrievedAt, "cached results retain their original retrieval timestamp");
