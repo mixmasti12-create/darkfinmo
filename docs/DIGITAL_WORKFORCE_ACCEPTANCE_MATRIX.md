@@ -19,7 +19,7 @@ The long-term product direction is **Digital Workforce → Autonomous Department
 |---|---|
 | Intelligence | Partial: bounded research, deterministic finance calculations and scoped specialist analysis exist; full cross-role decision quality is not established. |
 | Memory | Role-scoped memory and durable task/invocation/checkpoint stores exist in the respective runtimes; private memories are not unified. |
-| Execution | Node Data Scout → Risk Auditor and Quant Strategist → Risk Auditor handoff paths are merged; UX Intelligence exact handoff is implemented on a non-accepted branch. Browser UX/Quant capabilities do not imply Node capabilities. |
+| Execution | Node Data Scout → Risk Auditor, Quant Strategist → Risk Auditor and UX Intelligence → Risk Auditor handoff paths are merged. PR #359 adds the explicit Entity Core terminal-closeout regression for the UX/Risk pair. Browser UX/Quant capabilities do not imply Node capabilities. |
 | Communication | Coordination Bus messages, specialist task requests, parent/child task links and bounded runtime handoffs exist. |
 | Ownership | Tasks carry agent identity, objective, source lineage, status and output references; outcome accountability across departments is incomplete. |
 | Collaboration | Bounded delegation and verified-child consumption exist, but not a complete autonomous department across all six roles. |
