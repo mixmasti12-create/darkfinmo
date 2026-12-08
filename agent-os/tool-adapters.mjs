@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
 import { extractPublicationDateMetadata } from "./evidence-review.mjs";
+import {
+  buildFirstPartyExperienceCoverageIndex,
+  hashFirstPartyExperienceObservation,
+  normalizeFirstPartyExperienceObservation,
+} from "./ux-first-party-observation.mjs";
 
 const OFFICIAL_FINANCE_HOSTS = Object.freeze([
   "rbi.org.in",
@@ -400,6 +405,7 @@ export function createTrustedToolExecutors(options = {}) {
   });
   const readTelemetry = options.readTelemetry;
   const aggregateFeedback = options.aggregateFeedback;
+  const ephemeralUxObservations = options.ephemeralUxObservations ?? new Map();
 
   const executors = {
     "commander.mission.inspect": async (input, context) => {
@@ -590,6 +596,34 @@ export function createTrustedToolExecutors(options = {}) {
       validMissionContext(context);
       if (context.agentId !== "ux-intelligence") {
         throw fail("ux_agent_only", "Only UX Intelligence can triage first-party financial-product UX observations.", 403);
+      }
+      if (context.taskType === "first_party_experience_review") {
+        if (Object.keys(input).length !== 1 || typeof input.observationHash !== "string"
+          || input.observationHash !== context.taskInput?.observationHash
+          || !/^sha256:[a-f0-9]{64}$/.test(input.observationHash)) {
+          throw fail("ux_observation_hash_mismatch", "UX Intelligence must review only the observation hash bound to this owner-approved task.", 403);
+        }
+        const rawObservation = ephemeralUxObservations.get(context.taskId);
+        if (typeof rawObservation !== "string") {
+          throw fail("ux_observation_expired", "The raw UX observation is no longer in memory. The owner must resubmit it through native approval before this exact task can resume.", 409);
+        }
+        let review;
+        try {
+          const normalized = normalizeFirstPartyExperienceObservation(rawObservation);
+          if (hashFirstPartyExperienceObservation(normalized) !== input.observationHash) {
+            throw fail("ux_observation_hash_mismatch", "The in-memory UX observation does not match the approved observation hash.", 409);
+          }
+          review = buildFirstPartyExperienceCoverageIndex(normalized, { now });
+        } catch (error) {
+          if (error?.code) throw error;
+          throw fail("invalid_ux_observation", "The owner-supplied first-party observation failed validation.");
+        }
+        ephemeralUxObservations.delete(context.taskId);
+        return {
+          summary: "Created a deterministic six-dimension coverage index from the exact owner-approved observation. Raw text was processed in memory only and is not included in persisted records.",
+          result: review,
+          evidenceFactIds: [],
+        };
       }
       if (!Array.isArray(input.observations) || input.observations.length < 1 || input.observations.length > 5) {
         throw fail("invalid_ux_observations", "Provide between one and five owner-supplied UX observations.");
