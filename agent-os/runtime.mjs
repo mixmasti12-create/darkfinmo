@@ -396,9 +396,10 @@ export function createAgentRuntime(options = {}) {
             validateCalculationIds(task.missionId, calculationIds);
             const resultSummary = text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800);
             let result = object(execution.result ?? {}, "tool_result_content", 8_000);
+            const invocationOutput = { summary: resultSummary, result, evidenceFactIds: toolEvidenceIds, calculationIds };
             const completedInvocation = core.completeToolInvocation({
               invocationId: invocation.invocationId, agentId,
-              output: { summary: resultSummary, result, evidenceFactIds: toolEvidenceIds, calculationIds },
+              output: invocationOutput,
             });
             if (toolId === "risk.artifact.verify" && result.shouldRecordVerification === true) {
               const verification = core.verifyTask({
@@ -412,6 +413,7 @@ export function createAgentRuntime(options = {}) {
                   reviewerRunId: runId,
                   reviewerInvocationId: invocation.invocationId,
                   reviewerOutputHash: completedInvocation.outputHash,
+                  reviewerOutput: invocationOutput,
                   targetRunId: text(result.targetRunId, "verification_target_run_id", 100),
                   targetArtifactId: text(result.targetArtifactId, "verification_target_artifact_id", 100),
                   targetArtifactHash: text(result.targetArtifactHash, "verification_target_artifact_hash", 100),
