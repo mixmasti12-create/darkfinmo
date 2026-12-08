@@ -53,7 +53,7 @@ function summaryOmitted(summary, key) {
  * execution receipts. The function is intentionally read-only and exports only
  * identifiers, hashes, lifecycle outcomes and auditor-integrity metadata.
  */
-export function correlateBrowserAgentMissionReceipts(input) {
+function correlateAgentMissionReceipts(input, targetRuntime, recipientSystem) {
   if (!isPlainObject(input)) fail("invalid_input", "Correlation input must be a plain object.");
   const sourceTask = input.sourceTask;
   const message = input.message;
@@ -73,7 +73,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
   if (requiredText(message.messageId, "Coordination message ID") !== coordinationMessageId
     || message.senderSystem !== "entity-core"
     || message.senderId !== "entity-core"
-    || message.recipientSystem !== "agent-os"
+    || message.recipientSystem !== recipientSystem
     || message.recipientId !== "commander"
     || message.messageType !== "handoff"
     || message.status !== "completed"
@@ -85,14 +85,27 @@ export function correlateBrowserAgentMissionReceipts(input) {
   if (requiredText(mission.missionId, "Agent OS mission ID") !== missionId
     || mission.scope !== "finance_only"
     || requiredText(mission.sourceEntityTaskId, "Mission source Entity Core task ID") !== sourceTaskId
-    || requiredText(mission.sourceCoordinationMessageId, "Mission source coordination message ID") !== coordinationMessageId) {
-    fail("mission_origin_mismatch", "The Agent OS mission does not identify this exact source task and accepted coordination message.");
+    || requiredText(mission.sourceCoordinationMessageId, "Mission source coordination message ID") !== coordinationMessageId
+    || (mission.targetRuntime !== undefined && mission.targetRuntime !== targetRuntime)) {
+    fail("mission_origin_mismatch", "The Agent OS mission does not identify this exact source task, accepted coordination message and runtime.");
+  }
+  if (targetRuntime === "node-agent-os") {
+    const sourceDispatchReceipt = input.dispatchReceipt;
+    if (!isPlainObject(sourceDispatchReceipt)
+      || sourceDispatchReceipt.targetRuntime !== "node-agent-os"
+      || sourceDispatchReceipt.receiptId !== mission.sourceDispatchReceiptId
+      || sourceDispatchReceipt.sourceMessageId !== coordinationMessageId
+      || sourceDispatchReceipt.targetMissionRef?.runtime !== "node-agent-os"
+      || sourceDispatchReceipt.targetMissionRef?.kind !== "mission"
+      || sourceDispatchReceipt.targetMissionRef?.id !== missionId) {
+      fail("mission_dispatch_origin_mismatch", "The Node mission must retain the exact accepted Entity Core dispatch receipt.");
+    }
   }
 
-  if (projection.sourceRuntime !== TARGET_RUNTIME || projection.readOnly !== true
+  if (projection.sourceRuntime !== targetRuntime || projection.readOnly !== true
     || !Array.isArray(projection.tasks) || !Array.isArray(projection.executionReceipts)
     || !isPlainObject(projection.summary)) {
-    fail("invalid_target_projection", "A read-only Browser Agent OS handoff projection is required.");
+    fail("invalid_target_projection", "A read-only target Agent OS handoff projection is required.");
   }
   const projectedAt = validTimestamp(projection.generatedAt, "Projection timestamp");
   if (!Array.isArray(mission.tasks) || mission.tasks.length > 1_000) {
@@ -121,6 +134,10 @@ export function correlateBrowserAgentMissionReceipts(input) {
     }
     const taskId = row.taskId === null || row.taskId === undefined
       ? null : requiredText(row.taskId, "Risk veto task ID");
+    if (targetRuntime === "node-agent-os"
+      && (row.missionRef?.runtime !== targetRuntime || row.missionRef?.kind !== "mission" || row.missionRef?.id !== missionId)) {
+      fail("risk_veto_mission_mismatch", "A Node Risk veto must carry the exact target mission reference.");
+    }
     if (taskId !== null && !missionTaskIds.has(taskId)) {
       fail("risk_veto_task_mismatch", "A task-scoped Risk Auditor veto must identify a task in this exact finance mission.");
     }
@@ -147,8 +164,8 @@ export function correlateBrowserAgentMissionReceipts(input) {
     } catch {
       fail("invalid_target_task_projection", "A target task in this mission failed shared handoff-contract validation.");
     }
-    if (row.sourceRuntime !== TARGET_RUNTIME || row.taskRef?.runtime !== TARGET_RUNTIME
-      || row.taskRef?.kind !== "task" || row.missionRef?.runtime !== TARGET_RUNTIME
+    if (row.sourceRuntime !== targetRuntime || row.taskRef?.runtime !== targetRuntime
+      || row.taskRef?.kind !== "task" || row.missionRef?.runtime !== targetRuntime
       || row.missionRef?.kind !== "mission") {
       fail("invalid_target_task_projection", "A projected target task has an invalid runtime reference.");
     }
@@ -193,15 +210,15 @@ export function correlateBrowserAgentMissionReceipts(input) {
   const receiptIds = new Set();
   const runIds = new Set();
   for (const row of projection.executionReceipts) {
-    if (!isPlainObject(row) || row.taskRef?.runtime !== TARGET_RUNTIME
+    if (!isPlainObject(row) || row.taskRef?.runtime !== targetRuntime
       || row.taskRef?.kind !== "task" || !tasksById.has(row.taskRef?.id)) continue;
     try {
       validateExecutionReceiptEnvelope(row);
     } catch {
       fail("invalid_target_receipt", "A receipt associated with this mission failed shared execution-receipt validation.");
     }
-    if (row.sourceRuntime !== TARGET_RUNTIME || row.receiptRef?.runtime !== TARGET_RUNTIME
-      || row.runRef?.runtime !== TARGET_RUNTIME || row.runRef?.kind !== "run") {
+    if (row.sourceRuntime !== targetRuntime || row.receiptRef?.runtime !== targetRuntime
+      || row.runRef?.runtime !== targetRuntime || row.runRef?.kind !== "run") {
       fail("invalid_target_receipt", "A target execution receipt contains a foreign runtime reference.");
     }
     const targetTaskId = requiredText(row.taskRef.id, "Receipt target task ID");
@@ -224,12 +241,12 @@ export function correlateBrowserAgentMissionReceipts(input) {
       fail("invalid_target_receipt", "The receipt result hash is not a SHA-256 digest.");
     }
     const resultArtifactId = row.resultRef?.kind === "artifact"
-      && row.resultRef.runtime === TARGET_RUNTIME
+      && row.resultRef.runtime === targetRuntime
       ? requiredText(row.resultRef.id, "Result artifact ID") : null;
     const reviewerAgentId = row.reviewerAgentId === undefined ? null
       : requiredText(row.reviewerAgentId, "Receipt reviewer agent ID", 80);
     const verificationRefId = row.verificationRef === undefined ? null
-      : (row.verificationRef?.runtime === TARGET_RUNTIME
+      : (row.verificationRef?.runtime === targetRuntime
         && row.verificationRef?.kind === "verification"
         ? requiredText(row.verificationRef.id, "Receipt verification ID") : null);
     const verificationAtUtc = row.verificationAtUtc === undefined ? null
@@ -329,6 +346,7 @@ export function correlateBrowserAgentMissionReceipts(input) {
 
   return Object.freeze({
     version: 1,
+    targetRuntime,
     sourceTaskId,
     coordinationMessageId,
     missionId,
@@ -346,12 +364,24 @@ export function correlateBrowserAgentMissionReceipts(input) {
   });
 }
  
+export function correlateBrowserAgentMissionReceipts(input) {
+  return correlateAgentMissionReceipts(input, "browser-agent-os", "agent-os");
+}
+
+export function correlateNodeAgentMissionReceipts(input) {
+  return correlateAgentMissionReceipts(input, "node-agent-os", "node-agent-os");
+}
+
 export async function createEntityCoreMissionTerminalReceipt(input) {
   if (!isPlainObject(input)) fail("invalid_terminal_receipt", "Terminal receipt input must be a plain object.");
   const sourceTaskId = requiredText(input.sourceTaskId, "Entity Core source task ID");
   const coordinationMessageId = requiredText(input.coordinationMessageId, "Accepted Coordination Bus message ID");
-  const missionId = requiredText(input.missionId, "Linked Browser Agent OS mission ID");
+  const missionId = requiredText(input.missionId, "Linked Agent OS mission ID");
   const summary = input.receiptSummary;
+  const targetRuntime = input.targetRuntime ?? summary?.targetRuntime ?? "browser-agent-os";
+  if (!["browser-agent-os", "node-agent-os"].includes(targetRuntime)) {
+    fail("invalid_terminal_receipt", "Terminal receipt target runtime is not supported.");
+  }
   if (!isPlainObject(summary) || summary.sourceTaskId !== sourceTaskId
     || summary.coordinationMessageId !== coordinationMessageId || summary.missionId !== missionId
     || summary.taskCoverage !== "complete" || summary.receiptCoverage !== "complete"
@@ -419,16 +449,16 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
   }
 
   const targetExecutionReceiptRefs = receipts.map((row) => Object.freeze({
-    targetTaskRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "task", id: row.targetTaskId }),
-    receiptRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "execution-receipt", id: row.receiptId }),
-    runRef: Object.freeze({ runtime: TARGET_RUNTIME, kind: "run", id: row.runId }),
+    targetTaskRef: Object.freeze({ runtime: targetRuntime, kind: "task", id: row.targetTaskId }),
+    receiptRef: Object.freeze({ runtime: targetRuntime, kind: "execution-receipt", id: row.receiptId }),
+    runRef: Object.freeze({ runtime: targetRuntime, kind: "run", id: row.runId }),
     agentId: row.agentId,
     taskType: row.taskType,
     outcome: row.outcome,
     verificationStatus: row.verificationStatus,
     reviewerAgentId: row.reviewerAgentId ?? null,
     verificationRef: row.verificationRefId
-      ? Object.freeze({ runtime: TARGET_RUNTIME, kind: "verification", id: row.verificationRefId })
+      ? Object.freeze({ runtime: targetRuntime, kind: "verification", id: row.verificationRefId })
       : null,
     verificationAtUtc: row.verificationAtUtc,
     resultHash: row.resultHash,
@@ -438,7 +468,7 @@ export async function createEntityCoreMissionTerminalReceipt(input) {
     version: 1,
     sourceTaskRef: { runtime: "entity-core", kind: "task", id: sourceTaskId },
     sourceMessageRef: { runtime: "entity-core", kind: "message", id: coordinationMessageId },
-    targetMissionRef: { runtime: TARGET_RUNTIME, kind: "mission", id: missionId },
+    targetMissionRef: { runtime: targetRuntime, kind: "mission", id: missionId },
     outcome: "completed",
     targetTaskCount: receipts.length,
     verifiedSpecialistTaskCount: assessment.verifiedSpecialistTaskCount,
