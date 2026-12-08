@@ -8,6 +8,20 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/**
+ * Only employee outputs with a registered independent Risk Auditor review
+ * may contribute to Entity Core's task-specific model evidence. Risk Auditor
+ * is the verifier, never a producer cohort; Evolution remains advisory-only.
+ */
+const ENTITY_CORE_MODEL_EVIDENCE_REVIEW_SCOPE_AGENTS = Object.freeze({
+  "source-provenance": "data-scout",
+  "quantitative-output-integrity": "quant-strategist",
+  "experience-report-integrity": "ux-intelligence",
+  "commander-output-integrity": "commander",
+  "public-research-output-integrity": "commander",
+  "connected-system-report-integrity": "commander",
+});
+
 function unavailable(reason) {
   return Object.freeze({ status: "unavailable", reason });
 }
@@ -392,9 +406,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
             || nowTimestamp - Date.parse(review.recordedAtUtc) > maxAgeDays * 86_400_000
             || ![task.taskId, task.clientTaskId].includes(review.taskId)
             || (review.taskId !== task.taskId && review.taskId !== task.clientTaskId)) return false;
-          if (review.reviewScope === "source-provenance") return agentId === "data-scout";
-          if (review.reviewScope === "quantitative-output-integrity") return agentId === "quant-strategist";
-          return false;
+          return ENTITY_CORE_MODEL_EVIDENCE_REVIEW_SCOPE_AGENTS[review.reviewScope] === agentId;
         });
         if (!sourceRunId || !sourceStepId || !sourceInvocation?.outputHash || !matchingReview) {
           verificationRejectedCount += 1;
