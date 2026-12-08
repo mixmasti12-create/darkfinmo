@@ -748,11 +748,11 @@ The test also asserts that readiness remains advisory/read-only, the mission sta
 
 
 
-PR #381 hardens `resolveRiskPassedDataScoutCandidate` by reading the persisted Node Agent OS tool-invocation ledger after resolving the Data Scout Risk receipt and reviewer artifact. It requires exactly one invocation with the receipt's invocation ID and rechecks mission, reviewer task, reviewer run, Risk Auditor identity, `risk.artifact.verify` tool, succeeded terminal status, valid input/output SHA-256 formats and exact output-hash equality with the verification receipt. Missing, duplicate or mismatched invocation records fail closed with `quant_source_risk_invocation_mismatch`.
+PR #381 hardens `resolveRiskPassedDataScoutCandidate` by reading the persisted Node Agent OS tool-invocation ledger after resolving the Data Scout Risk receipt and reviewer artifact. It requires exactly one invocation with the receipt's invocation ID and rechecks mission, reviewer task, reviewer run, Risk Auditor identity, `risk.artifact.verify` tool, succeeded terminal status, valid input/output SHA-256 formats and exact output-hash equality with the verification receipt. It also recomputes both the target Data Scout artifact and reviewer artifact content hashes rather than trusting their stored hash fields alone. Missing, duplicate, tampered or mismatched invocation/artifact records fail closed.
 
 
 
-New focused tests cover the successful exact binding, missing and duplicate invocation records, and tampering with mission/task/run/agent/tool/status/input-hash/output-hash fields. Candidate truth and source independence remain `not_assessed`; this is provenance/receipt hardening, not factual claim verification. PR #381 exact-head checks are pending and it has not merged.
+New focused tests cover the successful exact binding, missing and duplicate invocation records, tampering with mission/task/run/agent/tool/status/input-hash/output-hash fields, and mutated target/reviewer artifacts whose stored SHA-256 no longer matches their content. Candidate truth and source independence remain `not_assessed`; this is provenance/receipt hardening, not factual claim verification. PR #381 exact-head checks are pending and it has not merged.
 
 ## Next phase — all-role real-work acceptance and restart/device durability [OPEN]
 
