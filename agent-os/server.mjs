@@ -16,6 +16,7 @@ import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createAgentPerformanceReporter } from "./performance-report.mjs";
 import { listRiskPassedDataScoutCandidates, resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
+import { buildCommanderMissionReadiness } from "./tool-adapters.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -331,6 +332,15 @@ export function createLocalAgentOsServer(options = {}) {
           ? listRiskPassedDataScoutCandidates(core, missionId, latestDataScoutTask.taskId)
             .map(candidate => ({ ...candidate, sourceTaskId: latestDataScoutTask.taskId }))
           : [];
+        const missionEvidence = core.listEvidence(missionId, 100);
+        const closeoutReadiness = buildCommanderMissionReadiness({
+          ...sourceMission,
+          staleEvidenceCount: missionEvidence.filter(item => item.freshness.status === "stale").length,
+        }, {
+          artifacts: core.listArtifacts(missionId),
+          verificationReceipts: core.listTaskVerificationReceipts({ missionId, limit: 200 }),
+          criticalVetoOpen: core.hasCriticalVeto(missionId),
+        });
         const responseBody = {
           mission: {
             missionId: sourceMission.missionId,
@@ -341,6 +351,7 @@ export function createLocalAgentOsServer(options = {}) {
             sourceCoordinationMessageId: sourceMission.sourceCoordinationMessageId,
             sourceDispatchReceiptId: sourceMission.sourceDispatchReceiptId,
             quantSourceCandidates,
+            closeoutReadiness,
             tasks: sourceMission.tasks.map((task) => ({
               taskId: task.taskId,
               agentId: task.agentId,
