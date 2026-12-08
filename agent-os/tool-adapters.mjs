@@ -622,7 +622,8 @@ export function buildCommanderMissionReadiness(mission, {
           && item.result?.targetTaskId === task.taskId
           && item.result?.verificationPassed === true
           && item.result?.checks
-          && JSON.stringify(item.result.checks) === JSON.stringify(receipt.checks));
+          && Object.keys(item.result.checks).length === Object.keys(receipt.checks).length
+          && Object.entries(receipt.checks).every(([name, value]) => item.result.checks[name] === value));
       return matchingInvocations.length === 1;
     });
   };
