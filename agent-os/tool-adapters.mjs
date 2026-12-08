@@ -5,6 +5,7 @@ import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
   normalizeFirstPartyExperienceObservation,
+  validateFirstPartyExperienceCoverageIndex,
 } from "./ux-first-party-observation.mjs";
 
 const OFFICIAL_FINANCE_HOSTS = Object.freeze([
@@ -868,27 +869,16 @@ export function createTrustedToolExecutors(options = {}) {
       const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
         .filter(item => item?.toolId === "ux.observation.review");
       const uxReview = uxToolResults.length === 1 ? uxToolResults[0]?.result : null;
-      const expectedUxDimensions = [
-        "task_clarity", "accessibility", "mobile_layout",
-        "error_and_loading", "privacy_and_consent", "evidence_and_risk_disclosure",
-      ];
-      const actualUxDimensions = Array.isArray(uxReview?.dimensions)
-        ? uxReview.dimensions.map(item => item?.id).sort()
-        : [];
+      const uxValidation = isUxObservationTask
+        ? validateFirstPartyExperienceCoverageIndex(uxReview, task.input?.observationHash)
+        : null;
       const uxObservationHashBound = !isUxObservationTask
-        || /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
-          && uxReview?.reviewType === "owner-supplied-first-party-observation-index"
-          && uxReview?.observationHash === task.input.observationHash;
+        || uxValidation.checks.reviewTypeMatches && uxValidation.checks.observationHashMatches;
       const uxDimensionSetComplete = !isUxObservationTask
-        || uxToolResults.length === 1 && actualUxDimensions.length === expectedUxDimensions.length
-          && expectedUxDimensions.slice().sort().every((id, index) => id === actualUxDimensions[index])
-          && uxReview.dimensions.every(item => ["mentioned", "not-mentioned"].includes(item?.coverage)
-            && typeof item?.label === "string" && typeof item?.reviewPrompt === "string");
+        || uxToolResults.length === 1 && uxValidation.checks.generatedAtValid
+          && uxValidation.checks.characterCountValid && uxValidation.checks.dimensionSetComplete;
       const uxRawTextExcluded = !isUxObservationTask
-        || Boolean(uxReview && Array.isArray(uxReview.dimensions))
-          && Object.keys(uxReview).sort().join(",") === "caveats,characterCount,dimensions,generatedAt,observationHash,reviewType"
-          && uxReview.dimensions.every(item => item && typeof item === "object"
-            && Object.keys(item).sort().join(",") === "coverage,id,label,reviewPrompt");
+        || uxValidation.checks.fixedCaveatsMatch && uxValidation.checks.noUnexpectedFields;
       const checks = {
         taskCompleted: task.status === "completed",
         targetRunBound: Boolean(targetRunId),
@@ -906,7 +896,7 @@ export function createTrustedToolExecutors(options = {}) {
       const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);
       const verificationReason = passed
         ? isUxObservationTask
-          ? "UX artifact integrity passed: the observation hash is task-bound, the six-dimension schema is complete, and raw observation fields are absent. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
+          ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
           : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
         : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
