@@ -334,6 +334,12 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             checks: [{ checkId: "source_provenance_receipt_missing", status: "failed" }],
             summary: "Risk Auditor could not re-resolve a passing, invocation-bound Data Scout source-provenance receipt.",
           };
+        } else if (sensitivity || quantCandidates.length > 0) {
+          sourceBoundReview = {
+            verificationStatus: "failed",
+            checks: [{ checkId: "quant_did_not_abstain_without_single_candidate", status: "failed" }],
+            summary: "Quant supplied a sensitivity or candidate despite there being no single unambiguous Risk-reviewed source candidate.",
+          };
         } else {
           sourceBoundReview = {
             verificationStatus: "not_applicable",
