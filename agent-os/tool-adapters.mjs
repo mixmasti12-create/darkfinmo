@@ -885,10 +885,10 @@ export function createTrustedToolExecutors(options = {}) {
           && uxReview.dimensions.every(item => ["mentioned", "not-mentioned"].includes(item?.coverage)
             && typeof item?.label === "string" && typeof item?.reviewPrompt === "string");
       const uxRawTextExcluded = !isUxObservationTask
-        || Boolean(uxReview)
+        || Boolean(uxReview && Array.isArray(uxReview.dimensions))
           && Object.keys(uxReview).sort().join(",") === "caveats,characterCount,dimensions,generatedAt,observationHash,reviewType"
-          && uxReview.dimensions.every(item =>
-            Object.keys(item).sort().join(",") === "coverage,id,label,reviewPrompt");
+          && uxReview.dimensions.every(item => item && typeof item === "object"
+            && Object.keys(item).sort().join(",") === "coverage,id,label,reviewPrompt");
       const checks = {
         taskCompleted: task.status === "completed",
         targetRunBound: Boolean(targetRunId),
