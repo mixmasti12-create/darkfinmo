@@ -3714,6 +3714,7 @@ export function EntityCoreChat() {
                 sources: [...savedMacro.output.sources as EntityChatSource[], ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                 warning: [research.warning, savedMacro.output.warning].filter(Boolean).join(" ") || null,
                 analysis: research.analysis ?? savedMacro.output.analysis ?? null,
+                quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
               };
               await recordCapabilityProgress(
                 "macro-data",
@@ -3737,6 +3738,7 @@ export function EntityCoreChat() {
                   sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
                   warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
                   analysis: research.analysis ?? structured.analysis,
+                  quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
                 };
                 await recordCapabilityProgress(
                   "macro-data",
