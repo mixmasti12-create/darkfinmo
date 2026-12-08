@@ -419,13 +419,18 @@ export function CoordinationPanel({
           throw new Error("Open this handoff in the DarkFinMo Android companion to confirm Node mission creation.");
         }
         const objective = sourceTask.query.trim();
+        const expiresAtEpochMs = typeof message.expiresAt === "string" ? Date.parse(message.expiresAt) : NaN;
         if (!objective || objective.length > 500) {
           throw new Error("The originating Entity Core request is outside the 500-character Node mission objective limit.");
+        }
+        if (!Number.isFinite(expiresAtEpochMs) || expiresAtEpochMs <= 0) {
+          throw new Error("The Node handoff has no valid expiry timestamp; no mission can be created.");
         }
         const nativeResult = await createNativeNodeAgentOSHandoffMission({
           sourceEntityTaskId: sourceTask.taskId,
           sourceCoordinationMessageId: message.messageId,
           sourceDispatchReceiptId: expectedReceiptId,
+          expiresAtEpochMs,
           objective,
           subject: message.subject,
         });
