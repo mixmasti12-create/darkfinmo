@@ -3912,11 +3912,24 @@ export class BrowserAgentOSCore {
   }
 
   async listResearchFollowups(input: { missionId?: string | null; status?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
-    const all = await this.getAll<Record<string, unknown>>("researchFollowups");
+    const [all, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("researchFollowups"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
     return sortedNewest(all.filter((item) =>
       (!input.missionId || item.missionId === input.missionId) &&
       (!input.status || item.status === input.status)
-    ), input.limit ?? 100);
+    ), input.limit ?? 100).map((proposal) => {
+      const task = typeof proposal.queuedTaskId === "string"
+        ? tasks.find((item) => item.taskId === proposal.queuedTaskId && item.missionId === proposal.missionId)
+        : null;
+      return task ? {
+        ...proposal,
+        taskStatus: task.status,
+        taskVerificationStatus: task.verificationStatus ?? "not_recorded",
+        taskCompletedAt: task.completedAt ?? null,
+      } : proposal;
+    });
   }
 
   private async assertResearchFollowupIntegrity(proposal: Record<string, unknown>): Promise<void> {
