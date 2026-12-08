@@ -114,6 +114,7 @@ test("Risk Auditor independently accepts the exact bounded Quant commentary and 
     createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
     validQuantSynthesis(),
     ["Q1", "S1"],
+    true,
   );
   assert.equal(result.verificationStatus, "passed");
   for (const checkId of [
