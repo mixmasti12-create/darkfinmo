@@ -37,10 +37,11 @@ function text(value, label, maxLength, required = true) {
 export function normalizeActor(systemInput, idInput) {
   const system = systemInput;
   const requestedId = text(idInput, "Actor identity", 40);
-  const id = system === "agent-os" ? (LEGACY_AGENT_ID_ALIASES[requestedId] ?? requestedId) : requestedId;
+  const isAgentRuntime = system === "agent-os" || system === "node-agent-os";
+  const id = isAgentRuntime ? (LEGACY_AGENT_ID_ALIASES[requestedId] ?? requestedId) : requestedId;
   if (system === "entity-core" && id === "entity-core") return { system, id };
-  if (system === "agent-os" && AGENT_ID_SET.has(id)) return { system, id };
-  throw new Error("The sender must be Entity Core or one registered Agent OS identity.");
+  if (isAgentRuntime && AGENT_ID_SET.has(id)) return { system, id };
+  throw new Error("The sender must be Entity Core or one registered Browser/Node Agent OS identity.");
 }
 
 export function normalizeMessageDraft(input) {
@@ -64,7 +65,7 @@ export function normalizeMessageDraft(input) {
   const suppliedIdempotencyKey = text(input.idempotencyKey, "Idempotency key", 180, false);
   const idempotencyKey = suppliedIdempotencyKey || (
     sender.system === "entity-core"
-    && recipient.system === "agent-os"
+    && (recipient.system === "agent-os" || recipient.system === "node-agent-os")
     && messageType === "handoff"
     && entityTaskRef
       ? JSON.stringify([
