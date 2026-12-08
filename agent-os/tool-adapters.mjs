@@ -45,6 +45,22 @@ function fail(code, message, statusCode = 400) {
   error.statusCode = statusCode;
   return error;
 }
+function stableJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(key =>
+      JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+function enforceQuantitativeHandoffInput(input, context, toolId) {
+  if (context.taskType !== "quantitative_review") return;
+  const expected = context.taskInput?.calculation;
+  if (!expected || expected.toolId !== toolId || !expected.toolInput
+    || stableJson(input) !== stableJson(expected.toolInput)) {
+    throw fail("quantitative_input_mismatch", "Quant Strategist must execute the exact deterministic calculation input approved for this task.", 403);
+  }
+}
 function record(input, field, max = 1000) {
   if (typeof input !== "string") throw fail("invalid_" + field, field + " must be text.");
   const value = input.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
@@ -757,6 +773,7 @@ export function createTrustedToolExecutors(options = {}) {
     "quant.decimal.calculate": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can use the deterministic calculator.", 403);
+      enforceQuantitativeHandoffInput(input, context, "quant.decimal.calculate");
       const result = calculateDeterministicFinance(input);
       const calculation = core.recordQuantCalculation({
         agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
@@ -772,6 +789,7 @@ export function createTrustedToolExecutors(options = {}) {
     "quant.scenario.create": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can create scenario calculations.", 403);
+      enforceQuantitativeHandoffInput(input, context, "quant.scenario.create");
       const result = createScenario(input);
       const calculation = core.recordQuantCalculation({
         agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
