@@ -454,7 +454,7 @@ type ResearchResponse = {
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
   sourceCandidates?: EntityCoreQuantSourceCandidate[];
-  sourceBoundSensitivity?: EntityCapabilityCheckpointSourceBoundSensitivity | null;
+  sourceBoundSensitivity?: EntityCapabilityCheckpointSourceBoundSensitivity;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -2910,7 +2910,7 @@ export function EntityCoreChat() {
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
-        sourceCandidates: EntityCapabilityCheckpointSourceCandidate[];
+        sourceCandidates?: EntityCapabilityCheckpointSourceCandidate[];
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -3079,12 +3079,15 @@ export function EntityCoreChat() {
         }
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quant" && item.agentId === "risk-auditor");
+        const restoredQuantReview = quantRiskOutput?.output?.sourceBoundSensitivityReview as
+          { verificationStatus?: string; checks?: Array<{ checkId: string; status: "passed" | "failed" | "not_applicable" }> } | undefined;
         if (quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
-          && Array.isArray(quantRiskOutput.output.sourceBoundSensitivityReview?.checks)) {
+          && restoredQuantReview?.verificationStatus === "passed"
+          && Array.isArray(restoredQuantReview.checks)) {
           financeQuantRiskReviewResult = {
             summary: typeof quantRiskOutput.output.summary === "string" ? quantRiskOutput.output.summary : "Risk Auditor restored the Quant output review.",
             verificationStatus: "passed",
-            checks: quantRiskOutput.output.sourceBoundSensitivityReview.checks,
+            checks: restoredQuantReview.checks,
           };
         }
 
@@ -3813,14 +3816,17 @@ export function EntityCoreChat() {
             }
           }
 
-          const sourceCandidate = researchAuditResult.sourceCandidates.length === 1
-            ? researchAuditResult.sourceCandidates[0] : null;
+          const auditedCandidates = researchAuditResult.sourceCandidates ?? [];
+          const sourceCandidate = auditedCandidates.length === 1
+            ? auditedCandidates[0] : null;
           const scoutOutput = (input.priorOutputs ?? []).find((item) =>
             item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
           const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
             item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          const scoutToolReceipt = scoutOutput?.output?.entityCoreToolInvocation;
-          const sourceRiskToolReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation;
+          const scoutToolReceipt = scoutOutput?.output?.entityCoreToolInvocation as
+            { invocationId?: string; outputHash?: string } | undefined;
+          const sourceRiskToolReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation as
+            { invocationId?: string; outputHash?: string } | undefined;
           const sourceRiskVerification = sourceCandidate
             ? (activeState.executionVerifications ?? []).find((item) =>
                 item.taskId === activeTask.taskId
@@ -3854,9 +3860,9 @@ export function EntityCoreChat() {
               sourceCandidate && !sourceRiskVerification
                 ? "Entity Core could not re-resolve the exact passing Risk source receipt; source-bound sensitivity was withheld."
                 : "",
-              researchAuditResult.sourceCandidates.length > 1
+              auditedCandidates.length > 1
                 ? "Multiple eligible source candidates were found; no sensitivity base was selected."
-                : researchAuditResult.sourceCandidates.length === 0
+                : auditedCandidates.length === 0
                   ? "No fresh, unambiguous full-page numeric Data Scout candidate was available; source-bound sensitivity was not produced."
                   : "",
             ].filter(Boolean).join(" ") || null,
@@ -4000,8 +4006,9 @@ export function EntityCoreChat() {
             || !financeResearchResult || !researchAuditResult || !financeQuantCompleted) {
             throw new Error("Risk Auditor requires the completed Entity Core Data Scout source review and Quant output.");
           }
-          const sourceCandidate = researchAuditResult.sourceCandidates.length === 1
-            ? researchAuditResult.sourceCandidates[0] : null;
+          const auditedCandidates = researchAuditResult.sourceCandidates ?? [];
+          const sourceCandidate = auditedCandidates.length === 1
+            ? auditedCandidates[0] : null;
           const sensitivity = financeResearchResult.sourceBoundSensitivity ?? null;
           let sourceReview: {
             verificationStatus: "passed" | "failed" | "not_applicable";
@@ -4026,7 +4033,7 @@ export function EntityCoreChat() {
               researchAuditResult.evidenceMemoryIds,
               sourceRiskVerification ?? {},
             );
-          } else if (researchAuditResult.sourceCandidates.length === 1) {
+          } else if (auditedCandidates.length === 1) {
             sourceReview = {
               verificationStatus: "failed",
               summary: "A single Risk-reviewed source candidate existed, but Quant did not persist its exact derived sensitivity.",
@@ -4035,7 +4042,7 @@ export function EntityCoreChat() {
           } else {
             sourceReview = {
               verificationStatus: "not_applicable",
-              summary: researchAuditResult.sourceCandidates.length > 1
+              summary: auditedCandidates.length > 1
                 ? "More than one eligible source candidate was present; Quant abstained rather than selecting an ambiguous base."
                 : "No fresh, unambiguous full-page Data Scout candidate was available; no source-bound sensitivity was produced.",
               checks: [{ checkId: "source_bound_sensitivity_not_applicable", status: "not_applicable" }],
@@ -4164,8 +4171,6 @@ export function EntityCoreChat() {
             "finance-report-builder",
             "Commander is synthesizing the Risk Auditor-reviewed Finance & News evidence.",
           );
-          const riskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
           const quantRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-quant" && item.agentId === "risk-auditor");
           if (isInstrumentResearchQuery(userText)
