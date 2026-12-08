@@ -23,6 +23,73 @@ function createQueuedTask(core, agentId = "data-scout") {
   });
   return { mission, task };
 }
+function verifyWithInvocationBoundRisk(core, { missionId, targetTaskId, passed = true } = {}) {
+  const target = core.getMission(missionId)?.tasks.find(item => item.taskId === targetTaskId);
+  assert.ok(target, "target task must exist in the selected mission");
+  assert.equal(target.status, "completed");
+  const artifact = core.listArtifacts(missionId).find(item => item.taskId === targetTaskId);
+  assert.ok(artifact, "completed target task must have a persisted artifact");
+  const targetRunId = artifact.content?.runId;
+  assert.equal(typeof targetRunId, "string", "runtime artifact must identify its exact execution run");
+
+  const reviewerTask = core.enqueueTask({
+    missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently inspect one completed specialist artifact and record the verification checks.",
+    input: { targetTaskId },
+  });
+  const reviewerClaim = core.claimNextTask("risk-auditor");
+  assert.equal(reviewerClaim?.taskId, reviewerTask.taskId);
+  const checks = { exactTargetArtifact: true, completedTargetRun: true, evidenceLinks: true };
+  if (!passed) checks.evidenceLinks = false;
+  const invocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    missionId,
+    runId: reviewerClaim.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId },
+  });
+  const toolOutput = {
+    summary: "Risk Auditor completed its independent artifact checks.",
+    result: { targetTaskId, checks, verificationPassed: passed },
+    evidenceFactIds: [],
+    calculationIds: [],
+  };
+  const completedInvocation = core.completeToolInvocation({
+    invocationId: invocation.invocationId,
+    agentId: "risk-auditor",
+    output: toolOutput,
+  });
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: targetTaskId,
+    passed,
+    critical: !passed,
+    reason: passed ? "The invocation-bound Risk Auditor checks passed." : "The invocation-bound Risk Auditor checks failed.",
+    receipt: {
+      reviewerTaskId: reviewerTask.taskId,
+      reviewerRunId: reviewerClaim.runId,
+      reviewerInvocationId: invocation.invocationId,
+      reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput: toolOutput,
+      targetRunId,
+      targetArtifactId: artifact.artifactId,
+      targetArtifactHash: artifact.contentHash,
+      checks,
+    },
+  });
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    output: { summary: "Risk review task completed.", runId: reviewerClaim.runId },
+  });
+  return { verification, reviewerTask, reviewerRunId: reviewerClaim.runId, reviewerInvocation: completedInvocation };
+}
+
 function attestSkill(core, skillId) {
   const context = core.getSkillRegistryTestContext({ skillId });
   const checks = context.tools.map(tool => {
@@ -1544,14 +1611,11 @@ test("Node Agent OS aggregates only recent, same-profile model evidence across R
     core.completeTask({
       agentId: "data-scout",
       taskId: task.taskId,
-      output: { summary: "Research task complete.", index },
+      output: { summary: "Research task complete.", index, runId: claimed.runId },
     });
-    core.verifyTask({
-      reviewerAgentId: "risk-auditor",
-      taskId: task.taskId,
-      passed: true,
-      reason: "The task evidence artifact passed independent verification.",
-    });
+    const riskReceipt = verifyWithInvocationBoundRisk(core, { missionId: mission.missionId, targetTaskId: task.taskId });
+    assert.equal(riskReceipt.verification.verificationReceipt?.targetTaskId, task.taskId);
+    assert.equal(riskReceipt.verification.verificationReceipt?.reviewerTaskId, riskReceipt.reviewerTask.taskId);
     core.recordModelInvocation({
       agentId: "data-scout",
       modelName,
@@ -1588,6 +1652,13 @@ test("Node Agent OS aggregates only recent, same-profile model evidence across R
   assert.equal(result.rejectedInvocationCount, 0);
   assert.equal(result.cohorts.length, 1);
   assert.deepEqual(new Set(result.records.map(record => record.sourceTaskId)), new Set(taskIds));
+  for (const taskId of taskIds) {
+    const receipt = core.listTaskVerificationReceipts({ taskId })[0];
+    assert.ok(receipt, "only invocation-bound Risk receipts may qualify completed model-evidence tasks");
+    assert.equal(receipt.reviewerAgentId, "risk-auditor");
+    assert.ok(receipt.reviewerInvocationId);
+    assert.match(receipt.reviewerOutputHash, /^sha256:[a-f0-9]{64}$/);
+  }
   assert.equal(JSON.stringify(result).includes("Routine model-evidence history test"), false);
 });
 

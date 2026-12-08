@@ -274,16 +274,50 @@ test("a parent yields for delegated work and resumes only after child Risk verif
   assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "waiting_children",
     "completing a child does not resume its parent before Risk verification");
 
-  const riskReview = await trustedToolExecutors["risk.artifact.verify"](
-    { targetTaskId: childTaskId },
-    { agentId: "risk-auditor", missionId: mission.missionId, missionObjective: mission.objective },
-  );
-  assert.equal(riskReview.result.checks.taskCompleted, true);
-  assert.equal(riskReview.result.checks.artifactHashMatchesTask, true);
-  assert.equal(riskReview.result.checks.calculationHashesMatch, true);
-  assert.equal(riskReview.result.verificationStatus, "passed");
+  const riskTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently verify the Quant child task before the delegated parent resumes.",
+    input: { targetTaskId: childTaskId },
+  });
+  let riskModelCalls = 0;
+  const riskRuntime = createAgentRuntime({
+    core,
+    modelCentre: {
+      async generate() {
+        riskModelCalls += 1;
+        return {
+          output: riskModelCalls === 1
+            ? action("call_tool", {
+                toolId: "risk.artifact.verify",
+                toolInput: { targetTaskId: childTaskId },
+              })
+            : action("complete", { resultSummary: "Risk Auditor completed invocation-bound artifact verification." }),
+        };
+      },
+    },
+    toolExecutors: trustedToolExecutors,
+  });
+  const riskReview = await riskRuntime.runNext("risk-auditor");
+  assert.equal(riskReview.status, "completed");
+  assert.equal(riskReview.taskId, riskTask.taskId);
+  const riskToolResult = riskReview.artifact.toolResults[0].result;
+  assert.equal(riskToolResult.checks.taskCompleted, true);
+  assert.equal(riskToolResult.checks.artifactHashMatchesTask, true);
+  assert.equal(riskToolResult.checks.calculationHashesMatch, true);
+  assert.equal(riskToolResult.verificationStatus, "passed");
+  assert.ok(riskToolResult.verificationId);
+  const verificationReceipt = core.listTaskVerificationReceipts({ taskId: childTaskId })[0];
+  assert.ok(verificationReceipt);
+  assert.equal(verificationReceipt.reviewerTaskId, riskTask.taskId);
+  assert.equal(verificationReceipt.reviewerRunId, riskReview.runId);
+  assert.equal(verificationReceipt.reviewerInvocationId, riskReview.artifact.toolResults[0].toolInvocationId);
+  assert.match(verificationReceipt.reviewerOutputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(core.listToolInvocations({ taskId: riskTask.taskId })[0].status, "succeeded");
   assert.equal(core.getMission(mission.missionId).tasks.find(item => item.taskId === parentTask.taskId).status, "queued",
-    "last successful child verification requeues its parent");
+    "last successful invocation-bound child verification requeues its parent");
 
   const resumedParentRun = await dataRuntime.runNext("data-scout");
   assert.equal(resumedParentRun.status, "completed");

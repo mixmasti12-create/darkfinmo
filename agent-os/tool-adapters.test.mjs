@@ -531,8 +531,8 @@ test("Risk Auditor vetoes a hash-consistent calculation record whose result fail
     result: { operation: "percent_change", percentChange: 99 },
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Submit a result containing a mathematically inconsistent calculation record." });
-  core.claimNextTask("data-scout");
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Calculation attached.", evidenceFactIds: [], calculationIds: [calculation.calcId] } });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Calculation attached.", runId: targetRun.runId, evidenceFactIds: [], calculationIds: [calculation.calcId] } });
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const audited = await tools["risk.artifact.verify"](
     { targetTaskId: task.taskId },
@@ -542,9 +542,12 @@ test("Risk Auditor vetoes a hash-consistent calculation record whose result fail
   assert.equal(audited.result.checks.calculationHashesMatch, true);
   assert.equal(audited.result.checks.independentRecalculationsPass, false);
   assert.equal(audited.result.calculationReviews[0].checks.resultMatchesFormula, false);
-  assert.equal(audited.result.verificationStatus, "failed");
-  assert.ok(audited.result.vetoId);
-  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+  assert.equal(audited.result.verificationPassed, false);
+  assert.equal(audited.result.shouldRecordVerification, true);
+  assert.equal(audited.result.verificationStatus, "pending");
+  assert.equal(core.listTaskVerificationReceipts({ taskId: task.taskId }).length, 0);
+  assert.equal(core.hasCriticalVeto(mission.missionId), false,
+    "the target is not marked failed until the successful reviewer invocation is receipt-bound");
 });
 
 test("Risk Auditor verifies stored artifact hash and mission evidence IDs before passing the task", async (t) => {
@@ -561,8 +564,8 @@ test("Risk Auditor verifies stored artifact hash and mission evidence IDs before
     retrievedAtUtc: "2026-11-30T12:00:00.000Z", ttlSeconds: 3600, content: "Fact record.",
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Produce a source-linked research artifact." });
-  core.claimNextTask("data-scout");
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead and calculation.", evidenceFactIds: [fact.factId], calculationIds: [calculation.calcId] } });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead and calculation.", runId: targetRun.runId, evidenceFactIds: [fact.factId], calculationIds: [calculation.calcId] } });
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const result = await tools["risk.artifact.verify"](
     { targetTaskId: task.taskId },
@@ -574,22 +577,26 @@ test("Risk Auditor verifies stored artifact hash and mission evidence IDs before
   assert.equal(result.result.checks.calculationLinksExist, true);
   assert.equal(result.result.checks.calculationHashesMatch, true);
   assert.equal(result.result.checks.independentRecalculationsPass, true);
-  assert.equal(result.result.verificationStatus, "passed");
-  assert.equal(core.getMission(mission.missionId).tasks[0].verificationStatus, "passed");
+  assert.equal(result.result.verificationPassed, true);
+  assert.equal(result.result.shouldRecordVerification, true);
+  assert.equal(result.result.verificationStatus, "pending");
+  assert.equal(core.getMission(mission.missionId).tasks[0].verificationStatus, "pending",
+    "a passing inspection is not accepted until its Risk Auditor invocation is durably completed");
 });
 
 test("Risk Auditor issues a critical veto when an artifact references missing evidence", async (t) => {
   const { core, mission } = fixture(t);
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Create an artifact with an invalid evidence reference." });
-  core.claimNextTask("data-scout");
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Unsupported claim.", evidenceFactIds: ["fact_does_not_exist"] } });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Unsupported claim.", runId: targetRun.runId, evidenceFactIds: ["fact_does_not_exist"] } });
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const result = await tools["risk.artifact.verify"](
     { targetTaskId: task.taskId },
     { agentId: "risk-auditor", missionId: mission.missionId },
   );
   assert.equal(result.result.checks.evidenceLinksExist, false);
-  assert.equal(result.result.verificationStatus, "failed");
-  assert.ok(result.result.vetoId);
-  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+  assert.equal(result.result.verificationPassed, false);
+  assert.equal(result.result.shouldRecordVerification, true);
+  assert.equal(result.result.verificationStatus, "pending");
+  assert.equal(core.hasCriticalVeto(mission.missionId), false);
 });
