@@ -244,6 +244,76 @@ test("only the Commander can create missions and mission scope cannot be widened
   assert.equal(mission.scope, "finance_only");
   assert.equal(mission.status, "queued");
   assert.equal(mission.priority, 4);
+  assert.equal(mission.sourceEntityTaskId, null);
+  assert.equal(mission.sourceCoordinationMessageId, null);
+  assert.equal(mission.sourceDispatchReceiptId, null);
+});
+
+test("Node Agent OS source-origin missions bind one exact accepted Entity Core handoff idempotently", (t) => {
+  const { core } = fixture(t);
+  const accepted = {
+    createdByAgentId: "commander",
+    objective: "Inspect the owner-approved Entity Core research request.",
+    scope: "finance_only",
+    priority: 4,
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-origin-17",
+    sourceCoordinationMessageId: "cbmsg_origin-17",
+    sourceDispatchReceiptId: "dispatch_receipt_cbmsg_origin-17",
+  };
+
+  const first = core.createMission(accepted);
+  const retry = core.createMission({ ...accepted });
+  assert.equal(retry.missionId, first.missionId);
+  assert.equal(core.listMissions(20).filter((item) =>
+    item.sourceCoordinationMessageId === accepted.sourceCoordinationMessageId
+  ).length, 1);
+  assert.equal(first.sourceEntityTaskId, accepted.sourceEntityTaskId);
+  assert.equal(first.sourceCoordinationMessageId, accepted.sourceCoordinationMessageId);
+  assert.equal(first.sourceDispatchReceiptId, accepted.sourceDispatchReceiptId);
+  assert.equal(first.createdByAgentId, "commander");
+  assert.equal(first.scope, "finance_only");
+
+  assert.throws(() => core.createMission({
+    ...accepted,
+    objective: "A different objective must not reuse the source handoff.",
+  }), error => error.code === "source_handoff_conflict");
+
+  assert.throws(() => core.createMission({
+    ...accepted,
+    sourceEntityTaskId: "entity-task-other",
+  }), error => error.code === "source_handoff_conflict");
+});
+
+test("Node source-origin mission creation fails closed on incomplete references or wrong target", (t) => {
+  const { core } = fixture(t);
+  const base = {
+    createdByAgentId: "commander",
+    objective: "Owner-approved source task.",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-origin-18",
+    sourceCoordinationMessageId: "cbmsg_origin-18",
+    sourceDispatchReceiptId: "dispatch_receipt_cbmsg_origin-18",
+  };
+  assert.throws(() => core.createMission({
+    ...base, sourceDispatchReceiptId: undefined,
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, sourceEntityTaskId: undefined,
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, targetRuntime: "browser-agent-os",
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, sourceDispatchReceiptId: "dispatch_receipt_different-message",
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, createdByAgentId: "data-scout",
+  }), error => error.code === "permission_denied");
+  assert.throws(() => core.createMission({
+    objective: "A normal mission cannot self-declare a remote runtime.",
+    targetRuntime: "node-agent-os",
+  }), error => error.code === "invalid_source_handoff");
 });
 
 test("task bus enforces the assigned agent, one active lease and structured output artifacts", (t) => {
