@@ -127,7 +127,6 @@ export function CoordinationPanel({
 
   const [agentIdentity, setAgentIdentity] = useState<AgentId>("commander");
   const [recipientAgent, setRecipientAgent] = useState<AgentId>("commander");
-  const [recipientRuntime, setRecipientRuntime] = useState<"agent-os" | "node-agent-os">("agent-os");
   const [messageType, setMessageType] = useState<CoordinationMessageType>("handoff");
   const [messageSubject, setMessageSubject] = useState("");
   const [messageBody, setMessageBody] = useState("");
@@ -197,21 +196,15 @@ export function CoordinationPanel({
     if (!messageSubject.trim() || !messageBody.trim()) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      if (system === "entity-core" && recipientRuntime === "node-agent-os" && messageType !== "handoff") {
-        throw new Error("Node Agent OS accepts only explicit Commander work handoffs from Entity Core.");
-      }
       await client.request("/messages", "POST", {
         senderSystem: system,
         senderId: actorId,
-        recipientSystem: system === "entity-core" ? recipientRuntime : "entity-core",
-        recipientId: system === "entity-core"
-          ? recipientRuntime === "node-agent-os" ? "commander" : recipientAgent
-          : "entity-core",
+        recipientSystem: system === "entity-core" ? "agent-os" : "entity-core",
+        recipientId: system === "entity-core" ? recipientAgent : "entity-core",
         messageType,
         subject: messageSubject.trim(),
         body: messageBody.trim(),
-        missionRef: system === "entity-core" && recipientRuntime === "node-agent-os"
-          ? null : missionRef.trim() || null,
+        missionRef: missionRef.trim() || null,
       });
       setMessageSubject("");
       setMessageBody("");
@@ -222,7 +215,7 @@ export function CoordinationPanel({
     } finally {
       setBusy(false);
     }
-  }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, recipientRuntime, refresh, system]);
+  }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, refresh, system]);
 
   const syncTargetDispatchCheckpoint = useCallback(async (
     message: CoordinationMessage,
@@ -651,29 +644,11 @@ export function CoordinationPanel({
               </label>
             )}
             {system === "entity-core" ? (
-              <>
-                <label>Target runtime
-                  <select value={recipientRuntime} onChange={(event) => {
-                    const next = event.target.value as "agent-os" | "node-agent-os";
-                    setRecipientRuntime(next);
-                    if (next === "node-agent-os") setMessageType("handoff");
-                  }}>
-                    <option value="agent-os">Browser Agent OS</option>
-                    <option value="node-agent-os">Node Agent OS · Android companion</option>
-                  </select>
-                </label>
-                {recipientRuntime === "node-agent-os" ? (
-                  <label>Recipient agent
-                    <input value="Node Agent OS Commander" readOnly />
-                  </label>
-                ) : (
-                  <label>Recipient agent
-                    <select value={recipientAgent} onChange={(event) => setRecipientAgent(event.target.value as AgentId)}>
-                      {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                    </select>
-                  </label>
-                )}
-              </>
+              <label>Recipient agent
+                <select value={recipientAgent} onChange={(event) => setRecipientAgent(event.target.value as AgentId)}>
+                  {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                </select>
+              </label>
             ) : (
               <label>Recipient system
                 <input value="Entity Core" readOnly />
@@ -681,9 +656,7 @@ export function CoordinationPanel({
             )}
             <label>Message type
               <select value={messageType} onChange={(event) => setMessageType(event.target.value as CoordinationMessageType)}>
-                {(system === "entity-core" && recipientRuntime === "node-agent-os"
-                  ? MESSAGE_TYPES.filter((item) => item.value === "handoff")
-                  : MESSAGE_TYPES).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {MESSAGE_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
             <label>Subject
@@ -692,20 +665,13 @@ export function CoordinationPanel({
             <label>Message
               <textarea value={messageBody} onChange={(event) => setMessageBody(event.target.value)} maxLength={2400} rows={4} required placeholder="Share a bounded request, observation or review question. Do not include credentials or private account data." />
             </label>
-            {!(system === "entity-core" && recipientRuntime === "node-agent-os") ? (
-              <label>Mission reference <span>(optional)</span>
-                <input value={missionRef} onChange={(event) => setMissionRef(event.target.value)} maxLength={120} placeholder="Local mission ID or reference" />
-              </label>
-            ) : (
-              <small>Node mission references are assigned only after an explicit native Android confirmation.</small>
-            )}
-            <button className="coordination-primary" type="submit" disabled={busy || !messageSubject.trim() || !messageBody.trim()
-              || (system === "entity-core" && recipientRuntime === "node-agent-os" && messageType !== "handoff")}>
-              {busy ? "Saving…" : system === "entity-core" && recipientRuntime === "node-agent-os" ? "Save Node Commander handoff" : "Send local message"}
+            <label>Mission reference <span>(optional)</span>
+              <input value={missionRef} onChange={(event) => setMissionRef(event.target.value)} maxLength={120} placeholder="Local mission ID or reference" />
+            </label>
+            <button className="coordination-primary" type="submit" disabled={busy || !messageSubject.trim() || !messageBody.trim()}>
+              {busy ? "Saving…" : "Send local message"}
             </button>
-            {system === "entity-core" && recipientRuntime === "node-agent-os"
-              ? <small>This saves a pending inbox handoff only. A Node mission is created only after a separate native Android confirmation; no specialist task is started.</small>
-              : <small>Delivery means persisted in the recipient inbox. Automatic agent replies and task execution are commissioned in a later phase.</small>}
+            <small>Delivery means persisted in the recipient inbox. Automatic agent replies and task execution are commissioned in a later phase.</small>
           </form>
 
           <div className="coordination-records">
