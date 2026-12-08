@@ -13,6 +13,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(15_000);
 const pageErrors = [];
 let researchSearchCalls = 0;
+let instrumentSearchCalls = 0;
 let researchPageCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
 await page.route("**/api/v1/research/search*", async (route) => {
@@ -31,12 +32,65 @@ await page.route("**/api/v1/research/search*", async (route) => {
     }),
   });
 });
-await page.route("**/api/v1/research/page", async (route) => {
-  researchPageCalls += 1;
+await page.route("**/api/v1/intelligence/search*", async (route) => {
+  instrumentSearchCalls += 1;
+  const retrievedAt = new Date().toISOString();
   await route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
+      generatedAt: retrievedAt,
+      queryType: "stock",
+      resolution: {
+        status: "not_found_in_reference_catalog",
+        catalogStatus: "reference_only_unverified",
+        pricesIncluded: false,
+        instrument: null,
+      },
+      research: {
+        status: "evidence_found",
+        retrievedAt,
+        publicationDatesVerified: false,
+        results: [{
+          title: "Tata Motors FY2025 revenue — synthetic browser fixture",
+          url: "https://www.tatamotors.com/investors/annual-reports/",
+          snippet: "Search-only fixture snippet. The numeric claim must be extracted from the retrieved page, not this snippet.",
+          publishedDate: "2026-05-01",
+        }],
+      },
+      marketData: {
+        status: "disabled_or_unavailable",
+        provider: "deterministic browser fixture",
+        message: "Market data is intentionally unavailable in this source-lineage test.",
+        realTimeQuote: false,
+        rawCandlesReturned: false,
+        summary: null,
+      },
+      fiveYearHistory: { status: "not_connected", message: "Not loaded in this fixture." },
+      fundamentals: { status: "not_connected", message: "Not loaded in this fixture." },
+      scenarios: { status: "not_generated", message: "No price forecast is part of this fixture." },
+      investmentPlan: { status: "not_generated" },
+      forecast: {
+        generated: false,
+        status: "abstain",
+        validationStatus: "not_validated",
+        reason: "The browser fixture does not generate a price forecast.",
+      },
+    }),
+  });
+});
+await page.route("**/api/v1/research/page", async (route) => {
+  researchPageCalls += 1;
+  const issuerPage = researchPageCalls === 3;
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(issuerPage ? {
+      title: "Tata Motors FY2025 revenue — synthetic browser fixture",
+      publishedAt: "2026-05-01",
+      retrievedAt: new Date().toISOString(),
+      text: "Tata Motors Ltd reported revenue of INR 72,000 crore for FY 2025.",
+    } : {
       title: "Mutex locks — programming guide",
       publishedAt: "2026-12-01",
       retrievedAt: "2026-12-05T12:01:00.000Z",
@@ -296,7 +350,7 @@ try {
   // Finance & News uses the same Entity Core entry point and returns a
   // timestamped source report without requiring a local model.
   await page.getByRole("textbox", { name: "Message Entity Core" })
-    .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
+    .fill("Research Tata Motors stock fundamentals and analyze its published FY 2025 revenue.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
   await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
@@ -305,7 +359,16 @@ try {
   await financeAssistantMessage.waitFor({ state: "visible" });
   const financeAnswer = await financeAssistantMessage.last().innerText();
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
-  assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+  assert.match(financeAnswer, /Source-bound hypothetical sensitivity \(not a forecast\)/i,
+    "Instrument research displays the source-bound sensitivity only after Risk review.");
+  assert.match(financeAnswer, /Tata Motors Ltd \/ revenue \/ FY:2025/i,
+    "The numeric source candidate retains its entity, metric and reporting period.");
+  assert.match(financeAnswer, /72,000 INR crore/i, "The original publisher display scale is retained.");
+  assert.match(financeAnswer, /Bull case \(10%\): 79,200 INR crore/i,
+    "The deterministic source-derived scenario is rendered from the exact candidate.");
+  assert.equal(researchSearchCalls, 2, "Finance & News still uses the public finance/news search adapter once.");
+  assert.equal(instrumentSearchCalls, 1, "Instrument research uses its separate issuer-intelligence adapter once.");
+  assert.equal(researchPageCalls, 3, "The browser flow captures the initial public page, Finance news page and issuer page.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   assert.ok(financeDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
@@ -316,6 +379,54 @@ try {
   assert.ok(financeDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news-synthesis" && event.agentId === "commander"),
   "Commander synthesizes the report only after the Risk Auditor step.");
+
+  const issuerCheckpoint = financeDispatch?.checkpoints.find((item) => item.stageId === "instrument-research");
+  const sourceRiskCheckpoint = financeDispatch?.checkpoints.find((item) => item.stageId === "risk-review");
+  const sensitivityCheckpoint = financeDispatch?.checkpoints.find((item) => item.stageId === "quantitative-sensitivity");
+  const outputRiskCheckpoint = financeDispatch?.checkpoints.find((item) => item.stageId === "quantitative-integrity-review");
+  const sourcePageHash = issuerCheckpoint?.output?.sources?.[0]?.pageExcerptSha256;
+  const reviewedCandidate = sourceRiskCheckpoint?.output?.quantSourceCandidateReview?.candidate;
+  const sourceSensitivity = sensitivityCheckpoint?.output?.quantSourceSensitivity;
+  const quantitativeReview = outputRiskCheckpoint?.output?.quantitativeReview;
+  assert.match(sourcePageHash ?? "", /^sha256:[a-f0-9]{64}$/,
+    "Data Scout persists the exact SHA-256 of the bounded issuer page excerpt.");
+  assert.equal(sourceRiskCheckpoint?.output?.quantSourceCandidateReview?.status, "passed",
+    "The first Risk gate accepts one unambiguous hash-matched numeric claim.");
+  assert.equal(reviewedCandidate?.sourcePageHash, sourcePageHash,
+    "Risk's candidate receipt is bound to the page hash persisted by Data Scout.");
+  assert.equal(reviewedCandidate?.entityKey, "tata_motors_ltd");
+  assert.equal(reviewedCandidate?.metricKey, "revenue");
+  assert.equal(reviewedCandidate?.reportingPeriodKey, "FY:2025");
+  assert.equal(sourceSensitivity?.candidateId, reviewedCandidate?.candidateId,
+    "Quant consumes the exact candidate from the prior Risk receipt.");
+  assert.equal(sensitivityCheckpoint?.status, "completed");
+  assert.equal(quantitativeReview?.verificationStatus, "passed",
+    "The independent post-Quant Risk gate accepts the recomputed sensitivity.");
+  assert.ok(quantitativeReview?.checks?.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"),
+  "The second Risk receipt proves the exact formula and result digest.");
+
+  const financeTaskId = financeDispatch.taskId;
+  const financeResultHash = sourceSensitivity?.resultHash;
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const restoredFinanceMessage = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Finance & News research report/i });
+  await restoredFinanceMessage.waitFor({ state: "visible" });
+  assert.match(await restoredFinanceMessage.last().innerText(), /Source-bound hypothetical sensitivity \(not a forecast\)/i,
+    "The source-bound sensitivity report survives a browser reload.");
+  const restoredFinanceDispatch = await readLatestTaskDispatch("finance-news.direct-research");
+  assert.equal(restoredFinanceDispatch?.taskId, financeTaskId,
+    "Reload reconstructs the same finance task rather than creating a replacement.");
+  const restoredRisk = restoredFinanceDispatch?.checkpoints.find((item) => item.stageId === "risk-review");
+  const restoredSensitivity = restoredFinanceDispatch?.checkpoints.find((item) => item.stageId === "quantitative-sensitivity");
+  const restoredOutputRisk = restoredFinanceDispatch?.checkpoints.find((item) => item.stageId === "quantitative-integrity-review");
+  assert.equal(restoredRisk?.output?.quantSourceCandidateReview?.candidate?.sourcePageHash, sourcePageHash,
+    "The original page hash and Risk-reviewed candidate survive reload.");
+  assert.equal(restoredSensitivity?.output?.quantSourceSensitivity?.resultHash, financeResultHash,
+    "The deterministic Quant result and digest survive reload.");
+  assert.equal(restoredOutputRisk?.output?.quantitativeReview?.verificationStatus, "passed",
+    "The independent Risk receipt survives reload with its completed verdict.");
 
   // UX Intelligence reviews explicit first-party observations without
   // claiming live-site inspection or accessibility conformance.
