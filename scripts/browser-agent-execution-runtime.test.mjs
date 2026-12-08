@@ -1090,6 +1090,11 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
       return { status: "claimed", agentId: "data-scout", task, runId, latestCheckpoint: null };
     }
     if (path.startsWith("/runtime/context?")) return context;
+    if (path === "/learning/research-followups/" + proposalId + "/validate-queued-task?taskId=" + taskId) {
+      validationCalls += 1;
+      timeline.push("validate");
+      return { valid: true, proposalId, taskId, proposalHash, query: task.input.query };
+    }
     if (path === "/runtime/evidence") {
       evidenceWrites.push(body);
       return {
