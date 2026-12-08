@@ -1,7 +1,7 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358; PR #359 adds the dedicated Entity Core terminal-closeout regression for the UX + Risk task pair.  
-**Base:** `main` at `fa586e4d91cd58a7a8f69493e1306f71ac35b62f`  
+**Status:** Quant Strategist Node handoff is merged in PR #357. UX Intelligence Node handoff is merged in PR #358. PR #359 merged Entity Core terminal-closeout tests for the UX + Risk pair; PR #360 is being prepared for the observation-memory cap recovery guard.  
+**Base:** `main` at `0d7a7da012a0a0c1a0f6ce0293002b590677dd0e`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
 ## 1. Current verified foundation
@@ -71,7 +71,8 @@
 
 ## 4.3 Remaining acceptance gates
 
-- PR #359: explicit Entity Core terminal-closeout regression for a completed UX `first_party_experience_review` task plus a distinct completed Risk `risk_review` task; a passing UX verification must issue the terminal receipt, and an unverified UX result must not.
+- PR #359 [MERGED]: the explicit Entity Core terminal-closeout regression passes for a completed UX `first_party_experience_review` task plus a distinct completed Risk `risk_review` task; a passing UX verification issues the terminal receipt, and an unverified UX result does not.
+- PR #360 [IN PROGRESS]: enforce the eight-entry in-memory UX observation cap during idempotent recovery; the expired observation must not be reinserted when the eight slots are occupied.
 - Physical paired-Android field acceptance remains open. CI has passed native-shell security tests and built the debug APK, but no physical handset run has been established.
 - Broader cross-device durability and all-six-role/all-runtime operational acceptance remain open. After a local companion restart the owner must resubmit the observation; raw text is intentionally not durably stored.
 
