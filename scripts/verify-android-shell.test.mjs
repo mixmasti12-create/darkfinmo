@@ -311,6 +311,12 @@ test("Node Agent OS handoff requires an explicit native owner confirmation and p
   assert.match(activity, /setPositiveButton\("Approve & run exact task"/);
   assert.match(activity, /isExactNodeHandoffOrigin/);
   assert.match(activity, /isNodeRiskTargetReady/);
+  assert.match(activity, /findNodeQuantSourceCandidate/);
+  assert.match(activity, /validSourceBoundScenario/);
+  assert.match(activity, /taskBody\.put\("sourceCandidate", sourceCandidate\)/);
+  assert.match(nativeApi, /sourceCandidate\?: \{ candidateId: string; sourceFactId: string \}/);
+  assert.match(coordinationPanel, /quantSourceCandidates/);
+  assert.match(coordinationPanel, /selectedNodeQuantSourceCandidate/);
   assert.match(activity, /\/missions\/\[A-Za-z0-9_-\]\{1,180\}\/handoff-tasks\$/);
   assert.match(activity, /\/tasks\/\[A-Za-z0-9_-\]\{1,180\}\/run\$/);
   assert.match(activity, /The exact Node task is missing from the final mission snapshot/);

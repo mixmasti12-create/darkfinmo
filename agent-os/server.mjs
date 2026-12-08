@@ -15,7 +15,7 @@ import { createRoundTableEngine } from "./round-table.mjs";
 import { createLearningEngine } from "./learning-engine.mjs";
 import { createNodeAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createAgentPerformanceReporter } from "./performance-report.mjs";
-import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
+import { listRiskPassedDataScoutCandidates, resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -324,6 +324,13 @@ export function createLocalAgentOsServer(options = {}) {
           riskVetoLimit: 50,
           toolInvocationLimit: 12,
         });
+        const latestDataScoutTask = sourceMission.tasks
+          .filter(task => task.agentId === "data-scout" && task.taskType === "finance_research")
+          .slice(-1)[0];
+        const quantSourceCandidates = latestDataScoutTask
+          ? listRiskPassedDataScoutCandidates(core, missionId, latestDataScoutTask.taskId)
+            .map(candidate => ({ ...candidate, sourceTaskId: latestDataScoutTask.taskId }))
+          : [];
         const responseBody = {
           mission: {
             missionId: sourceMission.missionId,
@@ -333,6 +340,7 @@ export function createLocalAgentOsServer(options = {}) {
             sourceEntityTaskId: sourceMission.sourceEntityTaskId,
             sourceCoordinationMessageId: sourceMission.sourceCoordinationMessageId,
             sourceDispatchReceiptId: sourceMission.sourceDispatchReceiptId,
+            quantSourceCandidates,
             tasks: sourceMission.tasks.map((task) => ({
               taskId: task.taskId,
               agentId: task.agentId,
@@ -345,6 +353,9 @@ export function createLocalAgentOsServer(options = {}) {
                 || task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
                 && typeof task.input?.targetTaskId === "string"
                 ? { targetTaskId: task.input.targetTaskId } : {}),
+              ...(task.agentId === "quant-strategist" && task.taskType === "quantitative_review"
+                && /^claim_[a-f0-9]{20}$/.test(task.input?.sourceCandidate?.candidateId ?? "")
+                ? { sourceCandidateId: task.input.sourceCandidate.candidateId } : {}),
               ...(task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"
                 && /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
                 ? { observationHash: task.input.observationHash } : {}),

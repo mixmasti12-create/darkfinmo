@@ -56,7 +56,26 @@ type NodeHandoffTaskSummary = {
   verificationStatus?: string;
   outputHash?: string | null;
   targetTaskId?: string | null;
+  sourceCandidateId?: string | null;
   observationHash?: string | null;
+};
+type NodeQuantSourceCandidate = {
+  sourceTaskId: string;
+  candidateId: string;
+  sourceFactId: string;
+  entityKey: string;
+  metricKey: string;
+  metricPhrase: string;
+  reportingPeriodKey: string;
+  baseValue: number;
+  unitKey: string;
+  sourceDomain: string;
+  sourceUrl: string;
+  retrievedAtUtc: string;
+  status: "candidate_unverified";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "illustrative_sensitivity_not_forecast";
 };
 type NodeHandoffMissionSnapshot = {
   missionId: string;
@@ -64,6 +83,7 @@ type NodeHandoffMissionSnapshot = {
   sourceCoordinationMessageId: string;
   sourceDispatchReceiptId: string;
   tasks: NodeHandoffTaskSummary[];
+  quantSourceCandidates: NodeQuantSourceCandidate[];
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -139,6 +159,7 @@ export function CoordinationPanel({
   const [dispatchReceipts, setDispatchReceipts] = useState<DispatchOutcomeReceipt[]>([]);
   const [dispatchCheckpoints, setDispatchCheckpoints] = useState<DispatchCheckpoint[]>([]);
   const [nodeMissionSnapshots, setNodeMissionSnapshots] = useState<Record<string, NodeHandoffMissionSnapshot>>({});
+  const [nodeQuantSourceCandidateSelections, setNodeQuantSourceCandidateSelections] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("Checking local coordination storage…");
@@ -269,14 +290,52 @@ export function CoordinationPanel({
             ...(typeof task.verificationStatus === "string" ? { verificationStatus: task.verificationStatus } : {}),
             ...(typeof task.outputHash === "string" ? { outputHash: task.outputHash } : {}),
             ...(typeof task.targetTaskId === "string" ? { targetTaskId: task.targetTaskId } : {}),
+            ...(typeof task.sourceCandidateId === "string" ? { sourceCandidateId: task.sourceCandidateId } : {}),
           }];
         });
+        const quantSourceCandidates = Array.isArray(mission.quantSourceCandidates)
+          ? mission.quantSourceCandidates.flatMap((value): NodeQuantSourceCandidate[] => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+            const candidate = value as Record<string, unknown>;
+            if (typeof candidate.sourceTaskId !== "string"
+              || typeof candidate.candidateId !== "string" || !/^claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+              || typeof candidate.sourceFactId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(candidate.sourceFactId)
+              || typeof candidate.entityKey !== "string" || typeof candidate.metricKey !== "string"
+              || typeof candidate.metricPhrase !== "string" || typeof candidate.reportingPeriodKey !== "string"
+              || typeof candidate.baseValue !== "number" || !Number.isFinite(candidate.baseValue) || candidate.baseValue <= 0
+              || typeof candidate.unitKey !== "string" || typeof candidate.sourceDomain !== "string"
+              || typeof candidate.sourceUrl !== "string" || !candidate.sourceUrl.startsWith("https://")
+              || typeof candidate.retrievedAtUtc !== "string"
+              || candidate.status !== "candidate_unverified" || candidate.claimTruthStatus !== "not_assessed"
+              || candidate.sourceIndependenceStatus !== "not_assessed"
+              || candidate.interpretation !== "illustrative_sensitivity_not_forecast") return [];
+            return [{
+              sourceTaskId: candidate.sourceTaskId,
+              candidateId: candidate.candidateId,
+              sourceFactId: candidate.sourceFactId,
+              entityKey: candidate.entityKey,
+              metricKey: candidate.metricKey,
+              metricPhrase: candidate.metricPhrase,
+              reportingPeriodKey: candidate.reportingPeriodKey,
+              baseValue: candidate.baseValue,
+              unitKey: candidate.unitKey,
+              sourceDomain: candidate.sourceDomain,
+              sourceUrl: candidate.sourceUrl,
+              retrievedAtUtc: candidate.retrievedAtUtc,
+              status: "candidate_unverified",
+              claimTruthStatus: "not_assessed",
+              sourceIndependenceStatus: "not_assessed",
+              interpretation: "illustrative_sensitivity_not_forecast",
+            }];
+          })
+          : [];
         return {
           missionId: origin.missionId,
           sourceEntityTaskId: origin.sourceEntityTaskId,
           sourceCoordinationMessageId: origin.sourceCoordinationMessageId,
           sourceDispatchReceiptId: origin.sourceDispatchReceiptId,
           tasks,
+          quantSourceCandidates,
         } satisfies NodeHandoffMissionSnapshot;
       } catch {
         return null;
@@ -589,6 +648,7 @@ export function CoordinationPanel({
       toolInput: Record<string, unknown>;
     },
     observation?: string,
+    sourceCandidate?: NodeQuantSourceCandidate,
   ) => {
     const missionId = message.missionRef ?? "";
     const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
@@ -605,6 +665,15 @@ export function CoordinationPanel({
       throw new Error("Open this mission in the paired DarkFinMo Android companion to approve Node specialist work.");
     }
     const query = sourceTask.query.trim();
+    if (agentId === "quant-strategist" && sourceCandidate) {
+      const currentCandidate = nodeMissionSnapshots[missionId]?.quantSourceCandidates.find(item =>
+        item.candidateId === sourceCandidate.candidateId && item.sourceFactId === sourceCandidate.sourceFactId
+          && item.sourceTaskId === targetTaskId);
+      if (!currentCandidate || calculation?.toolId !== "quant.scenario.create"
+        || Object.keys(calculation.toolInput ?? {}).sort().join(",") !== "baseChangePercent,bullChangePercent,stressChangePercent") {
+        throw new Error("A source-bound Quant sensitivity requires one current Risk-reviewed candidate and only bull/base/stress percentage changes.");
+      }
+    }
     if (agentId === "data-scout" && (!query || query.length > 240)) {
       throw new Error("The Data Scout query must contain 1–240 characters.");
     }
@@ -636,7 +705,12 @@ export function CoordinationPanel({
         sourceDispatchReceiptId: receipt.receiptId,
         agentId,
         ...(agentId === "data-scout" ? { query }
-          : agentId === "quant-strategist" ? { targetTaskId, calculation }
+          : agentId === "quant-strategist" ? {
+            targetTaskId, calculation,
+            ...(sourceCandidate ? { sourceCandidate: {
+              candidateId: sourceCandidate.candidateId, sourceFactId: sourceCandidate.sourceFactId,
+            } } : {}),
+          }
             : agentId === "ux-intelligence" ? { observation: safeObservation }
               : { targetTaskId }),
         subject: message.subject,
@@ -671,7 +745,7 @@ export function CoordinationPanel({
     } finally {
       setBusy(false);
     }
-  }, [dispatchReceipts, refresh, system]);
+  }, [dispatchReceipts, nodeMissionSnapshots, refresh, system]);
 
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
     const isNodeHandoff = message.recipientSystem === "node-agent-os";
@@ -979,13 +1053,19 @@ export function CoordinationPanel({
                       const nodeSnapshot = nodeMissionId ? nodeMissionSnapshots[nodeMissionId] : undefined;
                       const nodeDataScoutTask = nodeSnapshot?.tasks.find(task =>
                         task.agentId === "data-scout" && task.taskType === "finance_research");
+                      const nodeQuantSourceCandidates = nodeSnapshot?.quantSourceCandidates.filter(candidate =>
+                        candidate.sourceTaskId === nodeDataScoutTask?.taskId) ?? [];
+                      const selectedNodeQuantSourceCandidate = nodeQuantSourceCandidates.find(candidate =>
+                        candidate.candidateId === nodeQuantSourceCandidateSelections[nodeMissionId]);
                       const nodeRiskTask = nodeDataScoutTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
                           && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
                         : undefined;
+                      const selectedQuantCandidateId = nodeQuantSourceCandidateSelections[nodeMissionId] ?? "";
                       const nodeQuantTask = nodeDataScoutTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "quant-strategist"
-                          && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId)
+                          && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId
+                          && (task.sourceCandidateId ?? "") === selectedQuantCandidateId)
                         : undefined;
                                       const nodeQuantRiskTask = nodeQuantTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
@@ -1087,6 +1167,41 @@ export function CoordinationPanel({
                                       {canRunNodeQuant ? (
                                         <>
                                           <label className="coordination-field">
+                                            Risk-reviewed Data Scout claim candidate (optional)
+                                            <select
+                                              value={nodeQuantSourceCandidateSelections[nodeMissionId] ?? ""}
+                                              onChange={(event) => {
+                                                const candidateId = event.target.value;
+                                                setNodeQuantSourceCandidateSelections(previous => ({ ...previous, [nodeMissionId]: candidateId }));
+                                                setNodeQuantInputJson(JSON.stringify(candidateId ? {
+                                                  toolId: "quant.scenario.create",
+                                                  toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
+                                                } : {
+                                                  toolId: "quant.decimal.calculate",
+                                                  toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
+                                                }, null, 2));
+                                              }}
+                                              aria-label="Quant Strategist Risk-reviewed source candidate"
+                                              disabled={busy || nodeQuantSourceCandidates.length === 0}
+                                            >
+                                              <option value="">No source candidate — owner-supplied calculation</option>
+                                              {nodeQuantSourceCandidates.map(candidate => (
+                                                <option key={candidate.candidateId} value={candidate.candidateId}>
+                                                  {candidate.entityKey} · {candidate.metricPhrase} · {candidate.reportingPeriodKey}
+                                                  {" · " + candidate.baseValue + " " + candidate.unitKey + " · " + candidate.sourceDomain}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </label>
+                                          {selectedNodeQuantSourceCandidate ? (
+                                            <small>Selected: {selectedNodeQuantSourceCandidate.entityKey} · {selectedNodeQuantSourceCandidate.metricPhrase} · base {selectedNodeQuantSourceCandidate.baseValue} {selectedNodeQuantSourceCandidate.unitKey} · {selectedNodeQuantSourceCandidate.sourceDomain} · retrieved {selectedNodeQuantSourceCandidate.retrievedAtUtc}. Candidate ID {selectedNodeQuantSourceCandidate.candidateId}; source fact {selectedNodeQuantSourceCandidate.sourceFactId}.</small>
+                                          ) : null}
+                                          {nodeQuantSourceCandidates.length > 0 ? (
+                                            <small>These options are limited to exact official-page claim candidates in this Data Scout task after Risk Auditor integrity review. Selecting one inserts a hypothetical sensitivity template; its base value is derived by Node Agent OS. Publisher truth and source independence remain unverified.</small>
+                                          ) : (
+                                            <small>No eligible source candidate is currently available. Complete Data Scout research and its independent Risk Auditor review first. The existing owner-supplied deterministic calculation remains available.</small>
+                                          )}
+                                          <label className="coordination-field">
                                             Quant Strategist calculation · JSON (example inputs — edit before approval)
                                             <textarea
                                               value={nodeQuantInputJson}
@@ -1096,7 +1211,7 @@ export function CoordinationPanel({
                                               aria-label="Quant Strategist deterministic calculation input"
                                             />
                                           </label>
-                                          <small>Only the registered deterministic calculator or scenario sensitivity tool is available here. Inputs are owner-supplied; no market data is inferred and no buy, sell, hold or price forecast is generated.</small>
+                                          <small>With a source candidate selected, use only bull/base/stress percentage changes; do not include a baseValue. Without a candidate, the registered deterministic calculator or scenario tool accepts owner-supplied inputs. Scenarios are sensitivities, not forecasts, and no buy, sell or hold recommendation is generated.</small>
                                           <button type="button" className="coordination-primary"
                                             onClick={() => {
                                               try {
@@ -1107,11 +1222,22 @@ export function CoordinationPanel({
                                                   || !parsed.toolInput || typeof parsed.toolInput !== "object" || Array.isArray(parsed.toolInput)) {
                                                   throw new Error("Use a registered calculation toolId and a JSON toolInput object.");
                                                 }
+                                                const selectedCandidateId = nodeQuantSourceCandidateSelections[nodeMissionId] ?? "";
+                                                const selectedCandidate = selectedCandidateId
+                                                  ? nodeQuantSourceCandidates.find(candidate => candidate.candidateId === selectedCandidateId)
+                                                  : undefined;
+                                                if (selectedCandidateId && !selectedCandidate) {
+                                                  throw new Error("The selected source candidate is no longer present in the current Risk-reviewed mission snapshot. Refresh the mission before approval.");
+                                                }
+                                                if (selectedCandidate && (parsed.toolId !== "quant.scenario.create"
+                                                  || Object.keys(parsed.toolInput).sort().join(",") !== "baseChangePercent,bullChangePercent,stressChangePercent")) {
+                                                  throw new Error("For a source-bound sensitivity, select quant.scenario.create and provide only bullChangePercent, baseChangePercent and stressChangePercent. Node Agent OS derives baseValue from the source candidate.");
+                                                }
                                                 if (sourceTask && nodeDataScoutTask) void dispatchNodeHandoffTask(item, sourceTask, "quant-strategist",
                                                   nodeDataScoutTask.taskId, {
                                                     toolId: parsed.toolId as "quant.decimal.calculate" | "quant.scenario.create",
                                                     toolInput: parsed.toolInput,
-                                                  });
+                                                  }, undefined, selectedCandidate);
                                               } catch (caught) {
                                                 setError(errorText(caught));
                                               }

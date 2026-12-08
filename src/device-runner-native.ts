@@ -404,6 +404,7 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     toolId: "quant.decimal.calculate" | "quant.scenario.create";
     toolInput: Record<string, unknown>;
   };
+  sourceCandidate?: { candidateId: string; sourceFactId: string };
   subject: string;
 }): Promise<NativeNodeAgentHandoffTaskResult> {
   if (!nativeBridge()) {
@@ -416,6 +417,14 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   const calculation = input.calculation;
   const observation = (input.observation ?? "").trim();
   const calculationJson = calculation ? JSON.stringify(calculation) : "";
+  const sourceCandidate = input.sourceCandidate;
+  const validSourceCandidate = Boolean(sourceCandidate
+    && Object.keys(sourceCandidate).sort().join(",") === "candidateId,sourceFactId"
+    && typeof sourceCandidate.candidateId === "string" && /^claim_[a-f0-9]{20}$/.test(sourceCandidate.candidateId)
+    && typeof sourceCandidate.sourceFactId === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(sourceCandidate.sourceFactId));
+  const sourceBoundScenarioInput = Boolean(calculation?.toolId === "quant.scenario.create"
+    && calculation.toolInput && typeof calculation.toolInput === "object" && !Array.isArray(calculation.toolInput)
+    && Object.keys(calculation.toolInput).sort().join(",") === "baseChangePercent,bullChangePercent,stressChangePercent");
   const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
     const code = character.charCodeAt(0);
     return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
@@ -437,7 +446,9 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     || !["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(input.agentId)
     || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0 || calculation !== undefined || observation.length > 0))
     || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0 || calculation !== undefined || observation.length > 0))
-    || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation || observation.length > 0))
+    || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation || observation.length > 0
+      || (sourceCandidate !== undefined && (!validSourceCandidate || !sourceBoundScenarioInput))))
+    || (input.agentId !== "quant-strategist" && sourceCandidate !== undefined)
     || (input.agentId === "ux-intelligence" && (!validUxObservation || query.length > 0 || targetTaskId.length > 0 || calculation !== undefined))
     || subject.length === 0 || subject.length > 160
     || hasUnsafeControls(subject)
@@ -454,7 +465,9 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     sourceDispatchReceiptId: input.sourceDispatchReceiptId,
     agentId: input.agentId,
     ...(input.agentId === "data-scout" ? { query }
-      : input.agentId === "quant-strategist" ? { targetTaskId, calculation }
+      : input.agentId === "quant-strategist" ? {
+        targetTaskId, calculation, ...(sourceCandidate ? { sourceCandidate } : {}),
+      }
         : input.agentId === "ux-intelligence" ? { observation }
           : { targetTaskId }),
     subject,
