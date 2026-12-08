@@ -1148,7 +1148,7 @@ try {
           publicationDate: "2026-12-08",
           eventDate: "2026-12-08",
           claim: "Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26.",
-          sourceLocation: "https://issuer.example/investors/annual-report",
+          sourceLocation: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=browser-source-bound-sensitivity-fixture",
           retrievedAtUtc: new Date().toISOString(),
           ttlSeconds: 3600,
           content: "Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26. This sentence is a synthetic acceptance fixture and does not report real company financial results.",
