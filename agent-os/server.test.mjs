@@ -865,10 +865,13 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
 
 test("UX Intelligence runs a native-approved ephemeral observation, resumes after expiry and receives independent Risk review", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-ephemeral-"));
-  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(currentTime),
+  });
   const rawObservation = "On mobile the primary action is difficult to find after scrolling. The loading state does not explain the next step, and the source freshness disclosure is separated from the financial result.";
   const observationHash = hashFirstPartyExperienceObservation(rawObservation);
-  let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
   let uxCalls = 0;
   let riskCalls = 0;
   let riskTargetTaskId = "";
