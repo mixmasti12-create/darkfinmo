@@ -131,6 +131,16 @@ async function fixture(overrides = {}) {
     status: "completed",
     finishedAt: reviewerCompletedAt,
   };
+  const reviewerInputHash = await sha256Json({
+    targetTaskId: sourceTaskId,
+    targetRunId: sourceRun.runId,
+    targetArtifactId: sourceArtifact.artifactId,
+    targetArtifactHash: sourceArtifact.contentHash,
+    reviewerTaskId,
+    reviewerRunId: reviewerRun.runId,
+    reviewerAgentId: "risk-auditor",
+    toolId: "evidence-validator",
+  });
   const receipt = {
     verificationId: reviewerOutput.verificationId,
     missionId,
@@ -143,7 +153,7 @@ async function fixture(overrides = {}) {
     reviewerTaskId,
     reviewerRunId: reviewerRun.runId,
     reviewerInvocationId: "inv-browser-source-risk",
-    reviewerInputHash: "sha256:reviewer-input",
+    reviewerInputHash,
     reviewerOutputHash,
     passed: true,
     critical: false,
@@ -198,6 +208,14 @@ test("Browser Agent OS rejects candidate projection when reviewer invocation or 
   const result = await core.listQuantSourceCandidates(missionId, sourceTaskId);
   assert.equal(result.candidates.length, 0);
   assert.equal(result.readiness, "exact_invocation_bound_risk_receipt_missing");
+});
+
+test("Browser Agent OS recomputes Risk receipt invocation and reviewer artifact hashes", async () => {
+  const { core, stores, missionId, sourceTaskId } = await fixture();
+  stores.verifications[0].reviewerInputHash = "sha256:forged-input-hash";
+  const forgedInput = await core.listQuantSourceCandidates(missionId, sourceTaskId);
+  assert.equal(forgedInput.candidates.length, 0);
+  assert.equal(forgedInput.readiness, "exact_invocation_bound_risk_receipt_missing");
 });
 
 test("Browser Agent OS rejects candidate projection when evidence content hash or freshness is invalid", async () => {
