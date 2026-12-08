@@ -697,7 +697,7 @@ function capabilityOutput(outcome) {
     }
   }
   const connectorEvidenceManifest = normalizeConnectorEvidenceManifest(outcome.connectorEvidenceManifest);
-const rawQuantitativeReview = outcome.quantitativeReview;
+  const rawQuantitativeReview = outcome.quantitativeReview;
   const quantitativeReviewChecks = rawQuantitativeReview && typeof rawQuantitativeReview === "object"
     && !Array.isArray(rawQuantitativeReview) && Array.isArray(rawQuantitativeReview.checks)
     ? rawQuantitativeReview.checks.slice(0, 32).flatMap((item) =>
