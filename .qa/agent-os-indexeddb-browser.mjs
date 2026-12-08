@@ -1580,6 +1580,30 @@ try {
         && item.sourceTaskId === quantSourceRecovery.sourceTaskId
         && item.sourceFactId === quantSourceRecovery.sourceFactId
     );
+    const quantRecoveryDatabaseOpening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
+    const quantRecoveryDatabase = await new Promise((resolve, reject) => {
+      quantRecoveryDatabaseOpening.onsuccess = () => resolve(quantRecoveryDatabaseOpening.result);
+      quantRecoveryDatabaseOpening.onerror = () => reject(quantRecoveryDatabaseOpening.error ?? new Error("Could not reopen the Quant source recovery ledger for tamper testing."));
+    });
+    const quantTamperTransaction = quantRecoveryDatabase.transaction(["toolInvocations"], "readwrite");
+    const quantInvocationStore = quantTamperTransaction.objectStore("toolInvocations");
+    const quantInvocationRead = quantInvocationStore.get(quantSourceRecovery.reviewerInvocationId);
+    quantInvocationRead.onsuccess = () => {
+      if (!quantInvocationRead.result) {
+        try { quantTamperTransaction.abort(); } catch {}
+        return;
+      }
+      quantInvocationStore.put({ ...quantInvocationRead.result, inputHash: "sha256:forged-after-reload" });
+    };
+    await new Promise((resolve, reject) => {
+      quantTamperTransaction.oncomplete = resolve;
+      quantTamperTransaction.onerror = () => reject(quantTamperTransaction.error ?? new Error("Could not persist the tampered Quant Risk invocation."));
+      quantTamperTransaction.onabort = () => reject(quantTamperTransaction.error ?? new Error("Quant Risk invocation tamper transaction was aborted."));
+    });
+    quantRecoveryDatabase.close();
+    const quantProjectionAfterTamper = await request(
+      "/quant-source-candidates?missionId=" + encodeURIComponent(quantSourceRecovery.missionId),
+    );
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
     const researchMission = missionList.missions.find((item) => item.missionId === researchFollowupLifecycle.missionId);
@@ -1705,6 +1729,9 @@ try {
         && recoveredQuantCandidate?.sourceFactId === quantSourceRecovery.sourceFactId
         && recoveredQuantCandidate?.normalizedValue === quantSourceRecovery.normalizedValue
         && recoveredQuantCandidate?.claimTruthStatus === "not_assessed",
+      tamperedQuantRiskInvocationIsSuppressedAfterReload:
+        quantProjectionAfterTamper.readiness === "exact_invocation_bound_risk_receipt_missing"
+        && quantProjectionAfterTamper.candidates.length === 0,
       deterministicCalculationStillPresent: calculations.calculations.length === 1
         && calculations.calculations[0].result.percentChange === 5,
       allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
