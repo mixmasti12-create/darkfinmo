@@ -1079,7 +1079,7 @@ export function CoordinationPanel({
                                                   || !parsed.toolInput || typeof parsed.toolInput !== "object" || Array.isArray(parsed.toolInput)) {
                                                   throw new Error("Use a registered calculation toolId and a JSON toolInput object.");
                                                 }
-                                                if (sourceTask) void dispatchNodeHandoffTask(item, sourceTask, "quant-strategist",
+                                                if (sourceTask && nodeDataScoutTask) void dispatchNodeHandoffTask(item, sourceTask, "quant-strategist",
                                                   nodeDataScoutTask.taskId, {
                                                     toolId: parsed.toolId as "quant.decimal.calculate" | "quant.scenario.create",
                                                     toolInput: parsed.toolInput,
@@ -1099,7 +1099,9 @@ export function CoordinationPanel({
                                       ) : null}
                                       {canRunNodeQuantRiskReview ? (
                                         <button type="button" className="coordination-primary"
-                                          onClick={() => sourceTask && void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeQuantTask.taskId)} disabled={busy}>
+                                          onClick={() => {
+                                            if (sourceTask && nodeQuantTask) void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeQuantTask.taskId);
+                                          }} disabled={busy}>
                                           {busy ? "Waiting for native approval…" : nodeQuantRiskTask ? "Approve & run queued Quant Risk review" : "Approve & run Risk review of Quant result"}
                                         </button>
                                       ) : null}
