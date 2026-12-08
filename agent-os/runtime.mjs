@@ -395,11 +395,37 @@ export function createAgentRuntime(options = {}) {
             const calculationIds = stringIds(execution.calcIds ?? (execution.calcId ? [execution.calcId] : []), "tool_calculation_ids");
             validateCalculationIds(task.missionId, calculationIds);
             const resultSummary = text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800);
-            const result = object(execution.result ?? {}, "tool_result_content", 8_000);
-            core.completeToolInvocation({
+            let result = object(execution.result ?? {}, "tool_result_content", 8_000);
+            const completedInvocation = core.completeToolInvocation({
               invocationId: invocation.invocationId, agentId,
               output: { summary: resultSummary, result, evidenceFactIds: toolEvidenceIds, calculationIds },
             });
+            if (toolId === "risk.artifact.verify" && result.shouldRecordVerification === true) {
+              const verification = core.verifyTask({
+                reviewerAgentId: agentId,
+                taskId: text(result.targetTaskId, "verification_target_task_id", 100),
+                passed: result.verificationPassed === true,
+                critical: result.verificationPassed !== true,
+                reason: text(result.verificationReason, "verification_reason", 500),
+                receipt: {
+                  reviewerTaskId: task.taskId,
+                  reviewerRunId: runId,
+                  reviewerInvocationId: invocation.invocationId,
+                  reviewerOutputHash: completedInvocation.outputHash,
+                  targetRunId: text(result.targetRunId, "verification_target_run_id", 100),
+                  targetArtifactId: text(result.targetArtifactId, "verification_target_artifact_id", 100),
+                  targetArtifactHash: text(result.targetArtifactHash, "verification_target_artifact_hash", 100),
+                  checks: result.checks,
+                },
+              });
+              result = {
+                ...result,
+                shouldRecordVerification: false,
+                verificationStatus: verification.task.verificationStatus,
+                verificationId: verification.verificationReceipt?.verificationId ?? null,
+                vetoId: verification.vetoId ?? null,
+              };
+            }
             normalized = {
               stepNumber, toolId, toolInvocationId: invocation.invocationId, skillId, actionSummary,
               resultSummary, result,
