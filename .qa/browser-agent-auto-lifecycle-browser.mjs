@@ -347,6 +347,9 @@ try {
     if (!calculationFailureTask?.taskId || calculationFailureTask.input?.autoDispatch !== true) {
       throw new Error("The deterministic calculator-failure acceptance task was not queued with explicit automatic dispatch approval.");
     }
+    // The failed Quant fixture was inserted after the successful job. Restore
+    // the exact successful task identity used by the independent Risk model.
+    taskIdsByAgent["quant-strategist"] = calculationTask.taskId;
 
     const missionId = researchMission.missionId;
     const runsForMission = async () => (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
@@ -524,8 +527,6 @@ try {
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
         if (agentId === "quant-strategist") {
-          const payloadStart = prompt.indexOf("\n");
-          const payload = payloadStart >= 0 ? JSON.parse(prompt.slice(payloadStart + 1)) : {};
           const calculationIds = Array.isArray(payload.localTool?.calculationIds)
             ? payload.localTool.calculationIds.filter((value) => typeof value === "string") : [];
           return { content: JSON.stringify({
@@ -593,7 +594,7 @@ try {
     }
 
     const finalMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns, toolInvocations] = await Promise.all([
+    const [evidence, calculations, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns, toolInvocations] = await Promise.all([
       api("/evidence?missionId=" + encodeURIComponent(missionId)),
       api("/calculations?missionId=" + encodeURIComponent(missionId)),
       api("/artifacts?missionId=" + encodeURIComponent(missionId)),
