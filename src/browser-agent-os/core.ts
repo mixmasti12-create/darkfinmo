@@ -4498,6 +4498,11 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/tools") return { tools: await this.listTools(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/quant-source-candidates") {
+      const missionId = url.searchParams.get("missionId");
+      if (!missionId) throw new Error("Quant source-candidate lookup requires one mission ID.");
+      return this.listQuantSourceCandidates(missionId, url.searchParams.get("sourceTaskId"));
+    }
     if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
