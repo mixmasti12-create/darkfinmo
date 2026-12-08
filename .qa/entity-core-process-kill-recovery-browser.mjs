@@ -507,6 +507,25 @@ function waitForWorkerMessage(child, expectedType, timeoutMs = 90_000) {
   });
 }
 
+function waitForWorkerExit(child, timeoutMs = 15_000) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Recovery worker did not exit after completing its acceptance run."));
+    }, timeoutMs);
+    const onExit = () => {
+      cleanup();
+      resolve();
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.off("exit", onExit);
+    };
+    child.on("exit", onExit);
+  });
+}
+
 async function killWorkerProcessTree(child) {
   assert.ok(Number.isInteger(child.pid), "The worker must have a process ID.");
   for (const pid of processTree(child.pid)) {
@@ -545,6 +564,8 @@ async function runParent() {
 
     resumeWorker = startWorker("resume", profileDir, prepared.task);
     const completed = await waitForWorkerMessage(resumeWorker, "recovery-complete", 120_000);
+    await waitForWorkerExit(resumeWorker);
+    resumeWorker = null;
     assert.equal(completed.taskId, prepared.task.taskId);
     assert.equal(completed.traceId, prepared.task.traceId);
     assert.notEqual(completed.newExecutionRunId, prepared.task.executionRunId);
