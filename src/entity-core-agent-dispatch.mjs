@@ -1,6 +1,7 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
+import { reviewEntityCoreQuantSourceBoundSensitivity } from "./entity-core-quant-source-candidates.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
@@ -208,29 +209,118 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         });
       }
 
-      const quantStepExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+      const quantStepExpected = binding.executorId === "entity-core-finance-news-quant-risk-audit"
         && bindings.has("analyze-finance-instrument");
       if (agentId === "risk-auditor" && quantStepExpected) {
         const reviewedQuant = priorOutputs.find((item) =>
           item?.stepId === "analyze-finance-instrument"
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const sourceRisk = priorOutputs.find((item) =>
+          item?.stepId === "audit-finance-evidence"
+          && item?.agentId === "risk-auditor"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const dataScout = priorOutputs.find((item) =>
+          item?.stepId === "collect-finance-evidence"
+          && item?.agentId === "data-scout"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
-        const review = reviewEntityCoreQuantitativeOutput(material);
-        const quantVerified = output?.taskDisposition === "completed"
-          && Boolean(reviewedQuant)
-          && review.verificationStatus === "passed";
-        const reviewSummary = !reviewedQuant
-          ? "Quantitative-output integrity review failed: the planned Quant Strategist step output was missing from Risk Auditor's dependency evidence."
-          : output?.taskDisposition !== "completed"
-            ? "Quantitative-output integrity review failed because Risk Auditor's own source audit did not complete."
-            : review.summary;
-        const reviewChecks = [
+        const quantitativeReview = reviewEntityCoreQuantitativeOutput(material);
+        const candidates = Array.isArray(sourceRisk?.output?.sourceCandidates)
+          ? sourceRisk.output.sourceCandidates : [];
+        const quantCandidates = Array.isArray(reviewedQuant?.output?.sourceCandidates)
+          ? reviewedQuant.output.sourceCandidates : [];
+        const candidate = candidates.length === 1 ? candidates[0] : null;
+        const sensitivity = reviewedQuant?.output?.sourceBoundSensitivity ?? null;
+        const dataScoutReceipt = dataScout?.output?.entityCoreToolInvocation;
+        const sourceRiskReceipt = sourceRisk?.output?.entityCoreToolInvocation;
+        const reviewState = await options.loadState();
+        const sourceRiskVerification = candidate && sensitivity
+          ? (reviewState.executionVerifications ?? []).find((item) =>
+              item.verificationId === sensitivity.sourceRiskVerificationId
+              && item.taskId === input.task.taskId
+              && item.traceId === input.task.traceId
+              && item.executionRunId === input.task.executionRunId
+              && item.reviewerAgentId === "risk-auditor"
+              && item.reviewedAgentId === "data-scout"
+              && item.reviewedStepId === "collect-finance-evidence"
+              && item.reviewerStepId === "audit-finance-evidence"
+              && item.reviewScope === "source-provenance"
+              && item.verificationStatus === "passed"
+              && item.reviewedToolInvocationId === dataScoutReceipt?.invocationId
+              && item.reviewedToolOutputHash === dataScoutReceipt?.outputHash
+              && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
+              && Array.isArray(item.evidenceRefs)
+              && item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? ""));
+        let sourceBoundReview;
+        if (candidate && sensitivity) {
+          const exactQuantCandidate = quantCandidates.length === 1
+            && quantCandidates[0].candidateId === candidate.candidateId
+            && quantCandidates[0].sourceEvidenceRef === candidate.sourceEvidenceRef;
+          const review = reviewEntityCoreQuantSourceBoundSensitivity(
+            candidate,
+            sensitivity,
+            Array.isArray(sourceRisk?.output?.evidenceRefs) ? sourceRisk.output.evidenceRefs : [],
+            sourceRiskVerification ?? {},
+          );
+          sourceBoundReview = {
+            verificationStatus: exactQuantCandidate && sourceRiskVerification
+              ? review.verificationStatus : "failed",
+            checks: [
+              ...review.checks,
+              {
+                checkId: "quant_candidate_matches_risk_review",
+                status: exactQuantCandidate && sourceRiskVerification ? "passed" : "failed",
+              },
+            ],
+            summary: exactQuantCandidate && sourceRiskVerification
+              ? review.summary
+              : "The Quant candidate or source Risk receipt did not match the exact Data Scout source review.",
+          };
+        } else if (candidates.length === 1) {
+          sourceBoundReview = {
+            verificationStatus: "failed",
+            checks: [{ checkId: "source_bound_sensitivity_missing", status: "failed" }],
+            summary: "One source candidate passed the Data Scout provenance review, but Quant did not preserve its derived sensitivity.",
+          };
+        } else {
+          sourceBoundReview = {
+            verificationStatus: "not_applicable",
+            checks: [{
+              checkId: "source_bound_sensitivity_not_applicable",
+              status: "not_applicable",
+            }],
+            summary: candidates.length > 1
+              ? "Quant abstained because multiple source candidates were eligible; no ambiguous base was selected."
+              : "No eligible full-page source candidate was available; no source-bound sensitivity was produced.",
+          };
+        }
+        const declaredReview = output?.sourceBoundSensitivityReview;
+        const riskStepComplete = output?.taskDisposition === "completed"
+          && declaredReview && Array.isArray(declaredReview.checks)
+          && declaredReview.checks.length > 0;
+        const checks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
-          ...(output?.taskDisposition === "completed" ? review.checks : [
-            { checkId: "risk_audit_step_completed", status: "failed" },
-          ]),
+          ...quantitativeReview.checks,
+          ...sourceBoundReview.checks,
+          {
+            checkId: "risk_step_returned_deterministic_review",
+            status: riskStepComplete ? "passed" : "failed",
+          },
         ];
+        const quantVerified = Boolean(reviewedQuant)
+          && quantitativeReview.verificationStatus === "passed"
+          && sourceBoundReview.verificationStatus !== "failed"
+          && riskStepComplete;
+        const reviewSummary = !reviewedQuant
+          ? "Quantitative-output integrity review failed: the planned Quant Strategist output was missing from Risk Auditor's dependency evidence."
+          : !riskStepComplete
+            ? "Quantitative-output integrity review failed because the separate Risk Auditor Quant review did not return a deterministic review record."
+            : quantitativeReview.verificationStatus !== "passed"
+              ? quantitativeReview.summary
+              : sourceBoundReview.verificationStatus === "failed"
+                ? sourceBoundReview.summary
+                : "Risk Auditor independently recomputed Quant integrity and the exact Data Scout → source Risk → Quant sensitivity lineage. Source claim truth remains not assessed.";
         const quantEvidenceRefs = Array.isArray(reviewedQuant?.output?.evidenceRefs)
           ? reviewedQuant.output.evidenceRefs.filter((item) => typeof item === "string") : [];
         await queueVerification({
@@ -247,7 +337,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             quantitativeReviewMaterial: null,
           },
           reviewSummary,
-          reviewChecks,
+          reviewChecks: checks,
           evidenceRefs: quantEvidenceRefs,
           verificationStatus: quantVerified ? "passed" : "failed",
         });
@@ -255,15 +345,15 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           finalOutput = {
             ...output,
             taskDisposition: "blocked",
-            summary: "Risk Auditor blocked Commander synthesis because the Quant Strategist output did not pass the quantitative-output integrity review.",
-            error: "Quantitative-output integrity review failed or its review material was missing.",
+            summary: "Risk Auditor blocked Commander synthesis because quantitative integrity or the exact source-candidate sensitivity lineage failed independent review.",
+            error: reviewSummary,
             quantitativeReviewStatus: "failed",
           };
         } else if (output?.taskDisposition === "completed") {
           finalOutput = {
             ...output,
-            summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the finance evidence review.")
-              + " Quantitative-output integrity checks passed; underlying publisher and market claims were not independently verified.",
+            summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the Quant output review.")
+              + " Quantitative integrity passed; publisher claim truth and source independence remain not assessed.",
             quantitativeReviewStatus: "passed",
           };
         }
