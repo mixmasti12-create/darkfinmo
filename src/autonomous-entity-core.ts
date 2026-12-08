@@ -250,6 +250,109 @@ export interface EntityCapabilityCheckpointCommanderReportReview {
   }[];
 }
 
+export interface EntityCapabilityCheckpointSourceCandidate {
+  candidateId: string;
+  sourceTaskId: string;
+  sourceRef: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  sourceHost: string;
+  pageRetrievedAt: string;
+  pageExcerptSha256: string;
+  statementSha256: string;
+  entityKey: string;
+  entityLabel: string;
+  metricKey: string;
+  reportingPeriod: string;
+  reportingPeriodKey: string;
+  displayValue: number;
+  normalizedValue: number;
+  unitKey: string;
+  displayUnit: string;
+  candidateStatus: "candidate_unverified";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "illustrative_sensitivity_not_forecast";
+  sourceEvidenceRef?: string;
+}
+export interface EntityCapabilityCheckpointSourceBoundSensitivity {
+  schemaVersion: 1;
+  operation: "scenario_sensitivity";
+  candidateId: string;
+  sourceTaskId: string;
+  sourceRef: string;
+  sourceEvidenceRef: string;
+  sourceRiskVerificationId: string;
+  sourceUrl: string;
+  sourceHost: string;
+  pageRetrievedAt: string;
+  pageExcerptSha256: string;
+  statementSha256: string;
+  entityKey: string;
+  entityLabel: string;
+  metricKey: string;
+  reportingPeriodKey: string;
+  baseValue: number;
+  unitKey: string;
+  assumptions: { bullChangePercent: number; baseChangePercent: number; stressChangePercent: number };
+  scenarios: Array<{ label: "Bull" | "Base" | "Stress"; changePercent: number; value: number }>;
+  candidateStatus: "candidate_unverified";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "illustrative_sensitivity_not_forecast";
+  note: string;
+}
+
+export interface EntityCapabilityCheckpointDataScoutSynthesis {
+  status: "completed" | "not_available" | "failed" | "no_sources";
+  message: string;
+  summary?: string;
+  summarySourceRefs?: string[];
+  findings?: Array<{ claim: string; sourceRefs: string[] }>;
+  gaps?: string[];
+  reportText?: string;
+  modelId?: string | null;
+  modelInvocation?: { invocationId: string; outputHash: string };
+}
+export interface EntityCapabilityCheckpointQuantitativeSynthesis {
+  status: "completed" | "not_available" | "failed" | "not_applicable";
+  message: string;
+  summary?: string;
+  summaryRefs?: string[];
+  observations?: Array<{ text: string; refs: string[] }>;
+  gaps?: string[];
+  reportText?: string;
+  modelId?: string | null;
+  modelInvocation?: { invocationId: string; outputHash: string };
+}
+export interface EntityCapabilityCheckpointFileManifestEntry {
+  fileName: string;
+  kind: "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet" | "pdf";
+  fileSize: number;
+  extractedCharacters: number;
+  chunkCount: number;
+  parserWarningCount: number;
+  extractedTextSha256: string;
+}
+
+export interface EntityCapabilityCheckpointConnectorEvidenceManifest {
+  provider: "github" | "render";
+  contextCharacters: number;
+  contextSha256: string;
+  sources: readonly {
+    title: string;
+    url: string;
+    publishedAt: string | null;
+  }[];
+}
+
+export interface EntityCapabilityCheckpointCommanderReportReview {
+  checks: readonly {
+    checkId: string;
+    status: "passed" | "failed" | "not_applicable";
+  }[];
+}
+
 export interface EntityCapabilityCheckpointOutput {
   /** Connector content stays ephemeral; only the provider, bounded digest and safe source links are checkpointed. */
   connectorEvidenceManifest?: EntityCapabilityCheckpointConnectorEvidenceManifest;
@@ -257,6 +360,8 @@ export interface EntityCapabilityCheckpointOutput {
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];
+  sourceCandidates?: EntityCapabilityCheckpointSourceCandidate[];
+  sourceBoundSensitivity?: EntityCapabilityCheckpointSourceBoundSensitivity;
   warning?: string | null;
   analysis?: string | null;
   evidenceMemoryIds?: string[];
@@ -1208,6 +1313,116 @@ function sanitizeCapabilityCheckpointOutput(
       }].filter((source) => Boolean(source.title && source.retrievedAt));
     })
     : [];
+  const sourceCandidates = Array.isArray(value.sourceCandidates)
+    ? value.sourceCandidates.slice(0, 3).flatMap((item): EntityCapabilityCheckpointSourceCandidate[] => {
+        if (!item || typeof item !== "object" || Array.isArray(item)
+          || typeof item.candidateId !== "string" || !/^entity_claim_[a-f0-9]{24}$/.test(item.candidateId)
+          || typeof item.sourceTaskId !== "string" || item.sourceTaskId.length > 160
+          || typeof item.sourceRef !== "string" || !/^S[1-6]$/.test(item.sourceRef)
+          || typeof item.sourceUrl !== "string" || typeof item.sourceHost !== "string"
+          || typeof item.pageRetrievedAt !== "string" || !Number.isFinite(Date.parse(item.pageRetrievedAt))
+          || !/^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256 ?? "")
+          || !/^sha256:[a-f0-9]{64}$/.test(item.statementSha256 ?? "")
+          || typeof item.normalizedValue !== "number" || !Number.isFinite(item.normalizedValue) || item.normalizedValue < 0
+          || typeof item.displayValue !== "number" || !Number.isFinite(item.displayValue) || item.displayValue < 0
+          || !["candidate_unverified"].includes(item.candidateStatus)
+          || item.claimTruthStatus !== "not_assessed" || item.sourceIndependenceStatus !== "not_assessed"
+          || item.interpretation !== "illustrative_sensitivity_not_forecast") return [];
+        let candidateUrl: URL;
+        try { candidateUrl = new URL(item.sourceUrl); } catch { return []; }
+        if (candidateUrl.protocol !== "https:" || candidateUrl.username || candidateUrl.password) return [];
+        const sourceEvidenceRef = typeof item.sourceEvidenceRef === "string" && item.sourceEvidenceRef.trim()
+          ? item.sourceEvidenceRef.trim().slice(0, 180) : undefined;
+        return [{
+          candidateId: item.candidateId,
+          sourceTaskId: cleanText(item.sourceTaskId, 160),
+          sourceRef: item.sourceRef,
+          sourceTitle: cleanText(item.sourceTitle, 220),
+          sourceUrl: candidateUrl.toString().slice(0, 500),
+          sourceHost: cleanText(item.sourceHost, 120),
+          pageRetrievedAt: new Date(item.pageRetrievedAt).toISOString(),
+          pageExcerptSha256: item.pageExcerptSha256,
+          statementSha256: item.statementSha256,
+          entityKey: cleanText(item.entityKey, 160),
+          entityLabel: cleanText(item.entityLabel, 180),
+          metricKey: cleanText(item.metricKey, 80),
+          reportingPeriod: cleanText(item.reportingPeriod, 80),
+          reportingPeriodKey: cleanText(item.reportingPeriodKey, 80),
+          displayValue: item.displayValue,
+          normalizedValue: item.normalizedValue,
+          unitKey: cleanText(item.unitKey, 80),
+          displayUnit: cleanText(item.displayUnit, 80),
+          candidateStatus: "candidate_unverified",
+          claimTruthStatus: "not_assessed",
+          sourceIndependenceStatus: "not_assessed",
+          interpretation: "illustrative_sensitivity_not_forecast",
+          ...(sourceEvidenceRef ? { sourceEvidenceRef } : {}),
+        }];
+      })
+    : [];
+  const rawSensitivity = value.sourceBoundSensitivity && typeof value.sourceBoundSensitivity === "object"
+    && !Array.isArray(value.sourceBoundSensitivity) ? value.sourceBoundSensitivity : null;
+  let sourceBoundSensitivity: EntityCapabilityCheckpointSourceBoundSensitivity | undefined;
+  if (rawSensitivity && rawSensitivity.schemaVersion === 1
+    && rawSensitivity.operation === "scenario_sensitivity"
+    && typeof rawSensitivity.candidateId === "string"
+    && typeof rawSensitivity.sourceTaskId === "string"
+    && typeof rawSensitivity.sourceEvidenceRef === "string"
+    && typeof rawSensitivity.sourceRiskVerificationId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawSensitivity.pageExcerptSha256 ?? "")
+    && /^sha256:[a-f0-9]{64}$/.test(rawSensitivity.statementSha256 ?? "")
+    && typeof rawSensitivity.baseValue === "number" && Number.isFinite(rawSensitivity.baseValue) && rawSensitivity.baseValue >= 0
+    && typeof rawSensitivity.unitKey === "string"
+    && rawSensitivity.candidateStatus === "candidate_unverified"
+    && rawSensitivity.claimTruthStatus === "not_assessed"
+    && rawSensitivity.sourceIndependenceStatus === "not_assessed"
+    && rawSensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+    && typeof rawSensitivity.pageRetrievedAt === "string"
+    && Number.isFinite(Date.parse(rawSensitivity.pageRetrievedAt))
+    && rawSensitivity.assumptions && typeof rawSensitivity.assumptions === "object"
+    && Array.isArray(rawSensitivity.scenarios) && rawSensitivity.scenarios.length === 3) {
+    const assumptions = rawSensitivity.assumptions;
+    const scenarios = rawSensitivity.scenarios;
+    const validScenario = (item: unknown, label: string, change: unknown): item is { label: string; changePercent: number; value: number } =>
+      Boolean(item && typeof item === "object" && !Array.isArray(item)
+        && (item as any).label === label && (item as any).changePercent === change
+        && typeof (item as any).value === "number" && Number.isFinite((item as any).value));
+    if (assumptions.bullChangePercent === 25 && assumptions.baseChangePercent === 0
+      && assumptions.stressChangePercent === -20
+      && validScenario(scenarios[0], "Bull", 25)
+      && validScenario(scenarios[1], "Base", 0)
+      && validScenario(scenarios[2], "Stress", -20)
+      && scenarios.every((item: any) => Math.abs(item.value - Math.round(rawSensitivity.baseValue * (1 + item.changePercent / 100) * 1e8) / 1e8) < 1e-8)) {
+      sourceBoundSensitivity = {
+        schemaVersion: 1,
+        operation: "scenario_sensitivity",
+        candidateId: cleanText(rawSensitivity.candidateId, 120),
+        sourceTaskId: cleanText(rawSensitivity.sourceTaskId, 160),
+        sourceRef: cleanText(rawSensitivity.sourceRef, 12),
+        sourceEvidenceRef: cleanText(rawSensitivity.sourceEvidenceRef, 180),
+        sourceRiskVerificationId: cleanText(rawSensitivity.sourceRiskVerificationId, 180),
+        sourceUrl: cleanText(rawSensitivity.sourceUrl, 500),
+        sourceHost: cleanText(rawSensitivity.sourceHost, 120),
+        pageRetrievedAt: new Date(rawSensitivity.pageRetrievedAt).toISOString(),
+        pageExcerptSha256: rawSensitivity.pageExcerptSha256,
+        statementSha256: rawSensitivity.statementSha256,
+        entityKey: cleanText(rawSensitivity.entityKey, 160),
+        entityLabel: cleanText(rawSensitivity.entityLabel, 180),
+        metricKey: cleanText(rawSensitivity.metricKey, 80),
+        reportingPeriodKey: cleanText(rawSensitivity.reportingPeriodKey, 80),
+        baseValue: rawSensitivity.baseValue,
+        unitKey: cleanText(rawSensitivity.unitKey, 80),
+        assumptions: { bullChangePercent: 25, baseChangePercent: 0, stressChangePercent: -20 },
+        scenarios: scenarios.map((item: any) => ({ label: item.label, changePercent: item.changePercent, value: item.value })),
+        candidateStatus: "candidate_unverified",
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+        interpretation: "illustrative_sensitivity_not_forecast",
+        note: cleanText(rawSensitivity.note, 500),
+      };
+    }
+  }
+
   const evidenceMemoryIds = Array.isArray(value.evidenceMemoryIds)
     ? [...new Set(value.evidenceMemoryIds.slice(0, 40)
       .filter((item): item is string => typeof item === "string")
@@ -1367,6 +1582,8 @@ function sanitizeCapabilityCheckpointOutput(
     : null;
   return {
     ...(sources.length ? { sources } : {}),
+    ...(sourceCandidates.length ? { sourceCandidates } : {}),
+    ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
     ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
