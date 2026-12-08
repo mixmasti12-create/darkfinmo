@@ -475,7 +475,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           && task.status === "completed" && task.input?.autoDispatch === true
         );
         const allPrimaryTasksReviewed = primaryResearchTasks.length > 0
-          && reviewableTasks.every((task) => completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId));
+          && reviewableTasks.every((task) =>
+            task.verificationStatus === "passed"
+            && completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId)
+          );
         const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
           ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
         );
