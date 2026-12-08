@@ -761,6 +761,23 @@ function buildFinanceResearchAnswer(
       "Source: " + sensitivity.sourceUrl,
       "Page excerpt SHA-256: " + sensitivity.sourcePageHash,
       "Entity / metric / reporting period: " + sensitivity.entityLabel + " / " + sensitivity.metricKey + " / " + sensitivity.reportingPeriodKey,
+      ...(() => {
+        const candidate = research.quantSourceCandidateReview?.candidate;
+        const lineage = research.quantSourceCandidateReview?.sourceDateLineage?.find((item) => item.sourceIndex === candidate?.sourceIndex);
+        if (!lineage) return [
+          "Publication/retrieval chronology: legacy or unavailable; do not infer an event date from the reporting period.",
+          "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
+        ];
+        const dateLabel = (value: string | null, status: string) => value
+          ?? (status === "not_reported" ? "not reported" : "unparseable");
+        return [
+          "Search-provider publication date (unverified): " + dateLabel(lineage.searchProviderPublicationDate, lineage.searchProviderPublicationDateStatus),
+          "Publisher-page publication metadata (unverified): " + dateLabel(lineage.publisherPagePublicationDate, lineage.publisherPagePublicationDateStatus),
+          "Page retrieval timestamp: " + dateLabel(lineage.retrievalTimestamp, lineage.retrievalTimestampStatus),
+          "Event date: not extracted; not inferred from publication dates or the fiscal reporting period.",
+          "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
+        ];
+      })(),
       "Source-reported numeric value used as the arithmetic base: " + formatSourceValue(sensitivity.baseValue) + " " + sensitivity.displayUnit,
       ...sensitivity.scenarios.map((scenario) =>
         scenario.label + " case (" + scenario.changePercent + "%): " + formatSourceValue(scenario.value) + " " + sensitivity.displayUnit),
@@ -781,8 +798,11 @@ function buildFinanceResearchAnswer(
       sections.push(
         (index + 1) + ". " + source.title.slice(0, 220),
         "Publisher link: " + (url ?? "unavailable"),
-        source.publishedAt ? "Publication date supplied by source: " + source.publishedAt : "Publication date: not supplied",
-        source.retrievedAt ? "Retrieved: " + source.retrievedAt : "",
+        source.publishedAt ? "Search-provider publication date (unverified): " + source.publishedAt : "Search-provider publication date: not reported",
+        source.pagePublishedAt ? "Publisher-page publication metadata (unverified): " + source.pagePublishedAt : "Publisher-page publication metadata: not reported",
+        source.retrievedAt ? "Search retrieval timestamp: " + source.retrievedAt : "",
+        source.pageRetrievedAt ? "Page retrieval timestamp: " + source.pageRetrievedAt : "",
+        "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
         (source.pageExcerpt || source.snippet || "").slice(0, 520),
       );
     }
