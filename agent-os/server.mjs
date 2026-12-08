@@ -547,6 +547,7 @@ export function createLocalAgentOsServer(options = {}) {
         let objective;
         let taskInput;
         let dispatchKey;
+        let ephemeralUxObservation;
         if (agentId === "data-scout") {
           if (Object.keys(body).some(key => !["agentId", "query"].includes(key))) {
             send(res, 400, { error: "invalid_handoff_task_request", message: "Data Scout handoff accepts only agentId and a bounded search query." });
@@ -611,17 +612,12 @@ export function createLocalAgentOsServer(options = {}) {
             send(res, 400, { error: "invalid_ux_handoff_request", message: "UX Intelligence accepts only one owner-supplied observation through this native handoff." });
             return;
           }
-          let observation;
           let observationHash;
           try {
-            observation = normalizeFirstPartyExperienceObservation(body.observation);
-            observationHash = hashFirstPartyExperienceObservation(observation);
+            ephemeralUxObservation = normalizeFirstPartyExperienceObservation(body.observation);
+            observationHash = hashFirstPartyExperienceObservation(ephemeralUxObservation);
           } catch (error) {
             send(res, 400, { error: "invalid_ux_observation", message: String(error?.message ?? error).slice(0, 240) });
-            return;
-          }
-          if (ephemeralUxObservations.size >= 8) {
-            send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
             return;
           }
           taskType = "first_party_experience_review";
@@ -663,7 +659,7 @@ export function createLocalAgentOsServer(options = {}) {
             return;
           }
           if (agentId === "ux-intelligence" && existing.status !== "completed") {
-            ephemeralUxObservations.set(existing.taskId, observation);
+            ephemeralUxObservations.set(existing.taskId, ephemeralUxObservation);
           }
           send(res, 200, {
             reused: true,
@@ -687,11 +683,15 @@ export function createLocalAgentOsServer(options = {}) {
           send(res, 409, { error: "data_scout_task_already_exists", message: "This Node mission already has a Data Scout research task; recover that exact task instead of creating another." });
           return;
         }
+        if (agentId === "ux-intelligence" && ephemeralUxObservations.size >= 8) {
+          send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
+          return;
+        }
         const task = core.enqueueTask({
           missionId: mission.missionId, agentId, requestedByAgentId: "commander",
           taskType, objective, input: taskInput,
         });
-        if (agentId === "ux-intelligence") ephemeralUxObservations.set(task.taskId, observation);
+        if (agentId === "ux-intelligence") ephemeralUxObservations.set(task.taskId, ephemeralUxObservation);
         send(res, 201, {
           reused: false,
           task: {
