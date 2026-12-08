@@ -2,6 +2,16 @@
 
 > This is the canonical resume record for the approved Universal Entity Core implementation. Read it before continuing any work after an interruption. Update it after each durable implementation or verification unit. This file is temporary: delete it only when every phase is complete, the live website and APK are on the same verified release, and the final acceptance checklist passes.
 
+## Current resume checkpoint — 9 December 2026
+
+**Verified repository baseline:** `main` is `6a4a8a0fd3de5a46e69ac5169dea70cea7d7bec9`; PR #404 is merged and post-merge GitHub CI, browser smoke and CircleCI passed. Its synthetic Finance & News workflow survives same-profile Entity Core IndexedDB reload with exact task/trace/run identity, captured source hash, Risk-reviewed candidate, deterministic Quant sensitivity, separate quantitative Risk receipt and Commander/report Risk publication gates.
+
+**In-flight recovery work:** PR #405 is open against this baseline at the latest inspected head `2529ee5568689ce5638cfe1f489e84c22d1f0dff`. It adds document-scoped startup recovery under the exclusive browser-profile lock and a persistent-profile Chromium acceptance that kills the Node worker and Chromium descendants, then resumes the original task from its durable checkpoint. The test is synthetic and does not prove host power-loss or cross-device recovery. Exact-head GitHub CI [48188082482](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48188082482) and browser smoke [48188082559](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48188082559) were in progress; CircleCI was pending. Do not treat the process-kill gate as accepted until all latest-head checks pass and the merge is verified on main.
+
+**Current maturity:** L1 assisted workflows are substantially present; selected L2 role/runtime/task lanes are accepted; all-six-role L2 is still open. L3 autonomous departments and L4 governed organization management are not released. Node, Browser Agent OS and Entity Core task/evidence ledgers and private memories remain separate. No hosted worker or recurring schedule is commissioned, and autonomous real-money trading remains prohibited.
+
+**Next work after PR #405:** complete physical paired-Android UX/Risk execution and restart recovery; prove source-linked tool-to-deliverable-to-independent-review work for all six roles across supported runtimes; qualify permitted live public sources, source rights, corroboration and publication/event/retrieval dates; build qualifying real Model Centre v4 task cohorts; and test free-tier worker resilience only on an isolated branch with explicit approval before any commissioning.
+
 ## Product outcome
 
 DarkFinMo is one universal, chat-first AI operating system. Entity Core is the single user-facing entry point. The user types a request once; Core understands it, chooses the required models, tools and agents, executes approved work, records evidence/progress, verifies the result and returns the answer in the same conversation. Users should not have to open separate search panels, manually activate skills, route ordinary requests to Commander, or manage individual agents.
