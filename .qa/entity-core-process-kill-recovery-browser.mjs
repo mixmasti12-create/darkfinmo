@@ -77,6 +77,8 @@ async function readFinanceTask() {
         }));
       return {
         taskId: task.taskId,
+        query: task.query,
+        capabilityInputFingerprint: task.capabilityInputFingerprint ?? null,
         traceId: task.traceId,
         executionRunId: task.executionRunId,
         status: task.status,
@@ -87,6 +89,7 @@ async function readFinanceTask() {
         checkpoints: checkpoints.map((item) => ({
           stageId: item.stageId,
           status: item.status,
+          inputFingerprint: item.inputFingerprint ?? null,
           agentId: item.agentId,
           executorId: item.executorId,
           summary: item.summary,
@@ -339,12 +342,22 @@ try {
     assert.notEqual(beforeReload.executionRunId, interruptedBeforeResume.executionRunId,
       "Resume must keep task/trace identity and create a new execution-run ID.");
     assert.equal(beforeReload.resumeAttempts, 1);
+    const publicSearchBefore = interruptedBeforeResume.checkpoints.find((item) => item.stageId === "public-search");
+    const publicSearchAfter = beforeReload.checkpoints.find((item) => item.stageId === "public-search");
+    console.log("ENTITY_CORE_PROCESS_RECOVERY_DIAGNOSTIC " + JSON.stringify({
+      originalQuery: interruptedBeforeResume.query,
+      resumedQuery: beforeReload.query,
+      originalFingerprint: interruptedBeforeResume.capabilityInputFingerprint,
+      resumedFingerprint: beforeReload.capabilityInputFingerprint,
+      originalPublicSearchFingerprint: publicSearchBefore?.inputFingerprint ?? null,
+      resumedPublicSearchFingerprint: publicSearchAfter?.inputFingerprint ?? null,
+      originalPublicSearchHasSources: Array.isArray(publicSearchBefore?.output?.sources),
+      resumedPublicSearchHasSources: Array.isArray(publicSearchAfter?.output?.sources),
+    }));
     assert.equal(calls.publicSearch, 0,
       "The completed public-search read must be reused rather than fetched again.");
     assert.equal(calls.instrumentSearch, 1);
     assert.equal(calls.pageRead, 1);
-    const publicSearchBefore = interruptedBeforeResume.checkpoints.find((item) => item.stageId === "public-search");
-    const publicSearchAfter = beforeReload.checkpoints.find((item) => item.stageId === "public-search");
     assert.deepEqual(publicSearchAfter?.output, publicSearchBefore?.output,
       "The completed public-search checkpoint output must survive process restart.");
     assert.ok(beforeReload.agentCheckpoints.some((item) =>
