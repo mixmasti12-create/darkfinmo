@@ -3715,7 +3715,13 @@ export function EntityCoreChat() {
           }
 
           const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
-          research = { ...research, dataScoutSynthesis };
+          const sourceCandidates = isInstrumentResearchQuery(userText)
+            ? await extractEntityCoreQuantSourceCandidates(
+                research.sources.slice(0, 6) as unknown as Record<string, unknown>[],
+                activeTask.taskId,
+              )
+            : [];
+          research = { ...research, dataScoutSynthesis, sourceCandidates };
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -3793,11 +3799,61 @@ export function EntityCoreChat() {
             }
           }
 
+          const sourceCandidates = researchAuditResult?.sourceCandidates ?? [];
+          const sourceCandidate = sourceCandidates.length === 1 ? sourceCandidates[0] : null;
+          const scoutOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
+          const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
+          const scoutReceipt = scoutOutput?.output?.entityCoreToolInvocation as
+            { invocationId?: string; outputHash?: string } | undefined;
+          const sourceRiskReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation as
+            { invocationId?: string; outputHash?: string } | undefined;
+          const accountId = typeof input.context?.entityCoreCanonicalAccountId === "string"
+            ? input.context.entityCoreCanonicalAccountId : null;
+          const sourceRiskVerification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (!accountId || item.accountId === accountId)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "data-scout"
+            && item.reviewedStepId === "collect-finance-evidence"
+            && item.reviewerStepId === "audit-finance-evidence"
+            && item.reviewScope === "source-provenance"
+            && item.verificationStatus === "passed"
+            && Array.isArray(item.evidenceRefs)
+            && item.evidenceRefs.length > 0
+            && (!sourceCandidate || item.evidenceRefs.includes(sourceCandidate.sourceEvidenceRef ?? ""))
+            && item.reviewedToolInvocationId === scoutReceipt?.invocationId
+            && item.reviewedToolOutputHash === scoutReceipt?.outputHash
+            && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
+            && item.reviewerToolOutputHash === sourceRiskReceipt?.outputHash);
+          if (!sourceRiskVerification) {
+            throw new Error("Quant Strategist requires the exact passing Data Scout source-provenance receipt, including both tool invocation hashes.");
+          }
+          const sourceBoundSensitivity = sourceCandidate
+            ? createEntityCoreQuantSourceBoundSensitivity(
+                sourceCandidate,
+                sourceCandidate.sourceEvidenceRef ?? "",
+                sourceRiskVerification.verificationId,
+              )
+            : undefined;
           financeResearchResult = {
             sources: [...instrument.sources, ...financeResearchResult.sources].slice(0, MAX_RESEARCH_SOURCES),
-            warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
+            warning: [
+              financeResearchResult.warning,
+              instrument.warning,
+              sourceCandidates.length > 1
+                ? "Multiple eligible full-page source candidates were available; Quant abstained instead of choosing an ambiguous sensitivity base."
+                : sourceCandidates.length === 0
+                  ? "No fresh, unambiguous full-page Data Scout numeric candidate was available; source-bound sensitivity was not produced."
+                  : "",
+            ].filter(Boolean).join(" ") || null,
             analysis: instrument.analysis ?? financeResearchResult.analysis,
             quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            sourceCandidates: sourceCandidate ? [sourceCandidate] : [],
+            ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
             dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
