@@ -1,4 +1,5 @@
 import { getBrowserAgentOSClient } from "./client";
+import { isBrowserLearningReviewEligible } from "./learning-gate.mjs";
 import { runBrowserAgentTask, type RuntimeAgentId, type RuntimeModelKernel } from "./execution-runtime";
 import { runBrowserLearningReview } from "./learning-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "../browser-model-kernel-status";
@@ -457,32 +458,8 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     const ready = missions
       .filter((mission) => {
         const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-        const primaryResearchTasks = tasks.filter((task) =>
-          ["data-scout", "ux-intelligence"].includes(task.agentId)
-          && ["finance_research", "news_research"].includes(task.taskType)
-          && task.status === "completed"
-          && task.input?.autoDispatch === true
-        );
-        const completedQuantTasks = tasks.filter((task) =>
-          task.agentId === "quant-strategist"
-          && task.taskType === "finance_calculation"
-          && task.status === "completed"
-          && task.input?.autoDispatch === true
-        );
-        const reviewableTasks = [...primaryResearchTasks, ...completedQuantTasks];
-        const completedRiskReviews = tasks.filter((task) =>
-          task.agentId === "risk-auditor" && task.taskType === "risk_review"
-          && task.status === "completed" && task.input?.autoDispatch === true
-        );
-        const allPrimaryTasksReviewed = primaryResearchTasks.length > 0
-          && reviewableTasks.every((task) =>
-            task.verificationStatus === "passed"
-            && completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId)
-          );
-        const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
-          ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
-        );
-        return allPrimaryTasksReviewed && allTasksTerminal &&
+        const learningReviewEligible = isBrowserLearningReviewEligible(tasks);
+        return learningReviewEligible &&
           !reviewedMissionIds.has(mission.missionId) &&
           now - (this.recentLearningAttempts.get(mission.missionId) ?? 0) >= 10 * 60_000;
       })
