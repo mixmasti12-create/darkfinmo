@@ -1,4 +1,8 @@
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -396,5 +400,203 @@ test("Node Quant rejects duplicate exact verifier invocation records instead of 
   assert.throws(
     () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
     error => error.code === "quant_source_risk_invocation_mismatch",
+  );
+});
+
+
+test("Node Quant re-resolves the exact Data Scout and Risk invocation lineage after SQLite is closed and reopened", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "darkfinmo-quant-restart-"));
+  const dbPath = join(directory, "agent-os.sqlite");
+  let clock = new Date("2026-12-09T10:01:00.000Z");
+  let core = createAgentOS({ dbPath, now: () => new Date(clock) });
+  t.after(() => {
+    try { core.close(); } catch {}
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const mission = core.createMission({
+    objective: "SQLite restart acceptance: recover one Risk-reviewed finance source candidate.",
+  });
+  const sourceTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Capture one synthetic official-page source with its provenance.",
+    input: { retrievalMode: "official_page_capture" },
+  });
+  const sourceClaim = core.claimNextTask("data-scout", sourceTask.taskId);
+  assert.equal(sourceClaim.taskId, sourceTask.taskId);
+
+  const retrievedAtUtc = "2026-12-09T10:00:00.000Z";
+  const sourcePayload = {
+    title: "Synthetic issuer financial results",
+    contentType: "text/html; charset=utf-8",
+    sourceUrl: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=sqlite-restart-fixture",
+    retrievedAtUtc,
+    excerpt: "Synthetic test capture only. Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26. This is not a real publisher statement.",
+    extraction: "bounded_plain_text",
+    evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+  };
+  const fact = core.recordEvidence({
+    agentId: "data-scout",
+    missionId: mission.missionId,
+    domain: "financial_research",
+    claim: "Synthetic test candidate: Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26.",
+    sourceLocation: sourcePayload.sourceUrl,
+    retrievedAtUtc,
+    ttlSeconds: 3600,
+    content: JSON.stringify(sourcePayload),
+  });
+  const sourceOutput = {
+    taskId: sourceTask.taskId,
+    runId: sourceClaim.runId,
+    evidenceFactIds: [fact.factId],
+    calculationIds: [],
+  };
+  core.completeTask({
+    agentId: "data-scout",
+    taskId: sourceTask.taskId,
+    output: sourceOutput,
+  });
+  const sourceArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === sourceTask.taskId);
+  assert.ok(sourceArtifact);
+
+  const reviewerTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently inspect the source artifact, evidence and candidate lineage.",
+    input: { targetTaskId: sourceTask.taskId },
+  });
+  const reviewerClaim = core.claimNextTask("risk-auditor", reviewerTask.taskId);
+  assert.equal(reviewerClaim.taskId, reviewerTask.taskId);
+
+  const candidateId = "claim_aaaaaaaaaaaaaaaaaaaa";
+  const checks = {
+    dataScoutSourceEvidenceIntegrity: true,
+    dataScoutClaimCandidateReviewBound: true,
+  };
+  const riskResult = {
+    targetTaskId: sourceTask.taskId,
+    verificationPassed: true,
+    checks,
+    sourceEvidenceAssessment: {
+      passed: true,
+      sourceChecks: [{ factId: fact.factId, status: "official_page_capture", passed: true }],
+    },
+    dataScoutFinancialClaimReview: {
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      crossSourceConflicts: "not_assessed",
+      sourceFactIds: [fact.factId],
+      candidates: [{
+        candidateId,
+        status: "candidate_unverified",
+        sourceIndex: 0,
+        contextNormalization: {
+          metric: {
+            status: "single_metric_phrase_candidate",
+            key: "revenue",
+            phrase: "revenue",
+          },
+          entity: {
+            status: "explicit_entity_candidate_unverified",
+            key: "corporate:acme_holdings_ltd",
+          },
+          reportingPeriod: {
+            status: "explicit_period_candidate_unverified",
+            key: "FY_RANGE:2025-2026",
+          },
+          numericValue: {
+            status: "comparable_candidate_value_unverified",
+            unitKey: "currency:INR",
+            normalizedValue: 1_200_000_000,
+          },
+        },
+      }],
+    },
+  };
+  const reviewerOutput = { result: riskResult };
+  const reviewerInvocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    missionId: mission.missionId,
+    runId: reviewerClaim.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId: sourceTask.taskId },
+  });
+  const completedInvocation = core.completeToolInvocation({
+    invocationId: reviewerInvocation.invocationId,
+    agentId: "risk-auditor",
+    output: reviewerOutput,
+  });
+  core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: sourceTask.taskId,
+    passed: true,
+    critical: false,
+    reason: "SQLite restart acceptance fixture: source integrity and candidate lineage checks passed.",
+    receipt: {
+      reviewerTaskId: reviewerTask.taskId,
+      reviewerRunId: reviewerClaim.runId,
+      reviewerInvocationId: reviewerInvocation.invocationId,
+      reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput,
+      targetRunId: sourceClaim.runId,
+      targetArtifactId: sourceArtifact.artifactId,
+      targetArtifactHash: sourceArtifact.contentHash,
+      checks,
+    },
+  });
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    output: {
+      runId: reviewerClaim.runId,
+      toolResults: [{
+        toolId: "risk.artifact.verify",
+        toolInvocationId: reviewerInvocation.invocationId,
+        result: riskResult,
+      }],
+    },
+  });
+
+  const selection = { candidateId, sourceFactId: fact.factId };
+  const beforeRestart = resolveRiskPassedDataScoutCandidate(
+    core, mission.missionId, sourceTask.taskId, selection,
+  );
+  assert.equal(beforeRestart.candidateStatus, "candidate_unverified");
+  assert.equal(beforeRestart.claimTruthStatus, "not_assessed");
+  assert.equal(beforeRestart.baseValue, 1_200_000_000);
+
+  core.close();
+  clock = new Date("2026-12-09T10:02:00.000Z");
+  core = createAgentOS({ dbPath, now: () => new Date(clock) });
+
+  const recoveredMission = core.getMission(mission.missionId);
+  assert.equal(recoveredMission.tasks.find(item => item.taskId === sourceTask.taskId)?.verificationStatus, "passed");
+  assert.equal(core.listTaskVerificationReceipts({ missionId: mission.missionId, taskId: sourceTask.taskId }).length, 1);
+  assert.equal(core.listToolInvocations({
+    taskId: reviewerTask.taskId,
+    runId: reviewerClaim.runId,
+    agentId: "risk-auditor",
+  }).filter(item => item.invocationId === reviewerInvocation.invocationId).length, 1);
+
+  const afterRestart = resolveRiskPassedDataScoutCandidate(
+    core, mission.missionId, sourceTask.taskId, selection,
+  );
+  assert.deepEqual(afterRestart, beforeRestart,
+    "SQLite reopen must recover the same candidate only by re-resolving its persisted source, Risk receipt and invocation.");
+
+  core.close();
+  clock = new Date("2026-12-09T12:00:00.000Z");
+  core = createAgentOS({ dbPath, now: () => new Date(clock) });
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(core, mission.missionId, sourceTask.taskId, selection),
+    error => error.code === "quant_source_fact_stale",
+    "A restart must not restore an expired evidence candidate as usable.",
   );
 });
