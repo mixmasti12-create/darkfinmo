@@ -307,8 +307,8 @@ export function isEntityCoreInstrumentResearchRequest(value) {
   if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
     return true;
   }
-  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return true;
   const stopWords = new Set(["US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI", "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"]);
+  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !stopWords.has(query);
   const candidates = query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [];
   // Title-case place and company names are not ticker symbols. Only a fully
   // uppercase token outside the macro/market stop-word list may imply a ticker.
