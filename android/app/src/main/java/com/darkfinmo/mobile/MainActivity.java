@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService localAgentExecutor = Executors.newSingleThreadExecutor();
     private volatile HttpURLConnection activeLocalAgentConnection;
     private final Set<String> pendingNodeMissionApprovals = ConcurrentHashMap.newKeySet();
+    private final Set<String> pendingNodeTaskApprovals = ConcurrentHashMap.newKeySet();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -291,6 +292,23 @@ public final class MainActivity extends Activity {
                             payload.optString("sourceMessageStatus", ""),
                             payload.optLong("expiresAtEpochMs", 0L),
                             payload.optString("objective", ""),
+                            payload.optString("subject", ""),
+                            replyProxy
+                    );
+                    return;
+                }
+
+                case "local-agent.dispatch-handoff-task": {
+                    dispatchNodeAgentHandoffTask(
+                            requestId,
+                            payload.optString("accountId", ""),
+                            payload.optString("missionId", ""),
+                            payload.optString("sourceEntityTaskId", ""),
+                            payload.optString("sourceCoordinationMessageId", ""),
+                            payload.optString("sourceDispatchReceiptId", ""),
+                            payload.optString("agentId", ""),
+                            payload.optString("query", ""),
+                            payload.optString("targetTaskId", ""),
                             payload.optString("subject", ""),
                             replyProxy
                     );
@@ -1075,6 +1093,12 @@ public final class MainActivity extends Activity {
             JSONObject body,
             String bearerToken
     ) throws IOException, JSONException {
+        boolean nodeHandoffTaskCreate = path != null
+                && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff-tasks$")
+                && "POST".equals(method);
+        boolean nodeHandoffTaskRun = path != null
+                && path.matches("^/tasks/[A-Za-z0-9_-]{1,180}/run$")
+                && "POST".equals(method);
         if (!("/models/status".equals(path) && "GET".equals(method))
                 && !("/models/assignments".equals(path) && "GET".equals(method))
                 && !("/models/chat".equals(path) && "POST".equals(method))
@@ -1083,7 +1107,8 @@ public final class MainActivity extends Activity {
                 && !("/models/recommend".equals(path) && "POST".equals(method))
                 && !("/missions".equals(path) && "POST".equals(method))
                 && !("GET".equals(method) && path.matches("^/missions/by-source-message/[A-Za-z0-9_-]{1,180}$"))
-                && !("GET".equals(method) && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$"))) {
+                && !("GET".equals(method) && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$"))
+                && !nodeHandoffTaskCreate && !nodeHandoffTaskRun) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
@@ -1092,8 +1117,8 @@ public final class MainActivity extends Activity {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(3_000);
             connection.setReadTimeout("/models/chat".equals(path) ? 120_000
-                    : "/models/recommend".equals(path) ? 20_000
-                    : "/missions".equals(path) ? 20_000
+                    : nodeHandoffTaskRun ? 240_000
+                    : nodeHandoffTaskCreate || "/models/recommend".equals(path) || "/missions".equals(path) ? 20_000
                     : path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$") ? 25_000 : 8_000);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
