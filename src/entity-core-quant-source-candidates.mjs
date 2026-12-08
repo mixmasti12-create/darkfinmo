@@ -1,5 +1,7 @@
 const MAX_SOURCE_EXCERPT_CHARS = 2_200;
 const MAX_CANDIDATES = 3;
+const MAX_SOURCE_CAPTURE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_SOURCE_CAPTURE_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 const FINANCIAL_METRICS = Object.freeze([
   ["revenue", /\b(revenue|net sales|turnover)\b/gi],
@@ -39,6 +41,13 @@ function cleanExcerpt(value) {
   return typeof value === "string"
     ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim().slice(0, MAX_SOURCE_EXCERPT_CHARS)
     : "";
+}
+
+function isFreshSourceCapture(value, now = Date.now()) {
+  const timestamp = Date.parse(value ?? "");
+  return Number.isFinite(timestamp)
+    && timestamp <= now + MAX_SOURCE_CAPTURE_FUTURE_SKEW_MS
+    && now - timestamp <= MAX_SOURCE_CAPTURE_AGE_MS;
 }
 
 function safeHttpsUrl(value) {
@@ -195,7 +204,7 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
   for (let sourceIndex = 0; sourceIndex < Math.min(sources.length, 6); sourceIndex += 1) {
     const source = sources[sourceIndex];
     if (!isRecord(source) || source.pageStatus !== "retrieved-unverified"
-      || !Number.isFinite(Date.parse(source.pageRetrievedAt ?? ""))
+      || !isFreshSourceCapture(source.pageRetrievedAt)
       || typeof source.pageExcerptSha256 !== "string"
       || !/^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256)) continue;
     const url = safeHttpsUrl(source.url);
@@ -261,7 +270,7 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
   for (const source of captured) {
     const excerpt = cleanExcerpt(source.pageExcerpt);
     const url = safeHttpsUrl(source.url);
-    const timestampValid = Number.isFinite(Date.parse(source.pageRetrievedAt ?? ""));
+    const timestampValid = isFreshSourceCapture(source.pageRetrievedAt);
     const storedHashValid = typeof source.pageExcerptSha256 === "string"
       && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256);
     const currentHash = excerpt ? await sha256EntityCoreSourceText(excerpt) : null;
