@@ -3910,6 +3910,265 @@ export class BrowserAgentOSCore {
     return { review, rules, researchFollowups };
   }
 
+  async listResearchFollowups(input: { missionId?: string | null; status?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("researchFollowups");
+    return sortedNewest(all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId) &&
+      (!input.status || item.status === input.status)
+    ), input.limit ?? 100);
+  }
+
+  private async assertResearchFollowupIntegrity(proposal: Record<string, unknown>): Promise<void> {
+    const missionId = cleanText(proposal.missionId, "research follow-up missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Research follow-up mission no longer exists.");
+    const sourceReferences = Array.isArray(proposal.sourceReferences)
+      ? proposal.sourceReferences as Array<{ type: string; id: string }>
+      : [];
+    if (sourceReferences.length < 1 || sourceReferences.length > 8) throw new Error("Research follow-up source references are missing or invalid.");
+    const [facts, calculations, tasks, runs, traces, vetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("trace"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    for (const ref of sourceReferences) {
+      const exists = ref.type === "evidence"
+        ? facts.some((item) => item.factId === ref.id && item.missionId === missionId)
+        : ref.type === "calculation"
+          ? calculations.some((item) => item.calcId === ref.id && item.missionId === missionId)
+          : ref.type === "task"
+            ? tasks.some((item) => item.taskId === ref.id && item.missionId === missionId)
+            : ref.type === "run"
+              ? runs.some((item) => item.runId === ref.id && item.missionId === missionId)
+              : ref.type === "trace"
+                ? traces.some((item) => item.traceId === ref.id && item.missionId === missionId)
+                : false;
+      if (!exists) throw new Error("Research follow-up source reference is no longer available: " + ref.type + "/" + ref.id);
+      if (ref.type === "calculation") {
+        const calc = calculations.find((item) => item.calcId === ref.id && item.missionId === missionId)!;
+        const hashes = await sha256Json(calc.inputs) === calc.inputHash && await sha256Json(calc.result) === calc.resultHash;
+        const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+        const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+          const actual = (calc.result as Record<string, unknown>)?.[key];
+          return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+        });
+        if (!hashes || !recomputed) throw new Error("Research follow-up calculation failed integrity or independent recomputation.");
+      }
+    }
+    const riskReview = proposal.riskReview && typeof proposal.riskReview === "object"
+      ? proposal.riskReview as Record<string, unknown> : {};
+    const decision = String(riskReview.decision ?? "");
+    const passed = riskReview.passed === true;
+    if (riskReview.reviewerAgentId !== "risk-auditor" || decision !== "passed" || !passed) {
+      throw new Error("Research follow-up requires a passing independent Risk Auditor review.");
+    }
+    const reviewMaterial = {
+      decision,
+      passed,
+      explanation: String(riskReview.explanation ?? ""),
+      objections: Array.isArray(riskReview.objections) ? riskReview.objections : [],
+    };
+    if (typeof riskReview.outputHash !== "string" || await sha256Json(reviewMaterial) !== riskReview.outputHash) {
+      throw new Error("Research follow-up Risk review output hash changed.");
+    }
+    const proposalMaterial = {
+      title: proposal.title,
+      objective: proposal.objective,
+      query: proposal.query,
+      reason: proposal.reason,
+      expectedEvidence: proposal.expectedEvidence,
+      priority: proposal.priority,
+      targetAgentId: proposal.targetAgentId,
+      taskType: proposal.taskType,
+      sourceReferences,
+      riskStatus: proposal.riskStatus,
+      riskReview,
+    };
+    if (proposal.riskStatus !== "passed" || typeof proposal.proposalHash !== "string"
+      || await sha256Json(proposalMaterial) !== proposal.proposalHash) {
+      throw new Error("Research follow-up proposal hash changed after Risk Auditor review.");
+    }
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      throw new Error("An open critical Risk Auditor veto blocks this research follow-up.");
+    }
+  }
+
+  async decideResearchFollowup(
+    proposalIdInput: string,
+    decision: "approve" | "reject",
+    input: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander" || input.ownerApproval !== true) {
+      throw new Error("A separate explicit owner action through Commander is required to approve or reject a research follow-up.");
+    }
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const proposal = await this.getOne<Record<string, unknown>>("researchFollowups", proposalId);
+    if (!proposal) throw new Error("Research follow-up proposal was not found.");
+    if (!["candidate", "needs_review"].includes(String(proposal.status))) {
+      throw new Error("Only a pending research follow-up proposal can be decided.");
+    }
+    const timestamp = nowIso();
+    if (decision === "reject") {
+      const updated = {
+        ...proposal,
+        status: "rejected",
+        decidedByAgentId: "commander",
+        ownerApprovedAt: timestamp,
+        decidedAt: timestamp,
+        decisionReason: typeof input.reason === "string" ? input.reason.slice(0, 400) : "Rejected by Commander.",
+        updatedAt: timestamp,
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(updated);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_rejected",
+          "Commander rejected the proposed targeted Data Scout re-research request.",
+          "commander", String(proposal.missionId),
+          { proposalId, proposalHash: proposal.proposalHash },
+        ));
+      });
+      return updated;
+    }
+    if (proposal.status !== "candidate" || proposal.riskStatus !== "passed") {
+      throw new Error("A targeted research follow-up cannot be approved without a passing Risk Auditor review.");
+    }
+    await this.assertResearchFollowupIntegrity(proposal);
+    const updated = {
+      ...proposal,
+      status: "approved",
+      approvedByAgentId: "commander",
+      approvedAt: timestamp,
+      ownerApprovedAt: timestamp,
+      updatedAt: timestamp,
+    };
+    await this.write(["researchFollowups", "trace"], (tx) => {
+      tx.objectStore("researchFollowups").put(updated);
+      tx.objectStore("trace").add(makeTrace(
+        "research_followup_approved",
+        "Commander and the owner explicitly approved an inactive targeted Data Scout research proposal. No task was queued.",
+        "commander", String(proposal.missionId),
+        { proposalId, proposalHash: proposal.proposalHash, targetAgentId: "data-scout" },
+      ));
+    });
+    return updated;
+  }
+
+  async queueResearchFollowup(proposalIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander" || input.ownerApproval !== true) {
+      throw new Error("A separate explicit owner action through Commander is required to queue a Data Scout task.");
+    }
+    const proposalId = cleanText(proposalIdInput, "research follow-up proposalId", 120);
+    const proposal = await this.getOne<Record<string, unknown>>("researchFollowups", proposalId);
+    if (!proposal) throw new Error("Research follow-up proposal was not found.");
+    const missionId = cleanText(proposal.missionId, "research follow-up missionId", 100);
+    const existingTasks = await this.getAll<Record<string, unknown>>("tasks");
+    const existingTask = existingTasks.find((task) =>
+      task.missionId === missionId &&
+      task.agentId === "data-scout" &&
+      task.input && typeof task.input === "object" &&
+      (task.input as Record<string, unknown>).researchFollowupId === proposalId
+    );
+    if (existingTask) {
+      const recovered = {
+        ...proposal, status: "queued", queuedTaskId: existingTask.taskId,
+        queuedAt: proposal.queuedAt ?? existingTask.createdAt ?? nowIso(),
+        queueClaimId: null, updatedAt: nowIso(),
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(recovered);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_queue_recovered",
+          "Recovered an already-created manual Data Scout task for this research proposal.",
+          "commander", missionId, { proposalId, taskId: existingTask.taskId },
+        ));
+      });
+      return { proposal: recovered, task: existingTask, reused: true };
+    }
+    if (proposal.status !== "approved" && proposal.status !== "queueing") {
+      throw new Error("Approve the Risk-reviewed research proposal before creating its Data Scout task.");
+    }
+    await this.assertResearchFollowupIntegrity(proposal);
+    const timestamp = nowIso();
+    const queueClaimId = makeId("research-queue");
+    let claimed = false;
+    await this.write(["researchFollowups"], (tx) => {
+      const store = tx.objectStore("researchFollowups");
+      const request = store.get(proposalId);
+      request.onsuccess = () => {
+        const current = request.result as Record<string, unknown> | undefined;
+        if (!current) throw new Error("Research follow-up proposal was not found during queue claim.");
+        if (current.status === "approved") {
+          store.put({ ...current, status: "queueing", queueClaimId, queueClaimedAt: timestamp, updatedAt: timestamp });
+          claimed = true;
+          return;
+        }
+        if (current.status === "queueing") {
+          const claimedAt = Date.parse(String(current.queueClaimedAt ?? ""));
+          if (!Number.isFinite(claimedAt) || Date.now() - claimedAt > 120_000) {
+            store.put({ ...current, status: "queueing", queueClaimId, queueClaimedAt: timestamp, updatedAt: timestamp });
+            claimed = true;
+          }
+        }
+      };
+    });
+    if (!claimed) {
+      throw new Error("Another Commander action is already queueing this research proposal. Refresh the proposal state before retrying.");
+    }
+    try {
+      const task = await this.enqueueTask(missionId, {
+        agentId: "data-scout",
+        requestedByAgentId: "commander",
+        taskType: "finance_research",
+        complexity: "standard",
+        priority: Number(proposal.priority ?? 3),
+        objective: String(proposal.objective),
+        input: {
+          requestType: "targeted_research_followup",
+          researchFollowupId: proposalId,
+          proposalHash: proposal.proposalHash,
+          query: proposal.query,
+          reason: proposal.reason,
+          expectedEvidence: proposal.expectedEvidence,
+          sourceReferences: proposal.sourceReferences,
+          autoDispatch: false,
+        },
+      });
+      const completedAt = nowIso();
+      const queued = {
+        ...proposal,
+        status: "queued",
+        queueClaimId: null,
+        queuedTaskId: task.taskId,
+        queuedAt: completedAt,
+        updatedAt: completedAt,
+      };
+      await this.write(["researchFollowups", "trace"], (tx) => {
+        tx.objectStore("researchFollowups").put(queued);
+        tx.objectStore("trace").add(makeTrace(
+          "research_followup_task_queued",
+          "Commander placed the approved targeted research request in the manual Data Scout queue. Execution has not started.",
+          "commander", missionId, { proposalId, taskId: task.taskId, proposalHash: proposal.proposalHash, automaticDispatch: false },
+        ));
+      });
+      return { proposal: queued, task, reused: false };
+    } catch (error) {
+      await this.write(["researchFollowups"], (tx) => {
+        const store = tx.objectStore("researchFollowups");
+        const request = store.get(proposalId);
+        request.onsuccess = () => {
+          const current = request.result as Record<string, unknown> | undefined;
+          if (current?.status === "queueing" && current.queueClaimId === queueClaimId) {
+            store.put({ ...current, status: "approved", queueClaimId: null, queueClaimedAt: null, updatedAt: nowIso() });
+          }
+        };
+      });
+      throw error;
+    }
+  }
+
   async decideDoctrine(ruleIdInput: string, decision: "approve" | "reject", input: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (input.actorAgentId !== "commander") throw new Error("Only Commander may approve or reject a doctrine rule.");
     const ruleId = cleanText(ruleIdInput, "ruleId", 120);
@@ -4080,10 +4339,32 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/status") {
       const [reviews, rules] = await Promise.all([this.getAll<Record<string, unknown>>("learningReviews"), this.getAll<Record<string, unknown>>("doctrine")]);
       const latest = sortedNewest(reviews, 1)[0];
-      return { due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null, lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null, pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length, approvedRules: rules.filter((item) => item.status === "approved").length };
+      const researchFollowups = await this.getAll<Record<string, unknown>>("researchFollowups");
+      return {
+        due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null,
+        lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null,
+        pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length,
+        approvedRules: rules.filter((item) => item.status === "approved").length,
+        pendingResearchFollowups: researchFollowups.filter((item) => ["candidate", "needs_review", "approved", "queueing"].includes(String(item.status))).length,
+        queuedResearchFollowups: researchFollowups.filter((item) => item.status === "queued").length,
+      };
     }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
+    if (method === "GET" && route === "/learning/research-followups") {
+      return { proposals: await this.listResearchFollowups({
+        missionId: url.searchParams.get("missionId"),
+        status: url.searchParams.get("status"),
+        limit: limit(80),
+      }) };
+    }
+    const researchFollowupAction = route.match(/^\/learning\/research-followups\/([^/]+)\/(approve|reject|queue)$/);
+    if (method === "POST" && researchFollowupAction) {
+      const proposalId = decodeURIComponent(researchFollowupAction[1]);
+      const action = researchFollowupAction[2];
+      if (action === "queue") return this.queueResearchFollowup(proposalId, body);
+      return this.decideResearchFollowup(proposalId, action as "approve" | "reject", body);
+    }
     if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
     if (method === "POST" && route === "/runtime/claim-next") {
