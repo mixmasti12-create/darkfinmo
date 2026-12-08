@@ -1576,6 +1576,18 @@ export class BrowserAgentOSCore {
     const targetRun = targetRuns[0];
     const sourceOutput = sourceArtifacts[0].content && typeof sourceArtifacts[0].content === "object"
       ? sourceArtifacts[0].content as Record<string, unknown> : {};
+    const sourceToolOutput = sourceOutput.toolOutput && typeof sourceOutput.toolOutput === "object" && !Array.isArray(sourceOutput.toolOutput)
+      ? sourceOutput.toolOutput as Record<string, unknown> : {};
+    // Search-result snippets are discovery leads, not captured publisher content.
+    // Only explicit user-supplied source captures may feed a Quant base candidate.
+    if (sourceToolOutput.retrievalMode !== "user_supplied_local_import") {
+      return {
+        missionId,
+        sourceTaskId: sourceTask.taskId,
+        candidates: [],
+        readiness: "source_retrieval_mode_not_candidate_eligible",
+      };
+    }
     const sourceEvidenceIds = Array.isArray(sourceOutput.evidenceFactIds)
       ? sourceOutput.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
     const sourceFacts = evidence.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
