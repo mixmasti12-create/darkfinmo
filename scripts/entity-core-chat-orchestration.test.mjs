@@ -544,6 +544,8 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /missingOriginalRequest \|\| missingFileNames\.length > 0/);
   assert.match(chat, /aria-label="Interrupted task recovery"/);
   assert.match(chat, /onClick=\{\(\) => void submit\(undefined, task\.taskId\)\}/);
+  assert.match(chat, /disabled=\{busy \|\| loadingEntityState \|\| missingOriginalRequest \|\| missingFileNames\.length > 0\}/);
+  assert.match(chat, /loadingEntityState \? "Recovering…" : busy \? "Working…" : "Resume task"/);
   assert.match(chat, /Automatic replay is disabled to avoid creating duplicate handoffs/);
   assert.match(core, /ENTITY_MAX_TASK_RESUMES = 3/);
   assert.match(core, /ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES/);
