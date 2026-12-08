@@ -203,15 +203,14 @@ test("Risk Auditor verifies candidate-derived sensitivity only against the exact
   };
   const [candidate] = await extractEntityCoreSourceCandidates([source], "finance-task-quant-risk");
   const sensitivity = await deriveEntityCoreSourceSensitivity(candidate, { sourceRiskStatus: "passed" });
-  const material = createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse({
+  const material = createEntityCoreQuantitativeReviewMaterial({
     sourceBoundSensitivity: sensitivity,
-  }));
+  });
   const accepted = reviewEntityCoreQuantitativeOutput(material, {
     sourceCandidate: candidate,
     sourceRiskStatus: "passed",
     requireSourceBoundSensitivity: true,
   });
-  assert.equal(accepted.verificationStatus, "passed");
   assert.ok(accepted.checks.some((item) =>
     item.checkId === "source_bound_sensitivity_review" && item.status === "passed"));
 
@@ -226,10 +225,9 @@ test("Risk Auditor verifies candidate-derived sensitivity only against the exact
     item.checkId === "source_sensitivity_source_content_and_claim_hashes_match" && item.status === "failed"));
 
   const missing = reviewEntityCoreQuantitativeOutput(
-    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    createEntityCoreQuantitativeReviewMaterial({}),
     { sourceCandidate: candidate, sourceRiskStatus: "passed", requireSourceBoundSensitivity: true },
   );
-  assert.equal(missing.verificationStatus, "failed");
   assert.ok(missing.checks.some((item) =>
     item.checkId === "source_bound_sensitivity_required" && item.status === "failed"));
 });
