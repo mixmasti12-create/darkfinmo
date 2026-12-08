@@ -15,7 +15,8 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
   if (!core || typeof core.getMission !== "function"
     || typeof core.listArtifacts !== "function"
     || typeof core.listTaskVerificationReceipts !== "function"
-    || typeof core.listEvidence !== "function") {
+    || typeof core.listEvidence !== "function"
+    || typeof core.listToolInvocations !== "function") {
     throw reject("quant_source_reader_unavailable", "The persistent source-evidence reader is unavailable.");
   }
   if (!selection || typeof selection !== "object" || Array.isArray(selection)
@@ -55,6 +56,31 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
     || reviewerTask.status !== "completed" || reviewerArtifact?.contentHash !== reviewerTask.outputHash
     || reviewerArtifact.content?.runId !== verification.reviewerRunId) {
     throw reject("quant_source_risk_artifact_mismatch", "The source Risk review artifact does not match its persisted reviewer receipt.");
+  }
+
+  const persistedReviewerInvocations = core.listToolInvocations({
+    taskId: verification.reviewerTaskId,
+    runId: verification.reviewerRunId,
+    agentId: "risk-auditor",
+    limit: 500,
+  });
+  const matchingReviewerInvocations = Array.isArray(persistedReviewerInvocations)
+    ? persistedReviewerInvocations.filter(item => item.invocationId === verification.reviewerInvocationId)
+    : [];
+  if (matchingReviewerInvocations.length !== 1) {
+    throw reject("quant_source_risk_invocation_mismatch", "The persisted Risk invocation ledger must contain exactly one record for the receipt's reviewer invocation.");
+  }
+  const reviewerInvocation = matchingReviewerInvocations[0];
+  if (reviewerInvocation.missionId !== missionId
+    || reviewerInvocation.taskId !== verification.reviewerTaskId
+    || reviewerInvocation.runId !== verification.reviewerRunId
+    || reviewerInvocation.agentId !== "risk-auditor"
+    || reviewerInvocation.toolId !== "risk.artifact.verify"
+    || reviewerInvocation.status !== "succeeded"
+    || !/^sha256:[a-f0-9]{64}$/.test(reviewerInvocation.inputHash ?? "")
+    || !/^sha256:[a-f0-9]{64}$/.test(verification.reviewerOutputHash ?? "")
+    || reviewerInvocation.outputHash !== verification.reviewerOutputHash) {
+    throw reject("quant_source_risk_invocation_mismatch", "The persisted Risk invocation must match the receipt's mission, reviewer task/run, agent, tool, terminal state and output hash.");
   }
 
   const reviewCalls = (Array.isArray(reviewerArtifact.content?.toolResults) ? reviewerArtifact.content.toolResults : [])
