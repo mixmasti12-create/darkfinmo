@@ -824,6 +824,18 @@ function renderWebSearchResults(data){
   const rangeInfo=data.timeRange?(rangeLabel[data.timeRange]||"custom")+" requested (where supported)":"any date";
   output.append(node("div",(data.resultCount||0)+" results · via "+String(data.provider||"free web search")+" ("+String(data.searchNode||"public node")+") · filter: "+rangeInfo+" · retrieved at (UTC) "+String(data.retrievedAt||data.generatedAt||"timestamp unavailable")+" · "+cacheLabel,"search-summary"));
   if(data.timeRangeFiltering)output.append(node("div",data.timeRangeFiltering,"search-summary"));
+  if(Array.isArray(data.searchSources)&&data.searchSources.length){
+    const available=data.searchSources.filter(source=>source.status==="ok").length;
+    output.append(node("div","Search provider coverage: "+available+" of "+data.searchSources.length+" returned results","search-summary"));
+    const providerLines=data.searchSources.slice(0,8).map(source=>{
+      const status=source.status==="ok"
+        ? String(Number.isSafeInteger(source.resultCount)?source.resultCount:0)+" results"
+        : source.status==="no_results"?"no results":"unavailable";
+      return String(source.name||"Public search provider")+" · "+status;
+    });
+    output.append(node("div",providerLines.join(" | "),"search-result-meta"));
+    output.append(node("div","Provider overlap shows discovery coverage only; it is not independent publisher corroboration.","tiny muted"));
+  }
   if(data.warning)output.append(node("div",data.warning,"notice"));
   const list=node("div",undefined,"search-results");
   for(const result of (Array.isArray(data.results)?data.results:[])){
@@ -836,6 +848,12 @@ function renderWebSearchResults(data){
     if(result.snippet)item.append(node("p",result.snippet));
     const meta=[result.engine].filter(Boolean).join(" · ");
     if(meta)item.append(node("div",meta,"search-result-meta"));
+    const searchProviders=Array.isArray(result.searchProviders)
+      ? result.searchProviders.filter(source=>typeof source==="string").slice(0,8) : [];
+    if(searchProviders.length){
+      const hitCount=Number.isSafeInteger(result.searchProviderCount)?result.searchProviderCount:searchProviders.length;
+      item.append(node("div","Found by "+hitCount+" search provider(s): "+searchProviders.join(", ")+" · discovery coverage only","search-result-meta"));
+    }
     const publicationLabel = result.publicationDateStatus === "available"
       ? "Published date reported by search source: " + String(result.publishedDate)
       : result.publicationDateStatus === "invalid_or_unsupported"

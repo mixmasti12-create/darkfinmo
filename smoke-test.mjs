@@ -274,6 +274,9 @@ assert.ok(html.includes("received by DarkFinmo (UTC)"), "Equity UI displays its 
 assert.ok(html.includes("Search metadata received by DarkFinmo (UTC):"), "Research Desk displays result retrieval timestamps");
 assert.ok(html.includes("Cached response · cache age:"), "Cached research visibly reports cache age");
 assert.ok(html.includes("Fresh search response"), "Uncached research is labelled separately");
+assert.ok(match[1].includes("Array.isArray(data.searchSources)"), "Research Desk displays per-provider search status");
+assert.ok(match[1].includes("searchProviders"), "Research Desk displays which providers returned each URL");
+assert.ok(match[1].includes("discovery coverage only"), "Research Desk does not present provider overlap as independent corroboration");
 
 assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
 
