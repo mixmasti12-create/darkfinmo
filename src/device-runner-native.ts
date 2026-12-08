@@ -102,9 +102,10 @@ async function sendNativeRequest(
     timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
     }, type === "runner.complete" || type === "runner.fail" ? 30_000
-      : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
-        : type === "local-agent.request" && payload.path === "/models/recommend" ? 20_000
-          : 8_000);
+      : type === "local-agent.create-handoff-mission" ? 300_000
+        : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
+          : type === "local-agent.request" && payload.path === "/models/recommend" ? 20_000
+            : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -268,6 +269,90 @@ export async function assignNativeLocalAgentOSModel(
     modelName: modelName.trim(),
     assignmentRole: typeof assignment.assignmentRole === "string" ? assignment.assignmentRole : undefined,
     modelAvailable: true,
+  };
+}
+
+export type NativeNodeAgentHandoffMissionResult = {
+  approved: boolean;
+  cancelled: boolean;
+  missionId: string | null;
+  reused: boolean;
+  targetRuntime: "node-agent-os";
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+};
+
+/**
+ * Starts a native-only, owner-confirmed Node Agent OS mission handoff.
+ * The paired bearer is retrieved and used inside Android; it is never passed to
+ * browser storage or the Node mission request payload.
+ */
+export async function createNativeNodeAgentOSHandoffMission(input: {
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+  objective: string;
+  subject: string;
+}): Promise<NativeNodeAgentHandoffMissionResult> {
+  if (!nativeBridge()) {
+    throw new Error("Node Agent OS handoff approval is available only inside the DarkFinMo Android companion.");
+  }
+  const sourceEntityTaskId = input.sourceEntityTaskId;
+  const sourceCoordinationMessageId = input.sourceCoordinationMessageId;
+  const sourceDispatchReceiptId = input.sourceDispatchReceiptId;
+  const objective = input.objective.trim();
+  const subject = input.subject.trim();
+  const idPattern = /^[A-Za-z0-9_-]{1,180}$/;
+  if (!idPattern.test(sourceEntityTaskId)
+    || !idPattern.test(sourceCoordinationMessageId)
+    || sourceDispatchReceiptId !== "dispatch_receipt_" + sourceCoordinationMessageId
+    || objective.length === 0 || objective.length > 500
+    || /[\r\n\u0000-\u001f\u007f]/.test(objective)
+    || subject.length === 0 || subject.length > 160
+    || /[\r\n\u0000-\u001f\u007f]/.test(subject)) {
+    throw new Error("The Node handoff source references or bounded objective are invalid.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.create-handoff-mission", {
+    accountId,
+    sourceEntityTaskId,
+    sourceCoordinationMessageId,
+    sourceDispatchReceiptId,
+    objective,
+    subject,
+  });
+  const result = response.result;
+  if (!result || typeof result !== "object"
+    || result.targetRuntime !== "node-agent-os"
+    || result.sourceEntityTaskId !== sourceEntityTaskId
+    || result.sourceCoordinationMessageId !== sourceCoordinationMessageId
+    || result.sourceDispatchReceiptId !== sourceDispatchReceiptId
+    || typeof result.approved !== "boolean"
+    || typeof result.cancelled !== "boolean"
+    || typeof result.reused !== "boolean") {
+    throw new Error("The Android companion returned an invalid Node handoff confirmation.");
+  }
+  if (result.cancelled && result.approved === false) {
+    return {
+      approved: false, cancelled: true, missionId: null, reused: false,
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId,
+    };
+  }
+  if (result.approved !== true || typeof result.missionId !== "string" || !idPattern.test(result.missionId)) {
+    throw new Error("The Android companion did not confirm a persisted Node Agent OS mission.");
+  }
+  return {
+    approved: true,
+    cancelled: false,
+    missionId: result.missionId,
+    reused: result.reused,
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId,
+    sourceCoordinationMessageId,
+    sourceDispatchReceiptId,
   };
 }
 
