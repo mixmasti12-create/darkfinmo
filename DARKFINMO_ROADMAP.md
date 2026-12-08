@@ -20,9 +20,6 @@ Entity Core is the central owner-facing command surface for identity, memory, ta
 
 ## Historical release-candidate checkpoint — 4 December 2026
 
-
-## Historical release-candidate checkpoint — 4 December 2026
-
 DarkFinMo is now being developed as a **chat-first Autonomous Intelligence Platform**. Universal Entity Core is the main workspace; Finance & News Intelligence is the first specialist department. Agent OS specialists remain connected internal departments, not separate front-end products.
 
 - Candidate URL: https://darkfinmo-entity-core-release-candidate.onrender.com
