@@ -271,7 +271,7 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   assert.ok(dispatch.includes("entity-core-finance-news-quant-risk-audit"));
   assert.ok(dispatch.includes("dependsOn: [\"audit-finance-evidence\"]"));
   assert.ok(dispatch.includes("dependsOn: [\"analyze-finance-instrument\"]"));
-  assert.ok(dispatch.includes("dependsOn: [isFinanceInstrumentQuery ? \"audit-finance-quant\" : \"audit-finance-evidence\"]"));
+  assert.ok(dispatch.includes('dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quant" : "audit-finance-evidence"]'));
   assert.ok(dispatch.includes("entity-core-finance-news-synthesis"));
 
   for (const item of [
