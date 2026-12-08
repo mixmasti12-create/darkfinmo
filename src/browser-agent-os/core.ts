@@ -3898,7 +3898,7 @@ export class BrowserAgentOSCore {
         "research_followup_proposed",
         "Evolution Agent proposed an inactive, Risk-reviewed Data Scout follow-up; no task was queued.",
         "evolution-agent", missionId,
-        { proposalId: proposal.proposalId, proposalHash: proposal.proposalHash, riskStatus: proposal.riskStatus, sourceReferenceCount: proposal.sourceReferences.length },
+        { proposalId: proposal.proposalId, proposalHash: proposal.proposalHash, riskStatus: proposal.riskStatus, sourceReferenceCount: Array.isArray(proposal.sourceReferences) ? proposal.sourceReferences.length : 0 },
       )),
     ];
     await this.write(["learningReviews", "doctrine", "researchFollowups", "trace"], (tx) => {
