@@ -611,7 +611,8 @@ export function buildCommanderMissionReadiness(mission, {
 
       const reviewerTask = tasks.find(item => item.taskId === receipt.reviewerTaskId);
       if (!reviewerTask || reviewerTask.agentId !== "risk-auditor"
-        || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed") return false;
+        || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed"
+        || reviewerTask.outputHash !== receipt.reviewerOutputHash) return false;
       const reviewerArtifact = artifactByTask.get(reviewerTask.taskId);
       if (!reviewerArtifact || reviewerArtifact.contentHash !== reviewerTask.outputHash
         || reviewerArtifact.content?.runId !== receipt.reviewerRunId) return false;
