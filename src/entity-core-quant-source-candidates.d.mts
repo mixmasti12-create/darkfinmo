@@ -25,6 +25,10 @@ export function extractEntityCoreQuantSourceCandidates(
   sources: readonly Record<string, unknown>[], sourceTaskId: string,
   options?: { now?: Date | string; maxAgeMs?: number },
 ): Promise<EntityCoreQuantSourceCandidate[]>;
+export function matchEntityCoreQuantSourceCandidateSet(
+  reviewedCandidates: readonly (EntityCoreQuantSourceCandidate & { sourceEvidenceRef?: string })[],
+  recomputedCandidates: readonly EntityCoreQuantSourceCandidate[],
+): boolean;
 export function createEntityCoreQuantSourceBoundSensitivity(
   candidate: EntityCoreQuantSourceCandidate, sourceEvidenceRef: string, sourceRiskVerificationId: string,
 ): EntityCoreQuantSourceBoundSensitivity;
