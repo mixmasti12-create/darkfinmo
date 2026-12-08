@@ -74,7 +74,48 @@ Statuses: `created`, `planned`, `running`, `waiting_for_input`, `waiting_for_app
 
 Support idempotency, bounded retries, leases, cancellation, pause/resume, reconnect recovery and traceable agent/tool/model events.
 
-## Digital Workforce maturity snapshot — 2026-12-06
+## Current implementation checkpoint — 9 December 2026
+
+**Verified main:** `40c063be84ba0dab9b0e34fcfcf6144c0f45a2e0`. PR #399 merged as `08d7b91ba84b2d6696ac0452e178e41347371255`; PR #400 merged as `40c063be84ba0dab9b0e34fcfcf6144c0f45a2e0`.
+
+- **PR #399:** Entity Core Quant Risk verification now persists every mandatory commentary check. Missing or invalid mandatory items are explicitly recorded as failed rather than omitted; Commander remains fail-closed.
+- **PR #400:** Entity Core hashes its exact bounded retrieved page excerpt; rejects stale, future-dated, changed-hash and search-snippet-only evidence; extracts only one narrow numeric candidate with explicit entity, metric, period and unit; and permits Quant sensitivity only from the prior Risk receipt. Quant performs deterministic fixed-point bull/base/stress arithmetic. The separate post-Quant Risk stage re-extracts the candidate, recomputes the scenarios and checks the result hash before Commander closeout. The page digest, candidate receipt and sensitivity are bounded by the Entity Core checkpoint sanitizer and covered by a checkpoint round-trip unit test.
+- **Evidence boundary:** the source claim's truth and source independence remain `not_assessed`; this is not issuer/publisher corroboration, a forecast or a recommendation. Unsupported or ambiguous extraction yields no sensitivity. The Entity Core lane has not yet passed a complete browser reload/cold-process recovery test.
+- **Exact PR-head validation:** PR #400 head `ded208e8454c3b8b2ec4fcfa8f193f44612d3d1b` passed GitHub CI [48174182886](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182886), browser/auth [48174182836](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182836), Android [48174182888](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48174182888) and CircleCI. The isolated Agent OS Function package was published only to `automation/agent-os-worker-build`; no production worker or recurring schedule was activated. Post-merge main CI/browser/Android workflows were still running at the time of this update.
+- **Current maturity:** L1 is substantially present. L2 is proven only for selected role/runtime workflows; all-six-role L2 is not achieved. L3 Autonomous Departments and L4 Governed AI Organization are not achieved. No autonomous real-money trading. Free-tier/restart constraints remain mandatory; no paid always-on worker is commissioned.
+
+**Next acceptance work:** full Entity Core browser-reload and cold-process recovery; broader financial-statement extraction coverage and live-source validation; claim-truth/source-independence corroboration; stronger outcome metrics and operational acceptance across all six roles. Keep the three runtime ledgers and private memories separate.
+
+## Non-negotiable architecture
+
+1. **Entity Core:** one chat interface, conversation history, uploads, projects/workspaces, research, coding, tasks, activity, memory, models and connections.
+2. **DarkFinMo Core:** identity/account ownership, stable task ledger, permissions, scheduler, event bus, shared evidence, checkpoints, audit trail, evaluation and bounded evolution.
+3. **Universal Orchestrator:** receives every chat request; decomposes objectives; selects tools, models and agents; manages dependencies/retries/cancellation; returns a final result to the original conversation.
+4. **Agent OS:** independent roles with identity, objectives, reasoning loop, private memory, skills/tools, workspace, permissions, execution history and checkpoints. Initial six roles:
+   - Commander — plans, delegates, coordinates and synthesizes.
+   - Data Scout — research, source discovery and evidence extraction.
+   - Quant Strategist — calculations, quantitative analysis and scenario modelling.
+   - Risk Auditor — challenges assumptions, checks sources and can veto unsafe/unsupported results.
+   - UX Intelligence — interface, usability, accessibility and workflow quality.
+   - Evolution Agent / Meta-Improver — studies failures and proposes evaluated improvements.
+5. **Shared Core / Event Bus:** routes tasks and approved evidence between agents without merging their identities or private memories.
+6. **Model Centre:** one provider-neutral registry and gateway for browser-local WebLLM, compatible Android-local runtimes where supported, Ollama, llama.cpp and optional compatible remote providers. Every model has capabilities, hardware requirements, cost/privacy classification, permissions, availability, assignment, usage and fallback. No frontend API-key exposure. Free-first default; no paid dependency without explicit approval.
+7. **Tool and Skill Registry:** all current and future adapters registered with schema, executor, permissions, data boundary, execution location, health, rate/cost limits and evidence requirements. A capability is not marked available merely because it appears in a registry.
+8. **Shared persistence:** one canonical account-owned task/evidence/event record. IndexedDB is a browser cache/offline workspace, not a competing master ledger. Neon/Postgres may be the shared persistence layer after exact candidate-branch binding and migration validation.
+9. **Website + Android:** same Core APIs, task lifecycle, permissions, task IDs, event stream, evidence and conversation linkage. Android becomes an execution companion after secure pairing, session-renewal design, approved task executor and real-device testing.
+10. **Safety boundary:** no autonomous real-money trading or paper trading. No arbitrary shell, unrestricted device access, credential disclosure, unapproved repository writes, merges, deployments, service changes or production database mutation. External write actions require least-privilege permissions and per-action approval. Evolution cannot change its own permissions or silently deploy changes.
+
+## Standard task lifecycle
+
+`message → task → plan → permission check → execution → evidence → verification → final answer`
+
+Required durable fields: task ID, conversation ID, account/user owner, objective, plan/version, selected agents/tools/models, permission decisions, status, timestamps, checkpoints, evidence references, outputs, errors and final response reference.
+
+Statuses: `created`, `planned`, `running`, `waiting_for_input`, `waiting_for_approval`, `blocked`, `completed`, `failed`, `cancelled`.
+
+Support idempotency, bounded retries, leases, cancellation, pause/resume, reconnect recovery and traceable agent/tool/model events.
+
+## Historical Digital Workforce maturity snapshot — 2026-12-06 (superseded)
 
 This is an evidence-based implementation snapshot, not a percentage-complete claim.
 
