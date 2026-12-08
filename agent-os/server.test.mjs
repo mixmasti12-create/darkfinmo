@@ -618,6 +618,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
       throw new Error("Evolution learning is not part of this foreground handoff acceptance test.");
     },
   };
+  // Keep the source TTL assertion independent of the machine clock and CI queue delay.
   const searchRetrievedAt = new Date().toISOString();
   const webSearch = {
     async search(query) {
