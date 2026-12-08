@@ -58,12 +58,31 @@ type NodeHandoffTaskSummary = {
   targetTaskId?: string | null;
   observationHash?: string | null;
 };
+type NodeQuantSourceCandidate = {
+  sourceTaskId: string;
+  candidateId: string;
+  sourceFactId: string;
+  entityKey: string;
+  metricKey: string;
+  metricPhrase: string;
+  reportingPeriodKey: string;
+  baseValue: number;
+  unitKey: string;
+  sourceDomain: string;
+  sourceUrl: string;
+  retrievedAtUtc: string;
+  status: "candidate_unverified";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "illustrative_sensitivity_not_forecast";
+};
 type NodeHandoffMissionSnapshot = {
   missionId: string;
   sourceEntityTaskId: string;
   sourceCoordinationMessageId: string;
   sourceDispatchReceiptId: string;
   tasks: NodeHandoffTaskSummary[];
+  quantSourceCandidates: NodeQuantSourceCandidate[];
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -139,6 +158,7 @@ export function CoordinationPanel({
   const [dispatchReceipts, setDispatchReceipts] = useState<DispatchOutcomeReceipt[]>([]);
   const [dispatchCheckpoints, setDispatchCheckpoints] = useState<DispatchCheckpoint[]>([]);
   const [nodeMissionSnapshots, setNodeMissionSnapshots] = useState<Record<string, NodeHandoffMissionSnapshot>>({});
+  const [nodeQuantSourceCandidateSelections, setNodeQuantSourceCandidateSelections] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("Checking local coordination storage…");
@@ -271,12 +291,49 @@ export function CoordinationPanel({
             ...(typeof task.targetTaskId === "string" ? { targetTaskId: task.targetTaskId } : {}),
           }];
         });
+        const quantSourceCandidates = Array.isArray(mission.quantSourceCandidates)
+          ? mission.quantSourceCandidates.flatMap((value): NodeQuantSourceCandidate[] => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+            const candidate = value as Record<string, unknown>;
+            if (typeof candidate.sourceTaskId !== "string"
+              || typeof candidate.candidateId !== "string" || !/^claim_[a-f0-9]{20}$/.test(candidate.candidateId)
+              || typeof candidate.sourceFactId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(candidate.sourceFactId)
+              || typeof candidate.entityKey !== "string" || typeof candidate.metricKey !== "string"
+              || typeof candidate.metricPhrase !== "string" || typeof candidate.reportingPeriodKey !== "string"
+              || typeof candidate.baseValue !== "number" || !Number.isFinite(candidate.baseValue) || candidate.baseValue <= 0
+              || typeof candidate.unitKey !== "string" || typeof candidate.sourceDomain !== "string"
+              || typeof candidate.sourceUrl !== "string" || !candidate.sourceUrl.startsWith("https://")
+              || typeof candidate.retrievedAtUtc !== "string"
+              || candidate.status !== "candidate_unverified" || candidate.claimTruthStatus !== "not_assessed"
+              || candidate.sourceIndependenceStatus !== "not_assessed"
+              || candidate.interpretation !== "illustrative_sensitivity_not_forecast") return [];
+            return [{
+              sourceTaskId: candidate.sourceTaskId,
+              candidateId: candidate.candidateId,
+              sourceFactId: candidate.sourceFactId,
+              entityKey: candidate.entityKey,
+              metricKey: candidate.metricKey,
+              metricPhrase: candidate.metricPhrase,
+              reportingPeriodKey: candidate.reportingPeriodKey,
+              baseValue: candidate.baseValue,
+              unitKey: candidate.unitKey,
+              sourceDomain: candidate.sourceDomain,
+              sourceUrl: candidate.sourceUrl,
+              retrievedAtUtc: candidate.retrievedAtUtc,
+              status: "candidate_unverified",
+              claimTruthStatus: "not_assessed",
+              sourceIndependenceStatus: "not_assessed",
+              interpretation: "illustrative_sensitivity_not_forecast",
+            }];
+          })
+          : [];
         return {
           missionId: origin.missionId,
           sourceEntityTaskId: origin.sourceEntityTaskId,
           sourceCoordinationMessageId: origin.sourceCoordinationMessageId,
           sourceDispatchReceiptId: origin.sourceDispatchReceiptId,
           tasks,
+          quantSourceCandidates,
         } satisfies NodeHandoffMissionSnapshot;
       } catch {
         return null;
@@ -589,6 +646,7 @@ export function CoordinationPanel({
       toolInput: Record<string, unknown>;
     },
     observation?: string,
+    sourceCandidate?: NodeQuantSourceCandidate,
   ) => {
     const missionId = message.missionRef ?? "";
     const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
@@ -605,6 +663,15 @@ export function CoordinationPanel({
       throw new Error("Open this mission in the paired DarkFinMo Android companion to approve Node specialist work.");
     }
     const query = sourceTask.query.trim();
+    if (agentId === "quant-strategist" && sourceCandidate) {
+      const currentCandidate = nodeMissionSnapshots[missionId]?.quantSourceCandidates.find(item =>
+        item.candidateId === sourceCandidate.candidateId && item.sourceFactId === sourceCandidate.sourceFactId
+          && item.sourceTaskId === targetTaskId);
+      if (!currentCandidate || calculation?.toolId !== "quant.scenario.create"
+        || Object.keys(calculation.toolInput ?? {}).sort().join(",") !== "baseChangePercent,bullChangePercent,stressChangePercent") {
+        throw new Error("A source-bound Quant sensitivity requires one current Risk-reviewed candidate and only bull/base/stress percentage changes.");
+      }
+    }
     if (agentId === "data-scout" && (!query || query.length > 240)) {
       throw new Error("The Data Scout query must contain 1–240 characters.");
     }
@@ -636,7 +703,12 @@ export function CoordinationPanel({
         sourceDispatchReceiptId: receipt.receiptId,
         agentId,
         ...(agentId === "data-scout" ? { query }
-          : agentId === "quant-strategist" ? { targetTaskId, calculation }
+          : agentId === "quant-strategist" ? {
+            targetTaskId, calculation,
+            ...(sourceCandidate ? { sourceCandidate: {
+              candidateId: sourceCandidate.candidateId, sourceFactId: sourceCandidate.sourceFactId,
+            } } : {}),
+          }
             : agentId === "ux-intelligence" ? { observation: safeObservation }
               : { targetTaskId }),
         subject: message.subject,
@@ -671,7 +743,7 @@ export function CoordinationPanel({
     } finally {
       setBusy(false);
     }
-  }, [dispatchReceipts, refresh, system]);
+  }, [dispatchReceipts, nodeMissionSnapshots, refresh, system]);
 
   const reconcileTerminalReceipt = useCallback(async (message: CoordinationMessage) => {
     const isNodeHandoff = message.recipientSystem === "node-agent-os";
