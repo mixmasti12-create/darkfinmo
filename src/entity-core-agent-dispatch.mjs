@@ -1,7 +1,10 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
-import { reviewEntityCoreQuantSourceBoundSensitivity } from "./entity-core-quant-source-candidates.mjs";
+import {
+  extractEntityCoreQuantSourceCandidates,
+  reviewEntityCoreQuantSourceBoundSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
@@ -230,7 +233,26 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           ? sourceRisk.output.sourceCandidates : [];
         const quantCandidates = Array.isArray(reviewedQuant?.output?.sourceCandidates)
           ? reviewedQuant.output.sourceCandidates : [];
-        const candidate = candidates.length === 1 ? candidates[0] : null;
+        const riskCandidate = candidates.length === 1 ? candidates[0] : null;
+        const dataScoutSources = Array.isArray(dataScout?.output?.sources) ? dataScout.output.sources : [];
+        const recomputedCandidates = await extractEntityCoreQuantSourceCandidates(
+          dataScoutSources,
+          input.task.taskId,
+        );
+        const candidateFields = [
+          "candidateId", "sourceTaskId", "sourceRef", "sourceTitle", "sourceUrl", "sourceHost",
+          "pageRetrievedAt", "pageExcerptSha256", "statementSha256", "entityKey", "entityLabel",
+          "metricKey", "reportingPeriod", "reportingPeriodKey", "displayValue", "normalizedValue",
+          "unitKey", "displayUnit", "candidateStatus", "claimTruthStatus",
+          "sourceIndependenceStatus", "interpretation",
+        ];
+        const recomputedCandidate = recomputedCandidates.length === 1 ? recomputedCandidates[0] : null;
+        const candidateMatchesRisk = Boolean(riskCandidate && recomputedCandidate
+          && candidateFields.every((field) => riskCandidate[field] === recomputedCandidate[field])
+          && typeof riskCandidate.sourceEvidenceRef === "string" && riskCandidate.sourceEvidenceRef.trim());
+        const candidate = candidateMatchesRisk && riskCandidate && recomputedCandidate
+          ? { ...recomputedCandidate, sourceEvidenceRef: riskCandidate.sourceEvidenceRef }
+          : null;
         const sensitivity = reviewedQuant?.output?.sourceBoundSensitivity ?? null;
         const dataScoutReceipt = dataScout?.output?.entityCoreToolInvocation;
         const sourceRiskReceipt = sourceRisk?.output?.entityCoreToolInvocation;
@@ -257,7 +279,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         let sourceBoundReview;
         if (candidate && sensitivity) {
           const exactQuantCandidate = quantCandidates.length === 1
-            && quantCandidates[0].candidateId === candidate.candidateId
+            && candidateFields.every((field) => quantCandidates[0][field] === candidate[field])
             && quantCandidates[0].sourceEvidenceRef === candidate.sourceEvidenceRef;
           const review = reviewEntityCoreQuantSourceBoundSensitivity(
             candidate,
