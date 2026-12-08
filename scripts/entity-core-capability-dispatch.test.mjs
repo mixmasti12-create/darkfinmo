@@ -607,6 +607,27 @@ test("Finance Quant capability output carries a bounded exact commentary record 
   assert.deepEqual(result.quantitativeSynthesis, synthesis);
 });
 
+test("source-provenance Risk pass marker survives capability output normalization", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-risk-audit",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout source metadata passed deterministic provenance checks.",
+      sourceProvenanceStatus: "passed",
+      evidenceMemoryIds: ["evidence-1"],
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-risk-audit"),
+    step: { stepId: "audit-finance-evidence", executorId: "entity-core-finance-news-risk-audit", agentId: "risk-auditor" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.equal(result.sourceProvenanceStatus, "passed");
+  assert.deepEqual(result.evidenceRefs, ["evidence-1"]);
+});
+
 test("Quant Risk capability output preserves the full bounded review receipt", async () => {
   const review = {
     verificationStatus: "passed",
