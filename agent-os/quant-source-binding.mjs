@@ -6,6 +6,11 @@ function reject(code, message) {
   return error;
 }
 
+function verifyStoredHash(value, expected) {
+  return typeof expected === "string" && /^sha256:[a-f0-9]{64}$/.test(expected)
+    && "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
+}
+
 /**
  * Resolve one numeric candidate only from the exact Risk-passed Data Scout
  * artifact. A candidate remains unverified: this helper binds its lineage and
@@ -15,7 +20,8 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
   if (!core || typeof core.getMission !== "function"
     || typeof core.listArtifacts !== "function"
     || typeof core.listTaskVerificationReceipts !== "function"
-    || typeof core.listEvidence !== "function") {
+    || typeof core.listEvidence !== "function"
+    || typeof core.listToolInvocations !== "function") {
     throw reject("quant_source_reader_unavailable", "The persistent source-evidence reader is unavailable.");
   }
   if (!selection || typeof selection !== "object" || Array.isArray(selection)
@@ -34,6 +40,7 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
 
   const sourceArtifact = core.listArtifacts(missionId).find(item => item.taskId === targetTaskId);
   if (!sourceArtifact || sourceArtifact.contentHash !== sourceTask.outputHash
+    || !verifyStoredHash(sourceArtifact.content, sourceArtifact.contentHash)
     || sourceArtifact.content?.taskId !== targetTaskId
     || !Array.isArray(sourceArtifact.content?.evidenceFactIds)
     || !sourceArtifact.content.evidenceFactIds.includes(selection.sourceFactId)) {
@@ -53,8 +60,34 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
   const reviewerArtifact = core.listArtifacts(missionId).find(item => item.taskId === verification.reviewerTaskId);
   if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.taskType !== "risk_review"
     || reviewerTask.status !== "completed" || reviewerArtifact?.contentHash !== reviewerTask.outputHash
+    || !verifyStoredHash(reviewerArtifact?.content, reviewerArtifact?.contentHash)
     || reviewerArtifact.content?.runId !== verification.reviewerRunId) {
     throw reject("quant_source_risk_artifact_mismatch", "The source Risk review artifact does not match its persisted reviewer receipt.");
+  }
+
+  const persistedReviewerInvocations = core.listToolInvocations({
+    taskId: verification.reviewerTaskId,
+    runId: verification.reviewerRunId,
+    agentId: "risk-auditor",
+    limit: 500,
+  });
+  const matchingReviewerInvocations = Array.isArray(persistedReviewerInvocations)
+    ? persistedReviewerInvocations.filter(item => item.invocationId === verification.reviewerInvocationId)
+    : [];
+  if (matchingReviewerInvocations.length !== 1) {
+    throw reject("quant_source_risk_invocation_mismatch", "The persisted Risk invocation ledger must contain exactly one record for the receipt's reviewer invocation.");
+  }
+  const reviewerInvocation = matchingReviewerInvocations[0];
+  if (reviewerInvocation.missionId !== missionId
+    || reviewerInvocation.taskId !== verification.reviewerTaskId
+    || reviewerInvocation.runId !== verification.reviewerRunId
+    || reviewerInvocation.agentId !== "risk-auditor"
+    || reviewerInvocation.toolId !== "risk.artifact.verify"
+    || reviewerInvocation.status !== "succeeded"
+    || !/^sha256:[a-f0-9]{64}$/.test(reviewerInvocation.inputHash ?? "")
+    || !/^sha256:[a-f0-9]{64}$/.test(verification.reviewerOutputHash ?? "")
+    || reviewerInvocation.outputHash !== verification.reviewerOutputHash) {
+    throw reject("quant_source_risk_invocation_mismatch", "The persisted Risk invocation must match the receipt's mission, reviewer task/run, agent, tool, terminal state and output hash.");
   }
 
   const reviewCalls = (Array.isArray(reviewerArtifact.content?.toolResults) ? reviewerArtifact.content.toolResults : [])
