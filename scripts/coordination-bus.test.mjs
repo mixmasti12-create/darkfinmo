@@ -365,7 +365,7 @@ test("Only a Commander can attach a Finance mission to a correlated Entity Core 
   assert.match(core, /function isEntityCoreCommanderHandoff/);
   assert.match(core, /dispatchTargetRuntime\(message.recipientSystem\)/);
   assert.match(core, /message\.recipientId === "commander"/);
-  assert.match(core, /existing\.entityTaskRef/);
+  assert.match(core, /message\.entityTaskRef/);
   assert.match(core, /terminalStatuses/);
   assert.match(core, /Only the addressed recipient may update this message/);
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
