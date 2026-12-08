@@ -790,3 +790,29 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
   assert.match(sync, /receiptSummary/);
   assert.match(sync, /A mismatched or incomplete cross-runtime link is not promoted to a verified receipt/);
 });
+
+test("Entity Core Quant source sensitivity is bound to captured page hashes and both Risk receipts", async () => {
+  const [chat, core, chatStore, candidateModule] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-chat-store.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-source-candidates.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(chatStore, /pageExcerptSha256\?: string \| null/);
+  assert.match(chat, /source\.pageExcerptSha256 = await sha256EntityCoreSourceText\(pageExcerpt\)/);
+  assert.match(chat, /const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates\(acceptedSources\)/);
+  assert.match(chat, /createEntityCoreQuantSourceSensitivity\(quantSourceCandidateReview\.candidate\)/);
+  assert.match(chat, /reviewEntityCoreQuantSourceSensitivity\(\{/);
+  assert.match(chat, /quantSourceCandidateReview: financeResearchResult\.quantSourceCandidateReview/);
+  assert.match(chat, /quantSourceSensitivity: financeResearchResult\.quantSourceSensitivity/);
+  assert.match(chat, /Source-bound hypothetical sensitivity \(not a forecast\)/);
+  assert.match(chat, /Claim truth and source independence remain unassessed/);
+  assert.match(core, /pageExcerptSha256: typeof item\.pageExcerptSha256 === "string"/);
+  assert.match(core, /normalizeEntityCoreQuantSourceCandidateReview\(value\.quantSourceCandidateReview\)/);
+  assert.match(core, /normalizeEntityCoreQuantSourceSensitivity\(value\.quantSourceSensitivity\)/);
+  assert.match(candidateModule, /sourcePageHash/);
+  assert.match(candidateModule, /claimTruthStatus: "not_assessed"/);
+  assert.match(candidateModule, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(candidateModule, /illustrative_sensitivity_not_forecast/);
+  assert.match(candidateModule, /Risk Auditor independently re-extracted the hash-bound source candidate/);
+});
