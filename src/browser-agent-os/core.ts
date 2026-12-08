@@ -1576,7 +1576,8 @@ export class BrowserAgentOSCore {
       && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false
       && item.checks && typeof item.checks === "object" && Object.keys(item.checks as object).length > 0
       && Object.values(item.checks as Record<string, unknown>).every((value) => value === true));
-    const validReceipts = receipts.filter((receipt) => {
+    const validReceipts: Array<Record<string, unknown>> = [];
+    for (const receipt of receipts) {
       const reviewerTask = missionTasks.find((item) => item.taskId === receipt.reviewerTaskId);
       const reviewerRun = runs.find((item) => item.runId === receipt.reviewerRunId);
       const reviewerArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === receipt.reviewerTaskId);
@@ -1596,16 +1597,30 @@ export class BrowserAgentOSCore {
         || reviewerRun.status !== "completed" || reviewerRun.finishedAt !== reviewerTask.completedAt
         || reviewerArtifacts.length !== 1 || reviewerArtifacts[0].contentHash !== reviewerTask.outputHash
         || reviewerArtifacts[0].createdAt !== reviewerTask.completedAt
-        || invocationMatches.length !== 1) return false;
+        || invocationMatches.length !== 1) continue;
       const reviewerContent = reviewerArtifacts[0].content && typeof reviewerArtifacts[0].content === "object"
         ? reviewerArtifacts[0].content as Record<string, unknown> : {};
-      return reviewerContent.verificationId === receipt.verificationId
-        && reviewerContent.targetTaskId === sourceTask.taskId
-        && reviewerContent.targetRunId === targetRun.runId
-        && reviewerContent.targetArtifactId === sourceArtifacts[0].artifactId
-        && reviewerContent.targetArtifactHash === sourceArtifacts[0].contentHash
-        && reviewerContent.passed === true;
-    });
+      const expectedReviewerInputHash = await sha256Json({
+        targetTaskId: sourceTask.taskId,
+        targetRunId: targetRun.runId,
+        targetArtifactId: sourceArtifacts[0].artifactId,
+        targetArtifactHash: sourceArtifacts[0].contentHash,
+        reviewerTaskId: receipt.reviewerTaskId,
+        reviewerRunId: receipt.reviewerRunId,
+        reviewerAgentId: "risk-auditor",
+        toolId: "evidence-validator",
+      });
+      const expectedReviewerOutputHash = await sha256Json(reviewerContent);
+      if (expectedReviewerInputHash !== receipt.reviewerInputHash
+        || expectedReviewerOutputHash !== receipt.reviewerOutputHash
+        || reviewerContent.verificationId !== receipt.verificationId
+        || reviewerContent.targetTaskId !== sourceTask.taskId
+        || reviewerContent.targetRunId !== targetRun.runId
+        || reviewerContent.targetArtifactId !== sourceArtifacts[0].artifactId
+        || reviewerContent.targetArtifactHash !== sourceArtifacts[0].contentHash
+        || reviewerContent.passed !== true) continue;
+      validReceipts.push(receipt);
+    }
     if (validReceipts.length !== 1 || sourceFacts.length === 0) {
       return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "exact_invocation_bound_risk_receipt_missing" };
     }
