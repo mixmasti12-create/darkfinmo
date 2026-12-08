@@ -313,11 +313,6 @@ test("specialist model assignment is refreshed after local tool work and before 
       return { status: "claimed", agentId: "data-scout", task, runId: "run-model-race", latestCheckpoint: null };
     }
     if (path.startsWith("/runtime/context?")) return context;
-    if (path === "/learning/research-followups/" + proposalId + "/validate-queued-task?taskId=" + taskId) {
-      validationCalls += 1;
-      timeline.push("validate");
-      return { valid: true, proposalId, taskId, proposalHash: "sha256:" + proposalHash, query: task.input.query };
-    }
     if (path === "/runtime/evidence") {
       return {
         factId: "fact-model-race",
