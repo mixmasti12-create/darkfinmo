@@ -90,6 +90,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-quant-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-synthesis",
     agentId: "commander",
     executionMode: "model-synthesis",
@@ -487,29 +493,37 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId,
               dependsOn: [],
             },
-            ...(isFinanceInstrumentQuery ? [{
-              stepId: "analyze-finance-instrument",
-              instruction: "Quant Strategist runs the existing instrument-aware research adapter and deterministic quantitative summary for the requested instrument.",
-              expectedOutcome: "Issuer-aware research and available quantitative status, or an explicit provider limitation without invented metrics.",
-              agentId: "quant-strategist",
-              executorId: "entity-core-finance-news-quant",
-              dependsOn: ["collect-finance-evidence"],
-            }] : []),
             {
               stepId: "audit-finance-evidence",
-              instruction: "Risk Auditor checks finance source URL safety, retrieval timestamp integrity and duplicate records, then writes only accepted source leads to the evidence ledger.",
-              expectedOutcome: "A provenance review, accepted/rejected counts, an evidence ledger reference set and a clear statement that metadata checks do not verify publisher claims.",
+              instruction: "Risk Auditor independently checks the exact Data Scout source output, full-page capture timestamps, safe HTTPS URLs and duplicate records before writing accepted sources to Entity Core's evidence ledger. Source candidate extraction remains lexical only; publisher claims remain unverified.",
+              expectedOutcome: "A persisted invocation-bound source-provenance review and accepted evidence references. Snippet-only, stale or malformed sources cannot support a Quant sensitivity.",
               agentId: "risk-auditor",
               executorId: "entity-core-finance-news-risk-audit",
-              dependsOn: [isFinanceInstrumentQuery ? "analyze-finance-instrument" : "collect-finance-evidence"],
+              dependsOn: ["collect-finance-evidence"],
             },
+            ...(isFinanceInstrumentQuery ? [{
+              stepId: "analyze-finance-instrument",
+              instruction: "Quant Strategist performs the instrument lookup and deterministic quantitative review. If exactly one fresh full-page Data Scout candidate is covered by the preceding passing Entity Core Risk receipt, derive the hypothetical scenario sensitivity from that candidate on the trusted Entity Core path.",
+              expectedOutcome: "Instrument research plus a source-bound sensitivity or an explicit no-candidate/ambiguous/unavailable limitation. Never accept a client- or model-supplied sensitivity base.",
+              agentId: "quant-strategist",
+              executorId: "entity-core-finance-news-quant",
+              dependsOn: ["audit-finance-evidence"],
+            }] : []),
+            ...(isFinanceInstrumentQuery ? [{
+              stepId: "audit-finance-quant",
+              instruction: "Risk Auditor independently re-resolves the exact Data Scout candidate and source-provenance receipt, recomputes the candidate-derived sensitivity and separately reviews the Quant output invocation and hashes.",
+              expectedOutcome: "A separate task/run/invocation-bound Quant output verification. Missing, changed, stale, unsupported or unreviewed source lineage blocks Commander synthesis.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-quant-risk-audit",
+              dependsOn: ["analyze-finance-instrument"],
+            }] : []),
             {
               stepId: "synthesize-finance-report",
               instruction: "Commander composes the Finance & News report from Risk Auditor-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
               expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
               agentId: "commander",
               executorId: "entity-core-finance-news-synthesis",
-              dependsOn: ["audit-finance-evidence"],
+              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quant" : "audit-finance-evidence"],
             },
             {
               stepId: "audit-finance-report",
@@ -600,6 +614,52 @@ function capabilityOutput(outcome) {
   const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
     ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
     : [];
+  const sources = Array.isArray(outcome.sources) ? outcome.sources.slice(0, 6).flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim()
+      || typeof item.url !== "string" || typeof item.retrievedAt !== "string"
+      || !Number.isFinite(Date.parse(item.retrievedAt))) return [];
+    let url;
+    try { url = new URL(item.url); } catch { return []; }
+    if (url.protocol !== "https:" || url.username || url.password) return [];
+    const pageRetrievedAt = typeof item.pageRetrievedAt === "string" && Number.isFinite(Date.parse(item.pageRetrievedAt))
+      ? new Date(item.pageRetrievedAt).toISOString() : null;
+    return [{
+      title: item.title.trim().slice(0, 220),
+      url: url.toString().slice(0, 500),
+      snippet: typeof item.snippet === "string" ? item.snippet.slice(0, 900) : "",
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: new Date(item.retrievedAt).toISOString(),
+      pageTitle: typeof item.pageTitle === "string" ? item.pageTitle.slice(0, 220) : null,
+      pagePublishedAt: typeof item.pagePublishedAt === "string" ? item.pagePublishedAt.slice(0, 100) : null,
+      pageRetrievedAt,
+      pageExcerpt: typeof item.pageExcerpt === "string" ? item.pageExcerpt.slice(0, 2_200) : null,
+      pageStatus: item.pageStatus === "retrieved-unverified" && pageRetrievedAt && typeof item.pageExcerpt === "string"
+        ? "retrieved-unverified" : "search-snippet-only",
+    }];
+  }) : [];
+  const sourceCandidates = Array.isArray(outcome.sourceCandidates) ? outcome.sourceCandidates.slice(0, 3).flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.candidateId !== "string" || !/^entity_claim_[a-f0-9]{24}$/.test(item.candidateId)
+      || typeof item.sourceUrl !== "string" || typeof item.normalizedValue !== "number"
+      || !Number.isFinite(item.normalizedValue) || !/^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256 ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(item.statementSha256 ?? "")
+      || item.candidateStatus !== "candidate_unverified"
+      || item.claimTruthStatus !== "not_assessed" || item.sourceIndependenceStatus !== "not_assessed"
+      || item.interpretation !== "illustrative_sensitivity_not_forecast") return [];
+    return [{ ...item }];
+  }) : [];
+  const rawSourceBoundSensitivity = outcome.sourceBoundSensitivity;
+  const sourceBoundSensitivity = rawSourceBoundSensitivity && typeof rawSourceBoundSensitivity === "object"
+    && !Array.isArray(rawSourceBoundSensitivity)
+    && rawSourceBoundSensitivity.schemaVersion === 1
+    && rawSourceBoundSensitivity.operation === "scenario_sensitivity"
+    && typeof rawSourceBoundSensitivity.candidateId === "string"
+    && typeof rawSourceBoundSensitivity.sourceEvidenceRef === "string"
+    && typeof rawSourceBoundSensitivity.sourceRiskVerificationId === "string"
+    && typeof rawSourceBoundSensitivity.baseValue === "number"
+    && Number.isFinite(rawSourceBoundSensitivity.baseValue)
+    ? rawSourceBoundSensitivity : null;
   const rawReviewMaterial = outcome.quantitativeReviewMaterial;
   const reviewMaterial = rawReviewMaterial && typeof rawReviewMaterial === "object"
     && !Array.isArray(rawReviewMaterial)
@@ -766,6 +826,9 @@ function capabilityOutput(outcome) {
       : summary,
     evidenceRefs,
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
+    ...(sources.length ? { sources } : {}),
+    ...(sourceCandidates.length ? { sourceCandidates } : {}),
+    ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
