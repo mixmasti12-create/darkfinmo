@@ -62,6 +62,9 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const risk = byExecutor.get("entity-core-finance-news-risk-audit");
   assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(risk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  const quantRisk = byExecutor.get("entity-core-finance-news-quant-risk-audit");
+  assert.deepEqual(quantRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(quantRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const commanderReportRisk = byExecutor.get("entity-core-finance-news-commander-risk-audit");
   assert.deepEqual(commanderReportRisk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(commanderReportRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
@@ -172,7 +175,7 @@ test("every supported chat capability resolves to its own executor and lead spec
   }
 });
 
-test("instrument-specific Finance & News plans add a real dependent Quant Strategist step", () => {
+test("instrument-specific Finance & News plans gate Quant and Commander behind two distinct Risk reviews", () => {
   const plan = createEntityCoreCapabilityDispatchPlan({
     route: "finance-news-direct-research",
     capabilityId: "finance-news.direct-research",
@@ -180,9 +183,10 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
   });
   assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
     ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
-    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["collect-finance-evidence"]],
-    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
-    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
+    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
+    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
+    ["audit-finance-quant", "risk-auditor", "entity-core-finance-news-quant-risk-audit", ["analyze-finance-instrument"]],
+    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quant"]],
     ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
@@ -271,6 +275,7 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-finance-news-quant"], "function");
   assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-quant-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   assert.equal(typeof registry["entity-core-ux-review-risk-audit"], "function");
