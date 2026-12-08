@@ -105,6 +105,9 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
   if (!fact || fact.recordedByAgentId !== "data-scout" || fact.domain !== "financial_research") {
     throw reject("quant_source_fact_missing", "The selected official-page evidence fact is not present in the Data Scout finance ledger.");
   }
+  if (fact.freshness?.status !== "fresh") {
+    throw reject("quant_source_fact_stale", "The selected official-page evidence has expired and must be refreshed and Risk-reviewed again.");
+  }
   const actualHash = "sha256:" + createHash("sha256").update(String(fact.content ?? ""), "utf8").digest("hex");
   if (fact.contentSha256 !== actualHash) {
     throw reject("quant_source_fact_hash_mismatch", "The selected source evidence content hash no longer matches its stored payload.");
