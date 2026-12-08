@@ -70,6 +70,7 @@ export interface EntityCoreQuantSourceSensitivityReview {
   checks: Array<{ checkId: string; status: EntityCoreQuantSourceCheckStatus }>;
 }
 
+export function sanitizeEntityCoreCapturedPageExcerpt(value: unknown): string;
 export function sha256EntityCoreSourceText(value: string): Promise<string | null>;
 export function extractEntityCoreQuantSourceCandidates(
   sources: readonly unknown[],
