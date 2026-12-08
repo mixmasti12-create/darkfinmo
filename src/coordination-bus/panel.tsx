@@ -3,6 +3,7 @@ import { getBrowserCoordinationBusClient } from "./client";
 import { getBrowserAgentOSClient } from "../browser-agent-os/client";
 import {
   createNativeNodeAgentOSHandoffMission,
+  dispatchNativeNodeAgentHandoffTask,
   isNativeDeviceRunnerAvailable,
   requestNativeLocalAgentOS,
 } from "../device-runner-native";
@@ -46,6 +47,22 @@ type DispatchCheckpoint = {
   outcome: "awaiting_source_receipt" | "accepted" | "rejected" | "expired";
   sourceReceiptId: string | null;
   stage: string;
+};
+type NodeHandoffTaskSummary = {
+  taskId: string;
+  agentId: string;
+  taskType: string;
+  status: string;
+  verificationStatus?: string;
+  outputHash?: string | null;
+  targetTaskId?: string | null;
+};
+type NodeHandoffMissionSnapshot = {
+  missionId: string;
+  sourceEntityTaskId: string;
+  sourceCoordinationMessageId: string;
+  sourceDispatchReceiptId: string;
+  tasks: NodeHandoffTaskSummary[];
 };
 type KnowledgeEntry = {
   entryId: string;
@@ -120,6 +137,7 @@ export function CoordinationPanel({
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [dispatchReceipts, setDispatchReceipts] = useState<DispatchOutcomeReceipt[]>([]);
   const [dispatchCheckpoints, setDispatchCheckpoints] = useState<DispatchCheckpoint[]>([]);
+  const [nodeMissionSnapshots, setNodeMissionSnapshots] = useState<Record<string, NodeHandoffMissionSnapshot>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState("Checking local coordination storage…");
