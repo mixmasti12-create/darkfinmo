@@ -915,9 +915,22 @@ export function createTrustedToolExecutors(options = {}) {
       const result = await webSearch.search(query, { timeRange: input.timeRange });
       const eligibleResults = result.results.filter(item => isAllowedOfficialUrl(item.url));
       const excludedNonOfficialResults = result.results.length - eligibleResults.length;
+      const searchSources = Array.isArray(result.searchSources) ? result.searchSources.slice(0, 8).map(source => ({
+        name: record(source.name, "search_source_name", 120),
+        type: record(source.type, "search_source_type", 64),
+        status: ["ok", "no_results", "unavailable"].includes(source.status) ? source.status : "unavailable",
+        resultCount: Number.isSafeInteger(source.resultCount) && source.resultCount >= 0 ? Math.min(source.resultCount, 100) : 0,
+      })) : [];
+      const searchSourceCount = Number.isSafeInteger(result.searchSourceCount) && result.searchSourceCount >= 0
+        ? Math.min(result.searchSourceCount, 8)
+        : (searchSources.length || (result.searchNode ? 1 : 0));
       const items = [];
       for (const item of eligibleResults.slice(0, limit)) {
         const retrievedAt = item.retrievedAt ?? result.retrievedAt ?? now().toISOString();
+        const searchProviders = Array.isArray(item.searchProviders)
+          ? item.searchProviders.slice(0, 8).map(source => record(source, "search_provider", 120))
+          : [];
+        const searchProviderCount = searchProviders.length || 1;
         const fact = storeEvidence(core, context, {
           claim: "Unverified public search lead: " + record(item.title, "source_title", 240),
           sourceLocation: item.url,
@@ -925,6 +938,7 @@ export function createTrustedToolExecutors(options = {}) {
           ttlSeconds: 3600,
           content: JSON.stringify({
             title: item.title, snippet: item.snippet, searchEngine: item.engine,
+            searchProviders, searchProviderCount,
             sourceUrl: item.url, retrievedAtUtc: retrievedAt,
             publishedDate: item.publishedDate ?? null,
             publicationDateStatus: item.publicationDateStatus ?? "not_provided",
@@ -934,6 +948,7 @@ export function createTrustedToolExecutors(options = {}) {
         });
         items.push({
           title: item.title, url: item.url, snippet: item.snippet,
+          searchProviders, searchProviderCount,
           publishedDate: item.publishedDate ?? null,
           publicationDateStatus: item.publicationDateStatus ?? "not_provided",
           retrievedAtUtc: retrievedAt, evidenceFactId: fact.factId,
@@ -941,8 +956,14 @@ export function createTrustedToolExecutors(options = {}) {
         });
       }
       return {
-        summary: "Public search returned " + items.length + " unverified leads from the configured official finance-source allowlist; " + excludedNonOfficialResults + " non-allowlisted results were discarded. Original pages must be reviewed before relying on claims.",
-        result: { query, provider: result.provider, searchNode: result.searchNode, retrievedAt: result.retrievedAt, newsOnlyFallback: result.newsOnlyFallback, excludedNonOfficialResults, results: items },
+        summary: "Public search returned " + items.length + " unverified official-domain leads from " + searchSourceCount + " successful search source(s); " + excludedNonOfficialResults + " non-allowlisted results were discarded. Search-provider overlap is coverage metadata, not independent corroboration. Original pages must be reviewed before relying on claims.",
+        result: {
+          query, provider: result.provider, searchNode: result.searchNode,
+          searchStrategy: result.searchStrategy ?? "legacy_single_source_search",
+          searchSources, searchSourceCount,
+          retrievedAt: result.retrievedAt, newsOnlyFallback: result.newsOnlyFallback,
+          excludedNonOfficialResults, results: items,
+        },
         evidenceFactIds: items.map(item => item.evidenceFactId),
       };
     },

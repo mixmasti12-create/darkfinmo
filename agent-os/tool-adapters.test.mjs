@@ -378,7 +378,13 @@ test("public finance search records each returned lead as unverified, timestampe
       searchArgs = { query, options };
       return {
         provider: "Free public HTML search",
-        searchNode: "searx.example (HTML)",
+        searchNode: "searx.example (SearXNG HTML), DuckDuckGo HTML",
+        searchStrategy: "parallel_multi_source_aggregation",
+        searchSources: [
+          { name: "searx.example (SearXNG HTML)", type: "public_metasearch_node", status: "ok", resultCount: 1 },
+          { name: "DuckDuckGo HTML", type: "direct_public_search_page", status: "ok", resultCount: 1 },
+        ],
+        searchSourceCount: 2,
         retrievedAt: "2026-11-30T12:00:00.000Z",
         newsOnlyFallback: false,
         results: [{
@@ -386,6 +392,8 @@ test("public finance search records each returned lead as unverified, timestampe
           url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
           snippet: "A public statement excerpt.",
           engine: "SearXNG",
+          searchProviders: ["searx.example (SearXNG HTML)", "DuckDuckGo HTML"],
+          searchProviderCount: 2,
           publishedDate: null,
           publicationDateStatus: "not_provided",
           retrievedAt: "2026-11-30T12:00:00.000Z",
@@ -399,12 +407,20 @@ test("public finance search records each returned lead as unverified, timestampe
   assert.equal(searchArgs.options.timeRange, undefined);
   assert.equal(result.result.results.length, 1);
   assert.equal(result.result.results[0].evidenceStatus, "unverified_search_lead");
+  assert.deepEqual(result.result.results[0].searchProviders, ["searx.example (SearXNG HTML)", "DuckDuckGo HTML"]);
+  assert.equal(result.result.results[0].searchProviderCount, 2);
+  assert.equal(result.result.searchStrategy, "parallel_multi_source_aggregation");
+  assert.equal(result.result.searchSourceCount, 2);
+  assert.equal(result.result.searchSources.length, 2);
   assert.equal(result.evidenceFactIds.length, 1);
   const facts = core.listEvidence(mission.missionId);
   assert.equal(facts.length, 1);
   assert.match(facts[0].claim, /Unverified public search lead/);
   assert.equal(facts[0].retrievedAtUtc, "2026-11-30T12:00:00.000Z");
-  assert.equal(JSON.parse(facts[0].content).evidenceStatus, "unverified_search_lead");
+  const evidenceContent = JSON.parse(facts[0].content);
+  assert.equal(evidenceContent.evidenceStatus, "unverified_search_lead");
+  assert.deepEqual(evidenceContent.searchProviders, ["searx.example (SearXNG HTML)", "DuckDuckGo HTML"]);
+  assert.equal(evidenceContent.searchProviderCount, 2);
 });
 
 test("public finance search discards results outside the official-source allowlist", async (t) => {

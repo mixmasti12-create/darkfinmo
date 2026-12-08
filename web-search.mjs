@@ -9,6 +9,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 3_500;
 const MAX_QUERY_LENGTH = 220;
 const MAX_RESULTS = 10;
+const MAX_AGGREGATED_RESULTS = 20;
 const MAX_CALLS_PER_MINUTE = 24;
 
 function makeError(code, message, statusCode = 503) {
@@ -300,6 +301,8 @@ export function createFreeWebSearchService(options = {}) {
       paidProviderRequired: false,
       searchMethod: "ordinary public HTML pages and a news RSS feed; no paid provider API key",
       metasearchNodesConfigured: instances.length,
+      multiSourceAggregationEnabled: true,
+      duckDuckGoHtmlSearchEnabled: true,
       duckDuckGoHtmlFallbackConfigured: true,
       googleNewsRssFallbackConfigured: true,
       searchPagesConfigured: instances.length + 2,
@@ -342,55 +345,127 @@ export function createFreeWebSearchService(options = {}) {
     }
     callsInWindow += 1;
 
-    // Try public HTML metasearch first, then DuckDuckGo HTML, then a news-only RSS source.
-    // No paid key or provider JSON/search API is used.
-    const attempts = instances.map((base) => queryInstance(fetchImpl, base, query, timeoutMs, timeRange)
-      .then((results) => ({ results, source: new URL(base).hostname + " (HTML)", provider: "Free public HTML search" })));
-    let selected = null;
-    if (attempts.length) {
-      try { selected = await Promise.any(attempts); } catch {}
+    // Query every configured public metasearch node and DuckDuckGo in parallel.
+    // Each node is best-effort; one failing provider must not discard successful results.
+    // No paid key, private API, CAPTCHA bypass or search-page anti-bot evasion is used.
+    const sourceAttempts = [
+      ...instances.map((base) => ({
+        name: new URL(base).hostname + " (SearXNG HTML)",
+        type: "public_metasearch_node",
+        run: () => queryInstance(fetchImpl, base, query, timeoutMs, timeRange),
+      })),
+      {
+        name: "DuckDuckGo HTML",
+        type: "direct_public_search_page",
+        run: () => queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange),
+      },
+    ];
+    const sourceOutcomes = await Promise.allSettled(sourceAttempts.map((source) => source.run()));
+    const searchSources = [];
+    const mergedByUrl = new Map();
+    for (const [index, outcome] of sourceOutcomes.entries()) {
+      const source = sourceAttempts[index];
+      if (outcome.status !== "fulfilled") {
+        const status = outcome.reason?.code === "search_node_no_results" ? "no_results" : "unavailable";
+        searchSources.push({ name: source.name, type: source.type, status, resultCount: 0 });
+        continue;
+      }
+      const sourceResults = outcome.value;
+      searchSources.push({ name: source.name, type: source.type, status: "ok", resultCount: sourceResults.length });
+      for (const raw of sourceResults) {
+        const safeUrl = safeHttpUrl(raw.url);
+        if (!safeUrl) continue;
+        const parsedUrl = new URL(safeUrl);
+        parsedUrl.hash = "";
+        const canonicalUrl = parsedUrl.toString();
+        const existing = mergedByUrl.get(canonicalUrl);
+        if (existing) {
+          if (!existing.searchProviders.includes(source.name)) {
+            existing.searchProviders.push(source.name);
+            existing.searchProviderCount = existing.searchProviders.length;
+          }
+          if (!existing.snippet && raw.snippet) existing.snippet = raw.snippet;
+          if (!existing.publishedDate && raw.publishedDate) {
+            const publication = normalizePublishedDate(raw.publishedDate);
+            existing.publishedDate = publication.publishedDate;
+            existing.publicationDateStatus = publication.publicationDateStatus;
+          }
+          continue;
+        }
+        mergedByUrl.set(canonicalUrl, {
+          ...raw,
+          url: canonicalUrl,
+          searchProviders: [source.name],
+          searchProviderCount: 1,
+        });
+      }
     }
-    if (!selected) {
+
+    let newsOnlyFallback = false;
+    let provider = "Free public HTML search";
+    if (mergedByUrl.size === 0) {
       try {
-        selected = { results: await queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange), source: "DuckDuckGo HTML", provider: "Free public HTML search" };
-      } catch {}
-    }
-    if (!selected) {
-      try {
-        selected = {
-          results: await queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange),
-          source: "Google News RSS (news-only fallback)",
-          provider: "Free public RSS search",
-          newsOnly: true
-        };
+        const results = await queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange);
+        const sourceName = "Google News RSS (news-only fallback)";
+        searchSources.push({ name: sourceName, type: "public_news_rss", status: "ok", resultCount: results.length });
+        for (const raw of results) {
+          const safeUrl = safeHttpUrl(raw.url);
+          if (!safeUrl) continue;
+          const parsedUrl = new URL(safeUrl);
+          parsedUrl.hash = "";
+          const canonicalUrl = parsedUrl.toString();
+          if (!mergedByUrl.has(canonicalUrl)) {
+            mergedByUrl.set(canonicalUrl, {
+              ...raw, url: canonicalUrl,
+              searchProviders: [sourceName], searchProviderCount: 1,
+            });
+          }
+        }
+        newsOnlyFallback = true;
+        provider = "Free public RSS search";
       } catch (rssError) {
+        searchSources.push({ name: "Google News RSS (news-only fallback)", type: "public_news_rss", status: "unavailable", resultCount: 0 });
         console.warn("Google News RSS fallback unavailable:", rssError instanceof Error ? rssError.message : "unknown error");
         throw makeError("search_unavailable", "Free HTML and public RSS search sources are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
       }
     }
+
+    const successfulSources = searchSources.filter((source) => source.status === "ok");
+    const searchNode = successfulSources.map((source) => source.name).join(", ");
     const retrievedAt = new Date(now()).toISOString();
     // This is when DarkFinmo received the search metadata, not the page's publication time.
-    const timestampedResults = selected.results.map((result) => ({ ...result, retrievedAt }));
+    // A URL seen by multiple search providers remains one result with a provider-hit count;
+    // this is search coverage metadata, not independent corroboration of the publisher's claim.
+    const timestampedResults = [...mergedByUrl.values()]
+      .sort((left, right) => right.searchProviderCount - left.searchProviderCount)
+      .slice(0, MAX_AGGREGATED_RESULTS)
+      .map((result) => ({ ...result, retrievedAt }));
     const value = {
       query,
       status: "ok",
-      provider: selected.provider,
-      searchNode: selected.source,
+      provider,
+      searchNode,
+      searchStrategy: "parallel_multi_source_aggregation",
       generatedAt: retrievedAt,
       retrievedAt,
       timeRange: timeRange || null,
       timeRangeFiltering: timeRange
-        ? selected.newsOnly
+        ? newsOnlyFallback
           ? "Google News RSS query included a requested time operator; verify each item's publication date."
-          : "Requested from the metasearch node; actual filtering depends on enabled engines. Check each source's publication date."
+          : "Requested from each available public search source; actual filtering depends on enabled engines. Check each source's publication date."
         : "No time-range filter requested.",
-      newsOnlyFallback: selected.newsOnly === true,
+      newsOnlyFallback,
+      searchSources,
+      searchSourceCount: successfulSources.length,
+      searchAttemptCount: sourceAttempts.length,
       resultCount: timestampedResults.length,
       results: timestampedResults,
       apiKeyRequired: false,
-      warning: selected.newsOnly
+      warning: newsOnlyFallback
         ? "News-only fallback: results are Google News RSS stories, not general web pages or verified market prices. Check the publisher's original article before using a claim."
-        : "Public web results can be incomplete, stale, duplicated or wrong.",
+        : successfulSources.length < 2
+          ? "Only one public search source returned results. Public web results can be incomplete, stale, duplicated or wrong."
+          : "Results were aggregated from public search sources. Repeated URLs measure search-provider coverage, not independent publisher corroboration; every claim remains unverified.",
       cache: { hit: false, ageSeconds: 0 }
     };
     cache.set(key, { cachedAt: now(), value });

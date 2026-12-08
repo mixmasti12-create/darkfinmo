@@ -256,7 +256,7 @@ assert.ok(match[1].includes('verificationStatus:"user_supplied_not_independently
 const webSearchSource = await readFile(new URL("./web-search.mjs", import.meta.url), "utf8");
 assert.ok(serverSource.includes("/api/v1/research/search"), "Live free web research route exists");
 assert.ok(webSearchSource.includes("DEFAULT_INSTANCES"), "Multiple public metasearch nodes are configured");
-assert.ok(webSearchSource.includes("Promise.any"), "Search falls back across nodes when one is unavailable");
+assert.ok(webSearchSource.includes("Promise.allSettled"), "Search aggregates every available public node while retaining partial provider failures");
 assert.ok(webSearchSource.includes("MAX_QUERY_LENGTH"), "Search query size is bounded");
 assert.ok(webSearchSource.includes("time_range"), "Metasearch provider receives time-range filter");
 assert.ok(webSearchSource.includes("invalid_time_range"), "Unsupported time-range filters are rejected");
