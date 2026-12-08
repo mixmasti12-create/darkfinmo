@@ -70,8 +70,11 @@ function getEntity(sentence) {
 function getMetric(sentence) {
   const matches = [];
   for (const [key, pattern] of FINANCIAL_METRICS) {
+    // These patterns are global for phrase extraction; reset before every
+    // sentence so an earlier match cannot suppress a later candidate.
     pattern.lastIndex = 0;
     if (pattern.test(sentence)) matches.push(key);
+    pattern.lastIndex = 0;
   }
   return matches.length === 1 ? matches[0] : null;
 }
