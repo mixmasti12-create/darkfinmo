@@ -235,10 +235,31 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const chatReview = output?.quantitativeReview && typeof output.quantitativeReview === "object"
           && !Array.isArray(output.quantitativeReview) ? output.quantitativeReview : null;
         const chatReviewChecks = Array.isArray(chatReview?.checks) ? chatReview.checks : [];
+        const quantCommentaryCompleted = reviewedQuant?.output?.quantitativeSynthesis?.status === "completed";
+        const requiredQuantCommentaryChecks = quantCommentaryCompleted
+          ? [
+              "quant_synthesis_status_explicit",
+              "quant_synthesis_summary_safe",
+              "quant_synthesis_summary_citations_bound",
+              "quant_synthesis_observations_safe_and_cited",
+              "quant_synthesis_gaps_bounded_and_safe",
+              "quant_synthesis_invocation_receipt_valid",
+              "quant_synthesis_invocation_persisted_for_exact_task_step",
+              "quant_synthesis_report_matches_reviewed_fields",
+            ]
+          : [
+              "quant_synthesis_status_explicit",
+              "quant_synthesis_commentary_not_accepted",
+            ];
+        const quantCommentaryChecksComplete = requiredQuantCommentaryChecks.every((checkId) =>
+          chatReviewChecks.some((item) => item?.checkId === checkId
+            && (quantCommentaryCompleted ? item.status === "passed"
+              : checkId === "quant_synthesis_commentary_not_accepted"
+                ? item.status === "not_applicable" : item.status === "passed")));
         const chatReviewPassed = chatReview?.verificationStatus === "passed"
           && chatReviewChecks.length > 0
-          && chatReviewChecks.every((item) => ["passed", "not_applicable"].includes(item?.status));
-        const quantCommentaryCompleted = reviewedQuant?.output?.quantitativeSynthesis?.status === "completed";
+          && chatReviewChecks.every((item) => ["passed", "not_applicable"].includes(item?.status))
+          && quantCommentaryChecksComplete;
         const persistedInvocationCheckPassed = chatReviewChecks.some((item) =>
           item?.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step"
           && item.status === "passed");
