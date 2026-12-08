@@ -19,6 +19,7 @@ export interface EntityCoreCapabilityTaskOutcome {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
+  sourceProvenanceStatus?: "passed";
   quantitativeReviewMaterial?: unknown;
   quantitativeSynthesis?: unknown;
 }
