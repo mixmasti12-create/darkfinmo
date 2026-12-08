@@ -3035,7 +3035,7 @@ export class BrowserAgentOSCore {
         && typeof binding.sourceTaskId === "string"
         && typeof binding.candidateId === "string"
         && typeof binding.sourceFactId === "string") {
-        const currentProjection = await this.listQuantSourceCandidates(targetTask.missionId, binding.sourceTaskId);
+        const currentProjection = await this.listQuantSourceCandidates(String(targetTask.missionId), binding.sourceTaskId);
         const currentCandidates = Array.isArray(currentProjection.candidates)
           ? currentProjection.candidates as Array<Record<string, unknown>> : [];
         const currentMatches = currentCandidates.filter((item) =>
