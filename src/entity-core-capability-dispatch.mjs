@@ -607,6 +607,158 @@ function capabilityOutput(outcome) {
   const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
     ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
     : [];
+  const rawSources = Array.isArray(outcome.sources) ? outcome.sources.slice(0, 6) : [];
+  const sources = rawSources.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim() || item.title.length > 220
+      || typeof item.url !== "string" || typeof item.retrievedAt !== "string"
+      || !Number.isFinite(Date.parse(item.retrievedAt))) return [];
+    let url;
+    try { url = new URL(item.url); } catch { return []; }
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return [];
+    const pageRetrievedAt = typeof item.pageRetrievedAt === "string" && Number.isFinite(Date.parse(item.pageRetrievedAt))
+      ? new Date(item.pageRetrievedAt).toISOString() : null;
+    const pageExcerpt = typeof item.pageExcerpt === "string" && item.pageExcerpt.length <= 2_200
+      ? item.pageExcerpt : "";
+    const pageStatus = item.pageStatus === "retrieved-unverified" && pageRetrievedAt && pageExcerpt.length >= 20
+      ? "retrieved-unverified" : "search-snippet-only";
+    return [{
+      title: item.title.trim(),
+      url: url.toString().slice(0, 500),
+      snippet: typeof item.snippet === "string" ? item.snippet.slice(0, 900) : "",
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: new Date(item.retrievedAt).toISOString(),
+      pageTitle: typeof item.pageTitle === "string" ? item.pageTitle.slice(0, 220) : null,
+      pagePublishedAt: typeof item.pagePublishedAt === "string" ? item.pagePublishedAt.slice(0, 100) : null,
+      pageRetrievedAt,
+      pageExcerpt: pageStatus === "retrieved-unverified" ? pageExcerpt : null,
+      pageStatus,
+    }];
+  });
+  const rawSourceCandidates = Array.isArray(outcome.sourceCandidates) ? outcome.sourceCandidates.slice(0, 3) : [];
+  const sourceCandidates = rawSourceCandidates.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.candidateId !== "string" || !/^entity_claim_[a-f0-9]{24}$/.test(item.candidateId)
+      || typeof item.sourceTaskId !== "string" || !item.sourceTaskId.trim() || item.sourceTaskId.length > 160
+      || typeof item.sourceRef !== "string" || !/^S[1-6]$/.test(item.sourceRef)
+      || typeof item.sourceTitle !== "string" || item.sourceTitle.length > 220
+      || typeof item.sourceUrl !== "string" || typeof item.sourceHost !== "string" || item.sourceHost.length > 120
+      || typeof item.pageRetrievedAt !== "string" || !Number.isFinite(Date.parse(item.pageRetrievedAt))
+      || !/^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256 ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(item.statementSha256 ?? "")
+      || typeof item.entityKey !== "string" || item.entityKey.length > 160
+      || typeof item.entityLabel !== "string" || item.entityLabel.length > 180
+      || typeof item.metricKey !== "string" || item.metricKey.length > 80
+      || typeof item.reportingPeriod !== "string" || item.reportingPeriod.length > 80
+      || typeof item.reportingPeriodKey !== "string" || item.reportingPeriodKey.length > 80
+      || typeof item.displayValue !== "number" || !Number.isFinite(item.displayValue) || item.displayValue < 0
+      || typeof item.normalizedValue !== "number" || !Number.isFinite(item.normalizedValue) || item.normalizedValue < 0
+      || typeof item.unitKey !== "string" || item.unitKey.length > 80
+      || typeof item.displayUnit !== "string" || item.displayUnit.length > 80
+      || item.candidateStatus !== "candidate_unverified"
+      || item.claimTruthStatus !== "not_assessed"
+      || item.sourceIndependenceStatus !== "not_assessed"
+      || item.interpretation !== "illustrative_sensitivity_not_forecast") return [];
+    let sourceUrl;
+    try { sourceUrl = new URL(item.sourceUrl); } catch { return []; }
+    if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password) return [];
+    const sourceEvidenceRef = typeof item.sourceEvidenceRef === "string"
+      && item.sourceEvidenceRef.trim().length > 0 && item.sourceEvidenceRef.length <= 180
+      ? item.sourceEvidenceRef.trim() : undefined;
+    return [{
+      candidateId: item.candidateId,
+      sourceTaskId: item.sourceTaskId.trim(),
+      sourceRef: item.sourceRef,
+      sourceTitle: item.sourceTitle,
+      sourceUrl: sourceUrl.toString(),
+      sourceHost: item.sourceHost,
+      pageRetrievedAt: new Date(item.pageRetrievedAt).toISOString(),
+      pageExcerptSha256: item.pageExcerptSha256,
+      statementSha256: item.statementSha256,
+      entityKey: item.entityKey,
+      entityLabel: item.entityLabel,
+      metricKey: item.metricKey,
+      reportingPeriod: item.reportingPeriod,
+      reportingPeriodKey: item.reportingPeriodKey,
+      displayValue: item.displayValue,
+      normalizedValue: item.normalizedValue,
+      unitKey: item.unitKey,
+      displayUnit: item.displayUnit,
+      candidateStatus: "candidate_unverified",
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      interpretation: "illustrative_sensitivity_not_forecast",
+      ...(sourceEvidenceRef ? { sourceEvidenceRef } : {}),
+    }];
+  });
+  const rawSensitivity = outcome.sourceBoundSensitivity;
+  let sourceBoundSensitivity = null;
+  if (rawSensitivity && typeof rawSensitivity === "object" && !Array.isArray(rawSensitivity)
+    && rawSensitivity.schemaVersion === 1 && rawSensitivity.operation === "scenario_sensitivity"
+    && typeof rawSensitivity.candidateId === "string" && /^entity_claim_[a-f0-9]{24}$/.test(rawSensitivity.candidateId)
+    && typeof rawSensitivity.sourceTaskId === "string" && rawSensitivity.sourceTaskId.length <= 160
+    && typeof rawSensitivity.sourceEvidenceRef === "string" && rawSensitivity.sourceEvidenceRef.length <= 180
+    && typeof rawSensitivity.sourceRiskVerificationId === "string" && rawSensitivity.sourceRiskVerificationId.length <= 180
+    && typeof rawSensitivity.sourceUrl === "string" && typeof rawSensitivity.sourceHost === "string"
+    && typeof rawSensitivity.pageRetrievedAt === "string" && Number.isFinite(Date.parse(rawSensitivity.pageRetrievedAt))
+    && /^sha256:[a-f0-9]{64}$/.test(rawSensitivity.pageExcerptSha256 ?? "")
+    && /^sha256:[a-f0-9]{64}$/.test(rawSensitivity.statementSha256 ?? "")
+    && typeof rawSensitivity.entityKey === "string" && typeof rawSensitivity.entityLabel === "string"
+    && typeof rawSensitivity.metricKey === "string" && typeof rawSensitivity.reportingPeriodKey === "string"
+    && typeof rawSensitivity.baseValue === "number" && Number.isFinite(rawSensitivity.baseValue) && rawSensitivity.baseValue >= 0
+    && typeof rawSensitivity.unitKey === "string"
+    && rawSensitivity.candidateStatus === "candidate_unverified"
+    && rawSensitivity.claimTruthStatus === "not_assessed"
+    && rawSensitivity.sourceIndependenceStatus === "not_assessed"
+    && rawSensitivity.interpretation === "illustrative_sensitivity_not_forecast"
+    && rawSensitivity.assumptions && rawSensitivity.assumptions.bullChangePercent === 25
+    && rawSensitivity.assumptions.baseChangePercent === 0
+    && rawSensitivity.assumptions.stressChangePercent === -20
+    && Array.isArray(rawSensitivity.scenarios) && rawSensitivity.scenarios.length === 3) {
+    const expected = [
+      ["Bull", 25], ["Base", 0], ["Stress", -20],
+    ].map(([label, changePercent]) => ({
+      label,
+      changePercent,
+      value: Math.round(rawSensitivity.baseValue * (1 + changePercent / 100) * 1e8) / 1e8,
+    }));
+    const valid = rawSensitivity.scenarios.every((item, index) =>
+      item && item.label === expected[index].label
+      && item.changePercent === expected[index].changePercent
+      && item.value === expected[index].value);
+    if (valid) sourceBoundSensitivity = {
+      schemaVersion: 1,
+      operation: "scenario_sensitivity",
+      candidateId: rawSensitivity.candidateId,
+      sourceTaskId: rawSensitivity.sourceTaskId,
+      sourceRef: typeof rawSensitivity.sourceRef === "string" ? rawSensitivity.sourceRef.slice(0, 12) : "",
+      sourceEvidenceRef: rawSensitivity.sourceEvidenceRef,
+      sourceRiskVerificationId: rawSensitivity.sourceRiskVerificationId,
+      sourceUrl: rawSensitivity.sourceUrl.slice(0, 500),
+      sourceHost: rawSensitivity.sourceHost.slice(0, 120),
+      pageRetrievedAt: new Date(rawSensitivity.pageRetrievedAt).toISOString(),
+      pageExcerptSha256: rawSensitivity.pageExcerptSha256,
+      statementSha256: rawSensitivity.statementSha256,
+      entityKey: rawSensitivity.entityKey.slice(0, 160),
+      entityLabel: rawSensitivity.entityLabel.slice(0, 180),
+      metricKey: rawSensitivity.metricKey.slice(0, 80),
+      reportingPeriodKey: rawSensitivity.reportingPeriodKey.slice(0, 80),
+      baseValue: rawSensitivity.baseValue,
+      unitKey: rawSensitivity.unitKey.slice(0, 80),
+      assumptions: { bullChangePercent: 25, baseChangePercent: 0, stressChangePercent: -20 },
+      scenarios: expected,
+      candidateStatus: "candidate_unverified",
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      interpretation: "illustrative_sensitivity_not_forecast",
+      note: typeof rawSensitivity.note === "string" ? rawSensitivity.note.slice(0, 500) : "",
+    };
+  }
+  const sourceProvenanceStatus = ["passed", "failed"].includes(outcome.sourceProvenanceStatus)
+    ? outcome.sourceProvenanceStatus : null;
+  const quantitativeReviewStatus = ["passed", "failed"].includes(outcome.quantitativeReviewStatus)
+    ? outcome.quantitativeReviewStatus : null;
+
   const rawReviewMaterial = outcome.quantitativeReviewMaterial;
   const reviewMaterial = rawReviewMaterial && typeof rawReviewMaterial === "object"
     && !Array.isArray(rawReviewMaterial)
@@ -772,6 +924,11 @@ function capabilityOutput(outcome) {
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : summary,
     evidenceRefs,
+    ...(sources.length ? { sources } : {}),
+    ...(sourceCandidates.length ? { sourceCandidates } : {}),
+    ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
+    ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(quantitativeReviewStatus ? { quantitativeReviewStatus } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
