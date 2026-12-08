@@ -77,6 +77,25 @@ test("Each agent task requires its own explicitly supplied input", () => {
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [{ area: "navigation" }] }, "ux_audit"), /observation field/);
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
+  const sourceBoundInput = {
+    calculation: { operation: "scenario_sensitivity", bullChangePercent: 25, baseChangePercent: 0, stressChangePercent: -20 },
+    sourceBinding: { sourceTaskId: "task-scout", candidateId: "browser_claim_123", sourceFactId: "fact-source-123" },
+  };
+  assert.deepEqual(validateTaskInputs("quant-strategist", sourceBoundInput, "finance_calculation"), { toolId: "finance-calculator" });
+  assert.throws(
+    () => validateTaskInputs("quant-strategist", {
+      ...sourceBoundInput,
+      calculation: { ...sourceBoundInput.calculation, baseValue: 120 },
+    }, "finance_calculation"),
+    /omit baseValue/,
+  );
+  assert.throws(
+    () => validateTaskInputs("quant-strategist", {
+      ...sourceBoundInput,
+      sourceBinding: { sourceTaskId: "task-scout", candidateId: "", sourceFactId: "fact-source-123" },
+    }, "finance_calculation"),
+    /exact sourceTaskId, candidateId and sourceFactId/,
+  );
 });
 
 

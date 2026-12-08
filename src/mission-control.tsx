@@ -172,6 +172,22 @@ interface EvidenceFact {
   freshness: { status: string; expiresAt: string; ageSeconds: number };
   contentSha256: string;
 }
+interface BrowserQuantSourceCandidate {
+  candidateId: string;
+  sourceTaskId: string;
+  sourceFactId: string;
+  entityLabel: string;
+  metricKey: string;
+  reportingPeriod: string;
+  displayValue: number;
+  displayUnit: string;
+  sourceHost: string;
+  sourceUrl: string;
+  retrievedAtUtc: string;
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "illustrative_sensitivity_not_forecast";
+}
 interface QuantCalculation {
   calcId: string;
   operation: string;
@@ -423,6 +439,11 @@ export function MissionControl() {
   const [taskType, setTaskType] = useState("finance_research");
   const [taskInputJson, setTaskInputJson] = useState("{}");
   const [riskTargetTaskId, setRiskTargetTaskId] = useState("");
+  const [quantSourceCandidates, setQuantSourceCandidates] = useState<BrowserQuantSourceCandidate[]>([]);
+  const [selectedQuantSourceCandidateId, setSelectedQuantSourceCandidateId] = useState("");
+  const [quantBullChange, setQuantBullChange] = useState("20");
+  const [quantBaseChange, setQuantBaseChange] = useState("0");
+  const [quantStressChange, setQuantStressChange] = useState("-20");
   const [runningAgentStages, setRunningAgentStages] = useState<Partial<Record<AgentId, string>>>({});
   const [agentRunResults, setAgentRunResults] = useState<Partial<Record<AgentId, AgentExecutionResult>>>({});
   const [commanderPlanning, setCommanderPlanning] = useState(false);
@@ -463,6 +484,7 @@ export function MissionControl() {
 
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
+  const selectedQuantSourceCandidate = quantSourceCandidates.find(item => item.candidateId === selectedQuantSourceCandidateId) ?? null;
   const allModelAssignmentsReady = AGENTS.every(agent => {
     const item = assignmentsByAgent.get(agent.id);
     return Boolean(item?.modelName && item.modelAvailable);
@@ -613,19 +635,24 @@ export function MissionControl() {
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
       setEvidence([]); setCalculations([]); setArtifacts([]); setDebates([]);
+      setQuantSourceCandidates([]); setSelectedQuantSourceCandidateId("");
       return;
     }
     const encoded = encodeURIComponent(missionId);
-    const [ev, calc, artifactData, debateData] = await Promise.all([
+    const [ev, calc, artifactData, debateData, candidateData] = await Promise.all([
       api<{ evidence: EvidenceFact[] }>("/evidence?missionId=" + encoded + "&limit=100"),
       api<{ calculations: QuantCalculation[] }>("/calculations?missionId=" + encoded + "&limit=100"),
       api<{ artifacts: Artifact[] }>("/artifacts?missionId=" + encoded),
       api<{ debates: Debate[] }>("/round-table?missionId=" + encoded),
+      api<{ candidates?: BrowserQuantSourceCandidate[] }>("/quant-source-candidates?missionId=" + encoded),
     ]);
+    const candidates = asArray<BrowserQuantSourceCandidate>(candidateData.candidates);
     setEvidence(asArray<EvidenceFact>(ev.evidence));
     setCalculations(asArray<QuantCalculation>(calc.calculations));
     setArtifacts(asArray<Artifact>(artifactData.artifacts));
     setDebates(asArray<Debate>(debateData.debates));
+    setQuantSourceCandidates(candidates);
+    setSelectedQuantSourceCandidateId(current => candidates.some(item => item.candidateId === current) ? current : "");
   }, [api]);
 
   const refresh = useCallback(async (preferredMissionId?: string) => {
@@ -956,6 +983,31 @@ export function MissionControl() {
         return;
       }
       input = { targetTaskId: riskTargetTaskId };
+    } else if (taskAgentId === "quant-strategist" && selectedQuantSourceCandidateId) {
+      if (!selectedQuantSourceCandidate) {
+        setError("The selected Quant source candidate is no longer available. Refresh the mission and select a current candidate.");
+        return;
+      }
+      const bull = Number(quantBullChange);
+      const normal = Number(quantBaseChange);
+      const stress = Number(quantStressChange);
+      if (![bull, normal, stress].every(value => Number.isFinite(value) && value >= -100 && value <= 1000)) {
+        setError("Bull, base and stress changes must each be between -100% and +1,000%.");
+        return;
+      }
+      input = {
+        calculation: {
+          operation: "scenario_sensitivity",
+          bullChangePercent: bull,
+          baseChangePercent: normal,
+          stressChangePercent: stress,
+        },
+        sourceBinding: {
+          sourceTaskId: selectedQuantSourceCandidate.sourceTaskId,
+          candidateId: selectedQuantSourceCandidate.candidateId,
+          sourceFactId: selectedQuantSourceCandidate.sourceFactId,
+        },
+      };
     } else {
       try {
         const parsed: unknown = JSON.parse(taskInputJson || "{}");
@@ -977,10 +1029,11 @@ export function MissionControl() {
       setTaskObjective("");
       setTaskInputJson("{}");
       setRiskTargetTaskId("");
+      setSelectedQuantSourceCandidateId("");
       await refresh(selectedMissionId);
       setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
     } catch (caught) { setError(errorMessage(caught)); }
-  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson, riskTargetTaskId]);
+  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson, riskTargetTaskId, selectedQuantSourceCandidateId, selectedQuantSourceCandidate, quantBullChange, quantBaseChange, quantStressChange]);
 
   const runNextForAgent = useCallback(async (agentId: TaskAgentId) => {
     if (agentId === "commander") return;
@@ -1351,6 +1404,7 @@ export function MissionControl() {
                         setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
                         setTaskInputJson("{}");
                         setRiskTargetTaskId("");
+                        setSelectedQuantSourceCandidateId("");
                       }}>
                         {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
                       </select>
@@ -1376,16 +1430,56 @@ export function MissionControl() {
                         </select>
                         <small>Risk Auditor independently verifies one completed specialist artifact at a time. Its deterministic verifier can leave an open critical veto.</small>
                       </label>
+                    ) : taskAgentId === "quant-strategist" ? (
+                      <>
+                        <label>Risk-reviewed Data Scout source candidate · optional
+                          <select value={selectedQuantSourceCandidateId} onChange={event => setSelectedQuantSourceCandidateId(event.target.value)}>
+                            <option value="">Manual calculation (no source binding)</option>
+                            {quantSourceCandidates.map(candidate => (
+                              <option key={candidate.candidateId} value={candidate.candidateId}>
+                                {candidate.entityLabel} · {candidate.metricKey.replace(/_/g, " ")} · {candidate.reportingPeriod} · {candidate.displayValue.toLocaleString()} {candidate.displayUnit}
+                              </option>
+                            ))}
+                          </select>
+                          <small>{quantSourceCandidates.length
+                            ? "Options come only from the latest completed Data Scout task with an exact invocation-bound Risk pass and fresh, hash-consistent source evidence."
+                            : "No eligible source candidates yet. Complete a Data Scout research task and its separate Risk review first, using a source excerpt with one explicit entity, financial metric, reporting period and comparable numeric value."}</small>
+                        </label>
+                        {selectedQuantSourceCandidate ? (
+                          <section className="mc-learning-latest">
+                            <strong>{selectedQuantSourceCandidate.entityLabel} · {selectedQuantSourceCandidate.metricKey.replace(/_/g, " ")}</strong>
+                            <small>{selectedQuantSourceCandidate.reportingPeriod} · Base candidate {selectedQuantSourceCandidate.displayValue.toLocaleString()} {selectedQuantSourceCandidate.displayUnit}</small>
+                            <small>{selectedQuantSourceCandidate.sourceHost} · retrieved {new Date(selectedQuantSourceCandidate.retrievedAtUtc).toLocaleString()}</small>
+                            <small>Candidate truth and source independence are not assessed. This is an illustrative sensitivity, not a forecast or investment recommendation.</small>
+                            <div className="mc-form">
+                              <label>Bull change (%)
+                                <input type="number" min="-100" max="1000" step="0.5" value={quantBullChange} onChange={event => setQuantBullChange(event.target.value)}/>
+                              </label>
+                              <label>Base change (%)
+                                <input type="number" min="-100" max="1000" step="0.5" value={quantBaseChange} onChange={event => setQuantBaseChange(event.target.value)}/>
+                              </label>
+                              <label>Stress change (%)
+                                <input type="number" min="-100" max="1000" step="0.5" value={quantStressChange} onChange={event => setQuantStressChange(event.target.value)}/>
+                              </label>
+                            </div>
+                          </section>
+                        ) : (
+                          <label>Local tool input · JSON
+                            <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
+                              placeholder='{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
+                            />
+                            <small>Manual deterministic calculations use only the values you supply. Select an eligible source candidate above to use a server-derived sensitivity base.</small>
+                          </label>
+                        )}
+                      </>
                     ) : (
                       <label>Local tool input · JSON
                         <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
                           placeholder={taskAgentId === "data-scout"
                             ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"YYYY-MM-DDTHH:mm:ssZ","ttlSeconds":3600}]}'
-                            : taskAgentId === "quant-strategist"
-                              ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
-                              : taskAgentId === "ux-intelligence" && taskType === "ux_audit"
-                                ? '{"uxObservations":[{"area":"Mobile navigation","observation":"Describe the exact usability or accessibility issue","severity":"medium","viewport":"390px","reproduction":"Steps to reproduce the observed issue"}]}'
-                                : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}] }'}
+                            : taskAgentId === "ux-intelligence" && taskType === "ux_audit"
+                              ? '{"uxObservations":[{"area":"Mobile navigation","observation":"Describe the exact usability or accessibility issue","severity":"medium","viewport":"390px","reproduction":"Steps to reproduce the issue"}]}'
+                              : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}]}'}
                         />
                         <small>{taskAgentId === "ux-intelligence" && taskType === "ux_audit" ? "UX Intelligence reviews only the observations you provide. It does not inspect the live DOM, query telemetry or access customer records in this task." : taskAgentId === "ux-intelligence" ? "UX Intelligence news triage reads only article captures you supply. No remote fetching, scraping or independent corroboration is performed." : "Data Scout reviews only official-source captures you supply. No remote fetching or external account access is performed."}</small>
                       </label>

@@ -124,7 +124,26 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       throw new Error("Data Scout requires 1–3 user-supplied official source records or an explicitly approved targeted re-research request.");
     }
   }
-  if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
+  if (agentId === "quant-strategist") {
+    if (!taskInput.calculation || typeof taskInput.calculation !== "object" || Array.isArray(taskInput.calculation)) {
+      throw new Error("Quant Strategist requires a calculation object.");
+    }
+    if (taskInput.sourceBinding !== undefined) {
+      const binding = taskInput.sourceBinding;
+      if (!binding || typeof binding !== "object" || Array.isArray(binding)
+        || typeof binding.sourceTaskId !== "string" || !binding.sourceTaskId.trim() || binding.sourceTaskId.length > 120
+        || typeof binding.candidateId !== "string" || !binding.candidateId.trim() || binding.candidateId.length > 120
+        || typeof binding.sourceFactId !== "string" || !binding.sourceFactId.trim() || binding.sourceFactId.length > 120) {
+        throw new Error("Source-bound Quant work requires exact sourceTaskId, candidateId and sourceFactId references.");
+      }
+      if (taskInput.calculation.operation !== "scenario_sensitivity"
+        || Object.prototype.hasOwnProperty.call(taskInput.calculation, "baseValue")) {
+        throw new Error("Source-bound Quant sensitivity must omit baseValue; Browser Agent OS derives it from the exact Risk-passed Data Scout candidate.");
+      }
+      // Validate the three bounded changes without accepting a caller-supplied base value.
+      calculateFinance({ ...taskInput.calculation, baseValue: 1 });
+    }
+  }
   const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
   if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
   if (agentId === "ux-intelligence" && taskType === "ux_audit") {

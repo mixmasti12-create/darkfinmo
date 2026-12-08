@@ -1,6 +1,7 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
+import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
@@ -1512,6 +1513,156 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 100);
   }
 
+  async listQuantSourceCandidates(missionIdInput: string, sourceTaskIdInput?: string | null): Promise<Record<string, unknown>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const sourceTaskId = typeof sourceTaskIdInput === "string" && sourceTaskIdInput.trim()
+      ? cleanText(sourceTaskIdInput, "sourceTaskId", 120)
+      : null;
+    const [mission, tasks, evidence, artifacts, runs, verifications, toolInvocations, vetoes] = await Promise.all([
+      this.getOne<Record<string, unknown>>("missions", missionId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("verifications"),
+      this.getAll<Record<string, unknown>>("toolInvocations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) {
+      return { missionId, sourceTaskId: null, candidates: [], readiness: "mission_not_available" };
+    }
+    const missionTasks = tasks.filter((item) => item.missionId === missionId);
+    const completedDataScoutTasks = missionTasks
+      .filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research"
+        && item.status === "completed")
+      .sort((left, right) => String(right.completedAt ?? "").localeCompare(String(left.completedAt ?? "")));
+    const latestDataScoutTask = completedDataScoutTasks[0];
+    if (!latestDataScoutTask) {
+      return { missionId, sourceTaskId: null, candidates: [], readiness: "no_completed_data_scout_task" };
+    }
+    if (sourceTaskId && sourceTaskId !== latestDataScoutTask.taskId) {
+      return {
+        missionId,
+        sourceTaskId: latestDataScoutTask.taskId,
+        candidates: [],
+        readiness: "source_task_not_latest_completed_data_scout_task",
+      };
+    }
+    // A newer completed Data Scout task must not leave a prior Risk-passed
+    // source selectable while the latest result is still awaiting review.
+    if (latestDataScoutTask.verificationStatus !== "passed") {
+      return {
+        missionId,
+        sourceTaskId: latestDataScoutTask.taskId,
+        candidates: [],
+        readiness: "latest_data_scout_task_not_risk_passed",
+      };
+    }
+    const sourceTask = latestDataScoutTask;
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "blocked_critical_veto" };
+    }
+
+    const sourceArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId);
+    const targetRuns = runs.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
+      && item.agentId === "data-scout" && item.status === "completed"
+      && item.finishedAt === sourceTask.completedAt);
+    if (sourceArtifacts.length !== 1 || targetRuns.length !== 1
+      || sourceArtifacts[0].contentHash !== sourceTask.outputHash
+      || sourceArtifacts[0].createdAt !== sourceTask.completedAt
+      || await sha256Json(sourceArtifacts[0].content) !== sourceTask.outputHash) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "source_artifact_or_run_integrity_failed" };
+    }
+    const targetRun = targetRuns[0];
+    const sourceOutput = sourceArtifacts[0].content && typeof sourceArtifacts[0].content === "object"
+      ? sourceArtifacts[0].content as Record<string, unknown> : {};
+    const sourceEvidenceIds = Array.isArray(sourceOutput.evidenceFactIds)
+      ? sourceOutput.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const sourceFacts = evidence.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
+      && item.agentId === "data-scout" && sourceEvidenceIds.includes(String(item.factId)));
+
+    const receipts = verifications.filter((item) => item.missionId === missionId
+      && item.targetTaskId === sourceTask.taskId && item.targetRunId === targetRun.runId
+      && item.targetArtifactId === sourceArtifacts[0].artifactId
+      && item.targetArtifactHash === sourceArtifacts[0].contentHash
+      && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false
+      && item.checks && typeof item.checks === "object" && Object.keys(item.checks as object).length > 0
+      && Object.values(item.checks as Record<string, unknown>).every((value) => value === true));
+    const validReceipts: Array<Record<string, unknown>> = [];
+    for (const receipt of receipts) {
+      const reviewerTask = missionTasks.find((item) => item.taskId === receipt.reviewerTaskId);
+      const reviewerRun = runs.find((item) => item.runId === receipt.reviewerRunId);
+      const reviewerArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === receipt.reviewerTaskId);
+      const invocationMatches = toolInvocations.filter((item) =>
+        item.invocationId === receipt.reviewerInvocationId
+          && item.taskId === receipt.reviewerTaskId
+          && item.runId === receipt.reviewerRunId
+          && item.agentId === "risk-auditor"
+          && item.toolId === "evidence-validator"
+          && item.status === "succeeded"
+          && item.inputHash === receipt.reviewerInputHash
+          && item.outputHash === receipt.reviewerOutputHash
+      );
+      if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.taskType !== "risk_review"
+        || reviewerTask.status !== "completed" || reviewerTask.outputHash !== receipt.reviewerOutputHash
+        || !reviewerRun || reviewerRun.agentId !== "risk-auditor" || reviewerRun.taskId !== reviewerTask.taskId
+        || reviewerRun.status !== "completed" || reviewerRun.finishedAt !== reviewerTask.completedAt
+        || reviewerArtifacts.length !== 1 || reviewerArtifacts[0].contentHash !== reviewerTask.outputHash
+        || reviewerArtifacts[0].createdAt !== reviewerTask.completedAt
+        || invocationMatches.length !== 1) continue;
+      const reviewerContent = reviewerArtifacts[0].content && typeof reviewerArtifacts[0].content === "object"
+        ? reviewerArtifacts[0].content as Record<string, unknown> : {};
+      const expectedReviewerInputHash = await sha256Json({
+        targetTaskId: sourceTask.taskId,
+        targetRunId: targetRun.runId,
+        targetArtifactId: sourceArtifacts[0].artifactId,
+        targetArtifactHash: sourceArtifacts[0].contentHash,
+        reviewerTaskId: receipt.reviewerTaskId,
+        reviewerRunId: receipt.reviewerRunId,
+        reviewerAgentId: "risk-auditor",
+        toolId: "evidence-validator",
+      });
+      const expectedReviewerOutputHash = await sha256Json(reviewerContent);
+      if (expectedReviewerInputHash !== receipt.reviewerInputHash
+        || expectedReviewerOutputHash !== receipt.reviewerOutputHash
+        || reviewerContent.verificationId !== receipt.verificationId
+        || reviewerContent.targetTaskId !== sourceTask.taskId
+        || reviewerContent.targetRunId !== targetRun.runId
+        || reviewerContent.targetArtifactId !== sourceArtifacts[0].artifactId
+        || reviewerContent.targetArtifactHash !== sourceArtifacts[0].contentHash
+        || reviewerContent.passed !== true) continue;
+      validReceipts.push(receipt);
+    }
+    if (validReceipts.length !== 1 || sourceFacts.length === 0) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "exact_invocation_bound_risk_receipt_missing" };
+    }
+
+    const integrityCheckedFacts: Record<string, unknown>[] = [];
+    for (const fact of sourceFacts) {
+      const expectedHash = await sha256Json({
+        sourceName: fact.sourceName,
+        publicationDate: fact.publicationDate,
+        eventDate: fact.eventDate,
+        claim: fact.claim,
+        sourceLocation: fact.sourceLocation,
+        retrievedAtUtc: fact.retrievedAtUtc,
+        content: fact.content,
+      });
+      if (fact.contentSha256 !== expectedHash || !fact.freshness
+        || (fact.freshness as Record<string, unknown>).status !== "fresh") continue;
+      integrityCheckedFacts.push(fact);
+    }
+    const candidates = await extractBrowserQuantSourceCandidates(integrityCheckedFacts, String(sourceTask.taskId));
+    return {
+      missionId,
+      sourceTaskId: sourceTask.taskId,
+      candidates,
+      readiness: candidates.length ? "risk_passed_unverified_candidates_available" : "no_unambiguous_numeric_claim_candidates",
+      sourceTaskCompletedAt: sourceTask.completedAt,
+      riskVerificationId: validReceipts[0].verificationId,
+    };
+  }
+
   async listModelInvocations(input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("invocations");
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
@@ -2879,6 +3030,46 @@ export class BrowserAgentOSCore {
       independentRecalculationsPass = independentRecalculationsPass && formulaMatches;
       calcReviews.push({ calcId, hashMatches, formulaMatches });
     }
+    let sourceCandidateLineagePass = true;
+    const targetInput = targetTask.input && typeof targetTask.input === "object" && !Array.isArray(targetTask.input)
+      ? targetTask.input as Record<string, unknown> : {};
+    const bindingPresent = targetInput.sourceBinding !== undefined;
+    const binding = targetInput.sourceBinding && typeof targetInput.sourceBinding === "object" && !Array.isArray(targetInput.sourceBinding)
+      ? targetInput.sourceBinding as Record<string, unknown> : null;
+    const toolOutput = output.toolOutput && typeof output.toolOutput === "object" && !Array.isArray(output.toolOutput)
+      ? output.toolOutput as Record<string, unknown> : {};
+    const candidateReview = toolOutput.quantSourceCandidateReview
+      && typeof toolOutput.quantSourceCandidateReview === "object" && !Array.isArray(toolOutput.quantSourceCandidateReview)
+      ? toolOutput.quantSourceCandidateReview as Record<string, unknown> : null;
+    if (bindingPresent || candidateReview) {
+      sourceCandidateLineagePass = false;
+      if (targetTask.agentId === "quant-strategist" && binding && candidateReview
+        && typeof binding.sourceTaskId === "string"
+        && typeof binding.candidateId === "string"
+        && typeof binding.sourceFactId === "string") {
+        const currentProjection = await this.listQuantSourceCandidates(String(targetTask.missionId), binding.sourceTaskId);
+        const currentCandidates = Array.isArray(currentProjection.candidates)
+          ? currentProjection.candidates as Array<Record<string, unknown>> : [];
+        const currentMatches = currentCandidates.filter((item) =>
+          item.candidateId === binding.candidateId
+            && item.sourceTaskId === binding.sourceTaskId
+            && item.sourceFactId === binding.sourceFactId);
+        const linkedCalculations = calculationIds.map((id) => missionCalculations.get(id)).filter(Boolean);
+        const calculation = linkedCalculations.length === 1 ? linkedCalculations[0] : null;
+        const requestedCalculation = targetInput.calculation && typeof targetInput.calculation === "object" && !Array.isArray(targetInput.calculation)
+          ? targetInput.calculation as Record<string, unknown> : {};
+        sourceCandidateLineagePass = currentMatches.length === 1
+          && linkedCalculations.length === 1
+          && validateBrowserQuantSourceCandidateLineage({
+            binding,
+            candidateReview,
+            expectedCandidate: currentMatches[0],
+            calculation: calculation ?? {},
+            evidenceFactIds: evidenceIds,
+            requestedCalculation,
+          });
+      }
+    }
     const targetRunBound = targetRun.taskId === targetTaskId &&
       targetRun.missionId === targetTask.missionId &&
       targetRun.agentId === targetTask.agentId &&
@@ -2907,10 +3098,12 @@ export class BrowserAgentOSCore {
       calculationLinksExist,
       calculationHashesMatch,
       independentRecalculationsPass,
+      sourceCandidateLineagePass,
       outputRequirementsPass,
     };
     const passed = Object.values(checks).every(Boolean);
-    const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist || !calculationHashesMatch || !independentRecalculationsPass;
+    const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist
+      || !calculationHashesMatch || !independentRecalculationsPass || !sourceCandidateLineagePass;
     const timestamp = nowIso();
     const reviewerInvocationId = makeId("inv");
     const reviewerToolId = "evidence-validator";
@@ -4374,6 +4567,11 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/tools") return { tools: await this.listTools(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/quant-source-candidates") {
+      const missionId = url.searchParams.get("missionId");
+      if (!missionId) throw new Error("Quant source-candidate lookup requires one mission ID.");
+      return this.listQuantSourceCandidates(missionId, url.searchParams.get("sourceTaskId"));
+    }
     if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };

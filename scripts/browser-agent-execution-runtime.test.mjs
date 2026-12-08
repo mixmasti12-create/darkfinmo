@@ -1283,3 +1283,230 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     globalThis.fetch = previousFetch;
   }
 });
+
+
+test("Browser Quant derives a source-bound sensitivity base from the exact Risk-passed candidate projection", async () => {
+  const missionId = "mission-browser-quant-source";
+  const sourceTaskId = "task-browser-quant-source-scout";
+  const sourceFactId = "fact-browser-quant-source";
+  const candidateId = "browser_claim_0123456789abcdefabcd";
+  const task = {
+    taskId: "task-browser-quant-source-sensitivity",
+    missionId,
+    parentTaskId: null,
+    requestedByAgentId: "commander",
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate bull, base and stress sensitivities from the selected Risk-reviewed source candidate.",
+    status: "queued",
+    input: {
+      calculation: {
+        operation: "scenario_sensitivity",
+        bullChangePercent: 25,
+        baseChangePercent: 0,
+        stressChangePercent: -20,
+      },
+      sourceBinding: { sourceTaskId, candidateId, sourceFactId },
+    },
+  };
+  const candidate = {
+    candidateId,
+    sourceTaskId,
+    sourceFactId,
+    entityKey: "corporate:acme_holdings_ltd",
+    entityLabel: "Acme Holdings Ltd",
+    metricKey: "revenue",
+    reportingPeriod: "FY2025-26",
+    reportingPeriodKey: "FY:2025-2026",
+    displayValue: 120,
+    normalizedValue: 1_200_000_000,
+    displayUnit: "INR crore",
+    unitKey: "currency:INR",
+    sourceHost: "issuer.example",
+    sourceUrl: "https://issuer.example/investors/annual-report",
+    retrievedAtUtc: "2026-12-08T10:00:00.000Z",
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "illustrative_sensitivity_not_forecast",
+  };
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const tool = resolveBrowserAgentTool("quant-strategist", "finance_calculation");
+  const calculationWrites = [];
+  const invocations = [];
+  const checkpoints = [];
+  const modelInvocations = [];
+  const completed = [];
+  const memories = [];
+  let contextReads = 0;
+  const api = async (path, method = "GET", body = {}) => {
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "quant-strategist", modelName: modelId }] };
+    }
+    if (path === "/missions?limit=200") {
+      return { missions: [{
+        missionId,
+        objective: "Validate Browser Agent OS source-bound Quant sensitivity.",
+        scope: "finance_only",
+        intakeSource: "commander-created",
+        tasks: [{ ...task }],
+      }] };
+    }
+    if (path === "/runtime/claim-next") {
+      assert.equal(body.agentId, "quant-strategist");
+      assert.equal(body.missionId, missionId);
+      task.status = "running";
+      return { status: "claimed", agentId: "quant-strategist", task: { ...task }, runId: "run-browser-quant-source", latestCheckpoint: null };
+    }
+    if (path.startsWith("/runtime/context?")) {
+      contextReads += 1;
+      return {
+        agent: {
+          agentId: "quant-strategist",
+          displayName: "Quant Strategist",
+          status: "active",
+          permissions: ["tasks.execute", "tools.execute", tool.permission, "memory.write"],
+          operatingInstructions: "Use deterministic finance calculations and preserve source lineage.",
+        },
+        workspace: { agentId: "quant-strategist", visibility: "private" },
+        mission: { missionId, objective: "Validate Browser Agent OS source-bound Quant sensitivity.", status: "running", scope: "finance_only", priority: 3 },
+        task: { ...task },
+        privateMemories: [],
+        evidence: [],
+        calculations: [],
+        priorArtifacts: [],
+        delegatedChildren: [],
+        inboxMessages: [],
+        allowedTools: [{ toolId: tool.toolId, permission: tool.permission, executable: true, status: "enabled" }],
+        modelAssignment: { agentId: "quant-strategist", modelName: modelId },
+      };
+    }
+    if (path === "/quant-source-candidates?missionId=" + missionId + "&sourceTaskId=" + sourceTaskId) {
+      return { missionId, sourceTaskId, readiness: "risk_passed_unverified_candidates_available", candidates: [candidate] };
+    }
+    if (path === "/runtime/calculations" && method === "POST") {
+      calculationWrites.push(body);
+      return {
+        calcId: "calc-browser-source-bound-quant",
+        inputHash: "sha256:" + "a".repeat(64),
+        resultHash: "sha256:" + "b".repeat(64),
+      };
+    }
+    if (path === "/runtime/invocations" && method === "POST") {
+      invocations.push(body);
+      return { saved: true };
+    }
+    if (path === "/runtime/checkpoint" && method === "POST") {
+      checkpoints.push(body);
+      return { checkpointId: "checkpoint-browser-source-bound-quant" };
+    }
+    if (path === "/runtime/model-invocations" && method === "POST") {
+      modelInvocations.push(body);
+      return { saved: true };
+    }
+    if (path === "/runtime/wait-children" && method === "POST") return { waiting: false, blocked: false };
+    if (path === "/runtime/complete" && method === "POST") {
+      completed.push(body);
+      return { summary: body.summary, artifactId: "artifact-browser-source-bound-quant" };
+    }
+    if (path === "/memory" && method === "POST") {
+      memories.push(body);
+      return { saved: true };
+    }
+    throw new Error("Unexpected source-bound Quant API route: " + method + " " + path);
+  };
+  const kernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => ({
+      content: JSON.stringify({
+        summary: "Calculated three deterministic sensitivities from the selected unverified source candidate.",
+        findings: ["The base value was derived from the exact Risk-passed Data Scout candidate."],
+        limitations: ["Candidate truth and source independence remain unassessed; scenarios are not forecasts."],
+        openQuestions: [],
+        confidence: 0.6,
+        evidenceFactIds: [sourceFactId],
+        calculationIds: ["calc-browser-source-bound-quant"],
+        requestReview: false,
+        reviewReason: "",
+        delegations: [],
+      }),
+      promptTokens: 100,
+      generatedTokens: 50,
+      inferenceTimeMs: 20,
+    }),
+  };
+  const result = await runBrowserAgentTask(api, kernel, "quant-strategist", undefined, missionId);
+  assert.equal(result.status, "completed", result.error ?? "");
+  assert.equal(contextReads, 2, "task permissions and source context are reloaded at the execution boundary");
+  assert.equal(calculationWrites.length, 1);
+  assert.equal(calculationWrites[0].inputs.baseValue, 1_200_000_000, "the base is derived from the projection, never supplied by the owner");
+  assert.equal(calculationWrites[0].inputs.sourceBinding.candidateId, candidateId);
+  assert.equal(calculationWrites[0].inputs.sourceBinding.sourceFactId, sourceFactId);
+  assert.equal(invocations[0].output.quantSourceCandidateReview.claimTruthStatus, "not_assessed");
+  assert.equal(invocations[0].output.quantSourceCandidateReview.interpretation, "illustrative_sensitivity_not_forecast");
+  assert.deepEqual(invocations[0].output.result.scenarios.map(item => item.value), [1_500_000_000, 1_200_000_000, 960_000_000]);
+  assert.equal(checkpoints.length, 1);
+  assert.deepEqual(checkpoints[0].state.evidenceFactIds, [sourceFactId]);
+  assert.equal(modelInvocations.length, 1);
+  assert.equal(completed.length, 1);
+  assert.deepEqual(completed[0].output.evidenceFactIds, [sourceFactId]);
+  assert.equal(memories.length, 1);
+});
+
+test("Browser Quant refuses source-bound work when the exact candidate no longer passes Risk review", async () => {
+  const missionId = "mission-browser-quant-source-expired";
+  const sourceTaskId = "task-browser-quant-source-scout-expired";
+  const task = {
+    taskId: "task-browser-quant-source-expired",
+    missionId,
+    parentTaskId: null,
+    requestedByAgentId: "commander",
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate a bounded sensitivity from a source candidate.",
+    status: "queued",
+    input: {
+      calculation: { operation: "scenario_sensitivity", bullChangePercent: 10, baseChangePercent: 0, stressChangePercent: -10 },
+      sourceBinding: { sourceTaskId, candidateId: "browser_claim_expired", sourceFactId: "fact-expired" },
+    },
+  };
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const tool = resolveBrowserAgentTool("quant-strategist", "finance_calculation");
+  const writes = [];
+  const failures = [];
+  let modelCalls = 0;
+  const api = async (path, method = "GET", body = {}) => {
+    if (path === "/models/assignments") return { assignments: [{ agentId: "quant-strategist", modelName: modelId }] };
+    if (path === "/missions?limit=200") return { missions: [{ missionId, scope: "finance_only", intakeSource: "commander-created", tasks: [task] }] };
+    if (path === "/runtime/claim-next") {
+      task.status = "running";
+      return { status: "claimed", agentId: "quant-strategist", task: { ...task }, runId: "run-expired", latestCheckpoint: null };
+    }
+    if (path.startsWith("/runtime/context?")) return {
+      agent: { agentId: "quant-strategist", displayName: "Quant Strategist", status: "active", permissions: ["tasks.execute", "tools.execute", tool.permission] },
+      mission: { missionId, objective: "Validate candidate expiry.", status: "running", scope: "finance_only", priority: 3 },
+      task: { ...task }, privateMemories: [], evidence: [], calculations: [], priorArtifacts: [], delegatedChildren: [], inboxMessages: [],
+      allowedTools: [{ toolId: tool.toolId, permission: tool.permission, executable: true, status: "enabled" }],
+      modelAssignment: { agentId: "quant-strategist", modelName: modelId },
+    };
+    if (path === "/quant-source-candidates?missionId=" + missionId + "&sourceTaskId=" + sourceTaskId) {
+      return { missionId, sourceTaskId, candidates: [], readiness: "exact_invocation_bound_risk_receipt_missing" };
+    }
+    if (path === "/runtime/invocations" && method === "POST") { writes.push(body); return { saved: true }; }
+    if (path === "/runtime/fail" && method === "POST") { failures.push(body); return { saved: true }; }
+    throw new Error("Unexpected expired source candidate API route: " + method + " " + path);
+  };
+  const kernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => {
+      modelCalls += 1;
+      return { content: JSON.stringify({ summary: "Should not run.", confidence: 0.4 }) };
+    },
+  };
+  const result = await runBrowserAgentTask(api, kernel, "quant-strategist", undefined, missionId);
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /candidate is no longer available/);
+  assert.equal(modelCalls, 0, "model inference must not run after source candidate revalidation fails");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].status, "failed", "the denied tool attempt remains auditable");
+  assert.equal(failures.length, 1);
+});
