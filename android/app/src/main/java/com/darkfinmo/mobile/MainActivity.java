@@ -832,7 +832,8 @@ public final class MainActivity extends Activity {
                             String runId = null;
                             String outputHash = task.optString("outputHash", null);
                             String errorCode = null;
-                            if ("queued".equals(status)) {
+                            if ("queued".equals(status) || (uxIntelligence && "running".equals(status))) {
+                                // UX restart recovery re-requests only this exact task; Node reclaims it only if its own lease expired.
                                 JSONObject run = requestLocalAgentOs("/tasks/" + taskId + "/run", "POST",
                                         new JSONObject().put("agentId", agentId), token);
                                 runStatus = run.optString("status", "unknown");
