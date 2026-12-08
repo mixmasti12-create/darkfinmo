@@ -79,6 +79,16 @@ import {
   reviewEntityCoreQuantitativeOutput,
 } from "./entity-core-quantitative-review.mjs";
 import {
+  assessEntityCoreQuantSourceCandidates,
+  createEntityCoreQuantSourceSensitivity,
+  reviewEntityCoreQuantSourceSensitivity,
+  sha256EntityCoreSourceText,
+} from "./entity-core-quant-source-candidates.mjs";
+import type {
+  EntityCoreQuantSourceCandidateReview,
+  EntityCoreQuantSourceSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
+import {
   createDataScoutSynthesisRequest,
   normalizeDataScoutSynthesis,
 } from "./entity-core-data-scout-synthesis.mjs";
@@ -449,6 +459,8 @@ type ResearchResponse = {
   warning: string | null;
   analysis: string | null;
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
+  quantSourceSensitivity?: EntityCoreQuantSourceSensitivity | null;
   dataScoutSynthesis?: EntityCapabilityCheckpointDataScoutSynthesis;
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
 };
@@ -570,7 +582,12 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
       source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
       source.pageRetrievedAt = pageRetrievedAt;
-      source.pageExcerpt = pageText.slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      const pageExcerpt = pageText
+        .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ")
+        .trim()
+        .slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      source.pageExcerpt = pageExcerpt;
+      source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
     } catch (caught) {
       pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
@@ -851,6 +868,7 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
       source.pageStatus === "retrieved-unverified" ? "Page title: " + (source.pageTitle ?? source.title) : "",
       source.pageStatus === "retrieved-unverified" ? "Page publication: " + (source.pagePublishedAt ?? "not reported") : "",
       source.pageStatus === "retrieved-unverified" ? "Page retrieved: " + (source.pageRetrievedAt ?? "not reported") : "",
+      source.pageStatus === "retrieved-unverified" ? "Page excerpt SHA-256: " + (source.pageExcerptSha256 ?? "not available") : "",
       source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
       "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
     ].filter(Boolean).join("\n"),
