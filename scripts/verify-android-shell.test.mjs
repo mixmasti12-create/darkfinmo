@@ -321,10 +321,6 @@ test("Node Agent OS handoff requires an explicit native owner confirmation and p
   );
   assert.match(nativeInternalDispatcher, /nodeHandoffTaskCreate/);
   assert.match(nativeInternalDispatcher, /nodeHandoffTaskRun/);
-  const pageAccessibleDispatcher = activity.slice(
-    activity.indexOf("private void dispatchLocalAgentRequest("),
-    activity.indexOf("private static void validateLocalAgentChatBody("),
-  );
   assert.doesNotMatch(pageAccessibleDispatcher, /handoff-tasks|\/tasks\//,
     "Node task creation and execution must never be exposed through the generic page-to-local-agent route.");
 });
