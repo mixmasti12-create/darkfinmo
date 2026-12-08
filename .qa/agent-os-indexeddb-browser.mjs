@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
 const browserAgentOsCore = await readFile(resolve(process.cwd(), "src/browser-agent-os/core.ts"), "utf8");
-const schemaVersionMatch = browserAgentOsCore.match(/BROWSER_AGENT_OS_SCHEMA_VERSION\\s*=\\s*(\\d+)/);
+const schemaVersionMatch = browserAgentOsCore.match(/BROWSER_AGENT_OS_SCHEMA_VERSION\s*=\s*(\d+)/);
 assert.ok(schemaVersionMatch, "The production Browser Agent OS schema version must be declared.");
 const browserAgentOsSchemaVersion = Number(schemaVersionMatch[1]);
 assert.ok(Number.isSafeInteger(browserAgentOsSchemaVersion) && browserAgentOsSchemaVersion >= 1,
