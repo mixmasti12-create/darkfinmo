@@ -1,3 +1,4 @@
+import { reviewEntityCoreSourceSensitivity } from "./entity-core-source-candidate-sensitivity.mjs";
 const ALLOWED_RESOLUTION_STATUSES = new Set([
   "matched_reference_catalog",
   "ambiguous",
@@ -72,6 +73,66 @@ export function createEntityCoreQuantitativeReviewMaterial(value) {
   const investmentPlan = record(data.investmentPlan) ?? {};
   const forecastHorizons = Array.isArray(forecast.horizons) ? forecast.horizons.slice(0, 12) : [];
   const modelHorizons = Array.isArray(modelResearch.horizons) ? modelResearch.horizons.slice(0, 12) : [];
+  const rawSensitivity = record(data.sourceBoundSensitivity);
+  const rawBinding = record(rawSensitivity?.sourceBinding);
+  const rawSnapshot = record(rawSensitivity?.sourceCandidateSnapshot);
+  const sourceBoundSensitivity = rawSensitivity && rawBinding && rawSnapshot
+    ? {
+        schemaVersion: rawSensitivity.schemaVersion,
+        operation: text(rawSensitivity.operation, 40),
+        status: text(rawSensitivity.status, 40),
+        sourceBinding: {
+          sourceTaskId: text(rawBinding.sourceTaskId, 180),
+          sourceStepId: text(rawBinding.sourceStepId, 80),
+          candidateId: text(rawBinding.candidateId, 100),
+          sourceContentHash: text(rawBinding.sourceContentHash, 64),
+          claimHash: text(rawBinding.claimHash, 64),
+          sourceUrl: text(rawBinding.sourceUrl, 500),
+          pageRetrievedAt: date(rawBinding.pageRetrievedAt),
+          metricKey: text(rawBinding.metricKey, 80),
+          reportingPeriodKey: text(rawBinding.reportingPeriodKey, 40),
+          unitKey: text(rawBinding.unitKey, 40),
+        },
+        sourceCandidateSnapshot: {
+          candidateId: text(rawSnapshot.candidateId, 100),
+          entityKey: text(rawSnapshot.entityKey, 180),
+          metricKey: text(rawSnapshot.metricKey, 80),
+          reportingPeriodKey: text(rawSnapshot.reportingPeriodKey, 40),
+          normalizedValue: finite(rawSnapshot.normalizedValue),
+          unitKey: text(rawSnapshot.unitKey, 40),
+          sourceContentHash: text(rawSnapshot.sourceContentHash, 64),
+          claimHash: text(rawSnapshot.claimHash, 64),
+          claimTruthStatus: text(rawSnapshot.claimTruthStatus, 40),
+          sourceIndependenceStatus: text(rawSnapshot.sourceIndependenceStatus, 40),
+        },
+        baseValue: finite(rawSensitivity.baseValue),
+        unitKey: text(rawSensitivity.unitKey, 40),
+        assumptions: Array.isArray(rawSensitivity.assumptions) ? rawSensitivity.assumptions.slice(0, 3).flatMap((item) => {
+          const assumption = record(item);
+          return assumption && typeof assumption.scenarioId === "string" && typeof assumption.label === "string"
+            && Number.isFinite(assumption.relativeChangePct)
+            ? [{ scenarioId: text(assumption.scenarioId, 30), label: text(assumption.label, 80), relativeChangePct: assumption.relativeChangePct }]
+            : [];
+        }) : [],
+        scenarios: Array.isArray(rawSensitivity.scenarios) ? rawSensitivity.scenarios.slice(0, 3).flatMap((item) => {
+          const scenario = record(item);
+          return scenario && typeof scenario.scenarioId === "string" && typeof scenario.label === "string"
+            && Number.isFinite(scenario.relativeChangePct) && Number.isFinite(scenario.impliedValue)
+            ? [{
+                scenarioId: text(scenario.scenarioId, 30),
+                label: text(scenario.label, 80),
+                relativeChangePct: scenario.relativeChangePct,
+                impliedValue: scenario.impliedValue,
+                interpretation: text(scenario.interpretation, 80),
+              }]
+            : [];
+        }) : [],
+        forecastGenerated: boolean(rawSensitivity.forecastGenerated),
+        tradingDecisionGenerated: boolean(rawSensitivity.tradingDecisionGenerated),
+        interpretation: text(rawSensitivity.interpretation, 700),
+        calculationHash: text(rawSensitivity.calculationHash, 64),
+      }
+    : null;
 
   return {
     materialVersion: 1,
@@ -139,6 +200,7 @@ export function createEntityCoreQuantitativeReviewMaterial(value) {
       validationStatus: text(forecast.validationStatus, 80),
       horizons: forecastHorizons.map(pickHorizon).filter(Boolean),
     },
+    ...(sourceBoundSensitivity ? { sourceBoundSensitivity } : {}),
   };
 }
 
@@ -153,7 +215,7 @@ function check(checks, checkId, passed, notApplicable = false) {
  * Deterministic structural review only. It validates response consistency and
  * safety gates; it does not verify underlying source claims, issuers or prices.
  */
-export function reviewEntityCoreQuantitativeOutput(material) {
+export function reviewEntityCoreQuantitativeOutput(material, sourceContext = {}) {
   const input = record(material);
   const checks = [];
   if (!input || input.materialVersion !== 1) {
@@ -238,6 +300,20 @@ export function reviewEntityCoreQuantitativeOutput(material) {
     ["not_connected", "available", "stale", "user_import_required", "disabled_or_unavailable"].includes(input.fiveYearHistory?.status));
   check(checks, "fundamentals_status_explicit", typeof input.fundamentals?.status === "string");
   check(checks, "investment_plan_not_fabricated", input.investmentPlan?.status === "not_generated");
+
+  const sourceCandidate = record(sourceContext.sourceCandidate);
+  const sourceRiskStatus = sourceContext.sourceRiskStatus ?? "failed";
+  if (input.sourceBoundSensitivity) {
+    const sourceReview = reviewEntityCoreSourceSensitivity(input.sourceBoundSensitivity, sourceCandidate, sourceRiskStatus);
+    for (const item of sourceReview.checks) {
+      check(checks, "source_sensitivity_" + item.checkId, item.status === "passed");
+    }
+    check(checks, "source_bound_sensitivity_review", sourceReview.verificationStatus === "passed");
+  } else if (sourceContext.requireSourceBoundSensitivity === true) {
+    check(checks, "source_bound_sensitivity_required", false);
+  } else {
+    check(checks, "source_bound_sensitivity_review", true, true);
+  }
 
   const forecast = record(input.forecast) ?? {};
   if (forecast.generated !== true) {
