@@ -300,11 +300,10 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const declaredReview = output?.sourceBoundSensitivityReview;
         const riskStepComplete = output?.taskDisposition === "completed"
           && declaredReview && typeof declaredReview === "object"
-          && declaredReview.verificationStatus === (sourceBoundReview.verificationStatus === "not_applicable"
-            ? "not_applicable" : sourceBoundReview.verificationStatus)
+          && ["passed", "failed"].includes(declaredReview.verificationStatus)
           && Array.isArray(declaredReview.checks) && declaredReview.checks.length > 0
           && declaredReview.checks.every((item) => item && typeof item === "object"
-            && ["passed", "not_applicable"].includes(item.status));
+            && ["passed", "failed", "not_applicable"].includes(item.status));
         const checks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
           ...quantitativeReview.checks,
@@ -317,7 +316,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const quantVerified = Boolean(reviewedQuant)
           && quantitativeReview.verificationStatus === "passed"
           && sourceBoundReview.verificationStatus !== "failed"
-          && riskStepComplete;
+          && riskStepComplete
+          && declaredReview.verificationStatus === "passed"
+          && declaredReview.checks.every((item) => item.status !== "failed");
         const reviewSummary = !reviewedQuant
           ? "Quantitative-output integrity review failed: the planned Quant Strategist output was missing from Risk Auditor's dependency evidence."
           : !riskStepComplete
