@@ -301,7 +301,7 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
   return createSharedAgentToolContractRegistry(contracts);
 }
 
-function isInstrumentResearchRequest(value) {
+export function isEntityCoreInstrumentResearchRequest(value) {
   if (typeof value !== "string") return false;
   const query = value.trim();
   if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
@@ -309,7 +309,10 @@ function isInstrumentResearchRequest(value) {
   }
   if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return true;
   const stopWords = new Set(["US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI", "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"]);
-  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? []).some((token) => !stopWords.has(token));
+  const candidates = query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [];
+  // Title-case place and company names are not ticker symbols. Only a fully
+  // uppercase token outside the macro/market stop-word list may imply a ticker.
+  return candidates.some((token) => token === token.toUpperCase() && !stopWords.has(token));
 }
 
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
@@ -331,7 +334,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
-  const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
+  const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
