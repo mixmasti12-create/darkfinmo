@@ -75,6 +75,7 @@ function verifyWithInvocationBoundRisk(core, { missionId, targetTaskId, passed =
       reviewerRunId: reviewerClaim.runId,
       reviewerInvocationId: invocation.invocationId,
       reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput: toolOutput,
       targetRunId,
       targetArtifactId: artifact.artifactId,
       targetArtifactHash: artifact.contentHash,
