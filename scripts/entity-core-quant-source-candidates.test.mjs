@@ -20,15 +20,16 @@ import {
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 async function capturedSource(pageExcerpt, overrides = {}) {
+  const capturedAt = overrides.pageRetrievedAt ?? new Date().toISOString();
   return {
     title: "Issuer annual results",
     url: "https://investor.example.com/results/fy2025",
     snippet: "Search snippets remain unverified.",
     publishedAt: "2026-05-01",
-    retrievedAt: "2026-12-09T00:00:00.000Z",
+    retrievedAt: capturedAt,
     pageTitle: "Annual results",
     pagePublishedAt: "2026-05-01",
-    pageRetrievedAt: "2026-12-09T00:01:00.000Z",
+    pageRetrievedAt: capturedAt,
     pageExcerpt,
     pageExcerptSha256: await sha256EntityCoreSourceText(pageExcerpt),
     pageStatus: "retrieved-unverified",
