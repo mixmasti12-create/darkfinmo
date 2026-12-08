@@ -1444,8 +1444,8 @@ test("Browser Quant derives a source-bound sensitivity base from the exact Risk-
   assert.equal(invocations[0].output.quantSourceCandidateReview.claimTruthStatus, "not_assessed");
   assert.equal(invocations[0].output.quantSourceCandidateReview.interpretation, "illustrative_sensitivity_not_forecast");
   assert.deepEqual(invocations[0].output.result.scenarios.map(item => item.value), [1_500_000_000, 1_200_000_000, 960_000_000]);
-  assert.deepEqual(invocations[0].output.evidenceFactIds, [sourceFactId]);
   assert.equal(checkpoints.length, 1);
+  assert.deepEqual(checkpoints[0].state.evidenceFactIds, [sourceFactId]);
   assert.equal(modelInvocations.length, 1);
   assert.equal(completed.length, 1);
   assert.deepEqual(completed[0].output.evidenceFactIds, [sourceFactId]);
