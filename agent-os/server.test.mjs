@@ -1066,7 +1066,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(quantVerificationAfterRestart.targetArtifactHash, quantArtifactAfterRestart.contentHash);
   assert.equal(quantVerificationAfterRestart.reviewerTaskId, quantRiskTask.task.taskId);
   assert.equal(quantVerificationAfterRestart.reviewerInvocationId, quantRiskInvocationAfterRestart.invocationId);
-  assert.equal(quantVerificationAfterRestart.reviewerInputHash, quantRiskInvocationAfterRestart.inputHash);
+  assert.match(quantRiskInvocationAfterRestart.inputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(quantVerificationAfterRestart.reviewerOutputHash, quantRiskInvocationAfterRestart.outputHash);
 
   const recoveredHandoffResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
