@@ -2180,7 +2180,7 @@ export function EntityCoreChat() {
         entityStateRef.current = state;
         let recovered = state;
         if (state) {
-          const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
+          const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true);
           if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
         }
         // Surface the durable browser snapshot before optional cross-runtime handoff reconciliation.
