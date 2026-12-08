@@ -658,7 +658,135 @@ test("Risk Auditor verifies hash-bound Data Scout source captures while explicit
   assert.equal(result.result.sourceEvidenceAssessment.sourceMetadataBoundCount, 1);
   assert.equal(result.result.sourceEvidenceAssessment.claimCorroborationStatus, "not_assessed");
   assert.equal(result.result.verificationPassed, true);
-  assert.match(result.result.verificationReason, /Claim truth and cross-source corroboration were not assessed/);
+  assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
+  assert.ok(result.result.verificationReason.length <= 500);
+});
+
+
+test("Risk Auditor extracts unverified numeric financial candidates linked to exact official source facts", async (t) => {
+  const { core, mission } = fixture(t);
+  const retrievedAtUtc = new Date().toISOString();
+  const sourceRows = [
+    {
+      url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+      title: "RBI official policy statement",
+      excerpt: "The Reserve Bank of India reported its repo rate at 6.50 percent for FY 2026 in its official monetary policy statement.",
+    },
+    {
+      url: "https://www.worldbank.org/en/news/press-release/finance-policy",
+      title: "World Bank policy reference",
+      excerpt: "The Reserve Bank of India reported the repo rate was 6.50 percent for FY 2026 in its published policy statement.",
+    },
+  ];
+  const pageFacts = sourceRows.map(row => {
+    const payload = {
+      title: row.title, contentType: "text/html; charset=utf-8", sourceUrl: row.url, retrievedAtUtc,
+      excerpt: row.excerpt, extraction: "bounded_plain_text",
+      publicationDate: "2026-12-08", publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: "meta",
+      evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+    };
+    return core.recordEvidence({
+      agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+      claim: "Official source page retrieved: " + row.title,
+      sourceLocation: row.url, retrievedAtUtc, ttlSeconds: 86400, content: JSON.stringify(payload),
+    });
+  });
+  const searchUrl = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=search-lead";
+  const searchPayload = {
+    title: "RBI repo-rate search lead",
+    snippet: "Unverified search result snippet; not a fetched publisher page.",
+    sourceUrl: searchUrl, retrievedAtUtc, publishedDate: null, publicationDateStatus: "not_provided",
+    evidenceStatus: "unverified_search_lead", provider: "fixture-search",
+    searchNode: "fixture-node", retrievedAt: retrievedAtUtc,
+  };
+  const searchFact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Unverified public search lead: RBI repo-rate search lead",
+    sourceLocation: searchUrl, retrievedAtUtc, ttlSeconds: 3600, content: JSON.stringify(searchPayload),
+  });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", taskType: "finance_research",
+    objective: "Review official central-bank policy sources and identify bounded financial statement candidates.",
+  });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: {
+      summary: "Two official source pages and one unverified search lead were captured.",
+      runId: targetRun.runId,
+      evidenceFactIds: [...pageFacts.map(item => item.factId), searchFact.factId],
+      calculationIds: [],
+    },
+  });
+  const tools = createTrustedToolExecutors({ core });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  const review = result.result.dataScoutFinancialClaimReview;
+  assert.equal(result.result.checks.dataScoutSourceEvidenceIntegrity, true);
+  assert.equal(result.result.checks.dataScoutClaimCandidateReviewBound, true);
+  assert.equal(review.sourceCount, 2);
+  assert.deepEqual(review.sourceFactIds, pageFacts.map(item => item.factId));
+  assert.equal(review.candidateCount, 2);
+  assert.equal(review.candidates.every(item => item.status === "candidate_unverified"), true);
+  assert.ok(review.candidates.every(item => item.sourceIndex >= 0 && item.sourceIndex < review.sourceFactIds.length));
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
+  assert.equal(review.crossSourceAgreement, "candidate_values_match_unverified");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+  assert.equal(review.claimTruthStatus, "not_assessed");
+  assert.equal(review.sourceIndependenceStatus, "not_assessed");
+  assert.equal(review.humanReviewRequired, true);
+  assert.equal(review.sourceFactIds.includes(searchFact.factId), false);
+  assert.equal(result.result.verificationPassed, true);
+  assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
+});
+
+test("Risk Auditor flags different normalized candidate values for human review without calling them verified conflicts", async (t) => {
+  const { core, mission } = fixture(t);
+  const retrievedAtUtc = new Date().toISOString();
+  const values = [
+    { url: "https://www.rbi.org.in/policy", title: "RBI policy statement", rate: "6.50" },
+    { url: "https://www.worldbank.org/policy", title: "World Bank policy reference", rate: "6.75" },
+  ];
+  const facts = values.map(row => {
+    const excerpt = "The Reserve Bank of India reported its repo rate at " + row.rate + " percent for FY 2026 in the official monetary policy statement.";
+    const payload = {
+      title: row.title, contentType: "text/html; charset=utf-8", sourceUrl: row.url, retrievedAtUtc,
+      excerpt, extraction: "bounded_plain_text", publicationDate: null,
+      publicationDateStatus: "not_extracted", publicationDateSource: null,
+      evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+    };
+    return core.recordEvidence({
+      agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+      claim: "Official source page retrieved: " + row.title, sourceLocation: row.url,
+      retrievedAtUtc, ttlSeconds: 86400, content: JSON.stringify(payload),
+    });
+  });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", taskType: "finance_research",
+    objective: "Compare official financial source statements without claiming truth.",
+  });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { summary: "Two official source pages captured.", runId: targetRun.runId, evidenceFactIds: facts.map(item => item.factId), calculationIds: [] },
+  });
+  const tools = createTrustedToolExecutors({ core });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  const review = result.result.dataScoutFinancialClaimReview;
+  assert.equal(review.candidateCount, 2);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "different_numeric_values_candidate_unverified");
+  assert.equal(review.crossSourceAgreement, "candidate_value_differences_require_human_review");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+  assert.equal(review.claimTruthStatus, "not_assessed");
+  assert.equal(result.result.verificationPassed, true);
 });
 
 test("Risk Auditor rejects Data Scout source evidence when its persisted content hash does not match", async (t) => {
