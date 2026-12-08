@@ -1,4 +1,12 @@
 import { createEntityCoreQuantitativeReviewMaterial } from "./entity-core-quantitative-review.mjs";
+import {
+  normalizeEntityCoreQuantSourceCandidateReview,
+  normalizeEntityCoreQuantSourceSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
+import type {
+  EntityCoreQuantSourceCandidateReview,
+  EntityCoreQuantSourceSensitivity,
+} from "./entity-core-quant-source-candidates.mjs";
 export const ENTITY_SCHEMA_VERSION = 1 as const;
 export const ENTITY_MAX_GOALS = 60;
 export const ENTITY_MAX_MEMORIES = 160;
@@ -197,6 +205,7 @@ export interface EntityCapabilityCheckpointSource {
   pagePublishedAt?: string | null;
   pageRetrievedAt?: string | null;
   pageExcerpt?: string | null;
+  pageExcerptSha256?: string | null;
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
 }
 
@@ -273,6 +282,10 @@ export interface EntityCapabilityCheckpointOutput {
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  /** Hash-bound, lexically extracted numeric claim; the claim itself is not verified. */
+  quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
+  /** Deterministic sensitivity derived only from the single candidate passed by Risk Auditor. */
+  quantSourceSensitivity?: EntityCoreQuantSourceSensitivity | null;
   /** Independent Risk Auditor result for the exact Quant output. */
   quantitativeReview?: EntityCapabilityCheckpointQuantitativeReview;
   audit?: {
