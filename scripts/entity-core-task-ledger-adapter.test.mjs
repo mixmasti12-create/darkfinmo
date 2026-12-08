@@ -796,3 +796,161 @@ test("Entity Core v4 evidence fails closed when the account changes during cohor
     complexity: "routine",
   }), /active account changed/);
 });
+
+
+test("Entity Core v4 cohorts recognize every registered producer-role Risk review scope and reject cross-role scope reuse", async () => {
+  const capabilityId = "general.employee-evidence-scope-test";
+  const now = "2026-12-08T13:00:00.000Z";
+
+  async function collectCohort(agentId, reviewScope) {
+    const tasks = Array.from({ length: 6 }, (_, index) => ({
+      task_id: uuid(300 + index),
+      client_task_id: "scope-client-" + index,
+      trace_id: "scope-trace-" + index,
+      conversation_id: "scope-conversation-" + index,
+      source_surface: "entity_core_web",
+      capability_id: capabilityId,
+      objective: "Private scope-test objective " + index,
+      complexity: "routine",
+      status: "completed",
+      version: 4,
+      event_sequence: 8,
+      execution_policy: "foreground_user_initiated",
+      assigned_agent_ids: [agentId, "risk-auditor"],
+      summary: "Completed.",
+      created_at: "2026-12-08T09:00:00.000Z",
+      updated_at: "2026-12-08T12:00:00.000Z",
+    }));
+
+    const invocations = tasks.map((task, index) => ({
+      invocationId: "scope-model-" + index,
+      agentId,
+      accountId: userId,
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+      executionLocation: "browser",
+      taskId: task.client_task_id,
+      stepId: "specialist-work",
+      executionRunId: "scope-run-" + index,
+      promptTemplateId: "entity-core.scope-test.v1",
+      promptHash: "sha256:" + "a".repeat(64),
+      inputContractId: "entity-core.scope-test.input.v1",
+      status: "succeeded",
+      outputHash: "sha256:" + String(index + 1).repeat(64),
+      durationMs: 250 + index,
+      usage: {},
+      safetyDisposition: "permitted",
+      recordedAt: "2026-12-08T10:00:00.000Z",
+    }));
+
+    const verifications = tasks.slice(0, 5).map((task, index) => ({
+      verificationId: "scope-review-" + index,
+      taskId: task.client_task_id,
+      traceId: task.trace_id,
+      executionRunId: "scope-run-" + index,
+      reviewerAgentId: "risk-auditor",
+      reviewedAgentId: agentId,
+      reviewedStepId: "specialist-work",
+      reviewerStepId: "risk-review",
+      reviewedInvocationId: "scope-model-" + index,
+      reviewedModelOutputHash: "sha256:" + String(index + 1).repeat(64),
+      reviewedToolInvocationId: "scope-tool-" + index,
+      reviewedToolOutputHash: "sha256:" + "e".repeat(64),
+      reviewerToolInvocationId: "scope-risk-tool-" + index,
+      reviewerToolOutputHash: "sha256:" + "f".repeat(64),
+      accountId: userId,
+      reviewScope,
+      verificationStatus: "passed",
+      claimsIndependentlyVerified: false,
+      reviewedOutputHash: "sha256:" + "c".repeat(64),
+      reviewOutputHash: "sha256:" + "d".repeat(64),
+      evidenceRefs: ["scope-evidence-" + index],
+      recordedAtUtc: "2026-12-08T10:30:00.000Z",
+    }));
+
+    const toolInvocations = tasks.slice(0, 5).flatMap((task, index) => [
+      {
+        invocationId: "scope-tool-" + index,
+        taskId: task.client_task_id,
+        traceId: task.trace_id,
+        executionRunId: "scope-run-" + index,
+        stepId: "specialist-work",
+        agentId,
+        accountId: userId,
+        status: "succeeded",
+        resultDisposition: "completed",
+        outputHash: "sha256:" + "e".repeat(64),
+      },
+      {
+        invocationId: "scope-risk-tool-" + index,
+        taskId: task.client_task_id,
+        traceId: task.trace_id,
+        executionRunId: "scope-run-" + index,
+        stepId: "risk-review",
+        agentId: "risk-auditor",
+        accountId: userId,
+        status: "succeeded",
+        resultDisposition: "completed",
+        outputHash: "sha256:" + "f".repeat(64),
+      },
+    ]);
+
+    const adapter = createEntityCoreTaskLedgerAdapter({
+      getSession: async () => session(),
+      rpc: async (name, args) => {
+        if (name === "list_entity_core_tasks") {
+          assert.equal(args.p_limit, 100);
+          return { data: tasks };
+        }
+        if (name === "get_entity_core_task") {
+          const task = tasks.find((item) => item.task_id === args.p_task_id);
+          assert.ok(task, "canonical task reads must remain account-scoped");
+          return { data: [task] };
+        }
+        throw new Error("Unexpected RPC " + name);
+      },
+      listModelInvocations: async ({ taskId }) =>
+        invocations.filter((item) => item.taskId === taskId),
+      listTaskVerifications: async ({ taskId }) =>
+        verifications.filter((item) => item.taskId === taskId),
+      listTaskToolInvocations: async ({ taskId }) =>
+        toolInvocations.filter((item) => item.taskId === taskId),
+    });
+
+    return adapter.listTaskModelEvidenceCohort({
+      agentId,
+      capabilityId,
+      complexity: "routine",
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      now,
+    });
+  }
+
+  const supportedScopes = [
+    ["data-scout", "source-provenance"],
+    ["quant-strategist", "quantitative-output-integrity"],
+    ["ux-intelligence", "experience-report-integrity"],
+    ["commander", "commander-output-integrity"],
+    ["commander", "public-research-output-integrity"],
+    ["commander", "connected-system-report-integrity"],
+  ];
+
+  for (const [agentId, reviewScope] of supportedScopes) {
+    const result = await collectCohort(agentId, reviewScope);
+    assert.equal(result.status, "evidence", agentId + " / " + reviewScope);
+    assert.equal(result.verifiedInvocationCount, 5, agentId + " / " + reviewScope);
+    assert.equal(result.distinctTaskCount, 5, agentId + " / " + reviewScope);
+    assert.equal(result.records.length, 5, agentId + " / " + reviewScope);
+    assert.equal(result.records.every((item) => item.agentId === agentId), true);
+    assert.equal(result.records.every((item) => item.sourceRuntime === "entity-core"), true);
+    assert.equal(JSON.stringify(result).includes("Private scope-test objective"), false);
+  }
+
+  const mismatched = await collectCohort("ux-intelligence", "commander-output-integrity");
+  assert.equal(mismatched.verifiedInvocationCount, 0);
+  assert.equal(mismatched.distinctTaskCount, 0);
+  assert.equal(mismatched.verificationRejectedCount, 6);
+  assert.equal(mismatched.records.length, 0);
+});
