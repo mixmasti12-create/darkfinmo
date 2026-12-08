@@ -1357,10 +1357,6 @@ try {
     // directly to the production IndexedDB stores. The following page reload
     // must rebuild eligibility from these durable records, not from page state.
     const quantSourceRecovery = await (async () => {
-    // Data Scout/Risk tasks, the exact Risk run and invocation, and the receipt
-    // directly to the production IndexedDB stores. The following page reload
-    // must rebuild eligibility from these durable records, not from page state.
-    const quantSourceRecovery = await (async () => {
       const missionId = "mission-browser-quant-restart-fixture";
       const sourceTaskId = "task-browser-quant-restart-scout";
       const reviewerTaskId = "task-browser-quant-restart-risk";
