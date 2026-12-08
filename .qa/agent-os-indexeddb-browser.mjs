@@ -304,6 +304,10 @@ try {
 
     const apiCalls = [];
     const taskIdsByAgent = {};
+    const sourceSensitivityTaskIdsByAgent = {};
+    let sourceSensitivityMissionId = null;
+    let sourceSensitivityEvidenceFactId = null;
+    let sourceSensitivityCalculationId = null;
     let activeClaim = null;
     let evidenceFactId = null;
     let calculationId = null;
@@ -313,8 +317,14 @@ try {
       apiCalls.push({ path, method });
       const result = await client.request(path, method, body);
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
-      if (path === "/runtime/evidence" && method === "POST") evidenceFactId = result.factId;
-      if (path === "/runtime/calculations" && method === "POST") calculationId = result.calcId;
+      if (path === "/runtime/evidence" && method === "POST") {
+        if (activeClaim?.task?.missionId === sourceSensitivityMissionId) sourceSensitivityEvidenceFactId = result.factId;
+        else evidenceFactId = result.factId;
+      }
+      if (path === "/runtime/calculations" && method === "POST") {
+        if (activeClaim?.task?.missionId === sourceSensitivityMissionId) sourceSensitivityCalculationId = result.calcId;
+        else calculationId = result.calcId;
+      }
       return result;
     };
 
@@ -354,6 +364,9 @@ try {
         const agentId = activeClaim?.agentId;
         const task = activeClaim?.task;
         if (!task || !agentId) throw new Error("A deterministic model call occurred without an active task claim.");
+        const sourceSensitivityRun = task.missionId === sourceSensitivityMissionId;
+        const activeEvidenceFactId = sourceSensitivityRun ? sourceSensitivityEvidenceFactId : evidenceFactId;
+        const activeCalculationId = sourceSensitivityRun ? sourceSensitivityCalculationId : calculationId;
 
         const shared = {
           evidenceFactIds: [],
@@ -369,17 +382,21 @@ try {
             limitations: ["No network request or independent publisher-claim verification occurred."],
             openQuestions: ["The synthetic source claim is not factual evidence."],
             confidence: 0.55,
-            evidenceFactIds: [evidenceFactId],
+            evidenceFactIds: [activeEvidenceFactId],
             calculationIds: [],
           },
           "quant-strategist": {
-            summary: "The hypothetical 100-to-105 input produces a deterministic 5% change.",
-            findings: ["The deterministic percentage-change calculation is 5%."],
-            limitations: ["This is hypothetical arithmetic, not a market observation or forecast."],
+            summary: sourceSensitivityRun && task.input?.sourceBinding
+              ? "Derived a hypothetical bull/base/stress sensitivity from one exact Risk-reviewed source candidate."
+              : "The hypothetical 100-to-105 input produces a deterministic 5% change.",
+            findings: [sourceSensitivityRun && task.input?.sourceBinding
+              ? "The sensitivity base value was re-derived from the persisted Data Scout candidate."
+              : "The deterministic percentage-change calculation is 5%."],
+            limitations: ["Candidate truth and source independence remain unassessed; this is not a forecast or recommendation."],
             openQuestions: [],
-            confidence: 0.9,
-            evidenceFactIds: [],
-            calculationIds: [calculationId],
+            confidence: 0.75,
+            evidenceFactIds: sourceSensitivityRun && task.input?.sourceBinding ? [activeEvidenceFactId] : [],
+            calculationIds: [activeCalculationId],
           },
           "ux-intelligence": {
             summary: "Reviewed the synthetic mobile observation without inspecting the DOM or telemetry.",
@@ -394,8 +411,10 @@ try {
 
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
-          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
+          const isScout = targetTaskId === taskIdsByAgent["data-scout"]
+            || targetTaskId === sourceSensitivityTaskIdsByAgent["data-scout"];
+          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"]
+            || targetTaskId === sourceSensitivityTaskIdsByAgent["quant-strategist"];
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           if (!isScout && !isQuant && !isUx) {
             throw new Error("Risk Auditor received a target task outside this acceptance mission.");
@@ -408,8 +427,8 @@ try {
               limitations: ["A passing integrity review does not establish publisher-claim truth."],
               openQuestions: ["Factual corroboration remains outside this synthetic test."],
               confidence: 0.8,
-              evidenceFactIds: isScout ? [evidenceFactId] : [],
-              calculationIds: isQuant ? [calculationId] : [],
+              evidenceFactIds: isScout || isQuant ? [activeEvidenceFactId] : [],
+              calculationIds: isQuant ? [activeCalculationId] : [],
             }),
             promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
           };
@@ -1106,7 +1125,226 @@ try {
       throw new Error("Entity Core accepted an attempted mutation of its persisted terminal mission receipt.");
     }
 
+    // Execute a separate production Browser Agent OS source-bound sensitivity
+    // workflow through the real task/tool/Risk APIs. Its records stay in the
+    // Browser Agent OS IndexedDB ledger and must all be reconstructed after the
+    // following full Chromium page reload.
+    const sourceSensitivityMission = await api("/missions", "POST", {
+      objective: "Browser Agent OS source-candidate-derived Quant sensitivity recovery acceptance fixture.",
+      scope: "finance_only",
+      priority: 3,
+    });
+    sourceSensitivityMissionId = sourceSensitivityMission.missionId;
+    const sourceSensitivityTaskCollectionPath = "/missions/" + encodeURIComponent(sourceSensitivityMissionId) + "/tasks";
+    const sourceSensitivityScoutTask = await api(sourceSensitivityTaskCollectionPath, "POST", {
+      agentId: "data-scout",
+      requestedByAgentId: "commander",
+      taskType: "finance_research",
+      objective: "Capture one synthetic issuer statement with provenance for a source-bound sensitivity test.",
+      priority: 3,
+      input: {
+        sources: [{
+          sourceName: "Synthetic Acme Holdings filing fixture",
+          publicationDate: "2026-12-08",
+          eventDate: "2026-12-08",
+          claim: "Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26.",
+          sourceLocation: "https://issuer.example/investors/annual-report",
+          retrievedAtUtc: new Date().toISOString(),
+          ttlSeconds: 3600,
+          content: "Acme Holdings Ltd reported revenue of INR 120 crore for FY2025-26. This sentence is a synthetic acceptance fixture and does not report real company financial results.",
+        }],
+      },
+    });
+    sourceSensitivityTaskIdsByAgent["data-scout"] = sourceSensitivityScoutTask.taskId;
+    const sourceSensitivityScoutRun = await runtime.runBrowserAgentTask(
+      api, modelKernel, "data-scout", undefined, sourceSensitivityMissionId, readExecutionHandoff,
+    );
+    if (sourceSensitivityScoutRun.status !== "completed" || !sourceSensitivityEvidenceFactId) {
+      throw new Error("Browser Agent OS Data Scout did not complete the source-candidate recovery fixture: "
+        + JSON.stringify(sourceSensitivityScoutRun));
+    }
+
+    const sourceSensitivityScoutRiskTask = await api(sourceSensitivityTaskCollectionPath, "POST", {
+      agentId: "risk-auditor",
+      requestedByAgentId: "commander",
+      taskType: "risk_review",
+      objective: "Independently verify the synthetic Data Scout source capture and candidate lineage.",
+      input: { targetTaskId: sourceSensitivityScoutTask.taskId },
+      priority: 3,
+    });
+    const sourceSensitivityScoutRiskRun = await runtime.runBrowserAgentTask(
+      api, modelKernel, "risk-auditor", undefined, sourceSensitivityMissionId, readExecutionHandoff,
+    );
+    if (sourceSensitivityScoutRiskRun.status !== "completed" || sourceSensitivityScoutRiskRun.verification?.passed !== true) {
+      throw new Error("Browser Agent OS Risk Auditor did not pass the source-candidate review: "
+        + JSON.stringify(sourceSensitivityScoutRiskRun));
+    }
+
+    const sourceSensitivityCandidateProjection = await api(
+      "/quant-source-candidates?missionId=" + encodeURIComponent(sourceSensitivityMissionId)
+        + "&sourceTaskId=" + encodeURIComponent(sourceSensitivityScoutTask.taskId),
+    );
+    const sourceSensitivityCandidate = sourceSensitivityCandidateProjection.candidates?.[0];
+    if (sourceSensitivityCandidateProjection.readiness !== "risk_passed_unverified_candidates_available"
+      || sourceSensitivityCandidateProjection.candidates?.length !== 1
+      || sourceSensitivityCandidate?.sourceFactId !== sourceSensitivityEvidenceFactId
+      || sourceSensitivityCandidate?.normalizedValue !== 1_200_000_000
+      || sourceSensitivityCandidate?.claimTruthStatus !== "not_assessed"
+      || sourceSensitivityCandidate?.sourceIndependenceStatus !== "not_assessed") {
+      throw new Error("The production Browser Agent OS candidate projection did not return the exact unverified numeric candidate: "
+        + JSON.stringify(sourceSensitivityCandidateProjection));
+    }
+
+    const sourceSensitivityQuantTask = await api(sourceSensitivityTaskCollectionPath, "POST", {
+      agentId: "quant-strategist",
+      requestedByAgentId: "commander",
+      taskType: "finance_calculation",
+      objective: "Create a hypothetical bull/base/stress sensitivity from the exact Risk-reviewed Data Scout candidate.",
+      priority: 3,
+      input: {
+        calculation: {
+          operation: "scenario_sensitivity",
+          bullChangePercent: 25,
+          baseChangePercent: 5,
+          stressChangePercent: -35,
+        },
+        sourceBinding: {
+          sourceTaskId: sourceSensitivityScoutTask.taskId,
+          candidateId: sourceSensitivityCandidate.candidateId,
+          sourceFactId: sourceSensitivityCandidate.sourceFactId,
+        },
+      },
+    });
+    sourceSensitivityTaskIdsByAgent["quant-strategist"] = sourceSensitivityQuantTask.taskId;
+    const sourceSensitivityQuantRun = await runtime.runBrowserAgentTask(
+      api, modelKernel, "quant-strategist", undefined, sourceSensitivityMissionId, readExecutionHandoff,
+    );
+    if (sourceSensitivityQuantRun.status !== "completed" || !sourceSensitivityCalculationId) {
+      throw new Error("Browser Agent OS Quant did not complete the source-bound scenario sensitivity: "
+        + JSON.stringify(sourceSensitivityQuantRun));
+    }
+
+    const sourceSensitivityQuantRiskTask = await api(sourceSensitivityTaskCollectionPath, "POST", {
+      agentId: "risk-auditor",
+      requestedByAgentId: "commander",
+      taskType: "risk_review",
+      objective: "Independently verify the source-candidate-derived Quant sensitivity, source evidence, calculation and output.",
+      input: { targetTaskId: sourceSensitivityQuantTask.taskId },
+      priority: 3,
+    });
+    const sourceSensitivityQuantRiskRun = await runtime.runBrowserAgentTask(
+      api, modelKernel, "risk-auditor", undefined, sourceSensitivityMissionId, readExecutionHandoff,
+    );
+    if (sourceSensitivityQuantRiskRun.status !== "completed" || sourceSensitivityQuantRiskRun.verification?.passed !== true) {
+      throw new Error("Browser Agent OS Risk Auditor did not pass the source-bound Quant review: "
+        + JSON.stringify(sourceSensitivityQuantRiskRun));
+    }
+
+    const [sensitivityMissions,sensitivityEvidence,sensitivityCalculations,sensitivityArtifacts,
+      sensitivityVerifications,sensitivityToolInvocations,sensitivityRuns] = await Promise.all([
+      api("/missions?limit=100"),
+      api("/evidence?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/calculations?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/artifacts?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/verifications?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/tool-invocations?limit=100"),
+      api("/runs?limit=100"),
+    ]);
+    const sourceSensitivityMissionRecord = sensitivityMissions.missions.find((item) => item.missionId === sourceSensitivityMissionId);
+    const sourceSensitivityTasks = sourceSensitivityMissionRecord?.tasks ?? [];
+    const persistedSourceSensitivityTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityScoutTask.taskId);
+    const persistedSourceSensitivityQuantTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityQuantTask.taskId);
+    const persistedSourceSensitivityQuantRiskTask = sourceSensitivityTasks.find((item) => item.taskId === sourceSensitivityQuantRiskTask.taskId);
+    const persistedSourceSensitivityFact = sensitivityEvidence.evidence.find((item) => item.factId === sourceSensitivityCandidate.sourceFactId);
+    const persistedSourceSensitivityCalculation = sensitivityCalculations.calculations.find((item) => item.calcId === sourceSensitivityCalculationId);
+    const persistedSourceSensitivityQuantArtifact = sensitivityArtifacts.artifacts.find((item) => item.taskId === sourceSensitivityQuantTask.taskId);
+    const persistedSourceSensitivityRiskArtifact = sensitivityArtifacts.artifacts.find((item) => item.taskId === sourceSensitivityQuantRiskTask.taskId);
+    const persistedSourceSensitivityQuantReceipt = sensitivityVerifications.verifications.find((item) =>
+      item.taskId === sourceSensitivityQuantTask.taskId && item.passed === true
+    );
+    const persistedSourceSensitivityRiskInvocation = sensitivityToolInvocations.invocations.find((item) =>
+      item.invocationId === persistedSourceSensitivityQuantReceipt?.reviewerInvocationId
+    );
+    const sourceSensitivityRuns = sensitivityRuns.runs.filter((item) =>
+      [sourceSensitivityScoutTask.taskId, sourceSensitivityQuantTask.taskId, sourceSensitivityQuantRiskTask.taskId].includes(item.taskId)
+    );
+    if (!persistedSourceSensitivityTask || persistedSourceSensitivityTask.verificationStatus !== "passed"
+      || persistedSourceSensitivityQuantTask?.status !== "completed"
+      || persistedSourceSensitivityQuantTask?.verificationStatus !== "passed"
+      || persistedSourceSensitivityQuantRiskTask?.status !== "completed"
+      || !persistedSourceSensitivityFact
+      || persistedSourceSensitivityCalculation?.operation !== "scenario_sensitivity"
+      || persistedSourceSensitivityCalculation?.inputs?.baseValue !== sourceSensitivityCandidate.normalizedValue
+      || persistedSourceSensitivityCalculation?.inputs?.sourceBinding?.candidateId !== sourceSensitivityCandidate.candidateId
+      || persistedSourceSensitivityCalculation?.inputs?.sourceBinding?.sourceFactId !== sourceSensitivityCandidate.sourceFactId
+      || persistedSourceSensitivityCalculation?.inputs?.sourceCandidateSnapshot?.normalizedValue !== sourceSensitivityCandidate.normalizedValue
+      || persistedSourceSensitivityQuantArtifact?.contentHash !== persistedSourceSensitivityQuantTask.outputHash
+      || persistedSourceSensitivityRiskArtifact?.contentHash !== persistedSourceSensitivityQuantRiskTask.outputHash
+      || !persistedSourceSensitivityQuantReceipt?.reviewerInvocationId
+      || persistedSourceSensitivityQuantReceipt.reviewerTaskId !== sourceSensitivityQuantRiskTask.taskId
+      || persistedSourceSensitivityQuantReceipt.targetArtifactId !== persistedSourceSensitivityQuantArtifact?.artifactId
+      || persistedSourceSensitivityQuantReceipt.targetArtifactHash !== persistedSourceSensitivityQuantArtifact?.contentHash
+      || persistedSourceSensitivityRiskInvocation?.taskId !== sourceSensitivityQuantRiskTask.taskId
+      || persistedSourceSensitivityRiskInvocation?.runId !== persistedSourceSensitivityQuantReceipt?.reviewerRunId
+      || persistedSourceSensitivityRiskInvocation?.inputHash !== persistedSourceSensitivityQuantReceipt?.reviewerInputHash
+      || persistedSourceSensitivityRiskInvocation?.outputHash !== persistedSourceSensitivityQuantReceipt?.reviewerOutputHash
+      || persistedSourceSensitivityRiskInvocation?.status !== "succeeded"
+      || sourceSensitivityRuns.length !== 3 || sourceSensitivityRuns.some((item) => item.status !== "completed")) {
+      throw new Error("Browser Agent OS did not persist a complete source-candidate → sensitivity → separate Risk verification chain: "
+        + JSON.stringify({
+          sourceTask: persistedSourceSensitivityTask,
+          quantTask: persistedSourceSensitivityQuantTask,
+          quantRiskTask: persistedSourceSensitivityQuantRiskTask,
+          calculation: persistedSourceSensitivityCalculation,
+          quantArtifact: persistedSourceSensitivityQuantArtifact,
+          riskArtifact: persistedSourceSensitivityRiskArtifact,
+          quantReceipt: persistedSourceSensitivityQuantReceipt,
+          riskInvocation: persistedSourceSensitivityRiskInvocation,
+          runs: sourceSensitivityRuns,
+        }));
+    }
+    const sourceSensitivityRiskReceipt = sensitivityVerifications.verifications.find((item) =>
+      item.taskId === sourceSensitivityScoutTask.taskId && item.passed === true
+    );
+    const sourceSensitivityScoutRiskInvocation = sensitivityToolInvocations.invocations.find((item) =>
+      item.invocationId === sourceSensitivityRiskReceipt?.reviewerInvocationId
+    );
+    if (!sourceSensitivityRiskReceipt || sourceSensitivityScoutRiskInvocation?.status !== "succeeded"
+      || sourceSensitivityScoutRiskInvocation?.inputHash !== sourceSensitivityRiskReceipt.reviewerInputHash
+      || sourceSensitivityScoutRiskInvocation?.outputHash !== sourceSensitivityRiskReceipt.reviewerOutputHash) {
+      throw new Error("Browser Agent OS Data Scout source/Risk invocation lineage is incomplete.");
+    }
+
+    const browserSourceSensitivityRecovery = {
+      missionId: sourceSensitivityMissionId,
+      sourceTaskId: sourceSensitivityScoutTask.taskId,
+      sourceRiskTaskId: sourceSensitivityScoutRiskTask.taskId,
+      sourceRiskInvocationId: sourceSensitivityScoutRiskInvocation.invocationId,
+      quantTaskId: sourceSensitivityQuantTask.taskId,
+      quantRiskTaskId: sourceSensitivityQuantRiskTask.taskId,
+      sourceFactId: sourceSensitivityCandidate.sourceFactId,
+      candidateId: sourceSensitivityCandidate.candidateId,
+      normalizedValue: sourceSensitivityCandidate.normalizedValue,
+      calculationId: sourceSensitivityCalculationId,
+      calculationInputHash: persistedSourceSensitivityCalculation.inputHash,
+      calculationResultHash: persistedSourceSensitivityCalculation.resultHash,
+      quantArtifactId: persistedSourceSensitivityQuantArtifact.artifactId,
+      quantArtifactHash: persistedSourceSensitivityQuantArtifact.contentHash,
+      riskArtifactId: persistedSourceSensitivityRiskArtifact.artifactId,
+      riskArtifactHash: persistedSourceSensitivityRiskArtifact.contentHash,
+      quantVerificationId: persistedSourceSensitivityQuantReceipt.verificationId,
+      quantReviewerInvocationId: persistedSourceSensitivityRiskInvocation.invocationId,
+      quantReviewerInputHash: persistedSourceSensitivityRiskInvocation.inputHash,
+      quantReviewerOutputHash: persistedSourceSensitivityRiskInvocation.outputHash,
+      riskVerificationId: sourceSensitivityRiskReceipt.verificationId,
+      retrievedAtUtc: persistedSourceSensitivityFact.retrievedAtUtc,
+    };
+
     // Persist a source-bound Quant candidate, source-owned evidence, completed
+    // Data Scout/Risk tasks, the exact Risk run and invocation, and the receipt
+    // directly to the production IndexedDB stores. The following page reload
+    // must rebuild eligibility from these durable records, not from page state.
+    const quantSourceRecovery = await (async () => {
     // Data Scout/Risk tasks, the exact Risk run and invocation, and the receipt
     // directly to the production IndexedDB stores. The following page reload
     // must rebuild eligibility from these durable records, not from page state.
@@ -1302,6 +1540,7 @@ try {
       missionId: mission.missionId,
       modelId,
       quantSourceRecovery,
+      browserSourceSensitivityRecovery,
       taskIds: expectedTaskIds,
       specialistExecutionHandoff: {
         sourceEntityTaskId: executionSourceTaskId,
@@ -1541,7 +1780,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle, quantSourceRecovery, browserAgentOsSchemaVersion }) => {
+  const reloadResult = await page.evaluate(async ({ missionId, taskIds, dispatchCheckpointFixtures, terminalCloseout, researchFollowupLifecycle, quantSourceRecovery, browserSourceSensitivityRecovery, browserAgentOsSchemaVersion }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     const coordinationRuntime = window.__darkfinmoCoordinationBusAcceptance;
     if (!runtime || !coordinationRuntime?.BrowserCoordinationBusCore) {
@@ -1580,6 +1819,99 @@ try {
         && item.sourceTaskId === quantSourceRecovery.sourceTaskId
         && item.sourceFactId === quantSourceRecovery.sourceFactId
     );
+    const browserSensitivityMission = missionList.missions.find((item) =>
+      item.missionId === browserSourceSensitivityRecovery.missionId
+    );
+    const browserSensitivityTasks = browserSensitivityMission?.tasks ?? [];
+    const browserSensitivityScoutTask = browserSensitivityTasks.find((item) =>
+      item.taskId === browserSourceSensitivityRecovery.sourceTaskId
+    );
+    const browserSensitivityQuantTask = browserSensitivityTasks.find((item) =>
+      item.taskId === browserSourceSensitivityRecovery.quantTaskId
+    );
+    const browserSensitivityRiskTask = browserSensitivityTasks.find((item) =>
+      item.taskId === browserSourceSensitivityRecovery.quantRiskTaskId
+    );
+    const [browserSensitivityProjectionAfterReload,browserSensitivityEvidence,
+      browserSensitivityCalculations,browserSensitivityArtifacts,browserSensitivityVerifications,
+      browserSensitivityToolInvocations,browserSensitivityRuns] = await Promise.all([
+      request("/quant-source-candidates?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)
+        + "&sourceTaskId=" + encodeURIComponent(browserSourceSensitivityRecovery.sourceTaskId)),
+      request("/evidence?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)),
+      request("/calculations?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)),
+      request("/artifacts?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)),
+      request("/verifications?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)),
+      request("/tool-invocations?limit=200"),
+      request("/runs?limit=200"),
+    ]);
+    const recoveredBrowserSensitivityCandidate = browserSensitivityProjectionAfterReload.candidates?.find((item) =>
+      item.candidateId === browserSourceSensitivityRecovery.candidateId
+        && item.sourceTaskId === browserSourceSensitivityRecovery.sourceTaskId
+        && item.sourceFactId === browserSourceSensitivityRecovery.sourceFactId
+    );
+    const recoveredBrowserSensitivityFact = browserSensitivityEvidence.evidence.find((item) =>
+      item.factId === browserSourceSensitivityRecovery.sourceFactId
+    );
+    const recoveredBrowserSensitivityCalculation = browserSensitivityCalculations.calculations.find((item) =>
+      item.calcId === browserSourceSensitivityRecovery.calculationId
+    );
+    const recoveredBrowserSensitivityQuantArtifact = browserSensitivityArtifacts.artifacts.find((item) =>
+      item.artifactId === browserSourceSensitivityRecovery.quantArtifactId
+    );
+    const recoveredBrowserSensitivityRiskArtifact = browserSensitivityArtifacts.artifacts.find((item) =>
+      item.artifactId === browserSourceSensitivityRecovery.riskArtifactId
+    );
+    const recoveredBrowserSensitivityVerification = browserSensitivityVerifications.verifications.find((item) =>
+      item.verificationId === browserSourceSensitivityRecovery.quantVerificationId
+    );
+    const recoveredBrowserSensitivityInvocation = browserSensitivityToolInvocations.invocations.find((item) =>
+      item.invocationId === browserSourceSensitivityRecovery.quantReviewerInvocationId
+    );
+    const recoveredBrowserSensitivitySourceInvocation = browserSensitivityToolInvocations.invocations.find((item) =>
+      item.invocationId === browserSourceSensitivityRecovery.sourceRiskInvocationId
+    );
+    const browserSensitivityRunsAfterReload = browserSensitivityRuns.runs.filter((item) =>
+      [browserSourceSensitivityRecovery.sourceTaskId, browserSourceSensitivityRecovery.quantTaskId,
+        browserSourceSensitivityRecovery.quantRiskTaskId].includes(item.taskId)
+    );
+    const browserSourceSensitivityLineageSurvivedReload =
+      browserSensitivityProjectionAfterReload.readiness === "risk_passed_unverified_candidates_available"
+      && browserSensitivityProjectionAfterReload.candidates.length === 1
+      && recoveredBrowserSensitivityCandidate?.candidateId === browserSourceSensitivityRecovery.candidateId
+      && recoveredBrowserSensitivityCandidate?.normalizedValue === browserSourceSensitivityRecovery.normalizedValue
+      && recoveredBrowserSensitivityCandidate?.claimTruthStatus === "not_assessed"
+      && recoveredBrowserSensitivityCandidate?.sourceIndependenceStatus === "not_assessed"
+      && browserSensitivityScoutTask?.status === "completed"
+      && browserSensitivityScoutTask?.verificationStatus === "passed"
+      && browserSensitivityQuantTask?.status === "completed"
+      && browserSensitivityQuantTask?.verificationStatus === "passed"
+      && browserSensitivityRiskTask?.status === "completed"
+      && recoveredBrowserSensitivityFact?.taskId === browserSourceSensitivityRecovery.sourceTaskId
+      && recoveredBrowserSensitivityCalculation?.operation === "scenario_sensitivity"
+      && recoveredBrowserSensitivityCalculation?.inputs?.baseValue === browserSourceSensitivityRecovery.normalizedValue
+      && recoveredBrowserSensitivityCalculation?.inputs?.sourceBinding?.sourceTaskId === browserSourceSensitivityRecovery.sourceTaskId
+      && recoveredBrowserSensitivityCalculation?.inputs?.sourceBinding?.candidateId === browserSourceSensitivityRecovery.candidateId
+      && recoveredBrowserSensitivityCalculation?.inputs?.sourceBinding?.sourceFactId === browserSourceSensitivityRecovery.sourceFactId
+      && recoveredBrowserSensitivityCalculation?.inputHash === browserSourceSensitivityRecovery.calculationInputHash
+      && recoveredBrowserSensitivityCalculation?.resultHash === browserSourceSensitivityRecovery.calculationResultHash
+      && recoveredBrowserSensitivityQuantArtifact?.contentHash === browserSourceSensitivityRecovery.quantArtifactHash
+      && recoveredBrowserSensitivityQuantArtifact?.taskId === browserSourceSensitivityRecovery.quantTaskId
+      && recoveredBrowserSensitivityRiskArtifact?.contentHash === browserSourceSensitivityRecovery.riskArtifactHash
+      && recoveredBrowserSensitivityRiskArtifact?.taskId === browserSourceSensitivityRecovery.quantRiskTaskId
+      && recoveredBrowserSensitivityVerification?.passed === true
+      && recoveredBrowserSensitivityVerification?.taskId === browserSourceSensitivityRecovery.quantTaskId
+      && recoveredBrowserSensitivityVerification?.targetArtifactId === browserSourceSensitivityRecovery.quantArtifactId
+      && recoveredBrowserSensitivityVerification?.targetArtifactHash === browserSourceSensitivityRecovery.quantArtifactHash
+      && recoveredBrowserSensitivityVerification?.reviewerTaskId === browserSourceSensitivityRecovery.quantRiskTaskId
+      && recoveredBrowserSensitivityVerification?.reviewerInvocationId === browserSourceSensitivityRecovery.quantReviewerInvocationId
+      && recoveredBrowserSensitivityVerification?.reviewerInputHash === browserSourceSensitivityRecovery.quantReviewerInputHash
+      && recoveredBrowserSensitivityVerification?.reviewerOutputHash === browserSourceSensitivityRecovery.quantReviewerOutputHash
+      && recoveredBrowserSensitivityInvocation?.status === "succeeded"
+      && recoveredBrowserSensitivityInvocation?.inputHash === browserSourceSensitivityRecovery.quantReviewerInputHash
+      && recoveredBrowserSensitivityInvocation?.outputHash === browserSourceSensitivityRecovery.quantReviewerOutputHash
+      && recoveredBrowserSensitivitySourceInvocation?.status === "succeeded"
+      && recoveredBrowserSensitivityRunsAfterReload.length === 3
+      && browserSensitivityRunsAfterReload.every((item) => item.status === "completed");
     const quantRecoveryDatabaseOpening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
     const quantRecoveryDatabase = await new Promise((resolve, reject) => {
       quantRecoveryDatabaseOpening.onsuccess = () => resolve(quantRecoveryDatabaseOpening.result);
@@ -1588,12 +1920,20 @@ try {
     const quantTamperTransaction = quantRecoveryDatabase.transaction(["toolInvocations"], "readwrite");
     const quantInvocationStore = quantTamperTransaction.objectStore("toolInvocations");
     const quantInvocationRead = quantInvocationStore.get(quantSourceRecovery.reviewerInvocationId);
+    const browserSourceRiskInvocationRead = quantInvocationStore.get(browserSourceSensitivityRecovery.sourceRiskInvocationId);
+    let tamperedLegacyCandidateInvocation = false;
+    let tamperedBrowserSensitivitySourceInvocation = false;
     quantInvocationRead.onsuccess = () => {
-      if (!quantInvocationRead.result) {
-        try { quantTamperTransaction.abort(); } catch {}
-        return;
+      if (quantInvocationRead.result) {
+        quantInvocationStore.put({ ...quantInvocationRead.result, inputHash: "sha256:forged-after-reload" });
+        tamperedLegacyCandidateInvocation = true;
       }
-      quantInvocationStore.put({ ...quantInvocationRead.result, inputHash: "sha256:forged-after-reload" });
+    };
+    browserSourceRiskInvocationRead.onsuccess = () => {
+      if (browserSourceRiskInvocationRead.result) {
+        quantInvocationStore.put({ ...browserSourceRiskInvocationRead.result, inputHash: "sha256:forged-browser-sensitivity-after-reload" });
+        tamperedBrowserSensitivitySourceInvocation = true;
+      }
     };
     await new Promise((resolve, reject) => {
       quantTamperTransaction.oncomplete = resolve;
@@ -1603,6 +1943,10 @@ try {
     quantRecoveryDatabase.close();
     const quantProjectionAfterTamper = await request(
       "/quant-source-candidates?missionId=" + encodeURIComponent(quantSourceRecovery.missionId),
+    );
+    const browserSensitivityProjectionAfterTamper = await request(
+      "/quant-source-candidates?missionId=" + encodeURIComponent(browserSourceSensitivityRecovery.missionId)
+        + "&sourceTaskId=" + encodeURIComponent(browserSourceSensitivityRecovery.sourceTaskId),
     );
     const mission = missionList.missions.find((item) => item.missionId === missionId);
     const tasks = mission?.tasks ?? [];
@@ -1732,6 +2076,12 @@ try {
       tamperedQuantRiskInvocationIsSuppressedAfterReload:
         quantProjectionAfterTamper.readiness === "exact_invocation_bound_risk_receipt_missing"
         && quantProjectionAfterTamper.candidates.length === 0,
+      browserSourceBoundSensitivityAndRiskLineageSurvivedPageReload: browserSourceSensitivityLineageSurvivedReload,
+      tamperedBrowserSourceRiskInvocationSuppressesSensitivityCandidateAfterReload:
+        tamperedBrowserSensitivitySourceInvocation
+        && browserSensitivityProjectionAfterTamper.readiness === "exact_invocation_bound_risk_receipt_missing"
+        && browserSensitivityProjectionAfterTamper.candidates.length === 0,
+      legacyCandidateTamperWasApplied: tamperedLegacyCandidateInvocation,
       deterministicCalculationStillPresent: calculations.calculations.length === 1
         && calculations.calculations[0].result.percentChange === 5,
       allModelAssignmentsSurvivedReload: ["data-scout", "quant-strategist", "ux-intelligence", "risk-auditor"]
@@ -1766,6 +2116,7 @@ try {
     terminalCloseout: firstPass.terminalCloseout,
     researchFollowupLifecycle,
     quantSourceRecovery: firstPass.quantSourceRecovery,
+    browserSourceSensitivityRecovery: firstPass.browserSourceSensitivityRecovery,
     browserAgentOsSchemaVersion,
   });
 
