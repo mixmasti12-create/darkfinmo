@@ -579,13 +579,18 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
       }
       if (input.agentId === "quant-strategist") {
         quantModelCalls += 1;
+        const userMessage = input.messages?.find(item => item.role === "user")?.content ?? "";
+        const contextPrefix = "Choose the next action based on this structured mission context:\n";
+        const taskPayload = userMessage.startsWith(contextPrefix)
+          ? JSON.parse(userMessage.slice(contextPrefix.length)) : {};
+        const approvedCalculation = taskPayload.task?.input?.calculation ?? {};
         return {
           modelName: "local-test-model",
           output: quantModelCalls === 1 ? {
             decision: "call_tool",
             actionSummary: "Run the owner-approved scenario sensitivity using the exact base value derived from the selected Risk-reviewed candidate.",
-            toolId: input.taskInput?.calculation?.toolId ?? "quant.scenario.create",
-            toolInput: input.taskInput?.calculation?.toolInput ?? {},
+            toolId: approvedCalculation.toolId ?? "quant.scenario.create",
+            toolInput: approvedCalculation.toolInput ?? {},
             resultSummary: "",
             evidenceFactIds: [],
           } : {
