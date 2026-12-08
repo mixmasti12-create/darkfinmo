@@ -1087,6 +1087,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     if (path === "/runtime/claim-next") {
       assert.equal(body.taskId, taskId);
       assert.equal(body.autoDispatchOnly, undefined, "this is a manual foreground task claim");
+      task.status = "running";
       return { status: "claimed", agentId: "data-scout", task, runId, latestCheckpoint: null };
     }
     if (path.startsWith("/runtime/context?")) return context;
