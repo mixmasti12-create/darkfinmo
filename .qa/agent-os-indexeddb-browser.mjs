@@ -1179,7 +1179,25 @@ try {
       throw new Error("Browser Agent OS Risk Auditor did not pass the source-candidate review: "
         + JSON.stringify(sourceSensitivityScoutRiskRun));
     }
-
+    const scoutRiskDiagnostics = await Promise.all([
+      api("/missions?limit=100"),
+      api("/evidence?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/artifacts?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/verifications?missionId=" + encodeURIComponent(sourceSensitivityMissionId)),
+      api("/tool-invocations?limit=200"),
+      api("/runs?limit=200"),
+    ]);
+    const diagnosticMission = scoutRiskDiagnostics[0].missions.find((item) => item.missionId === sourceSensitivityMissionId);
+    const diagnosticScoutTask = diagnosticMission?.tasks?.find((item) => item.taskId === sourceSensitivityScoutTask.taskId);
+    const diagnosticRiskTask = diagnosticMission?.tasks?.find((item) => item.taskId === sourceSensitivityScoutRiskTask.taskId);
+    const diagnosticScoutArtifact = scoutRiskDiagnostics[2].artifacts.filter((item) => item.taskId === sourceSensitivityScoutTask.taskId);
+    const diagnosticRiskArtifacts = scoutRiskDiagnostics[2].artifacts.filter((item) => item.taskId === sourceSensitivityScoutRiskTask.taskId);
+    const diagnosticSourceReceipts = scoutRiskDiagnostics[3].verifications.filter((item) => item.targetTaskId === sourceSensitivityScoutTask.taskId);
+    const diagnosticSourceReceipt = diagnosticSourceReceipts.find((item) => item.passed === true);
+    const diagnosticRiskInvocation = scoutRiskDiagnostics[4].invocations.find((item) =>
+      item.invocationId === diagnosticSourceReceipt?.reviewerInvocationId
+    );
+    const diagnosticRiskRun = scoutRiskDiagnostics[5].runs.find((item) => item.runId === diagnosticSourceReceipt?.reviewerRunId);
     const sourceSensitivityCandidateProjection = await api(
       "/quant-source-candidates?missionId=" + encodeURIComponent(sourceSensitivityMissionId)
         + "&sourceTaskId=" + encodeURIComponent(sourceSensitivityScoutTask.taskId),
@@ -1192,7 +1210,18 @@ try {
       || sourceSensitivityCandidate?.claimTruthStatus !== "not_assessed"
       || sourceSensitivityCandidate?.sourceIndependenceStatus !== "not_assessed") {
       throw new Error("The production Browser Agent OS candidate projection did not return the exact unverified numeric candidate: "
-        + JSON.stringify(sourceSensitivityCandidateProjection));
+        + JSON.stringify({
+          projection: sourceSensitivityCandidateProjection,
+          riskRun: sourceSensitivityScoutRiskRun,
+          scoutTask: diagnosticScoutTask,
+          scoutArtifacts: diagnosticScoutArtifact.map((item) => ({ artifactId: item.artifactId, hash: item.contentHash, createdAt: item.createdAt })),
+          riskTask: diagnosticRiskTask,
+          riskArtifacts: diagnosticRiskArtifacts.map((item) => ({ artifactId: item.artifactId, hash: item.contentHash, createdAt: item.createdAt })),
+          riskReceipts: diagnosticSourceReceipts,
+          riskInvocation: diagnosticRiskInvocation,
+          riskRunRecord: diagnosticRiskRun,
+          sourceFacts: scoutRiskDiagnostics[1].evidence.map((item) => ({ factId: item.factId, taskId: item.taskId, agentId: item.agentId, sourceLocation: item.sourceLocation, fresh: item.freshness?.status, retrievalTime: item.retrievedAtUtc })),
+        }));
     }
 
     const sourceSensitivityQuantTask = await api(sourceSensitivityTaskCollectionPath, "POST", {
