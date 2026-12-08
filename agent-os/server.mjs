@@ -622,11 +622,42 @@ export function createLocalAgentOsServer(options = {}) {
           send(res, 400, { error: "invalid_exact_task_run", message: "Exact Node handoff execution requires one approved specialist agent ID." });
           return;
         }
+        const requestedTaskId = exactTaskRunMatch[1];
+        const requestedTask = core.getTask(requestedTaskId);
+        if (!requestedTask) {
+          send(res, 404, { error: "task_not_found", message: "The exact Node Agent OS task was not found." });
+          return;
+        }
+        const sourceMission = core.getMission(requestedTask.missionId);
+        const sourceMessageId = sourceMission.sourceCoordinationMessageId;
+        const expectedDispatchKey = body.agentId === "data-scout"
+          ? sourceMessageId + ":data-scout:finance_research"
+          : sourceMessageId + ":risk-auditor:risk_review:" + String(requestedTask.input?.targetTaskId ?? "");
+        const exactHandoffTask = sourceMission.scope === "finance_only"
+          && sourceMission.targetRuntime === "node-agent-os"
+          && sourceMission.sourceEntityTaskId
+          && sourceMessageId
+          && sourceMission.sourceDispatchReceiptId === "dispatch_receipt_" + sourceMessageId
+          && requestedTask.requestedByAgentId === "commander"
+          && requestedTask.input?.handoffDispatchKey === expectedDispatchKey
+          && (body.agentId === "data-scout"
+            ? requestedTask.agentId === "data-scout" && requestedTask.taskType === "finance_research"
+              && typeof requestedTask.input?.query === "string" && requestedTask.input.query.trim().length > 0
+            : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
+              && /^[A-Za-z0-9_-]{1,180}$/.test(String(requestedTask.input?.targetTaskId ?? ""))
+              && sourceMission.tasks.some(task => task.taskId === requestedTask.input.targetTaskId
+                && task.agentId === "data-scout" && task.taskType === "finance_research"
+                && task.status === "completed" && task.verificationStatus === "pending"
+                && Boolean(task.outputHash)));
+        if (!exactHandoffTask) {
+          send(res, 409, { error: "task_not_owner_approved_handoff_work", message: "Exact task execution is limited to valid, source-linked Node handoff tasks." });
+          return;
+        }
         if (typeof agentRuntime.runTask !== "function") {
           send(res, 503, { error: "exact_task_run_unavailable", message: "The Node Agent Runtime does not expose exact-task execution." });
           return;
         }
-        const result = await agentRuntime.runTask(body.agentId, exactTaskRunMatch[1]);
+        const result = await agentRuntime.runTask(body.agentId, requestedTaskId);
         send(res, 200, {
           status: result.status,
           agentId: body.agentId,
