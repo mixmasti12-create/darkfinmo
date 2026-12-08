@@ -81,7 +81,8 @@ await page.route("**/api/v1/intelligence/search*", async (route) => {
 });
 await page.route("**/api/v1/research/page", async (route) => {
   researchPageCalls += 1;
-  const issuerPage = researchPageCalls === 3;
+  const pageRequest = route.request().postDataJSON();
+  const issuerPage = typeof pageRequest?.url === "string" && pageRequest.url.includes("tatamotors.com");
   await route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -127,6 +128,10 @@ async function readLatestTaskDispatch(capabilityId) {
     if (!task) return null;
     return {
       taskId: task.taskId,
+      status: task.status,
+      query: task.query,
+      domain: task.domain,
+      lastError: task.lastError ?? task.error ?? null,
       events: (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId).map((event) => ({
         eventType: event.orchestrationEventType,
         agentId: event.agentId,
@@ -353,6 +358,18 @@ try {
     .fill("Research Tata Motors stock fundamentals and analyze its published FY 2025 revenue.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
+  await financeTrace.waitFor({ state: "visible" });
+  await page.waitForTimeout(2_000);
+  const financeTraceText = await financeTrace.innerText().catch(() => "");
+  const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
+  console.log("ENTITY CORE FINANCE RELOAD ACCEPTANCE DIAGNOSTIC", JSON.stringify({
+    financeTraceText,
+    financeDispatch,
+    researchSearchCalls,
+    instrumentSearchCalls,
+    researchPageCalls,
+    pageErrors,
+  }));
   await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
   const financeAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Finance & News research report/i });
@@ -369,7 +386,6 @@ try {
   assert.equal(researchSearchCalls, 2, "Finance & News still uses the public finance/news search adapter once.");
   assert.equal(instrumentSearchCalls, 1, "Instrument research uses its separate issuer-intelligence adapter once.");
   assert.equal(researchPageCalls, 3, "The browser flow captures the initial public page, Finance news page and issuer page.");
-  const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   assert.ok(financeDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
   "Data Scout collects Finance & News evidence as its own graph step.");
