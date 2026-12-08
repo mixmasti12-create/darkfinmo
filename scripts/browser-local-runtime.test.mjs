@@ -33,27 +33,31 @@ test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Ris
   const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
   const riskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const quantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async");
   const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && riskStart > quantStart
-    && commanderStart > riskStart && pipelineStart > commanderStart,
-  "Finance & News stages must have separate real handlers before the generic completion pipeline.");
+    && quantRiskStart > riskStart && commanderStart > quantRiskStart && pipelineStart > commanderStart,
+  "Finance & News handlers must separate Data Scout, source Risk, Quant, Quant-output Risk and Commander before the generic pipeline.");
 
   const dataScout = chat.slice(dataScoutStart, quantStart);
   const quant = chat.slice(quantStart, riskStart);
-  const risk = chat.slice(riskStart, commanderStart);
+  const risk = chat.slice(riskStart, quantRiskStart);
+  const quantRisk = chat.slice(quantRiskStart, commanderStart);
   const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart);
 
   assert.ok(dataScout.includes("runPublicResearch(userText)"));
   assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
+  assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
   assert.ok(dataScout.includes('getSavedCheckpoint("public-search")'));
   assert.ok(dataScout.includes('getSavedCheckpoint("macro-data")'));
+  assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes("financeResearchResult = research"));
 
   assert.ok(quant.includes("isInstrumentResearchQuery(userText)"));
-  assert.ok(quant.includes("runStockIntelligenceResearch(userText)"));
-  assert.ok(quant.includes('getSavedCheckpoint("instrument-research")'));
+  assert.ok(quant.includes("!researchAuditResult"));
+  assert.ok(quant.includes("runQuantStrategistModelSynthesis("));
   assert.ok(quant.includes("financeQuantCompleted = true"));
 
   assert.ok(risk.includes("normalizeFinanceNewsSources(financeResearchResult.sources)"));
@@ -67,6 +71,10 @@ test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Ris
   assert.ok(risk.includes("appendRetrievedSourceEvidence(activeState, acceptedSources)"));
   assert.ok(risk.includes("researchAuditResult ="));
 
+  assert.ok(quantRisk.includes("reviewEntityCoreQuantitativeOutput("));
+  assert.ok(quantRisk.includes("quantitative-integrity-review"));
+  assert.ok(quantRisk.includes("verificationStatus !== \"passed\""));
+  assert.ok(commander.includes("financeQuantReviewResult?.verificationStatus !== \"passed\""));
   assert.ok(commander.includes("researchAuditResult"));
   assert.ok(commander.includes("requestsCommanderHandoff(userText)"));
   assert.ok(commander.includes("researchPrompt(research.sources)"));
@@ -81,6 +89,7 @@ test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Ris
     "entity-core-finance-news",
     "entity-core-finance-news-quant",
     "entity-core-finance-news-risk-audit",
+    "entity-core-finance-news-quant-risk-audit",
     "entity-core-finance-news-synthesis",
   ]) assert.ok(dispatchSource.includes(executorId), "Missing registered Finance & News executor " + executorId);
 
