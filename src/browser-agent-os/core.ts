@@ -1610,8 +1610,10 @@ export class BrowserAgentOSCore {
     const sourceFacts = evidence.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
       && item.agentId === "data-scout" && sourceEvidenceIds.includes(String(item.factId)));
 
+    // Verification records are indexed by the verified target in `taskId`; `targetTaskId`
+    // is retained in the reviewer artifact, not the receipt schema.
     const receipts = verifications.filter((item) => item.missionId === missionId
-      && item.targetTaskId === sourceTask.taskId && item.targetRunId === targetRun.runId
+      && item.taskId === sourceTask.taskId && item.targetRunId === targetRun.runId
       && item.targetArtifactId === sourceArtifacts[0].artifactId
       && item.targetArtifactHash === sourceArtifacts[0].contentHash
       && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false

@@ -150,7 +150,6 @@ async function fixture(overrides = {}) {
     verificationId: reviewerOutput.verificationId,
     missionId,
     taskId: sourceTaskId,
-    targetTaskId: sourceTaskId,
     targetRunId: sourceRun.runId,
     targetArtifactId: sourceArtifact.artifactId,
     targetArtifactHash: sourceArtifact.contentHash,
@@ -192,8 +191,9 @@ async function fixture(overrides = {}) {
   return { core, stores, missionId, sourceTaskId, sourceFact };
 }
 
-test("Browser Agent OS exposes source candidates only after the exact invocation-bound Data Scout Risk pass", async () => {
-  const { core, missionId, sourceTaskId } = await fixture();
+test("Browser Agent OS exposes source candidates from the canonical taskId Risk receipt", async () => {
+  const { core, stores, missionId, sourceTaskId } = await fixture();
+  assert.equal(Object.hasOwn(stores.verifications[0], "targetTaskId"), false, "Risk receipt schema records its verified target in taskId.");
   const result = await core.listQuantSourceCandidates(missionId, sourceTaskId);
   assert.equal(result.readiness, "risk_passed_unverified_candidates_available");
   assert.equal(result.sourceTaskId, sourceTaskId);
