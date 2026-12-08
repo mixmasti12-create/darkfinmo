@@ -40,7 +40,7 @@ const rows = [
     scope: "public_finance_search_and_user_supplied_sources",
     inputContractId: "browser.finance-research.v2",
     executionAdapterId: "browser-agent-execution-runtime",
-    version: "1.0.0",
+    version: "2.0.0",
     status: "enabled",
     executable: true,
     executionPhase: 4,
