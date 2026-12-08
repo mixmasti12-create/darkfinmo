@@ -7,7 +7,7 @@
 ## 1. Current verified foundation
 
 - PR #355 provides a finance-only Node mission linked to one accepted Entity Core source task, coordination message and dispatch receipt.
-- Android native code separately confirms Data Scout task creation, Data Scout exact-task execution, Risk Auditor task creation and Risk exact-task execution. It re-reads and validates the mission/source tuple before approval and execution. The generic WebView-to-Node request path does not grant task creation or run authority.
+- Android native code requires a distinct owner confirmation for each specialist handoff. A confirmation gates creation/recovery and execution of only the exact approved task, with the source mission revalidated before execution. Approval is not inherited across specialist tasks. The generic WebView-to-Node request path does not grant task creation or run authority.
 - Node handoff task creation is idempotent by source-message-derived dispatch key. Exact-task execution does not claim unrelated queued work or recover unrelated expired leases.
 - Node Agent Runtime rechecks the assigned agent's current permission, enabled tool binding, schema and trusted local executor before invoking a tool. The local assigned model must be available; a missing model leaves work queued.
 - Node persists task/run/tool/model/evidence and invocation-bound Risk receipts in its own SQLite ledger. Entity Core consumes a bounded mission-scoped projection and closes its source task only after terminal target receipts and independent Risk verification.
@@ -18,7 +18,7 @@
 
 1. Preserve separate Entity Core, Browser Agent OS and Node Agent OS ledgers, private memories, task IDs, runs and receipts. The handoff projection remains metadata-only and bounded.
 2. Preserve the exact accepted Entity Core source tuple and Node finance-only mission boundary. No free-standing or cross-account mission may use these routes.
-3. Every task creation and every task run requires its own Android native owner confirmation. Approval is not inherited from the earlier mission or Data Scout approval.
+3. Each specialist handoff requires its own Android native owner confirmation. That confirmation gates creation/recovery and execution of the exact assigned task; it does not authorize another specialist or another mission.
 4. Execute only the exact task ID approved by the owner. Revalidate mission/source lineage, task role/type, target task, task state, role pause state, permissions, tool binding and local model immediately before execution.
 5. Keep Commander as coordinator/approval authority. Do not grant Commander specialist tools. Evolution Agent remains advisory-only and receives no dispatch or execution authority.
 6. No hosted/background worker, recurring schedule, paid provider, automatic model loading/fallback, external write action, broker action, real-money trading or paper trading.
@@ -58,7 +58,7 @@
 - The Quant runtime exposes only the specific calculation tool bound into the approved task. The trusted adapter compares the tool input to the owner-approved input; the agent cannot alter or supplement numeric inputs.
 - Quant completion requires the calculation to have been recorded with its calculation ID. The task remains non-directional: no buy/sell/hold recommendation, price forecast, probability estimate or investment instruction.
 - Risk Auditor may separately create and run a review task against the exact completed Quant artifact. The verifier checks the artifact hash, calculation hashes and independent recalculation; this is integrity/arithmetic verification, not validation of market assumptions or external source truth.
-- Android native task creation and exact task execution remain separate owner confirmations. The Coordination panel exposes only the bounded calculation envelope and status metadata; the Node bearer token remains in the native companion.
+- Each specialist handoff requires a separate Android native owner confirmation that gates creation/recovery and execution of only its exact task. The Coordination panel exposes only the bounded calculation envelope and status metadata; the Node bearer token remains in the native companion.
 - The Node mission snapshot includes the exact target-task reference for Quant tasks so Android can recover and correlate the task without importing another runtime ledger.
 
 ## 4.2 Still pending
