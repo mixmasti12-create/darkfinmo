@@ -1512,6 +1512,130 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 100);
   }
 
+  async listQuantSourceCandidates(missionIdInput: string, sourceTaskIdInput?: string | null): Promise<Record<string, unknown>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const sourceTaskId = typeof sourceTaskIdInput === "string" && sourceTaskIdInput.trim()
+      ? cleanText(sourceTaskIdInput, "sourceTaskId", 120)
+      : null;
+    const [mission, tasks, evidence, artifacts, runs, verifications, toolInvocations, vetoes] = await Promise.all([
+      this.getOne<Record<string, unknown>>("missions", missionId),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("verifications"),
+      this.getAll<Record<string, unknown>>("toolInvocations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) {
+      return { missionId, sourceTaskId: null, candidates: [], readiness: "mission_not_available" };
+    }
+    const missionTasks = tasks.filter((item) => item.missionId === missionId);
+    const candidatesByDate = missionTasks
+      .filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research"
+        && item.status === "completed" && item.verificationStatus === "passed")
+      .sort((left, right) => String(right.completedAt ?? "").localeCompare(String(left.completedAt ?? "")));
+    const sourceTask = sourceTaskId
+      ? candidatesByDate.find((item) => item.taskId === sourceTaskId)
+      : candidatesByDate[0];
+    if (!sourceTask) {
+      return {
+        missionId,
+        sourceTaskId: null,
+        candidates: [],
+        readiness: sourceTaskId ? "source_task_not_latest_risk_passed_research" : "no_risk_passed_data_scout_task",
+      };
+    }
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "blocked_critical_veto" };
+    }
+
+    const sourceArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId);
+    const targetRuns = runs.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
+      && item.agentId === "data-scout" && item.status === "completed"
+      && item.finishedAt === sourceTask.completedAt);
+    if (sourceArtifacts.length !== 1 || targetRuns.length !== 1
+      || sourceArtifacts[0].contentHash !== sourceTask.outputHash
+      || sourceArtifacts[0].createdAt !== sourceTask.completedAt
+      || await sha256Json(sourceArtifacts[0].content) !== sourceTask.outputHash) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "source_artifact_or_run_integrity_failed" };
+    }
+    const targetRun = targetRuns[0];
+    const sourceOutput = sourceArtifacts[0].content && typeof sourceArtifacts[0].content === "object"
+      ? sourceArtifacts[0].content as Record<string, unknown> : {};
+    const sourceEvidenceIds = Array.isArray(sourceOutput.evidenceFactIds)
+      ? sourceOutput.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const sourceFacts = evidence.filter((item) => item.missionId === missionId && item.taskId === sourceTask.taskId
+      && item.agentId === "data-scout" && sourceEvidenceIds.includes(String(item.factId)));
+
+    const receipts = verifications.filter((item) => item.missionId === missionId
+      && item.targetTaskId === sourceTask.taskId && item.targetRunId === targetRun.runId
+      && item.targetArtifactId === sourceArtifacts[0].artifactId
+      && item.targetArtifactHash === sourceArtifacts[0].contentHash
+      && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false
+      && item.checks && typeof item.checks === "object" && Object.keys(item.checks as object).length > 0
+      && Object.values(item.checks as Record<string, unknown>).every((value) => value === true));
+    const validReceipts = receipts.filter((receipt) => {
+      const reviewerTask = missionTasks.find((item) => item.taskId === receipt.reviewerTaskId);
+      const reviewerRun = runs.find((item) => item.runId === receipt.reviewerRunId);
+      const reviewerArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === receipt.reviewerTaskId);
+      const invocationMatches = toolInvocations.filter((item) =>
+        item.invocationId === receipt.reviewerInvocationId
+          && item.taskId === receipt.reviewerTaskId
+          && item.runId === receipt.reviewerRunId
+          && item.agentId === "risk-auditor"
+          && item.toolId === "evidence-validator"
+          && item.status === "succeeded"
+          && item.inputHash === receipt.reviewerInputHash
+          && item.outputHash === receipt.reviewerOutputHash
+      );
+      if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.taskType !== "risk_review"
+        || reviewerTask.status !== "completed" || reviewerTask.outputHash !== receipt.reviewerOutputHash
+        || !reviewerRun || reviewerRun.agentId !== "risk-auditor" || reviewerRun.taskId !== reviewerTask.taskId
+        || reviewerRun.status !== "completed" || reviewerRun.finishedAt !== reviewerTask.completedAt
+        || reviewerArtifacts.length !== 1 || reviewerArtifacts[0].contentHash !== reviewerTask.outputHash
+        || reviewerArtifacts[0].createdAt !== reviewerTask.completedAt
+        || invocationMatches.length !== 1) return false;
+      const reviewerContent = reviewerArtifacts[0].content && typeof reviewerArtifacts[0].content === "object"
+        ? reviewerArtifacts[0].content as Record<string, unknown> : {};
+      return reviewerContent.verificationId === receipt.verificationId
+        && reviewerContent.targetTaskId === sourceTask.taskId
+        && reviewerContent.targetRunId === targetRun.runId
+        && reviewerContent.targetArtifactId === sourceArtifacts[0].artifactId
+        && reviewerContent.targetArtifactHash === sourceArtifacts[0].contentHash
+        && reviewerContent.passed === true;
+    });
+    if (validReceipts.length !== 1 || sourceFacts.length === 0) {
+      return { missionId, sourceTaskId: sourceTask.taskId, candidates: [], readiness: "exact_invocation_bound_risk_receipt_missing" };
+    }
+
+    const integrityCheckedFacts: Record<string, unknown>[] = [];
+    for (const fact of sourceFacts) {
+      const expectedHash = await sha256Json({
+        sourceName: fact.sourceName,
+        publicationDate: fact.publicationDate,
+        eventDate: fact.eventDate,
+        claim: fact.claim,
+        sourceLocation: fact.sourceLocation,
+        retrievedAtUtc: fact.retrievedAtUtc,
+        content: fact.content,
+      });
+      if (fact.contentSha256 !== expectedHash || !fact.freshness
+        || (fact.freshness as Record<string, unknown>).status !== "fresh") continue;
+      integrityCheckedFacts.push(fact);
+    }
+    const { extractBrowserQuantSourceCandidates } = await import("./quant-source-candidates.mjs");
+    const candidates = await extractBrowserQuantSourceCandidates(integrityCheckedFacts, String(sourceTask.taskId));
+    return {
+      missionId,
+      sourceTaskId: sourceTask.taskId,
+      candidates,
+      readiness: candidates.length ? "risk_passed_unverified_candidates_available" : "no_unambiguous_numeric_claim_candidates",
+      sourceTaskCompletedAt: sourceTask.completedAt,
+      riskVerificationId: validReceipts[0].verificationId,
+    };
+  }
+
   async listModelInvocations(input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("invocations");
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
