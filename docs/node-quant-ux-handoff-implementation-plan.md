@@ -1,6 +1,6 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Research and design checkpoint; implementation not started  
+**Status:** Quant Strategist Node handoff implemented on this branch; awaiting CI and native acceptance. UX Intelligence slice remains pending  
 **Base:** `main` at `f4391d15cf18a637c19f72c00659dba63906f629`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
@@ -49,6 +49,24 @@
 - Keep the raw observation ephemeral to the task execution path. Persist only the minimum report artifact, hashes, dimension/check status and exact source task/run/step/tool lineage required for audit; do not copy the raw observation into the handoff projection or shared ledger.
 - Require a separate Risk Auditor task bound to the exact UX output and reviewer invocation. Completion requires the independent recomputation receipt.
 - UX Intelligence cannot publish reports on behalf of Commander or claim observed interface properties that were not explicitly supplied.
+
+## 4.1 Quant Strategist implementation slice added to this branch
+
+- The exact accepted Entity Core-origin finance-only mission remains mandatory.
+- Quant task creation is accepted only for an exact completed Data Scout `finance_research` task whose independent Risk Auditor verification has passed and whose output hash is valid.
+- The owner supplies one registered deterministic calculation (`quant.decimal.calculate` or `quant.scenario.create`). Its schema is checked at task creation and rechecked immediately before exact-task execution.
+- The Quant runtime exposes only the specific calculation tool bound into the approved task. The trusted adapter compares the tool input to the owner-approved input; the agent cannot alter or supplement numeric inputs.
+- Quant completion requires the calculation to have been recorded with its calculation ID. The task remains non-directional: no buy/sell/hold recommendation, price forecast, probability estimate or investment instruction.
+- Risk Auditor may separately create and run a review task against the exact completed Quant artifact. The verifier checks the artifact hash, calculation hashes and independent recalculation; this is integrity/arithmetic verification, not validation of market assumptions or external source truth.
+- Android native task creation and exact task execution remain separate owner confirmations. The Coordination panel exposes only the bounded calculation envelope and status metadata; the Node bearer token remains in the native companion.
+- The Node mission snapshot includes the exact target-task reference for Quant tasks so Android can recover and correlate the task without importing another runtime ledger.
+
+## 4.2 Still pending
+
+- UX Intelligence `first_party_experience_review` native-owner-approved task creation/run and separate Risk review.
+- End-to-end native Android acceptance for the Quant and UX slices.
+- Full CI, TypeScript, production build, Android debug build and complete regression results for this implementation branch.
+- Entity Core end-to-end closeout acceptance for the expanded Quant → Risk task pair. The existing read-only projection and correlation contract already support the relevant specialist identity and separate receipt pattern, but that alone does not prove the whole UI flow.
 
 ## 4. Implementation sequence
 
