@@ -633,8 +633,9 @@ function normalizeQuantitativeSynthesis(value) {
   const summaryRefs = Array.isArray(value.summaryRefs) && value.summaryRefs.length >= 1
     && value.summaryRefs.length <= 3 && value.summaryRefs.every(allowed)
     ? [...new Set(value.summaryRefs)] : [];
-  const observations = Array.isArray(value.observations) && value.observations.length <= 4
-    ? value.observations.flatMap((item) => {
+  const observationsInput = Array.isArray(value.observations) ? value.observations : null;
+  const observations = observationsInput && observationsInput.length <= 4
+    ? observationsInput.flatMap((item) => {
         if (!item || typeof item !== "object" || Array.isArray(item)
           || !safeQuantitativeSynthesisText(item.text, 260)
           || !Array.isArray(item.refs) || item.refs.length < 1 || item.refs.length > 3
@@ -642,8 +643,9 @@ function normalizeQuantitativeSynthesis(value) {
         return [{ text: item.text.trim(), refs: [...new Set(item.refs)] }];
       })
     : [];
-  const gaps = Array.isArray(value.gaps) && value.gaps.length <= 5
-    ? value.gaps.flatMap((item) => safeQuantitativeSynthesisText(item, 180) ? [item.trim()] : [])
+  const gapsInput = Array.isArray(value.gaps) ? value.gaps : null;
+  const gaps = gapsInput && gapsInput.length <= 5
+    ? gapsInput.flatMap((item) => safeQuantitativeSynthesisText(item, 180) ? [item.trim()] : [])
     : [];
   const invocation = value.modelInvocation && typeof value.modelInvocation === "object"
     && !Array.isArray(value.modelInvocation)
@@ -655,8 +657,8 @@ function normalizeQuantitativeSynthesis(value) {
     ? { invocationId: value.modelInvocation.invocationId.trim(), outputHash: value.modelInvocation.outputHash }
     : null;
   if (!summary || !summaryRefs.includes("Q1") || summaryRefs.length === 0
-    || observations.length !== value.observations.length
-    || gaps.length !== value.gaps.length || !invocation) return null;
+    || !observationsInput || observations.length !== observationsInput.length
+    || !gapsInput || gaps.length !== gapsInput.length || !invocation) return null;
   const normalized = {
     summary,
     summaryRefs,
