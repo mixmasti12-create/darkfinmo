@@ -11,6 +11,8 @@ import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
   extractEntityCoreQuantSourceCandidates,
+  normalizeEntityCoreQuantSourceCandidateReview,
+  normalizeEntityCoreQuantSourceSensitivity,
   reviewEntityCoreQuantSourceSensitivity,
   sha256EntityCoreSourceText,
 } from "../src/entity-core-quant-source-candidates.mjs";
@@ -94,6 +96,8 @@ test("creates deterministic non-forecast bull/base/stress sensitivity from the e
   const review = await assessEntityCoreQuantSourceCandidates([source]);
   const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
   assert.equal(sensitivity.baseValue, 95_000_000_000);
+  assert.equal(sensitivity.displayValue, 95);
+  assert.equal(sensitivity.displayUnit, "USD billion");
   assert.deepEqual(sensitivity.scenarios, [
     { label: "Bull", changePercent: 10, value: 104_500_000_000 },
     { label: "Base", changePercent: 0, value: 95_000_000_000 },
@@ -193,4 +197,28 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
   assert.equal(saved.output.quantSourceCandidateReview.candidate.candidateId, candidateReview.candidate.candidateId);
   assert.equal(saved.output.quantSourceSensitivity.resultHash, sensitivity.resultHash);
   assert.equal(saved.output.quantSourceSensitivity.baseValue, 95_000_000_000);
+});
+
+test("checkpoint normalizers preserve only bounded source and calculation fields", async () => {
+  const source = await capturedSource(oneClaim);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(review).candidate.candidateId, review.candidate.candidateId);
+  assert.equal(normalizeEntityCoreQuantSourceSensitivity(sensitivity).resultHash, sensitivity.resultHash);
+
+  const invalidReview = normalizeEntityCoreQuantSourceCandidateReview({
+    ...review,
+    candidate: { ...review.candidate, extraPrompt: "untrusted-field" },
+  });
+  assert.equal(invalidReview.candidate.extraPrompt, undefined);
+  const invalidSensitivity = normalizeEntityCoreQuantSourceSensitivity({
+    ...sensitivity,
+    scenarios: [{ label: "Bull", changePercent: 1000, value: 999999 }],
+  });
+  assert.equal(invalidSensitivity, null);
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview({
+    ...review,
+    status: "passed",
+    candidateCount: 2,
+  }), null);
 });
