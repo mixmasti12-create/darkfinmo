@@ -187,6 +187,9 @@ test("authenticated exact Node mission handoff exposes only one mission's bounde
     agentId: "data-scout",
     taskType: "finance_research",
     status: "queued",
+    verificationStatus: "pending",
+    outputHash: null,
+    attempts: 0,
   }]);
   assert.equal(Object.hasOwn(result.mission, "objective"), false);
   assert.equal(result.handoffProjection.sourceRuntime, "node-agent-os");
