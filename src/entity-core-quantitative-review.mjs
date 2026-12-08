@@ -186,15 +186,20 @@ export function reviewEntityCoreQuantitativeSynthesis(value, allowedSourceRefs =
   if (!input || !["completed", "not_available", "failed", "not_applicable"].includes(input.status)) {
     add("quant_synthesis_record_present", false);
   } else if (input.status !== "completed") {
-    add("quant_synthesis_status_explicit", true);
+    const explicitStatus = typeof input.message === "string" && input.message.trim().length > 0 && input.message.length <= 500;
+    add("quant_synthesis_status_explicit", explicitStatus);
     add("quant_synthesis_commentary_not_accepted", true, true);
+    const failed = checks.some((item) => item.status === "failed");
     return {
-      verificationStatus: "passed",
-      summary: "Quant commentary was explicitly unavailable or not accepted; no model-generated commentary was treated as verified. Deterministic quantitative material was reviewed separately.",
+      verificationStatus: failed ? "failed" : "passed",
+      summary: explicitStatus
+        ? "Quant commentary was explicitly unavailable or not accepted; no model-generated commentary was treated as verified. Deterministic quantitative material was reviewed separately."
+        : "Quant commentary was not accompanied by an explicit bounded availability/failure reason.",
       checks,
     };
   } else {
-    add("quant_synthesis_status_explicit", true);
+    add("quant_synthesis_status_explicit",
+      typeof input.message === "string" && input.message.trim().length > 0 && input.message.length <= 500);
     const allowed = new Set(Array.isArray(allowedSourceRefs)
       ? allowedSourceRefs.filter((ref) => typeof ref === "string" && /^(?:Q1|S[1-6])$/.test(ref))
       : []);
@@ -366,9 +371,11 @@ export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthes
     check(checks, "forecast_horizon_integrity", validHorizons);
   }
 
+  let quantSynthesisSummary = null;
   if (quantitativeSynthesis !== undefined) {
     const synthesisReview = reviewEntityCoreQuantitativeSynthesis(quantitativeSynthesis, allowedSourceRefs);
     checks.push(...synthesisReview.checks);
+    quantSynthesisSummary = synthesisReview.summary;
   }
   const failed = checks.filter((item) => item.status === "failed");
   return {
@@ -378,7 +385,7 @@ export function reviewEntityCoreQuantitativeOutput(material, quantitativeSynthes
         + failed.map((item) => item.checkId).join(", ") + ". This is not a finding about the truth of underlying market or publisher claims."
       : quantitativeSynthesis === undefined
         ? "Quantitative-output integrity review passed structural checks for instrument resolution, source metadata, market-data boundaries and forecast abstention/consistency. Underlying market and publisher claims were not independently verified."
-        : "Risk Auditor passed structural checks for quantitative material and the exact Quant commentary contract. Model commentary truth and underlying publisher claims were not independently verified.",
+        : "Risk Auditor passed structural checks for quantitative material. " + quantSynthesisSummary + " Model commentary truth and underlying publisher claims were not independently verified.",
     checks,
   };
 }
