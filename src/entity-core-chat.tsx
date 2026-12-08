@@ -3983,12 +3983,37 @@ export function EntityCoreChat() {
             && stored.status === "succeeded"
             && stored.outputHash === quantSynthesis.modelInvocation.outputHash);
         }
-        financeQuantReviewResult = reviewEntityCoreQuantitativeOutput(
+        const quantitativeIntegrityReview = reviewEntityCoreQuantitativeOutput(
           reviewMaterial,
           quantSynthesis,
           acceptedQuantSourceRefs,
           persistedInvocationMatch,
         );
+        const quantSourceCandidateReview = (
+          sourceRiskOutput?.output?.quantSourceCandidateReview
+          ?? financeResearchResult.quantSourceCandidateReview
+          ?? null
+        ) as EntityCoreQuantSourceCandidateReview | null;
+        const quantSourceSensitivity = (
+          quantOutput?.output?.quantSourceSensitivity
+          ?? getSavedCheckpoint("quantitative-sensitivity")?.output?.quantSourceSensitivity
+          ?? financeResearchResult.quantSourceSensitivity
+          ?? null
+        ) as EntityCoreQuantSourceSensitivity | null;
+        const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
+          sources: financeResearchResult.sources,
+          candidateReview: quantSourceCandidateReview,
+          sensitivity: quantSourceSensitivity,
+        });
+        financeQuantReviewResult = {
+          ...quantitativeIntegrityReview,
+          verificationStatus: quantitativeIntegrityReview.verificationStatus === "passed"
+            && quantSourceSensitivityReview.verificationStatus === "passed"
+            ? "passed"
+            : "failed",
+          summary: (quantitativeIntegrityReview.summary + " " + quantSourceSensitivityReview.summary).slice(0, 1_200),
+          checks: [...quantitativeIntegrityReview.checks, ...quantSourceSensitivityReview.checks].slice(0, 32),
+        };
         await recordCapabilityProgress(
           "quantitative-integrity-review",
           "risk-auditor",
@@ -3996,7 +4021,11 @@ export function EntityCoreChat() {
           financeQuantReviewResult.summary,
           researchAuditResult?.evidenceMemoryIds ?? [],
           "completed",
-          { quantitativeReview: financeQuantReviewResult },
+          {
+            quantitativeReview: financeQuantReviewResult,
+            quantSourceCandidateReview,
+            quantSourceSensitivity,
+          },
         );
         // Risk completed its independent review even when its disposition rejects
         // Quant. The canonical agent-dispatch wrapper persists the failed verdict
