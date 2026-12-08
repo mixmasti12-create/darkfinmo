@@ -51,3 +51,49 @@ test("Doctrine can only enter private agent memories after fresh evidence and de
   assert.match(core, /memoryType: "validated_rule"/);
   assert.doesNotMatch(core, /setInterval|scheduleDoctrineActivation/);
 });
+
+
+test("Evolution targeted research stays inactive until two explicit Commander/owner actions", async () => {
+  const [runtime, core, mission] = await Promise.all([
+    read("src/browser-agent-os/learning-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(runtime, /researchFollowups/);
+  assert.match(runtime, /Data Scout only; taskType is finance_research/);
+  assert.match(runtime, /source-backed research gap/);
+  assert.match(runtime, /Risk Auditor · independently review Data Scout follow-up/);
+  assert.match(runtime, /provenanceType: "learning-review-model-output-hash"/);
+  assert.match(runtime, /automatic dispatch|auto-runs/i);
+  assert.match(core, /researchFollowups: \{ keyPath: "proposalId"/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 8/);
+  assert.match(core, /async recordLearningReview/);
+  assert.match(core, /Only Commander may create a learning post-mortem/);
+  assert.match(core, /async decideResearchFollowup/);
+  assert.match(core, /input\.ownerApproval !== true/);
+  assert.match(core, /A separate explicit owner action through Commander is required to approve or reject a research follow-up/);
+  assert.match(core, /async queueResearchFollowup/);
+  assert.match(core, /A separate explicit owner action through Commander is required to queue a Data Scout task/);
+  assert.match(core, /researchFollowupId: proposalId/);
+  assert.match(core, /autoDispatch: false/);
+  assert.match(core, /status: "queued"/);
+  assert.match(core, /Execution has not started/);
+  assert.match(core, /research_followup_task_queued/);
+  assert.match(mission, /Commander \/ owner approve/);
+  assert.match(mission, /Queue Data Scout task/);
+  assert.match(mission, /This creates a queued task only; it does not start execution/);
+  assert.match(mission, /separate Queue action creates a manual Data Scout task only/);
+});
+
+test("Research follow-up approval revalidates source hashes and blocks on critical vetoes", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /assertResearchFollowupIntegrity/);
+  assert.match(core, /sha256Json\(reviewMaterial\)/);
+  assert.match(core, /sha256Json\(proposalMaterial\)/);
+  assert.match(core, /sha256Json\(calc\.inputs\) === calc\.inputHash/);
+  assert.match(core, /open critical Risk Auditor veto blocks this research follow-up/);
+  assert.match(core, /queueClaimId/);
+  assert.match(core, /research_followup_queue_recovered/);
+  assert.match(core, /research_followup_rejected/);
+  assert.match(core, /research_followup_approved/);
+});
