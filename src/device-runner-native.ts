@@ -418,7 +418,7 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   const calculationJson = calculation ? JSON.stringify(calculation) : "";
   const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
     const code = character.charCodeAt(0);
-    return code <= 31 || code === 127;
+    return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
   });
   const validUxObservation = observation.length >= 20 && observation.length <= 5_000
     && !hasUnsafeControls(observation)
