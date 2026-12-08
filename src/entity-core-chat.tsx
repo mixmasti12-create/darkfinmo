@@ -2903,6 +2903,7 @@ export function EntityCoreChat() {
         acceptedSourceCount: number;
         rejectedSourceCount: number;
         evidenceMemoryIds: string[];
+        sourceCandidates?: EntityCoreQuantSourceCandidate[];
       } | null = null;
       // Build the exact source observation before orchestration starts so UX
       // Intelligence and the dependent Risk Auditor inspect the same input.
@@ -3027,6 +3028,12 @@ export function EntityCoreChat() {
             quantitativeReviewMaterial: isInstrumentResearchQuery(userText)
               ? (instrumentResearch?.output?.quantitativeReviewMaterial as Record<string, unknown> | null | undefined) ?? null
               : null,
+            ...(Array.isArray(sourceRiskOutput?.output?.sourceCandidates)
+              ? { sourceCandidates: sourceRiskOutput.output.sourceCandidates as EntityCoreQuantSourceCandidate[] }
+              : {}),
+            ...(quantOutput?.output?.sourceBoundSensitivity
+              ? { sourceBoundSensitivity: quantOutput.output.sourceBoundSensitivity as EntityCapabilityCheckpointSourceBoundSensitivity }
+              : {}),
             ...(scoutOutput?.output?.dataScoutSynthesis
               ? { dataScoutSynthesis: scoutOutput.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis }
               : {}),
@@ -3055,6 +3062,9 @@ export function EntityCoreChat() {
               acceptedSourceCount: Number.isSafeInteger(savedAudit?.acceptedSourceCount) ? Number(savedAudit?.acceptedSourceCount) : evidenceMemoryIds.length,
               rejectedSourceCount: Number.isSafeInteger(savedAudit?.rejectedSourceCount) ? Number(savedAudit?.rejectedSourceCount) : 0,
               evidenceMemoryIds,
+              sourceCandidates: Array.isArray(sourceRiskOutput?.output?.sourceCandidates)
+                ? sourceRiskOutput.output.sourceCandidates as EntityCoreQuantSourceCandidate[]
+                : [],
             };
           }
         }
