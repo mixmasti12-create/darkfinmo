@@ -618,19 +618,20 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
       throw new Error("Evolution learning is not part of this foreground handoff acceptance test.");
     },
   };
+  const searchRetrievedAt = new Date().toISOString();
   const webSearch = {
     async search(query) {
       return {
         provider: "deterministic-test-search",
         searchNode: "official-finance-fixture",
-        retrievedAt: "2026-12-08T12:00:00.000Z",
+        retrievedAt: searchRetrievedAt,
         newsOnlyFallback: false,
         results: [{
           title: "RBI monetary policy statement — test lead",
           url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=fixture",
           snippet: "Synthetic test snippet; this does not represent a live search result.",
           engine: "deterministic-test-search",
-          retrievedAt: "2026-12-08T12:00:00.000Z",
+          retrievedAt: searchRetrievedAt,
           publishedDate: null,
           publicationDateStatus: "not_provided",
         }],
