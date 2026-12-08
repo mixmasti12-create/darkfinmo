@@ -331,7 +331,7 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     || !safeHttpsUrl(candidate.sourceUrl)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
-    || !Number.isFinite(Date.parse(candidate.sourcePageRetrievedAt ?? ""))
+    || !isFreshSourceCapture(candidate.sourcePageRetrievedAt)
     || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
     || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
     || !Number.isFinite(Number(candidate.displayValue)) || Number(candidate.displayValue) <= 0
