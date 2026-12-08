@@ -7,6 +7,7 @@ import type {
 export interface EntityCoreMissionTerminalReconciliationResult {
   readonly sourceTask: EntityTaskRecord;
   readonly missionId: string;
+  readonly targetRuntime: "browser-agent-os" | "node-agent-os";
   readonly missionStatus: string;
   readonly totalTasks: number;
   readonly completedTasks: number;
@@ -23,5 +24,6 @@ export function reconcileEntityCoreMissionTerminalReceipt(input: {
   dispatchReceipt: Record<string, unknown>;
   mission: Record<string, unknown> & { tasks: readonly Record<string, unknown>[] };
   handoffProjection: Record<string, unknown>;
+  targetRuntime?: "browser-agent-os" | "node-agent-os";
   existingTerminalReceipt?: EntityLinkedMissionTerminalReceipt | null;
 }): Promise<EntityCoreMissionTerminalReconciliationResult>;
