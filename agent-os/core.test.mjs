@@ -405,7 +405,9 @@ test("an exact task claim does not recover another expired same-agent lease", (t
   const ordinaryClaim = core.claimNextTask("data-scout");
   assert.equal(ordinaryClaim.taskId, unrelated.taskId);
   assert.equal(ordinaryClaim.attempts, 2);
-  assert.equal(core.listRuns({ taskId: unrelated.taskId })[0].status, "recovered");
+  const unrelatedRuns = core.listRuns({ taskId: unrelated.taskId });
+  assert.equal(unrelatedRuns[0].status, "running");
+  assert.equal(unrelatedRuns[1].status, "recovered");
 });
 
 test("Node handoff dispatch keys make specialist task creation idempotent and reject contract reuse", (t) => {
