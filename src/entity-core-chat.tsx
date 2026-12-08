@@ -320,6 +320,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "local-document-analysis": 45,
   "risk-review": 50,
   "evidence-ledger": 55,
+  "quant-output-risk-review": 58,
   "finance-synthesis": 60,
   "commander-handoff": 60,
   "task-history": 60,
