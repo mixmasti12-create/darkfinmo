@@ -359,7 +359,7 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /Recent task activity/);
   assert.match(entityConsole, /Trace events/);
   assert.doesNotMatch(entityConsole, /interruptUnfinishedEntityTasks/);
-  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
+  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, true\)/);
   assert.match(chat, /checkStaleExecutionLeases/);
   assert.match(entityConsole, /getEntityCoreSkills/);
   assert.match(entityConsole, /Registered Entity Core skills/);
