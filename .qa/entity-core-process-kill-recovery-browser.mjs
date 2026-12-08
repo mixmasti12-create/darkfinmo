@@ -1,3 +1,12 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chromium } from "playwright";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 async function runWorker(mode, profileDir) {
 const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const sourceUrl = "https://investor.example.test/reports/fy2025";
