@@ -6606,7 +6606,7 @@ export function EntityCoreChat() {
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-risk-audit"
-                && input.step.stepId === "audit-finance-evidence" && researchAuditResult) {
+                && input.step.stepId === "audit-finance-evidence" && researchAuditResult && financeResearchResult) {
                 return {
                   status: "completed",
                   summary: researchAuditResult.summary,
