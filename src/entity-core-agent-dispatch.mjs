@@ -267,7 +267,8 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         const sourceRiskReceipt = sourceRisk?.output?.entityCoreToolInvocation;
         const reviewState = await options.loadState();
         const sourceRiskVerification = (reviewState.executionVerifications ?? []).find((item) =>
-          item.taskId === input.task.taskId
+          (!sensitivity || item.verificationId === sensitivity.sourceRiskVerificationId)
+          && item.taskId === input.task.taskId
           && item.traceId === input.task.traceId
           && item.executionRunId === input.task.executionRunId
           && item.reviewerAgentId === "risk-auditor"
@@ -285,23 +286,6 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && (!candidate || item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? "")));
         const sourceRiskReceiptPassed = Boolean(sourceRiskVerification);
 
-              item.verificationId === sensitivity.sourceRiskVerificationId
-              && item.taskId === input.task.taskId
-              && item.traceId === input.task.traceId
-              && item.executionRunId === input.task.executionRunId
-              && item.reviewerAgentId === "risk-auditor"
-              && item.reviewedAgentId === "data-scout"
-              && item.reviewedStepId === "collect-finance-evidence"
-              && item.reviewerStepId === "audit-finance-evidence"
-              && item.reviewScope === "source-provenance"
-              && item.verificationStatus === "passed"
-              && item.reviewedToolInvocationId === dataScoutReceipt?.invocationId
-              && item.reviewedToolOutputHash === dataScoutReceipt?.outputHash
-              && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
-              && item.reviewerToolOutputHash === sourceRiskReceipt?.outputHash
-              && Array.isArray(item.evidenceRefs)
-              && item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? ""))
-          : null;
         let sourceBoundReview;
         if (candidate && sensitivity) {
           const exactQuantCandidate = quantCandidates.length === 1
