@@ -420,7 +420,7 @@ async function executeLocalTool(
             retrievedAtUtc: sourceCandidateReview.retrievedAtUtc,
           },
         }
-      : calculation.inputs;
+      : calculatedInputs;
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
