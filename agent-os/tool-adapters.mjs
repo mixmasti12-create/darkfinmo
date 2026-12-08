@@ -553,7 +553,7 @@ function assessDataScoutSourceEvidence(factIds, evidenceFacts) {
 
 function validCapturedDate(value) {
   if (typeof value !== "string") return null;
-  const match = value.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -581,12 +581,12 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
   }));
   const sourceDateProvenance = sourceRecords.map(({ factId, fact, payload }, sourceIndex) => {
     const suppliedDate = validCapturedDate(payload.publicationDate);
-    const publicationDate = payload.publicationDateStatus === "metadata_extracted_not_independently_verified"
-      ? suppliedDate : null;
     const publicationDateSource = typeof payload.publicationDateSource === "string"
       && payload.publicationDateSource.length <= 100
       && /^(?:meta(?::[a-z0-9:_-]+)?|time:datetime)$/i.test(payload.publicationDateSource)
       ? payload.publicationDateSource : null;
+    const publicationDate = payload.publicationDateStatus === "metadata_extracted_not_independently_verified"
+      && suppliedDate && publicationDateSource ? suppliedDate : null;
     return {
       sourceIndex,
       sourceFactId: factId,
