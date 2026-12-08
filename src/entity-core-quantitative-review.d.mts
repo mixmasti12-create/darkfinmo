@@ -8,4 +8,11 @@ export interface EntityCoreQuantitativeReviewResult {
   checks: EntityCoreQuantitativeReviewCheck[];
 }
 export function createEntityCoreQuantitativeReviewMaterial(value: unknown): Record<string, unknown> | null;
-export function reviewEntityCoreQuantitativeOutput(material: unknown): EntityCoreQuantitativeReviewResult;
+export function reviewEntityCoreQuantitativeOutput(
+  material: unknown,
+  sourceContext?: {
+    sourceCandidate?: Record<string, unknown> | null;
+    sourceRiskStatus?: string;
+    requireSourceBoundSensitivity?: boolean;
+  },
+): EntityCoreQuantitativeReviewResult;
