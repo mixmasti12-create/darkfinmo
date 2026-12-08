@@ -3755,9 +3755,12 @@ export function EntityCoreChat() {
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(input.priorOutputs ?? []);
         try {
+          const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
-            || !researchAuditResult || !isInstrumentResearchQuery(userText)) {
-            throw new Error("Quant Strategist requires completed Data Scout collection and its preceding Risk source review.");
+            || !researchAuditResult || !isInstrumentResearchQuery(userText)
+            || sourceRiskOutput?.taskDisposition !== "completed") {
+            throw new Error("Quant Strategist requires a completed, evidence-backed Data Scout provenance review before execution.");
           }
 
           const savedInstrument = getSavedCheckpoint("instrument-research");
@@ -3827,24 +3830,26 @@ export function EntityCoreChat() {
             { invocationId?: string; outputHash?: string } | undefined;
           const sourceRiskToolReceipt = sourceRiskOutput?.output?.entityCoreToolInvocation as
             { invocationId?: string; outputHash?: string } | undefined;
-          const sourceRiskVerification = sourceCandidate
-            ? (activeState.executionVerifications ?? []).find((item) =>
-                item.taskId === activeTask.taskId
-                && item.traceId === activeTask.traceId
-                && item.executionRunId === activeTask.executionRunId
-                && item.reviewerAgentId === "risk-auditor"
-                && item.reviewedAgentId === "data-scout"
-                && item.reviewedStepId === "collect-finance-evidence"
-                && item.reviewerStepId === "audit-finance-evidence"
-                && item.reviewScope === "source-provenance"
-                && item.verificationStatus === "passed"
-                && Array.isArray(item.evidenceRefs)
-                && item.evidenceRefs.includes(sourceCandidate.sourceEvidenceRef ?? "")
-                && item.reviewedToolInvocationId === scoutToolReceipt?.invocationId
-                && item.reviewedToolOutputHash === scoutToolReceipt?.outputHash
-                && item.reviewerToolInvocationId === sourceRiskToolReceipt?.invocationId
-                && item.reviewerToolOutputHash === sourceRiskToolReceipt?.outputHash)
-            : null;
+          const sourceRiskVerification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "data-scout"
+            && item.reviewedStepId === "collect-finance-evidence"
+            && item.reviewerStepId === "audit-finance-evidence"
+            && item.reviewScope === "source-provenance"
+            && item.verificationStatus === "passed"
+            && Array.isArray(item.evidenceRefs)
+            && item.evidenceRefs.length > 0
+            && (!sourceCandidate || item.evidenceRefs.includes(sourceCandidate.sourceEvidenceRef ?? ""))
+            && item.reviewedToolInvocationId === scoutToolReceipt?.invocationId
+            && item.reviewedToolOutputHash === scoutToolReceipt?.outputHash
+            && item.reviewerToolInvocationId === sourceRiskToolReceipt?.invocationId
+            && item.reviewerToolOutputHash === sourceRiskToolReceipt?.outputHash);
+          if (!sourceRiskVerification) {
+            throw new Error("Quant Strategist cannot execute without a passing, exact source-provenance verification receipt.");
+          }
           let sourceBoundSensitivity: EntityCapabilityCheckpointSourceBoundSensitivity | null = null;
           if (sourceCandidate && sourceRiskVerification?.verificationId) {
             sourceBoundSensitivity = createEntityCoreQuantSourceBoundSensitivity(
