@@ -755,7 +755,7 @@ public final class MainActivity extends Activity {
         String details = riskAuditor
                 ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
                 : quantStrategist
-                    ? "Quant Strategist will execute only this owner-approved deterministic calculation against the Risk-verified Data Scout task " + targetTaskId + ":\n" + calculation
+                    ? "Quant Strategist will execute only this owner-approved deterministic calculation after the Data Scout artifact-integrity review has passed for task " + targetTaskId + ":\n" + calculation
                     : "Data Scout will search permitted public finance sources for:\n" + query;
         String message = "Entity Core request:\n" + subject
                 + "\n\nNode mission: " + missionId
