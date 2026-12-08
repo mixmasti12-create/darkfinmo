@@ -126,6 +126,18 @@ test("Risk Auditor independently accepts the exact bounded Quant commentary and 
   ]) assert.ok(result.checks.some((item) => item.checkId === checkId && item.status === "passed"), checkId);
 });
 
+test("Risk Auditor rejects a well-formed Quant commentary hash without an exact persisted task-step invocation", () => {
+  const result = reviewEntityCoreQuantitativeOutput(
+    createEntityCoreQuantitativeReviewMaterial(stockIntelligenceResponse()),
+    validQuantSynthesis(),
+    ["Q1", "S1"],
+    false,
+  );
+  assert.equal(result.verificationStatus, "failed");
+  assert.ok(result.checks.some((item) =>
+    item.checkId === "quant_synthesis_invocation_persisted_for_exact_task_step" && item.status === "failed"));
+});
+
 test("Risk Auditor rejects Quant commentary with out-of-scope citations, numeric claims or changed report text", () => {
   const badCases = [
     validQuantSynthesis({ summaryRefs: ["Q1", "S2"] }),
