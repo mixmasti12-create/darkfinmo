@@ -251,7 +251,8 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               && item.reviewedToolOutputHash === dataScoutReceipt?.outputHash
               && item.reviewerToolInvocationId === sourceRiskReceipt?.invocationId
               && Array.isArray(item.evidenceRefs)
-              && item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? ""));
+              && item.evidenceRefs.includes(candidate.sourceEvidenceRef ?? ""))
+          : null;
         let sourceBoundReview;
         if (candidate && sensitivity) {
           const exactQuantCandidate = quantCandidates.length === 1
@@ -297,8 +298,12 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
         }
         const declaredReview = output?.sourceBoundSensitivityReview;
         const riskStepComplete = output?.taskDisposition === "completed"
-          && declaredReview && Array.isArray(declaredReview.checks)
-          && declaredReview.checks.length > 0;
+          && declaredReview && typeof declaredReview === "object"
+          && declaredReview.verificationStatus === (sourceBoundReview.verificationStatus === "not_applicable"
+            ? "not_applicable" : sourceBoundReview.verificationStatus)
+          && Array.isArray(declaredReview.checks) && declaredReview.checks.length > 0
+          && declaredReview.checks.every((item) => item && typeof item === "object"
+            && ["passed", "not_applicable"].includes(item.status));
         const checks = [
           ...(reviewedQuant ? [] : [{ checkId: "quant_step_output_present", status: "failed" }]),
           ...quantitativeReview.checks,
