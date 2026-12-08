@@ -269,7 +269,11 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   const dataScoutTool = await recordToolInvocation("data-scout", "collect-finance-evidence", dataScoutOutput);
   const quantTool = await recordToolInvocation("quant-strategist", "analyze-finance-instrument", quantOutput);
   const riskTool = await recordToolInvocation("risk-auditor", "audit-finance-evidence", {
-    summary: "Risk Auditor completed deterministic checks.",
+    summary: "Risk Auditor completed Data Scout source-provenance checks.",
+    taskDisposition: "completed",
+  });
+  const quantRiskTool = await recordToolInvocation("risk-auditor", "audit-finance-quant", {
+    summary: "Risk Auditor completed the separate Quant output integrity review.",
     taskDisposition: "completed",
   });
 
@@ -298,10 +302,10 @@ test("verification adapter stores distinct source-provenance and Quant integrity
     reviewerAgentId: "risk-auditor",
     reviewedAgentId: "quant-strategist",
     reviewedStepId: "analyze-finance-instrument",
-    reviewerStepId: "audit-finance-evidence",
+    reviewerStepId: "audit-finance-quant",
     reviewedToolInvocationId: quantTool.invocationId,
     reviewedToolOutputHash: quantTool.outputHash,
-    reviewerToolInvocationId: riskTool.invocationId,
+    reviewerToolInvocationId: quantRiskTool.invocationId,
     reviewScope: "quantitative-output-integrity",
     reviewedOutput: quantOutput,
     reviewSummary: "Deterministic integrity checks passed; underlying source claims remain unverified.",
@@ -332,6 +336,9 @@ test("verification adapter stores distinct source-provenance and Quant integrity
   assert.equal(state.executionVerifications[1].reviewedModelOutputHash, "sha256:" + "f".repeat(64));
   assert.equal(state.executionVerifications[1].reviewedToolInvocationId, quantTool.invocationId);
   assert.equal(state.executionVerifications[1].reviewedToolOutputHash, quantTool.outputHash);
+  assert.equal(state.executionVerifications[1].reviewerStepId, "audit-finance-quant");
+  assert.equal(state.executionVerifications[1].reviewerToolInvocationId, quantRiskTool.invocationId);
+  assert.equal(state.executionVerifications[1].reviewerToolOutputHash, quantRiskTool.outputHash);
   assert.equal(state.executionVerifications[1].verificationStatus, "passed");
   assert.deepEqual(state.executionVerifications[1].reviewChecks, quantInput.reviewChecks);
   assert.match(state.executionVerifications[1].reviewedOutputHash, /^sha256:[a-f0-9]{64}$/);
@@ -360,6 +367,22 @@ test("verification adapter stores distinct source-provenance and Quant integrity
     /conflicting independent-verification retry/,
   );
   assert.equal(state.executionVerifications.length, afterFirstQuant);
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...quantInput,
+      reviewerStepId: "audit-finance-evidence",
+      reviewerToolInvocationId: riskTool.invocationId,
+    }),
+    /exact audit-finance-quant Risk step/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...sourceInput,
+      reviewerStepId: "audit-finance-quant",
+      reviewerToolInvocationId: quantRiskTool.invocationId,
+    }),
+    /exact audit-finance-evidence Risk step/,
+  );
 });
 test("verification adapter rejects malformed reviewed model invocation references", async () => {
   let state = createInitialEntityState();
