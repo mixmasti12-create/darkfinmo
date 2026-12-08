@@ -42,6 +42,7 @@ export interface CorrelatedBrowserMissionCloseoutAssessment {
 
 export interface CorrelatedBrowserMissionReceiptSummary {
   readonly version: 1;
+  readonly targetRuntime: "browser-agent-os" | "node-agent-os";
   readonly sourceTaskId: string;
   readonly coordinationMessageId: string;
   readonly missionId: string;
@@ -95,10 +96,19 @@ export declare function correlateBrowserAgentMissionReceipts(input: {
   handoffProjection: Record<string, unknown>;
 }): CorrelatedBrowserMissionReceiptSummary;
 
+export declare function correlateNodeAgentMissionReceipts(input: {
+  sourceTask: Record<string, unknown>;
+  message: Record<string, unknown>;
+  dispatchReceipt: Record<string, unknown>;
+  mission: Record<string, unknown>;
+  handoffProjection: Record<string, unknown>;
+}): CorrelatedBrowserMissionReceiptSummary;
+
 export declare function createEntityCoreMissionTerminalReceipt(input: {
   sourceTaskId: string;
   coordinationMessageId: string;
   missionId: string;
   receiptSummary: CorrelatedBrowserMissionReceiptSummary;
+  targetRuntime?: "browser-agent-os" | "node-agent-os";
   recordedAtUtc?: string;
 }): Promise<CorrelatedEntityCoreMissionTerminalReceipt>;
