@@ -3835,12 +3835,19 @@ export function EntityCoreChat() {
           }
           const quantSourceCandidateReview = financeResearchResult.quantSourceCandidateReview
             ?? await assessEntityCoreQuantSourceCandidates(financeResearchResult.sources);
+          const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
+            input,
+            userText,
+            financeResearchResult.quantitativeReviewMaterial,
+            financeResearchResult.sources,
+          );
           const quantSourceSensitivity = quantSourceCandidateReview.status === "passed"
             && quantSourceCandidateReview.candidate
             ? await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate)
             : null;
           financeResearchResult = {
             ...financeResearchResult,
+            quantitativeSynthesis,
             quantSourceCandidateReview,
             quantSourceSensitivity,
           };
@@ -3858,13 +3865,6 @@ export function EntityCoreChat() {
               quantSourceSensitivity,
             },
           );
-          const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
-            input,
-            userText,
-            financeResearchResult.quantitativeReviewMaterial,
-            financeResearchResult.sources,
-          );
-          financeResearchResult = { ...financeResearchResult, quantitativeSynthesis };
           financeQuantCompleted = true;
           taskState = activeState;
         } finally {
