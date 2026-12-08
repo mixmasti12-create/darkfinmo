@@ -90,6 +90,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-quant-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-synthesis",
     agentId: "commander",
     executionMode: "model-synthesis",
@@ -487,29 +493,36 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId,
               dependsOn: [],
             },
-            ...(isFinanceInstrumentQuery ? [{
-              stepId: "analyze-finance-instrument",
-              instruction: "Quant Strategist runs the existing instrument-aware research adapter and deterministic quantitative summary for the requested instrument.",
-              expectedOutcome: "Issuer-aware research and available quantitative status, or an explicit provider limitation without invented metrics.",
-              agentId: "quant-strategist",
-              executorId: "entity-core-finance-news-quant",
-              dependsOn: ["collect-finance-evidence"],
-            }] : []),
             {
               stepId: "audit-finance-evidence",
-              instruction: "Risk Auditor checks finance source URL safety, retrieval timestamp integrity and duplicate records, then writes only accepted source leads to the evidence ledger.",
-              expectedOutcome: "A provenance review, accepted/rejected counts, an evidence ledger reference set and a clear statement that metadata checks do not verify publisher claims.",
+              instruction: "Risk Auditor checks the complete Data Scout finance/news and instrument-source intake for safe HTTPS URLs, retrieval timestamps and duplicate records before Quant receives it.",
+              expectedOutcome: "An exact task-bound source-provenance review and evidence ledger; these metadata checks do not verify publisher claims or market-data accuracy.",
               agentId: "risk-auditor",
               executorId: "entity-core-finance-news-risk-audit",
-              dependsOn: [isFinanceInstrumentQuery ? "analyze-finance-instrument" : "collect-finance-evidence"],
+              dependsOn: ["collect-finance-evidence"],
             },
+            ...(isFinanceInstrumentQuery ? [{
+              stepId: "analyze-finance-instrument",
+              instruction: "Quant Strategist analyzes only the Data Scout source set and structured quantitative material after the source-provenance Risk review has completed.",
+              expectedOutcome: "A reproducible quantitative interpretation of Risk-reviewed inputs, or an explicit blocked/unavailable result without invented metrics.",
+              agentId: "quant-strategist",
+              executorId: "entity-core-finance-news-quant",
+              dependsOn: ["audit-finance-evidence"],
+            }, {
+              stepId: "audit-finance-quantitative-output",
+              instruction: "Risk Auditor independently runs the deterministic quantitative-output integrity checks against the exact Quant task result before Commander synthesis.",
+              expectedOutcome: "A separate task-bound Quant-output review with explicit passed/failed checks; failure blocks report synthesis and publication.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-quant-risk-audit",
+              dependsOn: ["analyze-finance-instrument"],
+            }] : []),
             {
               stepId: "synthesize-finance-report",
               instruction: "Commander composes the Finance & News report from Risk Auditor-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
               expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
               agentId: "commander",
               executorId: "entity-core-finance-news-synthesis",
-              dependsOn: ["audit-finance-evidence"],
+              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
             {
               stepId: "audit-finance-report",
@@ -684,6 +697,31 @@ function capabilityOutput(outcome) {
     }
   }
   const connectorEvidenceManifest = normalizeConnectorEvidenceManifest(outcome.connectorEvidenceManifest);
+const rawQuantitativeReview = outcome.quantitativeReview;
+  const quantitativeReviewChecks = rawQuantitativeReview && typeof rawQuantitativeReview === "object"
+    && !Array.isArray(rawQuantitativeReview) && Array.isArray(rawQuantitativeReview.checks)
+    ? rawQuantitativeReview.checks.slice(0, 32).flatMap((item) =>
+        item && typeof item === "object" && !Array.isArray(item)
+          && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+          && ["passed", "failed", "not_applicable"].includes(item.status)
+          ? [{ checkId: item.checkId, status: item.status }]
+          : [])
+    : [];
+  const quantitativeReviewStatus = quantitativeReviewChecks.some((item) => item.status === "failed") ? "failed" : "passed";
+  const quantitativeReview = rawQuantitativeReview && typeof rawQuantitativeReview === "object"
+    && !Array.isArray(rawQuantitativeReview)
+    && ["passed", "failed"].includes(rawQuantitativeReview.verificationStatus)
+    && typeof rawQuantitativeReview.summary === "string"
+    && rawQuantitativeReview.summary.trim().length > 0
+    && rawQuantitativeReview.summary.length <= 1_200
+    && quantitativeReviewChecks.length > 0
+    && quantitativeReviewStatus === rawQuantitativeReview.verificationStatus
+    ? {
+        verificationStatus: rawQuantitativeReview.verificationStatus,
+        summary: rawQuantitativeReview.summary.trim(),
+        checks: quantitativeReviewChecks,
+      }
+    : null;
   const rawCommanderReport = outcome.commanderReport;
   let commanderReport = null;
   if (rawCommanderReport && typeof rawCommanderReport === "object" && !Array.isArray(rawCommanderReport)
@@ -771,6 +809,7 @@ function capabilityOutput(outcome) {
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
+    ...(quantitativeReview ? { quantitativeReview } : {}),
     ...(connectorEvidenceManifest ? { connectorEvidenceManifest } : {}),
     ...(Array.isArray(outcome.fileManifest)
       && outcome.fileManifest.length >= 1
