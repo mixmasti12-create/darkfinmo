@@ -109,6 +109,8 @@ test("targeted re-research gap predicate rejects resolved evidence and resolved 
     [{ type: "evidence", freshness: { status: "stale" } }, true],
     [{ type: "evidence", freshness: { status: "expired" } }, true],
     [{ type: "evidence", freshness: { status: "fresh" } }, false],
+    [{ type: "evidence", freshness: "fresh" }, false],
+    [{ type: "evidence", freshness: "stale" }, true],
     [{ type: "task", status: "failed", evidenceRefs: [] }, true],
     [{ type: "task", status: "blocked", evidenceRefs: [] }, true],
     [{ type: "task", status: "completed", verificationStatus: "pending", evidenceRefs: ["e1"] }, true],
