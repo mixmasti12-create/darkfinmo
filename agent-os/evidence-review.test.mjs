@@ -53,6 +53,43 @@ test("financial candidate extraction captures a bounded numeric statement and pr
   assert.match(candidates[0].candidateId, /^claim_[a-f0-9]{20}$/);
 });
 
+test("explicit full dates stay separate from numeric financial values and reporting periods", () => {
+  const candidates = extractCandidateFinancialClaims(
+    "The Reserve Bank of India set the repo rate at 6.5% on 8 December 2026 for Q4 FY2026.",
+    { url: "https://rbi.org.in/policy" },
+  );
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].numericMentions.length, 1);
+  assert.equal(candidates[0].numericMentions[0].raw, "6.5%");
+  assert.deepEqual(candidates[0].periodMentions, ["Q4 FY2026"]);
+  assert.deepEqual(candidates[0].contextNormalization.dateMentions, {
+    status: "one_explicit_date_mention_candidate_unverified",
+    candidates: [{
+      text: "8 December 2026",
+      date: "2026-12-08",
+      status: "explicit_date_mention_candidate_unverified",
+    }],
+    eventDateStatus: "not_classified",
+  });
+  assert.equal(candidates[0].status, "candidate_unverified");
+});
+
+test("ISO and month-first date mentions normalize conservatively without assigning event meaning", () => {
+  const candidates = extractCandidateFinancialClaims(
+    "The Reserve Bank of India set the repo rate at 6.5% on 2026-12-08 and reviewed it on December 9, 2026.",
+    { url: "https://rbi.org.in/policy" },
+  );
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].numericMentions.length, 1);
+  assert.deepEqual(
+    candidates[0].contextNormalization.dateMentions.candidates.map(item => item.date),
+    ["2026-12-08", "2026-12-09"],
+  );
+  assert.equal(candidates[0].contextNormalization.dateMentions.status,
+    "multiple_explicit_date_mention_candidates_unverified");
+  assert.equal(candidates[0].contextNormalization.dateMentions.eventDateStatus, "not_classified");
+});
+
 test("candidate extraction ignores year-only mentions and deduplicates repeated sentences", () => {
   const sentence = "The central bank discussed the repo rate during its annual policy review in 2025.";
   const candidates = extractCandidateFinancialClaims(sentence + " " + sentence, {
