@@ -113,11 +113,14 @@ test("Risk Auditor verifies the sensitivity against the exact source candidate a
   const tampered = reviewEntityCoreSourceSensitivity({
     ...sensitivity,
     sourceBinding: { ...sensitivity.sourceBinding, sourceContentHash: "f".repeat(64) },
+    assumptions: sensitivity.assumptions.map((item, index) => index === 0
+      ? { ...item, relativeChangePct: 99 } : item),
     scenarios: sensitivity.scenarios.map((item, index) => index === 0
       ? { ...item, impliedValue: 1 } : item),
   }, candidate, "passed");
   assert.equal(tampered.verificationStatus, "failed");
   assert.ok(tampered.checks.some((item) => item.checkId === "source_content_and_claim_hashes_match" && item.status === "failed"));
   assert.ok(tampered.checks.some((item) => item.checkId === "scenario_values_match_deterministic_assumptions" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "scenario_assumptions_match_reviewed_policy" && item.status === "failed"));
   assert.equal(reviewEntityCoreSourceSensitivity(sensitivity, candidate, "failed").verificationStatus, "failed");
 });
