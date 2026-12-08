@@ -517,12 +517,18 @@ public final class MainActivity extends Activity {
                             sourceCoordinationMessageId, sourceDispatchReceiptId));
                 })
                 .setPositiveButton(previouslyFoundMission == null ? "Create mission" : "Use existing mission",
-                        (ignored, which) -> localAgentExecutor.execute(() -> {
+                        (ignored, which) -> {
+                            // The dialog callback runs on Android's UI thread; inspect WebView
+                            // origin here rather than from the background network executor.
+                            if (webView == null || webView.getUrl() == null
+                                    || !isAppOrigin(Uri.parse(webView.getUrl()))) {
+                                pendingNodeMissionApprovals.remove(approvalKey);
+                                postLocalAgentReply(replyProxy, errorResponseObject(
+                                        requestId, "The trusted DarkFinMo page is no longer active."));
+                                return;
+                            }
+                            localAgentExecutor.execute(() -> {
                             try {
-                                if (webView == null || webView.getUrl() == null
-                                        || !isAppOrigin(Uri.parse(webView.getUrl()))) {
-                                    throw new SecurityException("The trusted DarkFinMo page is no longer active.");
-                                }
                                 String bearerToken = credentialStore.getLocalAgentToken(accountId);
                                 if (bearerToken == null) {
                                     throw new SecurityException("The Node Agent OS pairing no longer belongs to the signed-in account.");
@@ -571,7 +577,8 @@ public final class MainActivity extends Activity {
                             } finally {
                                 pendingNodeMissionApprovals.remove(approvalKey);
                             }
-                        }))
+                            });
+                        })
                 .setOnCancelListener(ignored -> {
                     pendingNodeMissionApprovals.remove(approvalKey);
                     postLocalAgentReply(replyProxy, nodeMissionApprovalResponse(
