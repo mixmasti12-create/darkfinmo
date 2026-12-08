@@ -204,6 +204,8 @@ try {
         assert.ok(task.taskId && task.traceId && task.executionRunId);
         assert.equal(task.checkpoints.find((item) => item.stageId === "public-search")?.status, "completed",
           "The completed public-search checkpoint must be durable before the process is killed.");
+        assert.deepEqual(task.checkpoints.find((item) => item.stageId === "public-search")?.output?.sources, [],
+          "The synthetic public search has a completed empty result set; its explicit empty array must be durable.");
         assert.ok(task.agentCheckpoints.some((item) =>
           item.agentId === "data-scout" && item.phase === "started" && item.executionRunId === task.executionRunId),
           "Data Scout's started checkpoint must be persisted while page capture is in flight.");
