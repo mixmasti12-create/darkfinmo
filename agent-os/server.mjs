@@ -657,7 +657,7 @@ export function createLocalAgentOsServer(options = {}) {
               || (targetTask.agentId === "quant-strategist" && targetTask.taskType === "quantitative_review")
               || (targetTask.agentId === "ux-intelligence" && targetTask.taskType === "first_party_experience_review"));
           if (!supportedTarget) {
-            send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only an exact Data Scout or Quant Strategist deliverable in this handoff." });
+            send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only an exact Data Scout, Quant Strategist or UX Intelligence deliverable in this handoff." });
             return;
           }
           taskType = "risk_review";
