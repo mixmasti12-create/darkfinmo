@@ -185,6 +185,26 @@ export async function extractEntityCoreQuantSourceCandidates(sources, sourceTask
   return candidates;
 }
 
+const CANDIDATE_BINDING_FIELDS = Object.freeze([
+  "candidateId", "sourceTaskId", "sourceRef", "sourceTitle", "sourceUrl", "sourceHost",
+  "pageRetrievedAt", "pageExcerptSha256", "statementSha256", "entityKey", "entityLabel",
+  "metricKey", "reportingPeriod", "reportingPeriodKey", "displayValue", "normalizedValue",
+  "unitKey", "displayUnit", "candidateStatus", "claimTruthStatus",
+  "sourceIndependenceStatus", "interpretation",
+]);
+
+export function matchEntityCoreQuantSourceCandidateSet(reviewedCandidates, recomputedCandidates) {
+  if (!Array.isArray(reviewedCandidates) || !Array.isArray(recomputedCandidates)
+    || reviewedCandidates.length !== recomputedCandidates.length
+    || reviewedCandidates.length > 3) return false;
+  return reviewedCandidates.every((reviewed, index) => {
+    const recomputed = recomputedCandidates[index];
+    return isRecord(reviewed) && isRecord(recomputed)
+      && CANDIDATE_BINDING_FIELDS.every((field) => reviewed[field] === recomputed[field])
+      && typeof reviewed.sourceEvidenceRef === "string" && Boolean(reviewed.sourceEvidenceRef.trim());
+  });
+}
+
 export function createEntityCoreQuantSourceBoundSensitivity(candidate, sourceEvidenceRef, sourceRiskVerificationId) {
   if (!isRecord(candidate) || candidate.candidateStatus !== "candidate_unverified"
     || candidate.claimTruthStatus !== "not_assessed" || candidate.sourceIndependenceStatus !== "not_assessed"
