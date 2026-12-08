@@ -662,6 +662,27 @@ function normalizeQuantitativeSynthesis(value) {
   };
 }
 
+function normalizeQuantitativeReview(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || !["passed", "failed"].includes(value.verificationStatus)
+    || typeof value.summary !== "string" || !value.summary.trim() || value.summary.length > 1_200
+    || !Array.isArray(value.checks) || value.checks.length < 1 || value.checks.length > 32) return null;
+  const checks = value.checks.flatMap((item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
+      && ["passed", "failed", "not_applicable"].includes(item.status)
+      ? [{ checkId: item.checkId, status: item.status }]
+      : []);
+  if (checks.length !== value.checks.length) return null;
+  const derivedStatus = checks.some((item) => item.status === "failed") ? "failed" : "passed";
+  if (derivedStatus !== value.verificationStatus) return null;
+  return {
+    verificationStatus: value.verificationStatus,
+    summary: value.summary.trim(),
+    checks,
+  };
+}
+
 function capabilityOutput(outcome) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
@@ -693,6 +714,8 @@ function capabilityOutput(outcome) {
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
+  const quantitativeReview = normalizeQuantitativeReview(outcome.quantitativeReview);
+  const quantitativeReviewBlocked = outcome.quantitativeReview !== undefined && !quantitativeReview;
   const rawModelInvocation = outcome.modelInvocation;
   const modelInvocation = rawModelInvocation && typeof rawModelInvocation === "object"
     && !Array.isArray(rawModelInvocation)
@@ -840,18 +863,22 @@ function capabilityOutput(outcome) {
     && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
     ? rawExperienceReviewMaterial : null;
   const output = {
-    taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed") || quantSynthesisBlocked
+    taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
+      || quantSynthesisBlocked || quantitativeReviewBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : quantSynthesisBlocked
         ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent Risk review is blocked."
-        : summary,
+        : quantitativeReviewBlocked
+          ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
+          : summary,
     evidenceRefs,
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
     ...(quantitativeSynthesis ? { quantitativeSynthesis } : {}),
+    ...(quantitativeReview ? { quantitativeReview } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
