@@ -392,8 +392,13 @@ test("UX review and local task history use dedicated capability implementations 
       "Local document wait stage must precede its chat response: " + stage);
   }
 
-  const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist mission execution has not started.");
-  const handoffReply = finance.indexOf('content: "This request belongs with Finance & News.');
+  const nodeHandoffStage = finance.indexOf("The Node Agent OS handoff was saved for Commander review; native owner approval is required before a mission is created, and specialist execution has not started.");
+  const browserHandoffStage = finance.indexOf("The Browser Agent OS handoff was saved for Commander review; specialist mission execution has not started.");
+  const handoffStage = Math.max(nodeHandoffStage, browserHandoffStage);
+  const handoffReply = Math.max(
+    finance.indexOf('content: financeHandoffTargetRuntime === "node-agent-os"'),
+    finance.indexOf('content: "This request belongs with Finance & News.'),
+  );
   const draftStage = finance.indexOf("Commander prepared the Finance & News draft. It remains unpublished until Risk Auditor verifies the exact report against accepted task evidence.");
   const reportRiskReview = finance.indexOf("const executeFinanceNewsCommanderRiskAuditCapability = async");
   const publishStage = finance.indexOf("const executeFinanceNewsPublishCapability = async");

@@ -1,6 +1,7 @@
 package com.darkfinmo.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -38,6 +39,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -58,6 +61,7 @@ public final class MainActivity extends Activity {
     private DeviceRunnerLoop deviceRunnerLoop;
     private final ExecutorService localAgentExecutor = Executors.newSingleThreadExecutor();
     private volatile HttpURLConnection activeLocalAgentConnection;
+    private final Set<String> pendingNodeMissionApprovals = ConcurrentHashMap.newKeySet();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -277,6 +281,22 @@ public final class MainActivity extends Activity {
                     return;
                 }
 
+                case "local-agent.create-handoff-mission": {
+                    dispatchNodeAgentHandoffMission(
+                            requestId,
+                            payload.optString("accountId", ""),
+                            payload.optString("sourceEntityTaskId", ""),
+                            payload.optString("sourceCoordinationMessageId", ""),
+                            payload.optString("sourceDispatchReceiptId", ""),
+                            payload.optString("sourceMessageStatus", ""),
+                            payload.optLong("expiresAtEpochMs", 0L),
+                            payload.optString("objective", ""),
+                            payload.optString("subject", ""),
+                            replyProxy
+                    );
+                    return;
+                }
+
                 case "local-agent.clear":
                     credentialStore.clearLocalAgentPairing(payload.optString("accountId", ""));
                     response.put("localAgentPaired", false);
@@ -383,6 +403,249 @@ public final class MainActivity extends Activity {
                 ));
             }
         });
+    }
+
+
+    /**
+     * Creates or recovers one finance-only Node Agent OS mission for an Entity Core handoff.
+     * This native-only path is not exposed through local-agent.request: the bearer remains in
+     * Android Keystore and a native confirmation dialog is required before a new mission POST.
+     */
+    private void dispatchNodeAgentHandoffMission(
+            String requestId,
+            String accountId,
+            String sourceEntityTaskId,
+            String sourceCoordinationMessageId,
+            String sourceDispatchReceiptId,
+            String sourceMessageStatus,
+            long expiresAtEpochMs,
+            String objective,
+            String subject,
+            JavaScriptReplyProxy replyProxy
+    ) {
+        if (!("pending".equals(sourceMessageStatus) || "read".equals(sourceMessageStatus)
+                || "completed".equals(sourceMessageStatus))
+                || expiresAtEpochMs <= 0L
+                || accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+                || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
+                || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
+                || sourceDispatchReceiptId == null
+                || !sourceDispatchReceiptId.equals("dispatch_receipt_" + sourceCoordinationMessageId)
+                || objective == null || objective.trim().isEmpty() || objective.length() > 500
+                || objective.contains("\n") || objective.contains("\r")
+                || subject == null || subject.trim().isEmpty() || subject.length() > 160
+                || subject.contains("\n") || subject.contains("\r")) {
+            replyProxy.postMessage(errorResponse(requestId, "The Node Agent OS handoff references or objective are invalid."));
+            return;
+        }
+        String approvalKey = accountId + ":" + sourceCoordinationMessageId;
+        if (!pendingNodeMissionApprovals.add(approvalKey)) {
+            replyProxy.postMessage(errorResponse(requestId, "A native confirmation is already open for this handoff."));
+            return;
+        }
+        localAgentExecutor.execute(() -> {
+            try {
+                String bearerToken = credentialStore.getLocalAgentToken(accountId);
+                if (bearerToken == null) {
+                    throw new SecurityException("Pair the Termux Agent OS companion to the currently signed-in account first.");
+                }
+                JSONObject lookup = requestLocalAgentOs(
+                        "/missions/by-source-message/" + sourceCoordinationMessageId, "GET", null, bearerToken);
+                JSONObject existingMission = lookup.optJSONObject("mission");
+                if (existingMission != null && !isExactNodeHandoffMission(
+                        existingMission, sourceEntityTaskId, sourceCoordinationMessageId,
+                        sourceDispatchReceiptId, objective)) {
+                    throw new SecurityException("A Node mission with this source message exists but its origin or objective does not match.");
+                }
+                if (existingMission == null && "completed".equals(sourceMessageStatus)) {
+                    throw new SecurityException("The coordination message is completed but its Node mission is missing; manual recovery is required.");
+                }
+                if (existingMission == null && expiresAtEpochMs <= System.currentTimeMillis()) {
+                    throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
+                }
+                runOnUiThread(() -> showNodeAgentMissionApprovalDialog(
+                        requestId, approvalKey, accountId, sourceEntityTaskId,
+                        sourceCoordinationMessageId, sourceDispatchReceiptId,
+                        sourceMessageStatus, expiresAtEpochMs,
+                        objective, subject, existingMission, replyProxy));
+            } catch (Exception error) {
+                pendingNodeMissionApprovals.remove(approvalKey);
+                postLocalAgentReply(replyProxy, errorResponseObject(
+                        requestId, "Node Agent OS is unavailable or the existing handoff origin does not match. No mission was created."));
+            }
+        });
+    }
+
+    private void showNodeAgentMissionApprovalDialog(
+            String requestId,
+            String approvalKey,
+            String accountId,
+            String sourceEntityTaskId,
+            String sourceCoordinationMessageId,
+            String sourceDispatchReceiptId,
+            String sourceMessageStatus,
+            long expiresAtEpochMs,
+            String objective,
+            String subject,
+            JSONObject previouslyFoundMission,
+            JavaScriptReplyProxy replyProxy
+    ) {
+        if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
+            pendingNodeMissionApprovals.remove(approvalKey);
+            postLocalAgentReply(replyProxy, errorResponseObject(requestId, "Return to the trusted DarkFinMo page before confirming this Node handoff."));
+            return;
+        }
+        String existingMissionId = previouslyFoundMission == null
+                ? "" : previouslyFoundMission.optString("missionId", "");
+        String statusText = previouslyFoundMission == null
+                ? "This will create one queued, finance-only Node Agent OS mission."
+                : "A matching Node Agent OS mission already exists. This confirmation will reuse it; no duplicate will be created.";
+        String dialogMessage = "Entity Core request:\n" + subject
+                + "\n\nMission objective:\n" + objective
+                + "\n\nSource Entity Core task: " + sourceEntityTaskId
+                + "\nSource coordination message: " + sourceCoordinationMessageId
+                + (existingMissionId.isEmpty() ? "" : "\nExisting Node mission: " + existingMissionId)
+                + "\n\n" + statusText
+                + "\n\nNo specialist tasks will be created or executed. No trade, deployment or external financial action will occur.";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(previouslyFoundMission == null ? "Create Node Agent OS mission?" : "Confirm existing Node mission")
+                .setMessage(dialogMessage)
+                .setNegativeButton("Cancel", (ignored, which) -> {
+                    pendingNodeMissionApprovals.remove(approvalKey);
+                    postLocalAgentReply(replyProxy, nodeMissionApprovalResponse(
+                            requestId, false, true, null, sourceEntityTaskId,
+                            sourceCoordinationMessageId, sourceDispatchReceiptId));
+                })
+                .setPositiveButton(previouslyFoundMission == null ? "Create mission" : "Use existing mission",
+                        (ignored, which) -> {
+                            // The dialog callback runs on Android's UI thread; inspect WebView
+                            // origin here rather than from the background network executor.
+                            if (webView == null || webView.getUrl() == null
+                                    || !isAppOrigin(Uri.parse(webView.getUrl()))) {
+                                pendingNodeMissionApprovals.remove(approvalKey);
+                                postLocalAgentReply(replyProxy, errorResponseObject(
+                                        requestId, "The trusted DarkFinMo page is no longer active."));
+                                return;
+                            }
+                            localAgentExecutor.execute(() -> {
+                            try {
+                                String bearerToken = credentialStore.getLocalAgentToken(accountId);
+                                if (bearerToken == null) {
+                                    throw new SecurityException("The Node Agent OS pairing no longer belongs to the signed-in account.");
+                                }
+                                // Re-read after the human decision. A concurrent/retried request
+                                // must reuse the exact source-linked mission rather than duplicate it.
+                                JSONObject lookup = requestLocalAgentOs(
+                                        "/missions/by-source-message/" + sourceCoordinationMessageId,
+                                        "GET", null, bearerToken);
+                                JSONObject mission = lookup.optJSONObject("mission");
+                                boolean reused = mission != null;
+                                if (mission == null && "completed".equals(sourceMessageStatus)) {
+                                    throw new SecurityException("The coordination message is completed but its Node mission is missing; manual recovery is required.");
+                                }
+                                if (mission == null && System.currentTimeMillis() >= expiresAtEpochMs) {
+                                    throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
+                                }
+                                if (mission != null) {
+                                    if (!isExactNodeHandoffMission(mission, sourceEntityTaskId,
+                                            sourceCoordinationMessageId, sourceDispatchReceiptId, objective)) {
+                                        throw new SecurityException("The existing Node mission does not match the confirmed Entity Core handoff.");
+                                    }
+                                } else {
+                                    JSONObject body = new JSONObject()
+                                            .put("createdByAgentId", "commander")
+                                            .put("objective", objective)
+                                            .put("priority", 3)
+                                            .put("scope", "finance_only")
+                                            .put("targetRuntime", "node-agent-os")
+                                            .put("sourceEntityTaskId", sourceEntityTaskId)
+                                            .put("sourceCoordinationMessageId", sourceCoordinationMessageId)
+                                            .put("sourceDispatchReceiptId", sourceDispatchReceiptId);
+                                    mission = requestLocalAgentOs("/missions", "POST", body, bearerToken);
+                                    if (!isExactNodeHandoffMission(mission, sourceEntityTaskId,
+                                            sourceCoordinationMessageId, sourceDispatchReceiptId, objective)) {
+                                        throw new IOException("Node Agent OS created a mission with unexpected origin metadata.");
+                                    }
+                                }
+                                postLocalAgentReply(replyProxy, nodeMissionApprovalResponse(
+                                        requestId, true, false, mission.optString("missionId", ""),
+                                        sourceEntityTaskId, sourceCoordinationMessageId,
+                                        sourceDispatchReceiptId, reused));
+                            } catch (Exception error) {
+                                postLocalAgentReply(replyProxy, errorResponseObject(
+                                        requestId, "Node mission creation could not be confirmed. The source handoff remains available for recovery."));
+                            } finally {
+                                pendingNodeMissionApprovals.remove(approvalKey);
+                            }
+                            });
+                        })
+                .setOnCancelListener(ignored -> {
+                    pendingNodeMissionApprovals.remove(approvalKey);
+                    postLocalAgentReply(replyProxy, nodeMissionApprovalResponse(
+                            requestId, false, true, null, sourceEntityTaskId,
+                            sourceCoordinationMessageId, sourceDispatchReceiptId));
+                })
+                .setCancelable(true)
+                .create();
+        dialog.show();
+    }
+
+    private static boolean isExactNodeHandoffMission(
+            JSONObject mission,
+            String sourceEntityTaskId,
+            String sourceCoordinationMessageId,
+            String sourceDispatchReceiptId,
+            String objective
+    ) {
+        String missionId = mission == null ? "" : mission.optString("missionId", "");
+        return mission != null
+                && missionId.matches("^[A-Za-z0-9_-]{1,180}$")
+                && "finance_only".equals(mission.optString("scope", ""))
+                && "commander".equals(mission.optString("createdByAgentId", ""))
+                && "node-agent-os".equals(mission.optString("targetRuntime", ""))
+                && objective.equals(mission.optString("objective", ""))
+                && sourceEntityTaskId.equals(mission.optString("sourceEntityTaskId", ""))
+                && sourceCoordinationMessageId.equals(mission.optString("sourceCoordinationMessageId", ""))
+                && sourceDispatchReceiptId.equals(mission.optString("sourceDispatchReceiptId", ""));
+    }
+
+    private static JSONObject nodeMissionApprovalResponse(
+            String requestId,
+            boolean approved,
+            boolean cancelled,
+            String missionId,
+            String sourceEntityTaskId,
+            String sourceCoordinationMessageId,
+            String sourceDispatchReceiptId
+    ) {
+        return nodeMissionApprovalResponse(requestId, approved, cancelled, missionId,
+                sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId, false);
+    }
+
+    private static JSONObject nodeMissionApprovalResponse(
+            String requestId,
+            boolean approved,
+            boolean cancelled,
+            String missionId,
+            String sourceEntityTaskId,
+            String sourceCoordinationMessageId,
+            String sourceDispatchReceiptId,
+            boolean reused
+    ) {
+        try {
+            JSONObject result = new JSONObject()
+                    .put("approved", approved)
+                    .put("cancelled", cancelled)
+                    .put("missionId", missionId == null ? JSONObject.NULL : missionId)
+                    .put("reused", reused)
+                    .put("targetRuntime", "node-agent-os")
+                    .put("sourceEntityTaskId", sourceEntityTaskId)
+                    .put("sourceCoordinationMessageId", sourceCoordinationMessageId)
+                    .put("sourceDispatchReceiptId", sourceDispatchReceiptId);
+            return new JSONObject().put("requestId", requestId).put("ok", true).put("result", result);
+        } catch (JSONException error) {
+            return errorResponseObject(requestId, "The Node handoff confirmation response could not be created.");
+        }
     }
 
     private void dispatchLocalAgentRequest(
@@ -574,7 +837,9 @@ public final class MainActivity extends Activity {
                 && !("/models/chat".equals(path) && "POST".equals(method))
                 && !("/models/inspect".equals(path) && "POST".equals(method))
                 && !("/models/assign".equals(path) && "POST".equals(method))
-                && !("/models/recommend".equals(path) && "POST".equals(method))) {
+                && !("/models/recommend".equals(path) && "POST".equals(method))
+                && !("/missions".equals(path) && "POST".equals(method))
+                && !("GET".equals(method) && path.matches("^/missions/by-source-message/[A-Za-z0-9_-]{1,180}$"))) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
@@ -583,7 +848,8 @@ public final class MainActivity extends Activity {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(3_000);
             connection.setReadTimeout("/models/chat".equals(path) ? 120_000
-                    : "/models/recommend".equals(path) ? 20_000 : 8_000);
+                    : "/models/recommend".equals(path) ? 20_000
+                    : "/missions".equals(path) ? 20_000 : 8_000);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
             connection.setRequestProperty("Accept", "application/json");
@@ -632,7 +898,8 @@ public final class MainActivity extends Activity {
     private void postLocalAgentReply(JavaScriptReplyProxy replyProxy, JSONObject response) {
         String payload = response.toString();
         runOnUiThread(() -> {
-            if (webView != null) replyProxy.postMessage(payload);
+            if (webView != null && webView.getUrl() != null
+                    && isAppOrigin(Uri.parse(webView.getUrl()))) replyProxy.postMessage(payload);
         });
     }
 

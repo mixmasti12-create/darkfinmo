@@ -74,6 +74,10 @@
 .entity-chat-composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .entity-chat-composer-tools>button{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:inherit;font-size:10px;font-weight:700;cursor:pointer}
 .entity-chat-composer-tools>label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:10px}
+.entity-chat-composer-tools>.entity-chat-handoff-target{display:grid;align-items:stretch;gap:4px;min-width:180px}
+.entity-chat-handoff-target>span{color:var(--muted);font-size:8px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}
+.entity-chat-handoff-target select{max-width:260px;min-width:180px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:9px}
+.entity-chat-handoff-target select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .entity-chat-composer-tools input{accent-color:var(--mint)}
 .entity-chat-small-note{max-width:270px;color:var(--muted);font-size:9px;line-height:1.4}
 .entity-chat-send{padding:8px 13px;border:1px solid var(--line);border-radius:9px;background:var(--text);color:var(--panel);font:inherit;font-size:10px;font-weight:750;cursor:pointer}

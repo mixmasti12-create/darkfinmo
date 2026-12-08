@@ -1289,7 +1289,27 @@ export function createAgentOS(options = {}) {
       sourceEntityTaskId: row.source_entity_task_id ?? null,
       sourceCoordinationMessageId: row.source_coordination_message_id ?? null,
       sourceDispatchReceiptId: row.source_dispatch_receipt_id ?? null,
+      targetRuntime: row.source_coordination_message_id ? "node-agent-os" : null,
       tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
+    };
+  }
+  function getMissionBySourceCoordinationMessageId(messageId) {
+    const sourceId = clean(messageId, 180, "source_coordination_message_id");
+    const row = db.prepare("SELECT mission_id FROM missions WHERE source_coordination_message_id=?")
+      .get(sourceId);
+    if (!row) return null;
+    const mission = missionRow(row.mission_id);
+    return {
+      missionId: mission.mission_id,
+      objective: mission.objective,
+      scope: mission.scope,
+      status: mission.status,
+      priority: mission.priority,
+      createdByAgentId: mission.created_by_agent_id,
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId: mission.source_entity_task_id ?? null,
+      sourceCoordinationMessageId: mission.source_coordination_message_id ?? null,
+      sourceDispatchReceiptId: mission.source_dispatch_receipt_id ?? null,
     };
   }
   function listMissions(limit = 50) {
@@ -2427,7 +2447,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, listChildTasks, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,

@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat, taskContract, networkConfig, termuxStart, modelCentre, modelCentreTests] = await Promise.all([
+const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat, taskContract, networkConfig, termuxStart, modelCentre, modelCentreTests, entityChatCss, coordinationPanel] = await Promise.all([
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
   read("android/app/src/main/AndroidManifest.xml"),
@@ -21,6 +21,8 @@ const [activity, vault, manifest, build, nativeApi, home, main, workflow, runner
   read("scripts/termux-phone-start.sh"),
   read("src/entity-core-model-centre.mjs"),
   read("scripts/entity-core-model-centre.test.mjs"),
+  read("src/entity-core-chat.css"),
+  read("src/coordination-bus/panel.tsx"),
 ]);
 
 test("Android WebView is pinned to the isolated DarkFinMo candidate origin", () => {
@@ -254,4 +256,40 @@ test("Android CI uses pinned actions and builds a debug APK artifact", () => {
 test("native shell only uses the existing candidate build target", () => {
   assert.match(build, /darkfinmo-entity-core-release-candidate\.onrender\.com/);
   assert.doesNotMatch(build, /darkfinmo-production\.onrender\.com/);
+});
+
+test("Node Agent OS handoff requires an explicit native owner confirmation and preserves the source tuple", () => {
+  assert.match(chat, /financeHandoffTargetRuntime.*"agent-os"/);
+  assert.match(chat, /Node Agent OS · native confirmation required/);
+  assert.match(chat, /recipientSystem: financeHandoffTargetRuntime/);
+  assert.match(chat, /financeHandoffTargetRuntime === "node-agent-os"/);
+  assert.match(entityChatCss, /entity-chat-handoff-target/);
+  assert.match(coordinationPanel, /createNativeNodeAgentOSHandoffMission/);
+  assert.match(coordinationPanel, /recipientSystem === "node-agent-os"/);
+  assert.match(coordinationPanel, /sourceMessageStatus: message\.status/);
+  assert.match(coordinationPanel, /onNodeMissionHandoffAccepted/);
+  assert.match(coordinationPanel, /No specialist tasks were created or started/);
+  assert.match(nativeApi, /createNativeNodeAgentOSHandoffMission/);
+  assert.match(nativeApi, /sourceMessageStatus: "pending" \| "read" \| "completed"/);
+  assert.match(nativeApi, /expiresAtEpochMs/);
+  assert.match(nativeApi, /local-agent\.create-handoff-mission/);
+  assert.match(activity, /case "local-agent\.create-handoff-mission"/);
+  assert.match(activity, /new AlertDialog\.Builder\(this\)/);
+  assert.match(activity, /setPositiveButton\(previouslyFoundMission/);
+  assert.match(activity, /setNegativeButton\("Cancel"/);
+  assert.match(activity, /credentialStore\.getLocalAgentToken\(accountId\)/);
+  assert.match(activity, /\/missions\/by-source-message\//);
+  assert.match(activity, /targetRuntime", "node-agent-os"/);
+  assert.match(activity, /sourceEntityTaskId/);
+  assert.match(activity, /sourceCoordinationMessageId/);
+  assert.match(activity, /sourceDispatchReceiptId/);
+  assert.match(activity, /The coordination message is completed but its Node mission is missing/);
+  assert.match(activity, /expiresAtEpochMs <= System\.currentTimeMillis\(\)/);
+  assert.match(activity, /No specialist tasks will be created or executed/);
+  const pageAccessibleDispatcher = activity.slice(
+    activity.indexOf("private void dispatchLocalAgentRequest("),
+    activity.indexOf("private static void validateLocalAgentChatBody("),
+  );
+  assert.doesNotMatch(pageAccessibleDispatcher, /"\/missions"/);
+  assert.doesNotMatch(nativeApi, /localAgentBearerToken|localAgentToken\s*=/);
 });
