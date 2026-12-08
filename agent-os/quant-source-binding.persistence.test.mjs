@@ -152,7 +152,8 @@ async function seedInvocationBoundRiskReviewedSource(core) {
       checks: verifierOutput.result.checks,
     },
   });
-  assert.equal(verification.passed, true);
+  assert.equal(verification.task.verificationStatus, "passed");
+  assert.equal(verification.verificationReceipt?.passed, true);
 
   core.completeTask({
     agentId: "risk-auditor",
