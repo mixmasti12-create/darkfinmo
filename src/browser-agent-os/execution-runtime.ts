@@ -184,6 +184,23 @@ async function executeLocalTool(
       const query = safeSummary(input.query, "Targeted research query", 220);
       const proposalId = safeSummary(input.researchFollowupId, "Research follow-up ID", 120);
       const proposalHash = safeSummary(input.proposalHash, "Research follow-up proposal hash", 80);
+      const queuedValidation = await api<{
+        valid: boolean;
+        proposalId: string;
+        taskId: string;
+        proposalHash: string;
+        query: string;
+      }>(
+        "/learning/research-followups/" + encodeURIComponent(proposalId)
+          + "/validate-queued-task?taskId=" + encodeURIComponent(task.taskId),
+      );
+      if (queuedValidation.valid !== true
+        || queuedValidation.proposalId !== proposalId
+        || queuedValidation.taskId !== task.taskId
+        || queuedValidation.proposalHash !== proposalHash
+        || queuedValidation.query !== query) {
+        throw new Error("Data Scout research execution was blocked because the stored owner-approved proposal does not match this running task.");
+      }
       const search = await searchFreeResearch(query);
       if (search.results.length === 0) {
         throw new Error("The free public search returned no safe HTTPS results. No evidence was recorded; review the query or use a direct public-source link.");
