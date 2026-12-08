@@ -17,9 +17,6 @@ const context = await chromium.launchPersistentContext(profileDir, {
   headless: true,
   viewport: { width: 1280, height: 900 },
 });
-await context.addInitScript((key) => {
-  try { sessionStorage.removeItem(key); } catch { /* Initial blank page may not expose storage. */ }
-}, "darkfinmo.entity-core.execution-session.v1");
 for (const restoredPage of context.pages()) await restoredPage.close().catch(() => undefined);
 const page = await context.newPage();
 page.setDefaultTimeout(20_000);
