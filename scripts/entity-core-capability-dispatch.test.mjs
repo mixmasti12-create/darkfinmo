@@ -411,6 +411,76 @@ test("local-document Commander synthesis executor is capability-scoped and retai
   assert.match(result.summary, /synthesize-local-document-analysis/);
 });
 
+test("Finance Quant capability output persists its exact bounded commentary and invocation receipt", async () => {
+  const synthesis = {
+    status: "completed",
+    message: "Completed.",
+    summary: "The material describes evidence coverage and data limitations.",
+    summaryRefs: ["Q1", "S1"],
+    observations: [{ text: "The source record includes a retrieval timestamp.", refs: ["S1"] }],
+    gaps: ["Publisher claims remain unverified."],
+    reportText: [
+      "Quant Strategist local-model evidence commentary — non-directional and not investment advice",
+      "",
+      "The material describes evidence coverage and data limitations. [Q1, S1]",
+      "",
+      "Evidence-coverage observations",
+      "- The source record includes a retrieval timestamp. [S1]",
+      "",
+      "Evidence gaps",
+      "- Publisher claims remain unverified.",
+      "",
+      "The deterministic Risk Auditor checks remain authoritative. This commentary does not verify source claims or establish an investment decision.",
+    ].join("\n"),
+    modelInvocation: { invocationId: "quant-1", outputHash: "sha256:" + "b".repeat(64) },
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant completed.",
+      quantitativeReviewMaterial: { materialVersion: 1, generatedAt: "2026-12-09T00:00:00.000Z" },
+      quantitativeSynthesis: synthesis,
+    }),
+  });
+  const output = await executor(invocation(
+    "finance-news.direct-research",
+    "entity-core-finance-news-quant",
+  ));
+  assert.equal(output.taskDisposition, "completed");
+  assert.deepEqual(output.quantitativeSynthesis, synthesis);
+});
+
+test("Finance Quant capability output blocks a completed commentary artifact with an invalid citation", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Quant completed.",
+      quantitativeSynthesis: {
+        status: "completed",
+        message: "Completed.",
+        summary: "Evidence coverage summary.",
+        summaryRefs: ["Q1", "S7"],
+        observations: [],
+        gaps: [],
+        reportText: "invalid",
+        modelInvocation: { invocationId: "quant-1", outputHash: "sha256:" + "b".repeat(64) },
+      },
+    }),
+  });
+  const output = await executor(invocation(
+    "finance-news.direct-research",
+    "entity-core-finance-news-quant",
+  ));
+  assert.equal(output.taskDisposition, "blocked");
+  assert.match(output.summary, /citation.*invocation contract/);
+});
+
 test("Finance Quant Risk executor preserves its bounded independent review record", async () => {
   const review = {
     verificationStatus: "passed",
