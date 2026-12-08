@@ -1087,6 +1087,7 @@ export function EntityCoreChat() {
   const [conversations, setConversations] = useState<EntityChatConversation[]>([]);
   const [active, setActive] = useState<EntityChatConversation | null>(null);
   const [draft, setDraft] = useState("");
+  const [financeHandoffTargetRuntime, setFinanceHandoffTargetRuntime] = useState<"agent-os" | "node-agent-os">("agent-os");
   const [files, setFiles] = useState<EntityDocumentAnalysis[]>([]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -3899,7 +3900,7 @@ export function EntityCoreChat() {
             const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
               senderSystem: "entity-core",
               senderId: "entity-core",
-              recipientSystem: "agent-os",
+              recipientSystem: financeHandoffTargetRuntime,
               recipientId: "commander",
               messageType: "handoff",
               subject: "Finance & News request: " + userText.replace(/\s+/g, " ").slice(0, 120),
@@ -3912,7 +3913,9 @@ export function EntityCoreChat() {
               activeTask.taskId,
               "waiting-for-approval",
               {
-                summary: "Handed to the Finance & News Commander inbox after source review. The original Entity Core task ID is linked to this handoff; a human must accept it before a mission is created.",
+                summary: financeHandoffTargetRuntime === "node-agent-os"
+                  ? "Handed to the Node Agent OS Commander inbox after source review. The original Entity Core task ID is linked to this handoff; a native Android confirmation is required before a finance-only Node mission is created."
+                  : "Handed to the Browser Agent OS Commander inbox after source review. The original Entity Core task ID is linked to this handoff; a human must accept it before a mission is created.",
                 evidenceMemoryIds: researchEvidence.memoryIds,
                 coordinationMessageId: handoffMessage.messageId,
               },
@@ -3921,13 +3924,17 @@ export function EntityCoreChat() {
               "commander-handoff",
               "commander",
               activeCapabilityExecutorId,
-              "The handoff was saved for Commander review; specialist mission execution has not started.",
+              financeHandoffTargetRuntime === "node-agent-os"
+                ? "The Node Agent OS handoff was saved for Commander review; native owner approval is required before a mission is created, and specialist execution has not started."
+                : "The Browser Agent OS handoff was saved for Commander review; specialist mission execution has not started.",
               researchEvidence.memoryIds,
               "completed",
             );
             const message = createEntityChatMessage({
               role: "assistant",
-              content: "This request belongs with Finance & News. " +
+              content: financeHandoffTargetRuntime === "node-agent-os"
+                ? "This request has been sent to the Node Agent OS Commander inbox. Open Coordination in the Entity Core console and confirm mission creation in the native Android dialog. No specialist task has started. "
+                : "This request belongs with Finance & News. " +
                 (research.sources.length
                   ? "I searched public sources first and attached " + research.sources.length + " reviewed source lead(s) below. "
                   : "I attempted public search but found no usable source leads. " + (research.warning ? "Search note: " + research.warning + " " : "")) +
@@ -6682,7 +6689,7 @@ export function EntityCoreChat() {
       setBusy(false);
       setResearchEnabled(false);
     }
-  }, [busy, draft, executionSessionId, files, persist, persistSharedEntityState, researchEnabled]);
+  }, [busy, draft, executionSessionId, files, financeHandoffTargetRuntime, persist, persistSharedEntityState, researchEnabled]);
 
   const reviewTaskWithEvolution = useCallback(async (taskId: string) => {
     if (busy || evolutionReviewInFlightRef.current) return;
@@ -7458,6 +7465,15 @@ export function EntityCoreChat() {
             aria-label="Message Entity Core" />
           <div className="entity-chat-composer-actions">
             <div className="entity-chat-composer-tools">
+              <label className="entity-chat-handoff-target">
+                <span>Finance handoff destination</span>
+                <select value={financeHandoffTargetRuntime}
+                  onChange={(event) => setFinanceHandoffTargetRuntime(event.target.value as "agent-os" | "node-agent-os")}
+                  disabled={busy || loadingHistory || loadingEntityState}>
+                  <option value="agent-os">Browser Agent OS</option>
+                  <option value="node-agent-os">Node Agent OS · native confirmation required</option>
+                </select>
+              </label>
               <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy || files.length >= MAX_ATTACHMENTS}>+ Attach</button>
               <div className="entity-chat-voice-preferences" aria-label="Voice preferences">
                 <label>
