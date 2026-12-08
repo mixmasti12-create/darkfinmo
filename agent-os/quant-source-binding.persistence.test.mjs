@@ -421,7 +421,8 @@ test("Node Agent OS task state recovers after an actual worker process kill", as
     DARKFINMO_DB_PATH: dbPath,
   });
   const seeded = await waitForChildMarker(seedChild, "DARKFINMO_NODE_SEEDED ");
-  const killed = await waitForChildExitAfterKill(seedChild);
+  assert.equal(seedChild.kill("SIGKILL"), true, "The worker process must be terminated abruptly.");
+  const killed = await waitForChildExit(seedChild);
   assert.equal(killed.signal, "SIGKILL", "The first process must be terminated abruptly, not closed gracefully.");
 
   const recoveryScript = [
@@ -442,16 +443,13 @@ test("Node Agent OS task state recovers after an actual worker process kill", as
     '}',
   ].join("\n");
 
-  recoveryChild = spawnNodeAcceptanceChild(recoveryScript, {
+  const recovered = await runNodeAcceptanceChild(recoveryScript, {
     DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
     DARKFINMO_DB_PATH: dbPath,
     DARKFINMO_TASK_ID: seeded.payload.taskId,
     DARKFINMO_ORIGINAL_RUN_ID: seeded.payload.originalRunId,
     DARKFINMO_INVOCATION_ID: seeded.payload.invocationId,
-  });
-  const recovered = await runNodeAcceptanceChild(
-    recoveryChild, {}, "DARKFINMO_NODE_RECOVERED ",
-  );
+  }, "DARKFINMO_NODE_RECOVERED ");
 
   assert.equal(recovered.taskId, seeded.payload.taskId, "Recovery must preserve the original task identity.");
   assert.equal(recovered.taskStatus, "running", "The recovered task must be claimable after lease expiry.");
