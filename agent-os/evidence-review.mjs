@@ -113,7 +113,14 @@ function topicTags(sentence) {
 function numericMentions(sentence) {
   const pattern = /(?:(?:₹|INR\b|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|percent\b|bps\b|basis points\b|million\b|billion\b|trillion\b|crore\b|lakh\b)?/gi;
   // Reporting-period years and fiscal-year suffixes are metadata, not financial values.
-  const valueText = sentence
+  let valueText = sentence;
+  // A full calendar date is provenance context, not a financial amount. Strip
+  // valid dates before parsing numeric mentions so "8 December 2026" cannot
+  // be mistaken for a value of 8.
+  for (const dateMention of extractExplicitCalendarDateMentions(sentence)) {
+    valueText = valueText.split(dateMention.text).join(" ");
+  }
+  valueText = valueText
     .replace(/\bQ[1-4](?:\s+FY)?\s?\d{4}\b/gi, " ")
     .replace(/\bFY\s?\d{4}(?:[-/ ]\d{2,4})?\b/gi, " ");
   const mentions = [];
@@ -183,6 +190,49 @@ const SCALE_FACTORS = Object.freeze({
   billion: 1_000_000_000,
   trillion: 1_000_000_000_000,
 });
+function normalizeExplicitCalendarDate(raw) {
+  const iso = normalizeIsoDate(raw);
+  if (iso) return iso;
+  let match = raw.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (match) {
+    const month = MONTH_NUMBERS.get(match[2].toLowerCase());
+    if (month) return normalizeIsoDate(match[3] + "-" + month + "-" + match[1].padStart(2, "0"));
+  }
+  match = raw.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (match) {
+    const month = MONTH_NUMBERS.get(match[1].toLowerCase());
+    if (month) return normalizeIsoDate(match[3] + "-" + month + "-" + match[2].padStart(2, "0"));
+  }
+  return null;
+}
+
+function extractExplicitCalendarDateMentions(sentence) {
+  if (typeof sentence !== "string" || !sentence) return [];
+  const monthNames = "January|February|March|April|May|June|July|August|September|October|November|December";
+  const patterns = [
+    /\b\d{4}-\d{2}-\d{2}\b/g,
+    new RegExp("\\b(?:0?[1-9]|[12]\\d|3[01])\\s+(?:" + monthNames + ")\\s+\\d{4}\\b", "gi"),
+    new RegExp("\\b(?:" + monthNames + ")\\s+(?:0?[1-9]|[12]\\d|3[01]),?\\s+\\d{4}\\b", "gi"),
+  ];
+  const mentions = [];
+  const seenText = new Set();
+  for (const pattern of patterns) {
+    for (const match of sentence.matchAll(pattern)) {
+      const text = match[0];
+      if (seenText.has(text.toLowerCase())) continue;
+      const date = normalizeExplicitCalendarDate(text);
+      if (!date) continue;
+      seenText.add(text.toLowerCase());
+      mentions.push({
+        text,
+        date,
+        status: "explicit_date_mention_candidate_unverified",
+      });
+    }
+  }
+  return mentions;
+}
+
 const MAX_CROSS_SOURCE_COMPARISONS = 6;
 
 function canonicalLegalEntity(name) {
@@ -294,6 +344,7 @@ function normalizeCandidateContext(sentence, topics, periods, numbers) {
   const numeric = numbers.length === 1
     ? normalizeNumericMention(numbers[0])
     : { status: numbers.length > 1 ? "multiple_numeric_mentions" : "no_numeric_mention", unitKey: null, normalizedValue: null };
+  const dateMentionCandidates = extractExplicitCalendarDateMentions(sentence);
   const topicDefinition = topics.length === 1 ? FINANCIAL_TOPICS.find(([key]) => key === topics[0]) : null;
   const metricPattern = topicDefinition
     ? new RegExp(topicDefinition[1].source, topicDefinition[1].flags + "g")
@@ -319,6 +370,13 @@ function normalizeCandidateContext(sentence, topics, periods, numbers) {
         (periods.length > 1 ? "multiple_periods_ambiguous" : "period_not_identified_or_not_normalizable"),
     },
     numericValue: numeric,
+    dateMentions: {
+      status: dateMentionCandidates.length === 0 ? "no_explicit_calendar_date_mention"
+        : dateMentionCandidates.length === 1 ? "one_explicit_date_mention_candidate_unverified"
+          : "multiple_explicit_date_mention_candidates_unverified",
+      candidates: dateMentionCandidates,
+      eventDateStatus: "not_classified",
+    },
   };
 }
 
@@ -481,6 +539,7 @@ export function buildEvidenceReview(sources) {
       "Numeric comparison is available only when one explicit entity, one exact metric phrase, one period and one comparable value align across different HTTPS hosts.",
       "Matching extracted values do not prove truth or source independence; differing values are not labelled contradictions and require human review.",
       "Source publication dates are page metadata only, not independently verified.",
+      "Complete calendar dates in claim text are exposed as unverified date mentions; their event, reporting or publication meaning is not inferred.",
       "No claim is verified, and no AI summary, forecast or investment recommendation is produced.",
     ],
   };
