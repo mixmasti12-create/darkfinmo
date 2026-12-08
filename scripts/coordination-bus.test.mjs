@@ -40,6 +40,48 @@ test("Entity Core source-task handoffs derive stable recipient-scoped idempotenc
   assert.equal(normalizeMessageDraft(validEntityMessage).idempotencyKey, undefined);
 });
 
+test("Entity Core can address Node Agent OS Commander with a distinct idempotent runtime identity", () => {
+  const nodeDraft = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientSystem: "node-agent-os",
+    recipientId: "commander",
+    entityTaskRef: "entity-task-node-handoff-31",
+  });
+  const nodeRetry = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientSystem: "node-agent-os",
+    recipientId: "commander",
+    entityTaskRef: "entity-task-node-handoff-31",
+  });
+  const browserDraft = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "commander",
+    entityTaskRef: "entity-task-node-handoff-31",
+  });
+
+  assert.equal(nodeDraft.recipientSystem, "node-agent-os");
+  assert.equal(nodeDraft.recipientId, "commander");
+  assert.equal(nodeDraft.idempotencyKey, nodeRetry.idempotencyKey);
+  assert.notEqual(nodeDraft.idempotencyKey, browserDraft.idempotencyKey);
+  assert.equal(canRecipientUpdateMessage(nodeDraft, "node-agent-os", "commander"), true);
+  assert.equal(canRecipientUpdateMessage(nodeDraft, "agent-os", "commander"), false);
+});
+
+test("Node Agent OS can send a bounded message back to Entity Core", () => {
+  const draft = normalizeMessageDraft({
+    senderSystem: "node-agent-os",
+    senderId: "risk-auditor",
+    recipientSystem: "entity-core",
+    recipientId: "entity-core",
+    messageType: "review-request",
+    subject: "Node evidence review required",
+    body: "The Node-owned artifact has a missing source reference.",
+  });
+  assert.equal(draft.senderSystem, "node-agent-os");
+  assert.equal(draft.senderId, "risk-auditor");
+  assert.equal(draft.recipientSystem, "entity-core");
+});
+
 test("Explicit coordination idempotency keys are bounded and preserved", () => {
   const draft = normalizeMessageDraft({
     ...validEntityMessage,
@@ -146,16 +188,24 @@ test("Shared knowledge rejects insecure source URLs and unsupported categories",
   assert.throws(() => normalizeKnowledgeDraft({ ...input, kind: "verified-fact" }), /Unsupported shared knowledge/);
 });
 
-test("Only the addressed recipient can acknowledge a message", () => {
-  const message = {
+test("Only the exact addressed Browser or Node runtime recipient can acknowledge a message", () => {
+  const browserMessage = {
     senderSystem: "entity-core",
     senderId: "entity-core",
     recipientSystem: "agent-os",
     recipientId: "risk-auditor",
   };
-  assert.equal(canRecipientUpdateMessage(message, "agent-os", "risk-auditor"), true);
-  assert.equal(canRecipientUpdateMessage(message, "agent-os", "commander"), false);
-  assert.equal(canRecipientUpdateMessage(message, "entity-core", "entity-core"), false);
+  const nodeMessage = {
+    senderSystem: "entity-core",
+    senderId: "entity-core",
+    recipientSystem: "node-agent-os",
+    recipientId: "risk-auditor",
+  };
+  assert.equal(canRecipientUpdateMessage(browserMessage, "agent-os", "risk-auditor"), true);
+  assert.equal(canRecipientUpdateMessage(browserMessage, "node-agent-os", "risk-auditor"), false);
+  assert.equal(canRecipientUpdateMessage(nodeMessage, "node-agent-os", "risk-auditor"), true);
+  assert.equal(canRecipientUpdateMessage(nodeMessage, "agent-os", "risk-auditor"), false);
+  assert.equal(canRecipientUpdateMessage(nodeMessage, "entity-core", "entity-core"), false);
 });
 
 test("Only the original author can withdraw an active shared entry", () => {
@@ -178,6 +228,9 @@ test("The UI and worker share a separate persistent coordination database", asyn
   assert.match(core, /COORDINATION_BUS_DB_NAME/);
   assert.match(protocol, /darkfinmo-coordination-bus/);
   assert.match(protocol, /COORDINATION_BUS_SCHEMA_VERSION = 3/);
+  assert.ok(core.includes("pendingForNodeAgentOS"));
+  assert.ok(core.includes("dispatchTargetRuntime"));
+  assert.ok(core.includes('"node-agent-os"'));
   assert.match(core, /indexedDB\.open/);
   assert.match(core, /createIndex\("idempotencyKey", "idempotencyKey", \{ unique: true \}\)/);
   assert.match(core, /findMessageByIdempotencyKey/);
@@ -309,9 +362,10 @@ test("Coordination terminal receipts are unique, immutable, expiry-gated and ide
 test("Only a Commander can attach a Finance mission to a correlated Entity Core handoff", async () => {
   const core = await readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8");
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
-  assert.match(core, /existing\.senderSystem === "entity-core"/);
-  assert.match(core, /existing\.recipientId === "commander"/);
-  assert.match(core, /existing\.entityTaskRef/);
+  assert.match(core, /function isEntityCoreCommanderHandoff/);
+  assert.match(core, /dispatchTargetRuntime\(message.recipientSystem\)/);
+  assert.match(core, /message\.recipientId === "commander"/);
+  assert.match(core, /message\.entityTaskRef/);
   assert.match(core, /terminalStatuses/);
   assert.match(core, /Only the addressed recipient may update this message/);
   assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);

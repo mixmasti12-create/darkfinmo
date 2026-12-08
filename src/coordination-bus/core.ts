@@ -11,6 +11,7 @@ import {
 import type {
   CoordinationKnowledgeDraft,
   CoordinationMessageDraft,
+  CoordinationSystem,
 } from "./protocol.mjs";
 
 type CoordinationMessage = CoordinationMessageDraft & {
@@ -28,10 +29,10 @@ type DispatchOutcomeReceipt = {
   sourceRuntime: "entity-core";
   sourceTaskRef: { runtime: "entity-core"; kind: "task"; id: string };
   sourceMessageRef: { runtime: "entity-core"; kind: "message"; id: string };
-  targetRuntime: "browser-agent-os";
+  targetRuntime: "browser-agent-os" | "node-agent-os";
   targetRecipientId: "commander";
   outcome: "accepted" | "rejected" | "expired";
-  targetMissionRef: { runtime: "browser-agent-os"; kind: "mission"; id: string } | null;
+  targetMissionRef: { runtime: "browser-agent-os" | "node-agent-os"; kind: "mission"; id: string } | null;
   decidedAt: string;
   expiresAt: string | null;
 };
@@ -43,6 +44,26 @@ type CoordinationKnowledge = CoordinationKnowledgeDraft & {
   updatedAt: string;
   withdrawnAt: string | null;
 };
+
+type DispatchTargetRuntime = "browser-agent-os" | "node-agent-os";
+
+function dispatchTargetRuntime(recipientSystem: CoordinationSystem): DispatchTargetRuntime | null {
+  if (recipientSystem === "agent-os") return "browser-agent-os";
+  if (recipientSystem === "node-agent-os") return "node-agent-os";
+  return null;
+}
+
+function isEntityCoreCommanderHandoff(message: Pick<CoordinationMessageDraft,
+  "senderSystem" | "senderId" | "recipientSystem" | "recipientId" | "messageType" | "entityTaskRef"
+>): boolean {
+  return message.senderSystem === "entity-core"
+    && message.senderId === "entity-core"
+    && dispatchTargetRuntime(message.recipientSystem) !== null
+    && message.recipientId === "commander"
+    && message.messageType === "handoff"
+    && typeof message.entityTaskRef === "string"
+    && Boolean(message.entityTaskRef.trim());
+}
 
 function requestValue<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -241,13 +262,16 @@ export class BrowserCoordinationBusCore {
       dispatchReceiptCount: dispatchReceipts.length,
       pendingForEntityCore: messages.filter((item) => item.recipientSystem === "entity-core" && item.status === "pending").length,
       pendingForAgentOS: messages.filter((item) => item.recipientSystem === "agent-os" && item.status === "pending").length,
+      pendingForNodeAgentOS: messages.filter((item) => item.recipientSystem === "node-agent-os" && item.status === "pending").length,
       activeKnowledgeCount: knowledge.filter((item) => item.status === "active").length,
       withdrawnKnowledgeCount: knowledge.filter((item) => item.status === "withdrawn").length,
     };
   }
 
   async listMessages(systemInput: string, limitInput?: number): Promise<CoordinationMessage[]> {
-    if (systemInput !== "entity-core" && systemInput !== "agent-os") throw new Error("Message listing must specify Entity Core or Agent OS.");
+    if (systemInput !== "entity-core" && systemInput !== "agent-os" && systemInput !== "node-agent-os") {
+      throw new Error("Message listing must specify Entity Core, Browser Agent OS or Node Agent OS.");
+    }
     const messages = await this.getAll<CoordinationMessage>("messages");
     return messages
       .filter((item) => item.senderSystem === systemInput || item.recipientSystem === systemInput)
@@ -264,19 +288,14 @@ export class BrowserCoordinationBusCore {
     }
 
     const timestamp = nowIso();
-    const isEntityCoreCommanderHandoff = draft.senderSystem === "entity-core"
-      && draft.senderId === "entity-core"
-      && draft.recipientSystem === "agent-os"
-      && draft.recipientId === "commander"
-      && draft.messageType === "handoff"
-      && Boolean(draft.entityTaskRef);
+    const isCommanderHandoff = isEntityCoreCommanderHandoff(draft);
     const message: CoordinationMessage = {
       ...draft,
       messageId: makeId("cbmsg"),
       status: "pending",
       createdAt: timestamp,
       updatedAt: timestamp,
-      ...(isEntityCoreCommanderHandoff
+      ...(isCommanderHandoff
         ? { expiresAt: new Date(Date.parse(timestamp) + 7 * 24 * 60 * 60 * 1000).toISOString() }
         : {}),
     };
@@ -309,12 +328,8 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
-    const isDispatchHandoff = existing.senderSystem === "entity-core"
-      && existing.senderId === "entity-core"
-      && existing.recipientSystem === "agent-os"
-      && existing.recipientId === "commander"
-      && existing.messageType === "handoff"
-      && typeof existing.entityTaskRef === "string" && Boolean(existing.entityTaskRef.trim());
+    const dispatchTarget = dispatchTargetRuntime(existing.recipientSystem);
+    const isDispatchHandoff = isEntityCoreCommanderHandoff(existing) && dispatchTarget !== null;
     const terminalStatuses = new Set(["completed", "rejected", "expired"]);
     if (status === "expired" && !isDispatchHandoff) {
       throw new Error("Only an Entity Core-to-Commander finance handoff can receive a dispatch expiry outcome.");
@@ -380,11 +395,11 @@ export class BrowserCoordinationBusCore {
           sourceRuntime: "entity-core",
           sourceTaskRef: { runtime: "entity-core", kind: "task", id: existing.entityTaskRef as string },
           sourceMessageRef: { runtime: "entity-core", kind: "message", id: messageId },
-          targetRuntime: "browser-agent-os",
+          targetRuntime: dispatchTarget!,
           targetRecipientId: "commander",
           outcome: receiptOutcome as "accepted" | "rejected" | "expired",
           targetMissionRef: receiptOutcome === "accepted" && missionRef
-            ? { runtime: "browser-agent-os", kind: "mission", id: missionRef }
+            ? { runtime: dispatchTarget!, kind: "mission", id: missionRef }
             : null,
           decidedAt: updated.updatedAt,
           expiresAt: typeof existing.expiresAt === "string" ? existing.expiresAt : null,

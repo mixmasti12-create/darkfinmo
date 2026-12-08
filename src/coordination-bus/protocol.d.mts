@@ -1,4 +1,4 @@
-export type CoordinationSystem = "entity-core" | "agent-os";
+export type CoordinationSystem = "entity-core" | "agent-os" | "node-agent-os";
 export type CoordinationAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 export type CoordinationMessageType = "question" | "handoff" | "status" | "review-request";
 export type CoordinationKnowledgeKind = "unverified-lead" | "observation" | "calculation" | "review-note" | "operational-note";
