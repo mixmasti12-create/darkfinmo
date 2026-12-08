@@ -289,6 +289,51 @@ export function AutonomousEntityConsole() {
     }
   }, [persist]);
 
+  const persistNodeMissionHandoffAccepted = useCallback(async (input: {
+    taskId: string;
+    coordinationMessageId: string;
+    missionId: string;
+  }) => {
+    let executionLock: { release: () => Promise<void> } | null = null;
+    try {
+      const initial = await loadEntityState() ?? stateRef.current;
+      const initialTask = initial?.tasks?.find((task) => task.taskId === input.taskId);
+      if (!initialTask) throw new Error("The originating Entity Core task is no longer available.");
+      if (initialTask.capabilityId !== "finance-news.commander-handoff"
+        || initialTask.domain !== "finance-news"
+        || initialTask.coordinationMessageId !== input.coordinationMessageId) {
+        throw new Error("The Node mission does not match the original Entity Core finance handoff.");
+      }
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: input.taskId,
+        traceId: initialTask.traceId,
+      });
+      const current = await loadEntityState() ?? stateRef.current;
+      if (!current) throw new Error("Entity Core state is unavailable; the Node mission link was not saved.");
+      const sourceTask = (current.tasks ?? []).find((task) => task.taskId === input.taskId);
+      if (!sourceTask || sourceTask.coordinationMessageId !== input.coordinationMessageId) {
+        throw new Error("The originating Entity Core task changed while the Node handoff was being confirmed.");
+      }
+      if (sourceTask.status === "delegated"
+        && sourceTask.linkedMissionId === input.missionId) return;
+      if (sourceTask.status !== "waiting-for-approval") {
+        throw new Error("The source task is not waiting for its Commander handoff decision.");
+      }
+      const next = transitionEntityTaskRecord(current, sourceTask.taskId, "delegated", {
+        summary: "Owner confirmed Node Agent OS mission " + input.missionId
+          + ". The finance-only mission is persisted in the Node runtime; no specialist task has been created or executed yet.",
+        evidenceMemoryIds: sourceTask.evidenceMemoryIds,
+        coordinationMessageId: input.coordinationMessageId,
+        linkedMissionId: input.missionId,
+      });
+      await persist(next);
+    } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* Web Locks are released when the page closes. */ }
+      }
+    }
+  }, [persist]);
+
   const submitEntityTask = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const query = taskQuery.trim();
@@ -1485,6 +1530,7 @@ export function AutonomousEntityConsole() {
     <CoordinationPanel system="entity-core"
       entityTasks={state.tasks ?? []}
       onTerminalReceiptReconciled={persistMissionReceipt}
+      onNodeMissionHandoffAccepted={persistNodeMissionHandoffAccepted}
     />
   </section>;
 }
