@@ -12,6 +12,10 @@ import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 import {
+  deriveEntityCoreSourceSensitivity,
+  extractEntityCoreSourceCandidates,
+} from "../src/entity-core-source-candidate-sensitivity.mjs";
+import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
 } from "../src/entity-core-public-research-report-audit.mjs";
@@ -1037,8 +1041,18 @@ function validQuantitativeReviewMaterial() {
 }
 
 test("Risk Auditor records a distinct Quant integrity review and blocks Commander when Quant output is missing review material", async () => {
-  async function executeFinanceGraph({ includeQuantMaterial, sourceRiskPass = true }) {
+  async function executeFinanceGraph({ includeQuantMaterial, sourceRiskPass = true, includeSourceCandidate = false }) {
     let state = createInitialEntityState();
+    const taskId = includeQuantMaterial ? "finance-task-valid-quant" : "finance-task-missing-quant";
+    const [sourceCandidate] = includeSourceCandidate ? await extractEntityCoreSourceCandidates([{
+      title: "Acme Corporation FY 2025 financial results",
+      url: "https://reports.example.test/acme/fy2025",
+      retrievedAt: "2026-12-09T00:00:00.000Z",
+      pageTitle: "Acme Corporation FY 2025 annual report",
+      pageRetrievedAt: "2026-12-09T00:00:01.000Z",
+      pageExcerpt: "Acme Corporation reported revenue of USD 500 million for FY 2025.",
+      pageStatus: "retrieved-unverified",
+    }], taskId) : [];
     let commanderCalls = 0;
     let quantCalls = 0;
     let commanderPriorOutputs = [];
@@ -1105,7 +1119,12 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
             summary: "Quant Strategist returned instrument research and quantitative status.",
             evidenceRefs: [],
             ...(includeQuantMaterial ? {
-            quantitativeReviewMaterial: validQuantitativeReviewMaterial(),
+            quantitativeReviewMaterial: {
+              ...validQuantitativeReviewMaterial(),
+              ...(sourceCandidate ? {
+                sourceBoundSensitivity: await deriveEntityCoreSourceSensitivity(sourceCandidate, { sourceRiskStatus: "passed" }),
+              } : {}),
+            },
             quantitativeSynthesis: {
               status: "completed",
               message: "Bounded qualitative commentary was persisted.",
@@ -1128,8 +1147,12 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
         "entity-core-finance-news-risk-audit": async (input) => ({
           taskDisposition: "completed",
           summary: "Risk Auditor completed the " + input.step.stepId + " review.",
-          evidenceRefs: input.step.stepId === "audit-finance-evidence" && !sourceRiskPass
-            ? [] : ["memory-finance-1"],
+          ...(input.step.stepId === "audit-finance-evidence" ? {
+            evidenceMemoryIds: sourceRiskPass ? ["memory-finance-1"] : [],
+            sourceTaskId: input.task.taskId,
+            sourceCandidates: sourceCandidate ? [sourceCandidate] : [],
+            sourceCandidateStatus: sourceCandidate ? "single_unambiguous_candidate" : "no_candidate",
+          } : { evidenceMemoryIds: ["memory-finance-quant-review-1"] }),
         }),
         "entity-core-finance-news-synthesis": async (input) => {
           commanderCalls += 1;
@@ -1185,7 +1208,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
     });
     const planned = orchestrator.plan({
       query: "Analyze AAPL and review source and quantitative integrity.",
-      taskId: includeQuantMaterial ? "finance-task-valid-quant" : "finance-task-missing-quant",
+      taskId,
       traceId: includeQuantMaterial ? "finance-trace-valid-quant" : "finance-trace-missing-quant",
       executionRunId: includeQuantMaterial ? "finance-run-valid-quant" : "finance-run-missing-quant",
       conversationId: "finance-conversation",
@@ -1194,7 +1217,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
     return { state, result, commanderCalls, quantCalls, commanderPriorOutputs };
   }
 
-  const passed = await executeFinanceGraph({ includeQuantMaterial: true });
+  const passed = await executeFinanceGraph({ includeQuantMaterial: true, includeSourceCandidate: true });
   assert.equal(passed.result.status, "completed");
   assert.equal(passed.commanderCalls, 1);
   assert.equal(passed.quantCalls, 1);
@@ -1218,6 +1241,7 @@ test("Risk Auditor records a distinct Quant integrity review and blocks Commande
   assert.ok(quantReview.reviewedToolOutputHash);
   assert.ok(quantReview.reviewerToolInvocationId);
   assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "investment_plan_not_fabricated" && item.status === "passed"));
+  assert.ok(quantReview.reviewChecks.some((item) => item.checkId === "source_bound_sensitivity_review" && item.status === "passed"));
   assert.equal(quantReview.claimsIndependentlyVerified, false);
   const riskOutput = passed.commanderPriorOutputs.find((item) => item.stepId === "audit-finance-quantitative-output");
   assert.equal(riskOutput.output.quantitativeReviewStatus, "passed");
