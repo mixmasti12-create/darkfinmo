@@ -231,9 +231,26 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
-        const review = reviewEntityCoreQuantitativeOutput(material);
+        const sourceRisk = priorOutputs.find((item) =>
+          item?.stepId === "audit-finance-evidence"
+          && item?.agentId === "risk-auditor"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const candidates = Array.isArray(sourceRisk?.output?.sourceCandidates)
+          ? sourceRisk.output.sourceCandidates : [];
+        const candidateStatus = sourceRisk?.output?.sourceCandidateStatus;
+        const sourceCandidate = candidateStatus === "single_unambiguous_candidate"
+          && candidates.length === 1
+          && candidates[0]?.sourceTaskId === sourceRisk?.output?.sourceTaskId
+          && candidates[0]?.sourceStepId === "collect-finance-evidence"
+          ? candidates[0] : null;
+        const review = reviewEntityCoreQuantitativeOutput(material, {
+          sourceCandidate,
+          sourceRiskStatus: sourceRisk?.output?.sourceProvenanceStatus === "passed" ? "passed" : "failed",
+          requireSourceBoundSensitivity: candidateStatus === "single_unambiguous_candidate",
+        });
         const quantVerified = output?.taskDisposition === "completed"
           && Boolean(reviewedQuant)
+          && Boolean(sourceRisk)
           && review.verificationStatus === "passed";
         const reviewSummary = !reviewedQuant
           ? "Quantitative-output integrity review failed: the planned Quant Strategist step output was missing from Risk Auditor's dependency evidence."
