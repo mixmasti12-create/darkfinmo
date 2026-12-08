@@ -869,7 +869,7 @@ try {
     if (missionRuns.length !== 6 || missionRuns.some((item) => item.status !== "completed") || !allTaskRunLinksMatch) {
       throw new Error("Expected six completed source-owned execution runs with exact task and agent ownership.");
     }
-    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreIndependent) {
+    if (!allToolRunLinksMatch || !allCheckpointRunLinksMatch || !allModelRunLinksMatch || !allArtifactsMatchOwners || !allVerificationsAreInvocationBound) {
       throw new Error("A persisted receipt, checkpoint, model invocation, artifact or verification failed exact task/run/agent correlation.");
     }
     if (!allTasksRetainAcceptedSourceLineage) {
@@ -1183,7 +1183,7 @@ try {
         checkpointRunLinks: allCheckpointRunLinksMatch,
         modelRunLinks: allModelRunLinksMatch,
         artifactOwners: allArtifactsMatchOwners,
-        independentReviewers: allVerificationsAreIndependent,
+        invocationBoundIndependentReviews: allVerificationsAreInvocationBound,
         privateMemoryOwnership: privateMemoryOwnershipValid,
         modelAssignments: persistedAssignmentsValid,
         acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
