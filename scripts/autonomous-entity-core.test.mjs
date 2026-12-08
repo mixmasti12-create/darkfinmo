@@ -1517,11 +1517,16 @@ test('task session ownership prevents another active tab from being marked inter
   );
   assert.equal(restartedProcess.tasks[0].status, 'interrupted',
     'startup recovery under the exclusive profile lock interrupts a fresh task owned by the previous process session');
-  const sameTabReload = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
+  const sameDocumentRemount = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', true,
   );
-  assert.equal(sameTabReload.tasks[0].status, 'interrupted',
-    'reload in the owning tab detects its previous page execution');
+  assert.equal(sameDocumentRemount.tasks[0].status, 'running',
+    'a React remount in the current browser document must not interrupt work it still owns');
+  const reloadedDocument = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'document-b', true,
+  );
+  assert.equal(reloadedDocument.tasks[0].status, 'interrupted',
+    'a new browser document gets a different execution identity and interrupts prior-document work');
   const staleForeignTab = interruptUnfinishedEntityTasks(
     running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b', false,
   );
