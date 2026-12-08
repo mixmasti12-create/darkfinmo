@@ -50,6 +50,33 @@ function isFreshSourceCapture(value, now = Date.now()) {
     && now - timestamp <= MAX_SOURCE_CAPTURE_AGE_MS;
 }
 
+const SCENARIO_DECIMAL_SCALE = 100_000_000n;
+
+function toScenarioScaledInteger(value) {
+  const negative = value < 0;
+  const digits = Math.abs(value).toFixed(8).replace(".", "");
+  const scaled = BigInt(digits);
+  return negative ? -scaled : scaled;
+}
+
+function fromScenarioScaledInteger(value) {
+  const negative = value < 0n;
+  const absolute = negative ? -value : value;
+  const whole = absolute / SCENARIO_DECIMAL_SCALE;
+  const fraction = (absolute % SCENARIO_DECIMAL_SCALE).toString().padStart(8, "0");
+  return Number((negative ? "-" : "") + whole.toString() + "." + fraction);
+}
+
+function calculateSensitivityScenarioValue(baseValue, changePercent) {
+  const baseScaled = toScenarioScaledInteger(baseValue);
+  const changeScaled = toScenarioScaledInteger(changePercent);
+  const percentageDenominator = 100n * SCENARIO_DECIMAL_SCALE;
+  const percentageFactor = percentageDenominator + changeScaled;
+  const numerator = baseScaled * percentageFactor;
+  const rounded = (numerator + percentageDenominator / 2n) / percentageDenominator;
+  return fromScenarioScaledInteger(rounded);
+}
+
 function safeHttpsUrl(value) {
   if (typeof value !== "string") return null;
   try {
@@ -357,7 +384,7 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
   ].map(([label, changePercent]) => ({
     label,
     changePercent,
-    value: Number((baseValue * (1 + changePercent / 100)).toFixed(8)),
+    value: calculateSensitivityScenarioValue(baseValue, changePercent),
   }));
   const result = {
     version: 1,
@@ -603,7 +630,7 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || item.changePercent !== item.expectedChange
     || !Number.isFinite(item.value)
     || item.value < 0
-    || Math.abs(item.value - Number((value.baseValue * (1 + item.expectedChange / 100)).toFixed(8))) > 1e-8)) return null;
+    || Math.abs(item.value - calculateSensitivityScenarioValue(value.baseValue, item.expectedChange)) > 1e-8)) return null;
   return {
     version: 1,
     operation: "scenario_sensitivity",
