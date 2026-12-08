@@ -237,6 +237,8 @@ interface LearningStatus {
   latestReview: { reviewId: string; status: string; summary: string; candidateCount: number; completedAt: string } | null;
   pendingRules: number;
   approvedRules: number;
+  pendingResearchFollowups?: number;
+  queuedResearchFollowups?: number;
 }
 interface LearningReview {
   reviewId: string;
@@ -261,6 +263,30 @@ interface DoctrineRule {
   createdAt: string;
   approvedByAgentId?: string | null;
   approvedAt?: string | null;
+}
+interface ResearchFollowup {
+  proposalId: string;
+  reviewId: string;
+  missionId: string;
+  title: string;
+  objective: string;
+  query: string;
+  reason: string;
+  expectedEvidence: string;
+  priority: number;
+  targetAgentId: "data-scout";
+  taskType: "finance_research";
+  sourceReferences: Array<{ type: string; id: string }>;
+  riskStatus: string;
+  riskReview: JsonObject;
+  proposalHash: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt?: string | null;
+  ownerApprovedAt?: string | null;
+  queuedTaskId?: string | null;
+  queuedAt?: string | null;
 }
 interface CommissioningReport {
   reportId: string;
@@ -382,6 +408,8 @@ export function MissionControl() {
   const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
+  const [researchFollowups, setResearchFollowups] = useState<ResearchFollowup[]>([]);
+  const [researchFollowupBusyId, setResearchFollowupBusyId] = useState<string | null>(null);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [autoRuntimeStatus, setAutoRuntimeStatus] = useState<BrowserAgentAutoStatus>(() => getBrowserAgentAutoRuntimeStatus());
   const [evolutionMemories, setEvolutionMemories] = useState<JsonObject[]>([]);
@@ -601,7 +629,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, commissioningData, evolutionMemoryData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -612,6 +640,7 @@ export function MissionControl() {
         api<LearningStatus>("/learning/status"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
+        api<{ proposals: ResearchFollowup[] }>("/learning/research-followups?limit=80"),
         api<{ reports: CommissioningReport[] }>("/commissioning/reports?limit=20"),
         api<{ memories: JsonObject[] }>("/memory?agentId=evolution-agent&limit=20"),
       ]);
@@ -631,6 +660,7 @@ export function MissionControl() {
       setLearningStatus(learningState);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
+      setResearchFollowups(asArray<ResearchFollowup>(researchData.proposals));
       setCommissioningReports(asArray<CommissioningReport>(commissioningData.reports));
       setEvolutionMemories(asArray<JsonObject>(evolutionMemoryData.memories));
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
@@ -1064,7 +1094,10 @@ export function MissionControl() {
       const modelKernel = await loadBrowserModelKernel();
       const result = await runBrowserLearningReview(api, modelKernel, selectedMissionId, setLearningStage);
       await refresh(selectedMissionId);
-      setNotice("Manual learning review saved · " + result.rules.length + " doctrine candidate(s). No model weights were changed.");
+      setNotice(
+        "Manual learning review saved · " + result.rules.length + " doctrine candidate(s), "
+        + result.researchFollowups.length + " targeted Data Scout re-research proposal(s). Proposals remain inactive; no task was queued and no model weights were changed.",
+      );
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -1084,6 +1117,45 @@ export function MissionControl() {
       setNotice(decision === "approve" ? "Doctrine approved into the selected specialist's private memory." : "Doctrine candidate rejected.");
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, refresh, selectedMissionId]);
+
+  const decideResearchFollowup = useCallback(async (proposalId: string, decision: "approve" | "reject") => {
+    if (researchFollowupBusyId) return;
+    setResearchFollowupBusyId(proposalId);
+    setError("");
+    try {
+      await api("/learning/research-followups/" + encodeURIComponent(proposalId) + "/" + decision, "POST", {
+        actorAgentId: "commander",
+        ownerApproval: true,
+        reason: decision === "approve"
+          ? "Commander and the owner explicitly approved the Risk-reviewed, source-linked Data Scout follow-up."
+          : "Commander and the owner rejected the proposed Data Scout follow-up.",
+      });
+      await refresh(selectedMissionId);
+      setNotice(decision === "approve"
+        ? "Targeted research proposal approved. It remains inactive until a separate Queue Data Scout task action."
+        : "Targeted research proposal rejected.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setResearchFollowupBusyId(null); }
+  }, [api, refresh, researchFollowupBusyId, selectedMissionId]);
+
+  const queueResearchFollowup = useCallback(async (proposalId: string) => {
+    if (researchFollowupBusyId) return;
+    setResearchFollowupBusyId(proposalId);
+    setError("");
+    try {
+      const result = await api<{ proposal: ResearchFollowup; task: { taskId: string; status: string }; reused: boolean }>(
+        "/learning/research-followups/" + encodeURIComponent(proposalId) + "/queue",
+        "POST",
+        { actorAgentId: "commander", ownerApproval: true },
+      );
+      await refresh(selectedMissionId);
+      setNotice(
+        "Data Scout task " + shortId(result.task.taskId) + " is in the manual queue. "
+        + "Execution has not started; run it only through a separate foreground task action.",
+      );
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setResearchFollowupBusyId(null); }
+  }, [api, refresh, researchFollowupBusyId, selectedMissionId]);
 
   const runModelCommissioning = useCallback(async () => {
     if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
@@ -1781,7 +1853,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Learning & doctrine</h2><p className="tiny muted">When an automatically dispatched finance research mission finishes and Risk Auditor completes verification, the visible-page runtime runs one bounded learning review. Manual post-mortems remain available. Evolution proposals stay inactive until Commander approval; model weights are never changed.</p></div>
+                  <div><h2>Learning & doctrine</h2><p className="tiny muted">Learning reviews are owner-triggered or run after an eligible verified mission. Evolution Agent may propose evidence-linked doctrine and targeted Data Scout re-research. Risk Auditor reviews proposals; Commander/owner approval and a separate queue action are required before a manual Data Scout task exists. No task auto-runs and model weights are never changed.</p></div>
                   <span className="mc-pill is-neutral">Automatic + manual</span>
                 </div>
                 <div className="mc-learning-facts">
@@ -1791,6 +1863,8 @@ export function MissionControl() {
                   <div><span>Model weight changes</span><strong>Never</strong></div>
                   <div><span>Pending candidates</span><strong>{learningStatus?.pendingRules ?? 0}</strong></div>
                   <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
+                  <div><span>Pending re-research</span><strong>{learningStatus?.pendingResearchFollowups ?? 0}</strong></div>
+                  <div><span>Queued research tasks</span><strong>{learningStatus?.queuedResearchFollowups ?? 0}</strong></div>
                 </div>
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || learningBusy || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
@@ -1853,6 +1927,75 @@ export function MissionControl() {
                         <button className="btn" type="button" onClick={() => void decideDoctrine(rule.ruleId, "reject")}>Reject candidate</button>
                       </div>}
                     </div>)}
+                  </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Targeted Data Scout re-research</h2>
+                    <p className="tiny muted">Evolution Agent may identify a concrete stale-source or evidence gap. Risk Auditor reviews the proposal. Commander/owner approval keeps it inactive; a separate Queue action creates a manual Data Scout task only. Nothing auto-runs.</p>
+                  </div>
+                  <span className="badge">{researchFollowups.filter((item) => item.missionId === selectedMissionId).length} proposals</span>
+                </div>
+                {researchFollowups.filter((item) => item.missionId === selectedMissionId).length === 0
+                  ? <Empty text="No targeted Data Scout re-research proposals exist for this mission. A proposal is created only when the review ledger contains an exact source-backed research gap."/>
+                  : <div className="mc-doctrine-list">
+                    {researchFollowups.filter((item) => item.missionId === selectedMissionId).map((proposal) => (
+                      <div key={proposal.proposalId} className="mc-doctrine-item">
+                        <div className="mc-doctrine-heading">
+                          <div>
+                            <strong>{proposal.title}</strong>
+                            <small>{shortId(proposal.proposalId)} · Data Scout · public finance research · priority {proposal.priority}</small>
+                          </div>
+                          <span className={"mc-pill " + statusClass(proposal.status)}>{proposal.status.replace(/_/g, " ")}</span>
+                        </div>
+                        <p>{proposal.objective}</p>
+                        <div className="mc-learning-latest">
+                          <strong>Proposed research query</strong>
+                          <p>{proposal.query}</p>
+                          <small>Reason: {proposal.reason}</small>
+                          <small>Expected evidence: {proposal.expectedEvidence}</small>
+                        </div>
+                        <div className="mc-doctrine-sources">
+                          <strong>Evidence lineage</strong>
+                          {proposal.sourceReferences.map((source) => (
+                            <span key={source.type + ":" + source.id}>{source.type} · {shortId(source.id)}</span>
+                          ))}
+                        </div>
+                        {isObject(proposal.riskReview) && typeof proposal.riskReview.explanation === "string" && (
+                          <p className="tiny muted">Risk Auditor ({String(proposal.riskReview.decision ?? "review")}): {proposal.riskReview.explanation}</p>
+                        )}
+                        {isObject(proposal.riskReview) && typeof proposal.riskReview.reviewCallId === "string" && (
+                          <small>Risk review correlation {shortId(proposal.riskReview.reviewCallId)} · model {String(proposal.riskReview.modelId ?? "unknown")} · output hash {shortId(String(proposal.riskReview.outputHash ?? ""))}</small>
+                        )}
+                        <small>Proposal hash: {shortId(proposal.proposalHash)} · created {formatDate(proposal.createdAt)}{proposal.approvedAt ? " · approved " + formatDate(proposal.approvedAt) : ""}</small>
+                        {proposal.status === "candidate" && proposal.riskStatus === "passed" && (
+                          <div className="mc-actions">
+                            <button className="btn primary" type="button" disabled={researchFollowupBusyId !== null} onClick={() => void decideResearchFollowup(proposal.proposalId, "approve")}>
+                              {researchFollowupBusyId === proposal.proposalId ? "Saving owner approval…" : "Commander / owner approve"}
+                            </button>
+                            <button className="btn" type="button" disabled={researchFollowupBusyId !== null} onClick={() => void decideResearchFollowup(proposal.proposalId, "reject")}>Reject proposal</button>
+                          </div>
+                        )}
+                        {proposal.status === "needs_review" && (
+                          <div className="mc-actions">
+                            <button className="btn" type="button" disabled={researchFollowupBusyId !== null} onClick={() => void decideResearchFollowup(proposal.proposalId, "reject")}>Reject proposal</button>
+                            <span className="tiny muted">Risk Auditor did not pass this request; approval and queueing are blocked.</span>
+                          </div>
+                        )}
+                        {proposal.status === "approved" && (
+                          <div className="mc-actions">
+                            <button className="btn primary" type="button" disabled={researchFollowupBusyId !== null} onClick={() => void queueResearchFollowup(proposal.proposalId)}>
+                              {researchFollowupBusyId === proposal.proposalId ? "Queueing manual task…" : "Queue Data Scout task"}
+                            </button>
+                            <span className="tiny muted">Separate owner action. This creates a queued task only; it does not start execution.</span>
+                          </div>
+                        )}
+                        {proposal.status === "queueing" && <p className="tiny muted">A manual queue request is being committed. Refresh to recover its idempotent result.</p>}
+                        {proposal.status === "queued" && <p className="tiny muted">Manual Data Scout task queued · {shortId(proposal.queuedTaskId ?? null)} · execution has not started.</p>}
+                      </div>
+                    ))}
                   </div>}
               </section>
 
