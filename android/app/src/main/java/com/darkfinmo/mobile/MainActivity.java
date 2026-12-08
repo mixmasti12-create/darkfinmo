@@ -799,6 +799,18 @@ public final class MainActivity extends Activity {
                 ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
                 : quantStrategist
                     ? "Quant Strategist will execute only this owner-approved deterministic calculation after the Data Scout artifact-integrity review has passed for task " + targetTaskId + ":\n" + calculation
+                        + (sourceCandidateProvided ? "\n\nRisk-reviewed source candidate (still unverified):"
+                            + "\nCandidate: " + sourceCandidate.optString("candidateId", "")
+                            + "\nSource fact: " + sourceCandidate.optString("sourceFactId", "")
+                            + "\nEntity: " + sourceCandidateDetails.optString("entityKey", "")
+                            + "\nMetric: " + sourceCandidateDetails.optString("metricPhrase", "")
+                            + "\nReporting period: " + sourceCandidateDetails.optString("reportingPeriodKey", "")
+                            + "\nBase value derived by Node: " + sourceCandidateDetails.opt("baseValue")
+                                + " " + sourceCandidateDetails.optString("unitKey", "")
+                            + "\nPublisher: " + sourceCandidateDetails.optString("sourceDomain", "")
+                            + "\nRetrieved: " + sourceCandidateDetails.optString("retrievedAtUtc", "")
+                            + "\nClaim truth and source independence are not assessed. This is a hypothetical sensitivity, not a forecast."
+                            : "")
                     : uxIntelligence
                         ? "UX Intelligence will create a six-dimension mention index from this owner-supplied observation. It is processed in memory only, not retained in the task ledger, and expires from process memory after 15 minutes:\n\n" + observation
                         : "Data Scout will search permitted public finance sources for:\n" + query;
