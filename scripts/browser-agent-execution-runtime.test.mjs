@@ -41,12 +41,21 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
 test("Risk Auditor delegates the integrity decision to the independent persistent verifier", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const core = await read("src/browser-agent-os/core.ts");
-  assert.match(runtime, /\/runtime\/verify-task/);
+  assert.match(runtime, /\\/runtime\\/verify-task/);
   assert.match(runtime, /reviewerAgentId: "risk-auditor"/);
   assert.match(core, /Only Risk Auditor may verify another agent's completed artifact/);
+  assert.match(core, /targetRunCandidates/);
+  assert.match(core, /item\\.finishedAt === targetTask\\.completedAt/);
+  assert.match(core, /targetArtifacts\\.length !== 1/);
+  assert.match(core, /targetRunBound/);
+  assert.match(core, /targetArtifactRunBound/);
+  assert.match(core, /reviewerTaskId, reviewerRunId/);
+  assert.match(core, /reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash/);
+  assert.match(core, /invocationId: reviewerInvocationId/);
+  assert.match(core, /inputHash: reviewerInputHash, outputHash: reviewerOutputHash/);
   assert.match(core, /artifactHashMatchesTask/);
   assert.match(core, /independentRecalculationsPass/);
-  assert.match(core, /tx\.objectStore\("riskVetoes"\)\.add\(veto\)/);
+  assert.match(core, /tx\\.objectStore\\("riskVetoes"\\)\\.add\\(veto\\)/);
   assert.match(core, /critical: true, status: "open"/);
 });
 
