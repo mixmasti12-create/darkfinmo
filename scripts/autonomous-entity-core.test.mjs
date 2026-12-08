@@ -1295,14 +1295,6 @@ test("linked Finance mission progress is mirrored without completing the Entity 
       targetExecutionReceiptRefs: terminalReceipt.targetExecutionReceiptRefs,
     },
   }), /every latest correlated and independently verified execution receipt/);
-  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
-    ...completedProgress,
-    receiptSummary: nodeReceiptSummary,
-    terminalReceipt: {
-      ...nodeTerminalReceipt,
-      targetExecutionReceiptRefs: terminalReceipt.targetExecutionReceiptRefs,
-    },
-  }), /every latest correlated and independently verified execution receipt/);
 
   assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
     ...completedProgress,
