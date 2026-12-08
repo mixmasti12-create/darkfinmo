@@ -351,6 +351,7 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     metricKey: candidate.metricKey,
     reportingPeriodKey: candidate.reportingPeriodKey,
     baseValue,
+    displayValue: Number(candidate.displayValue),
     unitKey: candidate.unitKey,
     displayUnit: candidate.displayUnit,
     claimTruthStatus: "not_assessed",
@@ -411,6 +412,7 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
         && sensitivity.metricKey === expected.metricKey
         && sensitivity.reportingPeriodKey === expected.reportingPeriodKey
         && sensitivity.baseValue === expected.baseValue
+        && sensitivity.displayValue === expected.displayValue
         && sensitivity.unitKey === expected.unitKey
         && sensitivity.displayUnit === expected.displayUnit
         && JSON.stringify(sensitivity.assumptions) === JSON.stringify(expected.assumptions)
@@ -546,6 +548,7 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || typeof value.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(value.metricKey)
     || typeof value.reportingPeriodKey !== "string" || value.reportingPeriodKey.length > 30
     || !Number.isFinite(value.baseValue) || value.baseValue <= 0 || value.baseValue > 1e15
+    || !Number.isFinite(value.displayValue) || value.displayValue <= 0
     || typeof value.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(value.unitKey)
     || typeof value.displayUnit !== "string" || value.displayUnit.length > 40
     || value.claimTruthStatus !== "not_assessed"
@@ -586,6 +589,7 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     metricKey: value.metricKey,
     reportingPeriodKey: value.reportingPeriodKey,
     baseValue: value.baseValue,
+    displayValue: value.displayValue,
     unitKey: value.unitKey,
     displayUnit: value.displayUnit,
     claimTruthStatus: "not_assessed",
