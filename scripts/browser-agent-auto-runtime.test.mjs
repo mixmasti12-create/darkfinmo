@@ -118,7 +118,9 @@ test("completed auto-dispatched Quant calculations receive their own Risk review
   assert.match(learning, /completedQuantTasks/);
   assert.match(learning, /task\.taskType === "finance_calculation"/);
   assert.match(learning, /const reviewableTasks = \[\.\.\.primaryResearchTasks, \.\.\.completedQuantTasks\]/);
-  assert.match(learning, /reviewableTasks\.every\(\(task\) => completedRiskReviews\.some/);
+  assert.match(learning, /reviewableTasks\.every\(\(task\) =>/);
+  assert.match(learning, /task\.verificationStatus === "passed"/);
+  assert.match(learning, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId/);
   assert.match(learning, /allPrimaryTasksReviewed/);
 });
 
