@@ -3759,7 +3759,7 @@ export function EntityCoreChat() {
             item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !researchAuditResult || !isInstrumentResearchQuery(userText)
-            || sourceRiskOutput?.taskDisposition !== "completed") {
+            || sourceRiskOutput?.output?.taskDisposition !== "completed") {
             throw new Error("Quant Strategist requires a completed, evidence-backed Data Scout provenance review before execution.");
           }
 
