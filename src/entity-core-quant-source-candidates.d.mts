@@ -85,3 +85,10 @@ export function reviewEntityCoreQuantSourceSensitivity(input: {
   candidateReview: EntityCoreQuantSourceCandidateReview;
   sensitivity: EntityCoreQuantSourceSensitivity | null;
 }): Promise<EntityCoreQuantSourceSensitivityReview>;
+
+export function normalizeEntityCoreQuantSourceCandidateReview(
+  value: unknown,
+): EntityCoreQuantSourceCandidateReview | null;
+export function normalizeEntityCoreQuantSourceSensitivity(
+  value: unknown,
+): EntityCoreQuantSourceSensitivity | null;
