@@ -584,6 +584,126 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
   };
 }
 
+export function buildCommanderMissionReadiness(mission, {
+  artifacts = [],
+  verificationReceipts = [],
+  toolInvocations = [],
+  criticalVetoOpen = false,
+} = {}) {
+  const tasks = Array.isArray(mission?.tasks) ? mission.tasks : [];
+  const deliverables = tasks.filter(task => task.agentId !== "risk-auditor");
+  const riskReviewTasks = tasks.filter(task => task.agentId === "risk-auditor");
+  const artifactByTask = new Map(artifacts.map(artifact => [artifact.taskId, artifact]));
+  const invocationById = new Map(toolInvocations.map(invocation => [invocation.invocationId, invocation]));
+
+  const hasInvocationBoundRiskReceipt = task => {
+    if (task.status !== "completed" || task.verificationStatus !== "passed") return false;
+    const targetArtifact = artifactByTask.get(task.taskId);
+    if (!targetArtifact || targetArtifact.contentHash !== task.outputHash
+      || !verifyStoredHash(targetArtifact.content, targetArtifact.contentHash)
+      || typeof targetArtifact.content?.runId !== "string") return false;
+
+    return verificationReceipts.some(receipt => {
+      if (receipt.missionId !== mission.missionId || receipt.targetTaskId !== task.taskId
+        || receipt.passed !== true || receipt.reviewerAgentId !== "risk-auditor"
+        || receipt.targetRunId !== targetArtifact.content.runId
+        || receipt.targetArtifactId !== targetArtifact.artifactId
+        || receipt.targetArtifactHash !== targetArtifact.contentHash
+        || !receipt.reviewerTaskId || !receipt.reviewerRunId || !receipt.reviewerInvocationId
+        || !/^sha256:[a-f0-9]{64}$/.test(receipt.reviewerOutputHash ?? "")
+        || !receipt.checks || Object.keys(receipt.checks).length === 0
+        || Object.values(receipt.checks).some(value => value !== true)) return false;
+
+      const reviewerTask = tasks.find(item => item.taskId === receipt.reviewerTaskId);
+      if (!reviewerTask || reviewerTask.agentId !== "risk-auditor"
+        || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed") return false;
+      const reviewerArtifact = artifactByTask.get(reviewerTask.taskId);
+      if (!reviewerArtifact || reviewerArtifact.contentHash !== reviewerTask.outputHash
+        || !verifyStoredHash(reviewerArtifact.content, reviewerArtifact.contentHash)
+        || reviewerArtifact.content?.runId !== receipt.reviewerRunId) return false;
+
+      // reviewerOutputHash identifies the verifier tool invocation payload, not
+      // the Risk task's final artifact hash. Bind those two different objects
+      // independently: receipt -> persisted invocation, then invocation -> the
+      // exact tool-result entry inside the hashed reviewer artifact.
+      const invocation = invocationById.get(receipt.reviewerInvocationId);
+      if (!invocation
+        || invocation.missionId !== mission.missionId
+        || invocation.taskId !== reviewerTask.taskId
+        || invocation.runId !== receipt.reviewerRunId
+        || invocation.agentId !== "risk-auditor"
+        || invocation.toolId !== "risk.artifact.verify"
+        || invocation.status !== "succeeded"
+        || invocation.outputHash !== receipt.reviewerOutputHash
+        || !/^sha256:[a-f0-9]{64}$/.test(invocation.inputHash ?? "")) return false;
+
+      const matchingInvocations = (Array.isArray(reviewerArtifact.content?.toolResults)
+        ? reviewerArtifact.content.toolResults : []).filter(item =>
+        item?.toolId === "risk.artifact.verify"
+          && item.toolInvocationId === invocation.invocationId
+          && item.result?.targetTaskId === task.taskId
+          && item.result?.targetRunId === receipt.targetRunId
+          && item.result?.targetArtifactId === receipt.targetArtifactId
+          && item.result?.targetArtifactHash === receipt.targetArtifactHash
+          && item.result?.verificationPassed === true
+          && item.result?.verificationId === receipt.verificationId
+          && item.result?.checks
+          && Object.keys(item.result.checks).length === Object.keys(receipt.checks).length
+          && Object.entries(receipt.checks).every(([name, value]) => item.result.checks[name] === value));
+      return matchingInvocations.length === 1;
+    });
+  };
+
+  const verifiedDeliverableTaskIds = deliverables
+    .filter(hasInvocationBoundRiskReceipt).map(task => task.taskId);
+  const verifiedIds = new Set(verifiedDeliverableTaskIds);
+  const pendingTaskCount = tasks.filter(task =>
+    !["completed", "failed", "cancelled"].includes(task.status)).length;
+  const failedTaskIds = new Set(tasks
+    .filter(task => task.status === "failed" || task.status === "cancelled")
+    .map(task => task.taskId));
+  for (const task of deliverables) {
+    if (task.verificationStatus === "failed") failedTaskIds.add(task.taskId);
+  }
+  const failedTaskCount = failedTaskIds.size;
+  const pendingDeliverableCount = deliverables.filter(task =>
+    !["completed", "failed", "cancelled"].includes(task.status)).length;
+  const unverifiedCompletedDeliverableCount = deliverables.filter(task =>
+    task.status === "completed" && !verifiedIds.has(task.taskId)).length;
+  const completedRiskReviewTaskCount = riskReviewTasks.filter(task => task.status === "completed").length;
+  const staleEvidenceCount = Number.isSafeInteger(mission.staleEvidenceCount) ? mission.staleEvidenceCount : 0;
+
+  let status = "ready_for_commander_review";
+  if (criticalVetoOpen) status = "blocked_critical_veto";
+  else if (failedTaskCount > 0) status = "blocked_failed_task";
+  else if (tasks.length === 0 || deliverables.length === 0) status = "no_deliverables";
+  else if (pendingTaskCount > 0) status = "work_in_progress";
+  else if (unverifiedCompletedDeliverableCount > 0) status = "awaiting_independent_risk_review";
+
+  return {
+    status,
+    readyForCommanderReview: status === "ready_for_commander_review",
+    missionCompletionChanged: false,
+    taskCount: tasks.length,
+    deliverableCount: deliverables.length,
+    verifiedDeliverableCount: verifiedDeliverableTaskIds.length,
+    verifiedDeliverableTaskIds,
+    pendingTaskCount,
+    failedTaskCount,
+    pendingDeliverableCount,
+    unverifiedCompletedDeliverableCount,
+    riskReviewTaskCount: riskReviewTasks.length,
+    completedRiskReviewTaskCount,
+    criticalVetoOpen: criticalVetoOpen === true,
+    staleEvidenceCount,
+    limitations: [
+      "This is a read-only readiness assessment; it does not complete, close or change the mission.",
+      "A deliverable counts as verified only when its exact output artifact, Risk review task, run, invocation, tool result and passed boolean checks match a persisted invocation-bound receipt.",
+      "A ready status means the mission may be presented for Commander/owner review; it is not permission for autonomous external action.",
+    ],
+  };
+}
+
 export function createTrustedToolExecutors(options = {}) {
   const core = options.core;
   if (!core || typeof core.recordEvidence !== "function") throw new Error("Trusted finance tools require the persistent Agent OS core.");
@@ -605,7 +725,15 @@ export function createTrustedToolExecutors(options = {}) {
       const mission = core.getMission(missionId);
       const evidence = core.listEvidence(missionId, 100);
       const artifacts = core.listArtifacts(missionId);
+      const verificationReceipts = core.listTaskVerificationReceipts({ missionId, limit: 200 });
+      const toolInvocations = mission.tasks
+        .filter(task => task.agentId === "risk-auditor")
+        .flatMap(task => core.listToolInvocations({ taskId: task.taskId, limit: 500 }));
       const trace = core.listTrace({ missionId, limit: 20 });
+      const closeoutReadiness = buildCommanderMissionReadiness({
+        ...mission,
+        staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
+      }, { artifacts, verificationReceipts, toolInvocations, criticalVetoOpen: core.hasCriticalVeto(missionId) });
       return {
         summary: "Inspected the selected finance-only mission and its recorded work. Task completion is not the same as independent verification.",
         result: {
@@ -620,6 +748,7 @@ export function createTrustedToolExecutors(options = {}) {
           staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
           artifactCount: artifacts.length,
           criticalVetoOpen: core.hasCriticalVeto(missionId),
+          closeoutReadiness,
           recentTrace: trace.slice(0, 12),
         },
         evidenceFactIds: [],
