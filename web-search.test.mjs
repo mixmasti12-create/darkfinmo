@@ -13,10 +13,10 @@ function jsonResponse(payload) {
   return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
 test("searches a no-key public metasearch node and normalizes results safely", async () => {
-  let called = "";
+  const requested = [];
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
-    fetchImpl: async (url) => { called = url; return jsonResponse({ results: [
+    fetchImpl: async (url) => { requested.push(url); return jsonResponse({ results: [
       { title: "Market report", url: "https://example.com/report", content: "Report <b>summary</b>", engines: ["duckduckgo"], publishedDate: "2026-10-15" },
       { title: "Bad URL", url: "javascript:alert(1)", content: "unsafe" },
       { title: "Duplicate", url: "https://example.com/report", content: "duplicate" }
@@ -24,8 +24,9 @@ test("searches a no-key public metasearch node and normalizes results safely", a
     now: () => Date.parse("2026-10-16T12:00:00Z")
   });
   const result = await service.search("NSE stocks");
-  assert.match(called, /\/search\?/);
-  assert.doesNotMatch(called, /format=json/);
+  assert.ok(requested.some(url => url.includes("search.example.test") && /\/search\?/.test(url)));
+  assert.ok(requested.some(url => url.startsWith("https://html.duckduckgo.com/html/")));
+  assert.ok(requested.every(url => !url.includes("format=json")));
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.resultCount, 1);
   assert.equal(result.results[0].title, "Market report");
@@ -85,18 +86,19 @@ test("aggregates configured metasearch nodes and DuckDuckGo while retaining per-
 });
 
 test("passes a validated time range to public metasearch and returns the requested filter", async () => {
-  let requestedUrl = "";
+  const requestedUrls = [];
   const fixedNow = Date.parse("2026-10-16T12:00:00.000Z");
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
-      requestedUrl = url;
+      requestedUrls.push(url);
       return jsonResponse({ results: [{ title: "Fresh market result", url: "https://example.com/fresh", publishedDate: "2026-10-16" }] });
     },
     now: () => fixedNow
   });
   const result = await service.search("market news", { timeRange: "day" });
-  assert.equal(new URL(requestedUrl).searchParams.get("time_range"), "day");
+  const metasearchUrl = requestedUrls.find(url => url.startsWith("https://search.example.test/"));
+  assert.equal(new URL(metasearchUrl).searchParams.get("time_range"), "day");
   assert.equal(result.timeRange, "day");
   assert.match(result.timeRangeFiltering, /depends on enabled engines/);
   assert.equal(result.results[0].retrievedAt, result.retrievedAt);
@@ -122,25 +124,27 @@ test("time-range filters are part of the cache key", async () => {
   });
   await service.search("market rates", { timeRange: "day" });
   const month = await service.search("market rates", { timeRange: "month" });
-  assert.equal(urls.length, 2);
-  assert.equal(new URL(urls[0]).searchParams.get("time_range"), "day");
-  assert.equal(new URL(urls[1]).searchParams.get("time_range"), "month");
+  assert.equal(urls.length, 4);
+  const dayUrl = urls.find(url => url.startsWith("https://search.example.test/") && new URL(url).searchParams.get("time_range") === "day");
+  const monthUrl = urls.find(url => url.startsWith("https://search.example.test/") && new URL(url).searchParams.get("time_range") === "month");
+  assert.ok(dayUrl);
+  assert.ok(monthUrl);
   assert.equal(month.timeRange, "month");
 });
 test("uses the ordinary SearXNG HTML page and does not request a JSON search format", async () => {
-  let calls = 0;
-  let requestedUrl = "";
+  const requestedUrls = [];
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
-      calls += 1;
-      requestedUrl = url;
+      requestedUrls.push(url);
       return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3><p class="content">A public finance page summary.</p></html>' };
     }
   });
   const result = await service.search("finance news");
-  assert.equal(calls, 1);
-  assert.doesNotMatch(requestedUrl, /format=json/);
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(requestedUrls.some(url => url.startsWith("https://search.example.test/search?")));
+  assert.ok(requestedUrls.some(url => url.startsWith("https://html.duckduckgo.com/html/")));
+  assert.ok(requestedUrls.every(url => !url.includes("format=json")));
   assert.equal(result.results[0].title, "Finance result");
   assert.equal(result.results[0].snippet, "A public finance page summary.");
   assert.equal(result.results[0].publishedDate, null);
