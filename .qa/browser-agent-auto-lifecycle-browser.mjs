@@ -90,7 +90,7 @@ try {
       const result = await client.request(path, method, body);
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
       if (method === "POST" && path.endsWith("/tasks") && result.taskId
-        && ["data-scout", "ux-intelligence"].includes(body?.agentId)) {
+        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
         taskIdsByAgent[body.agentId] = result.taskId;
       }
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
@@ -142,7 +142,8 @@ try {
           const targetTaskId = task.input?.targetTaskId;
           const isScout = targetTaskId === taskIdsByAgent["data-scout"];
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
-          if (!isScout && !isUx) throw new Error("Risk Auditor received a target outside the lifecycle mission's two primary research tasks.");
+          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
+          if (!isScout && !isUx && !isQuant) throw new Error("Risk Auditor received a target outside the lifecycle mission's completed research or Quant tasks.");
           return {
             content: JSON.stringify({
               ...shared,
@@ -167,6 +168,24 @@ try {
               openQuestions: ["No factual claim about RBI policy is asserted."],
               confidence: 0.72,
               evidenceFactIds,
+            }),
+            promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+          };
+        }
+
+        if (agentId === "quant-strategist") {
+          const calculationIds = Array.isArray(payload.localTool?.calculationIds)
+            ? payload.localTool.calculationIds.filter((value) => typeof value === "string") : [];
+          return {
+            content: JSON.stringify({
+              ...shared,
+              summary: "Calculated the hypothetical percentage change deterministically and retained its calculation reference.",
+              findings: ["The supplied hypothetical change from 100 to 105 is 5%."],
+              limitations: ["This is arithmetic on supplied hypothetical values, not a market observation, forecast or trade signal."],
+              openQuestions: [],
+              confidence: 0.9,
+              evidenceFactIds: [],
+              calculationIds,
             }),
             promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
           };
@@ -301,8 +320,22 @@ try {
     taskIdsByAgent["data-scout"] = scoutTask.taskId;
     taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
 
-    // A valid task contract with an unsupported deterministic calculation reaches
-    // the real registered calculator and must fail as a terminal task/run.
+    // First prove a successful Quant Strategist job with a deterministic formula
+    // and a separate Risk review; then retain the unsupported-operation failure case.
+    const calculationTask = await api("/missions/" + encodeURIComponent(researchMission.missionId) + "/tasks", "POST", {
+      agentId: "quant-strategist",
+      requestedByAgentId: "commander",
+      taskType: "finance_calculation",
+      objective: "Calculate a supplied hypothetical percentage change and preserve its deterministic calculation record.",
+      priority: 2,
+      input: { autoDispatch: true, calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+    });
+    if (!calculationTask?.taskId || calculationTask.input?.autoDispatch !== true) {
+      throw new Error("The deterministic Quant calculation acceptance task was not queued with explicit automatic dispatch approval.");
+    }
+    taskIdsByAgent["quant-strategist"] = calculationTask.taskId;
+
+    // A separate unsupported deterministic operation must still fail terminally.
     const calculationFailureTask = await api("/missions/" + encodeURIComponent(researchMission.missionId) + "/tasks", "POST", {
       agentId: "quant-strategist",
       requestedByAgentId: "commander",
@@ -386,6 +419,7 @@ try {
 
     return {
       missionId,
+      calculationTaskId: calculationTask.taskId,
       failureTaskId: calculationFailureTask.taskId,
       manualMissionId: manualMission.missionId,
       manualTaskId: manualTask.taskId,
@@ -403,21 +437,22 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
 
-  const resumedPage = await page.evaluate(async ({ modelId, missionId, failureTaskId, manualMissionId, manualTaskId }) => {
+  const resumedPage = await page.evaluate(async ({ modelId, missionId, calculationTaskId, failureTaskId, manualMissionId, manualTaskId }) => {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const bundle = window.__darkfinmoAutoLifecycleAcceptance;
     if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
     const client = new bundle.BrowserAgentOSClient();
     const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    if (!missionBefore || missionBefore.tasks.length !== 3
+    if (!missionBefore || missionBefore.tasks.length !== 4
       || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1
-      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 2) {
+      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 3) {
       throw new Error("The first specialist's completed task and both queued research/failure tasks did not persist across reload: "
         + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
       .filter((task) => ["data-scout", "ux-intelligence"].includes(task.agentId))
       .map((task) => [task.agentId, task.taskId]));
+    taskIdsByAgent["quant-strategist"] = calculationTaskId;
     const evidenceByTask = new Map();
     const storedEvidence = await client.request("/evidence?missionId=" + encodeURIComponent(missionId));
     for (const item of storedEvidence.evidence) {
@@ -433,7 +468,7 @@ try {
       const result = await client.request(path, method, body);
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
       if (path.endsWith("/tasks") && method === "POST" && result.taskId
-        && ["data-scout", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
+        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
         const ids = evidenceByTask.get(body.taskId) ?? [];
         ids.push(result.factId);
@@ -476,7 +511,8 @@ try {
           const targetTaskId = task.input?.targetTaskId;
           const isScout = targetTaskId === taskIdsByAgent["data-scout"];
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
-          if (!isScout && !isUx) throw new Error("Post-reload Risk Auditor received an unknown target task.");
+          const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
+          if (!isScout && !isUx && !isQuant) throw new Error("Post-reload Risk Auditor received an unknown target task.");
           return { content: JSON.stringify({
             ...shared,
             summary: "Independently verified the persisted research artifact and its linked evidence after reload.",
@@ -485,6 +521,22 @@ try {
             openQuestions: [],
             confidence: 0.85,
             evidenceFactIds: evidenceByTask.get(targetTaskId) ?? [],
+          }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+        }
+        if (agentId === "quant-strategist") {
+          const payloadStart = prompt.indexOf("\n");
+          const payload = payloadStart >= 0 ? JSON.parse(prompt.slice(payloadStart + 1)) : {};
+          const calculationIds = Array.isArray(payload.localTool?.calculationIds)
+            ? payload.localTool.calculationIds.filter((value) => typeof value === "string") : [];
+          return { content: JSON.stringify({
+            ...shared,
+            summary: "Completed the deterministic hypothetical percentage calculation after reload.",
+            findings: ["The supplied hypothetical change from 100 to 105 is 5%."],
+            limitations: ["The calculation uses supplied hypothetical inputs only and is not a market forecast."],
+            openQuestions: [],
+            confidence: 0.9,
+            evidenceFactIds: [],
+            calculationIds,
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
         if (agentId === "data-scout" || agentId === "ux-intelligence") {
@@ -543,6 +595,7 @@ try {
     const finalMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
     const [evidence, artifacts, verifications, reviews, rules, memories, manualMissions, allRuns, toolInvocations] = await Promise.all([
       api("/evidence?missionId=" + encodeURIComponent(missionId)),
+      api("/calculations?missionId=" + encodeURIComponent(missionId)),
       api("/artifacts?missionId=" + encodeURIComponent(missionId)),
       api("/verifications?missionId=" + encodeURIComponent(missionId)),
       api("/learning/reviews?limit=120"),
@@ -555,8 +608,10 @@ try {
     const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
     const missionRules = rules.rules.filter((item) => item.missionId === missionId);
     const missionVerifications = verifications.verifications;
-    const allPrimaryTasksReviewed = ["data-scout", "ux-intelligence"].every((agentId) => {
-      const task = finalMission.tasks.find((item) => item.agentId === agentId && item.taskType !== "risk_review");
+    const allPrimaryTasksReviewed = ["data-scout", "ux-intelligence", "quant-strategist"].every((agentId) => {
+      const task = agentId === "quant-strategist"
+        ? finalMission.tasks.find((item) => item.taskId === calculationTaskId)
+        : finalMission.tasks.find((item) => item.agentId === agentId && item.taskType !== "risk_review");
       return task?.status === "completed" && task.verificationStatus === "passed"
         && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true);
     });
@@ -569,19 +624,28 @@ try {
     const failedToolInvocation = toolInvocations.invocations.find((item) =>
       item.missionId === missionId && item.taskId === failureTaskId
       && item.agentId === "quant-strategist" && item.status === "failed");
+    const successfulCalculationTask = finalMission.tasks.find((task) => task.taskId === calculationTaskId);
+    const successfulCalculation = calculations.calculations.find((item) => item.taskId === calculationTaskId);
+    const successfulCalculationInvocation = toolInvocations.invocations.find((item) =>
+      item.missionId === missionId && item.taskId === calculationTaskId
+      && item.agentId === "quant-strategist" && item.status === "succeeded");
     const completedTasks = finalMission.tasks.filter((task) => task.status === "completed");
-    if (finalMission.tasks.length !== 5 || completedTasks.length !== 4
+    if (finalMission.tasks.length !== 7 || completedTasks.length !== 6
       || !failedCalculationTask || failedCalculationTask.status !== "failed"
       || !failedCalculationRun || failedCalculationRun.status !== "failed"
-      || !failedToolInvocation || !String(failedToolInvocation.summary ?? "").includes("Unsupported calculation operation")) {
-      throw new Error("The full lifecycle must finish two specialist tasks and two Risk reviews, while retaining the registered calculator's failed task/run/tool receipt: "
-        + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
+      || !failedToolInvocation || !String(failedToolInvocation.summary ?? "").includes("Unsupported calculation operation")
+      || !successfulCalculationTask || successfulCalculationTask.status !== "completed" || successfulCalculationTask.verificationStatus !== "passed"
+      || !successfulCalculation || successfulCalculation.result.percentChange !== 5
+      || !successfulCalculation.inputHash || !successfulCalculation.resultHash
+      || !successfulCalculationInvocation) {
+      throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
+        + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status, task.verificationStatus])));
     }
-    if (!allPrimaryTasksReviewed || missionVerifications.length !== 2 || missionVerifications.some((item) => item.passed !== true)) {
-      throw new Error("Risk Auditor did not independently pass both research task artifacts.");
+    if (!allPrimaryTasksReviewed || missionVerifications.length !== 3 || missionVerifications.some((item) => item.passed !== true)) {
+      throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
     }
-    if (evidence.evidence.length < 2 || artifacts.artifacts.length !== 4) {
-      throw new Error("Source-owned evidence or all four primary/reviewer artifacts were not persisted.");
+    if (evidence.evidence.length < 2 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 6) {
+      throw new Error("Source-owned evidence, the deterministic Quant calculation or all six primary/reviewer artifacts were not persisted.");
     }
     if (missionReviews.length !== 1 || !learningResult || learningResult.automaticReview !== true || learningResult.modelWeightsChanged !== false) {
       throw new Error("Evolution review did not run exactly once through the governed automatic-review path.");
@@ -614,14 +678,15 @@ try {
   }, {
     modelId,
     missionId: firstPage.missionId,
+    calculationTaskId: firstPage.calculationTaskId,
     failureTaskId: firstPage.failureTaskId,
     manualMissionId: firstPage.manualMissionId,
     manualTaskId: firstPage.manualTaskId,
   });
 
-  assert.equal(resumedPage.taskCount, 5);
-  assert.equal(resumedPage.completedTaskCount, 4);
-  assert.equal(resumedPage.independentRiskReviews, 2);
+  assert.equal(resumedPage.taskCount, 7);
+  assert.equal(resumedPage.completedTaskCount, 6);
+  assert.equal(resumedPage.independentRiskReviews, 3);
   assert.equal(resumedPage.evolutionReviewCount, 1);
   assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
   assert.equal(resumedPage.manualTaskRemainedQueued, true);
