@@ -288,6 +288,7 @@ public final class MainActivity extends Activity {
                             payload.optString("sourceEntityTaskId", ""),
                             payload.optString("sourceCoordinationMessageId", ""),
                             payload.optString("sourceDispatchReceiptId", ""),
+                            payload.optString("sourceMessageStatus", ""),
                             payload.optLong("expiresAtEpochMs", 0L),
                             payload.optString("objective", ""),
                             payload.optString("subject", ""),
@@ -416,12 +417,15 @@ public final class MainActivity extends Activity {
             String sourceEntityTaskId,
             String sourceCoordinationMessageId,
             String sourceDispatchReceiptId,
+            String sourceMessageStatus,
             long expiresAtEpochMs,
             String objective,
             String subject,
             JavaScriptReplyProxy replyProxy
     ) {
-        if (expiresAtEpochMs <= 0L
+        if (!("pending".equals(sourceMessageStatus) || "read".equals(sourceMessageStatus)
+                || "completed".equals(sourceMessageStatus))
+                || expiresAtEpochMs <= 0L
                 || accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
@@ -453,12 +457,16 @@ public final class MainActivity extends Activity {
                         sourceDispatchReceiptId, objective)) {
                     throw new SecurityException("A Node mission with this source message exists but its origin or objective does not match.");
                 }
+                if (existingMission == null && "completed".equals(sourceMessageStatus)) {
+                    throw new SecurityException("The coordination message is completed but its Node mission is missing; manual recovery is required.");
+                }
                 if (existingMission == null && expiresAtEpochMs <= System.currentTimeMillis()) {
                     throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
                 }
                 runOnUiThread(() -> showNodeAgentMissionApprovalDialog(
                         requestId, approvalKey, accountId, sourceEntityTaskId,
-                        sourceCoordinationMessageId, sourceDispatchReceiptId, expiresAtEpochMs,
+                        sourceCoordinationMessageId, sourceDispatchReceiptId,
+                        sourceMessageStatus, expiresAtEpochMs,
                         objective, subject, existingMission, replyProxy));
             } catch (Exception error) {
                 pendingNodeMissionApprovals.remove(approvalKey);
@@ -475,6 +483,7 @@ public final class MainActivity extends Activity {
             String sourceEntityTaskId,
             String sourceCoordinationMessageId,
             String sourceDispatchReceiptId,
+            String sourceMessageStatus,
             long expiresAtEpochMs,
             String objective,
             String subject,
@@ -525,6 +534,9 @@ public final class MainActivity extends Activity {
                                         "GET", null, bearerToken);
                                 JSONObject mission = lookup.optJSONObject("mission");
                                 boolean reused = mission != null;
+                                if (mission == null && "completed".equals(sourceMessageStatus)) {
+                                    throw new SecurityException("The coordination message is completed but its Node mission is missing; manual recovery is required.");
+                                }
                                 if (mission == null && System.currentTimeMillis() >= expiresAtEpochMs) {
                                     throw new SecurityException("The Entity Core handoff expired before a Node mission was created.");
                                 }
