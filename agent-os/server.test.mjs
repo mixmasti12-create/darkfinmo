@@ -536,6 +536,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
   let dataScoutModelCalls = 0;
   let riskModelCalls = 0;
+  let approvedDataScoutTaskId = "";
   const modelCentre = {
     listAssignments: () => [
       { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
@@ -571,7 +572,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
             decision: "call_tool",
             actionSummary: "Independently inspect the exact Data Scout task artifact and evidence references.",
             toolId: "risk.artifact.verify",
-            toolInput: { targetTaskId: input.messages?.[1]?.content?.match(/targetTaskId[^A-Za-z0-9_-]*([A-Za-z0-9_-]+)/)?.[1] ?? "" },
+            toolInput: { targetTaskId: approvedDataScoutTaskId },
             resultSummary: "",
             evidenceFactIds: [],
           } : {
@@ -675,6 +676,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   });
   assert.equal(selectedTaskResponse.status, 201);
   const selectedTask = await selectedTaskResponse.json();
+  approvedDataScoutTaskId = selectedTask.task.taskId;
   assert.equal(selectedTask.reused, false);
   assert.equal(selectedTask.task.agentId, "data-scout");
   assert.equal(selectedTask.task.taskType, "finance_research");
