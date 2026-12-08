@@ -2,6 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import {
+  createInitialEntityState,
+  createEntityTaskRecord,
+  getEntityTaskCapabilityCheckpoint,
+  recordEntityTaskCapabilityCheckpoint,
+} from "../src/autonomous-entity-core.ts";
+import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
   extractEntityCoreQuantSourceCandidates,
@@ -143,4 +149,48 @@ test("rejects unbounded or out-of-range scenario assumptions", async () => {
     createEntityCoreQuantSourceSensitivity(candidate, { bullChangePercent: 1001, baseChangePercent: 0, stressChangePercent: -10 }),
     /between -100 and 1000/,
   );
+});
+
+test("page hashes, Risk candidate receipts and source-derived sensitivity survive Entity Core checkpoint sanitization", async () => {
+  const source = await capturedSource(oneClaim);
+  const candidateReview = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate);
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "quant-source-checkpoint-task",
+    traceId: "quant-source-checkpoint-trace",
+    conversationId: "quant-source-checkpoint-conversation",
+    query: "Review source-bound financial evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    executionPlan: {
+      version: 1,
+      route: "finance-news-direct-research",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "none",
+      createdAt: "2026-12-09T00:00:00.000Z",
+      steps: [{ stepId: "quantitative-sensitivity", instruction: "Create source-bound sensitivity.", expectedOutcome: "Persisted deterministic sensitivity." }],
+    },
+  });
+  const fingerprint = "a1b2c3d4";
+  const next = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: "quantitative-sensitivity",
+    stageIndex: 58,
+    status: "completed",
+    inputFingerprint: fingerprint,
+    agentId: "quant-strategist",
+    executorId: "entity-core-finance-news-quant",
+    summary: "Hash-bound source sensitivity persisted.",
+    evidenceMemoryIds: [],
+    output: {
+      sources: [source],
+      quantSourceCandidateReview: candidateReview,
+      quantSourceSensitivity: sensitivity,
+    },
+  }, new Date("2026-12-09T00:02:00.000Z"));
+  const saved = getEntityTaskCapabilityCheckpoint(next, created.task.taskId, "quantitative-sensitivity", fingerprint);
+  assert.equal(saved?.status, "completed");
+  assert.equal(saved.output.sources[0].pageExcerptSha256, source.pageExcerptSha256);
+  assert.equal(saved.output.quantSourceCandidateReview.candidate.candidateId, candidateReview.candidate.candidateId);
+  assert.equal(saved.output.quantSourceSensitivity.resultHash, sensitivity.resultHash);
+  assert.equal(saved.output.quantSourceSensitivity.baseValue, 95_000_000_000);
 });
