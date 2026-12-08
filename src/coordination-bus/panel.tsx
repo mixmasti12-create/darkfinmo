@@ -430,6 +430,7 @@ export function CoordinationPanel({
           sourceEntityTaskId: sourceTask.taskId,
           sourceCoordinationMessageId: message.messageId,
           sourceDispatchReceiptId: expectedReceiptId,
+          sourceMessageStatus: message.status as "pending" | "read" | "completed",
           expiresAtEpochMs,
           objective,
           subject: message.subject,
