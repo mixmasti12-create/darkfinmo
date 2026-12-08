@@ -3723,6 +3723,21 @@ export function EntityCoreChat() {
           if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed") {
             throw new Error("Quant Strategist is blocked until the exact Data Scout source-provenance Risk review passes.");
           }
+          const candidateStatus = sourceRiskOutput.output.sourceCandidateStatus;
+          const sourceCandidates = Array.isArray(sourceRiskOutput.output.sourceCandidates)
+            ? sourceRiskOutput.output.sourceCandidates as EntityCoreSourceCandidate[] : [];
+          let sourceBoundSensitivity: Awaited<ReturnType<typeof deriveEntityCoreSourceSensitivity>> | null = null;
+          if (candidateStatus === "single_unambiguous_candidate") {
+            if (sourceCandidates.length !== 1
+              || sourceCandidates[0].sourceTaskId !== sourceRiskOutput.output.sourceTaskId
+              || sourceCandidates[0].sourceStepId !== "collect-finance-evidence") {
+              throw new Error("Quant Strategist blocked: the source Risk receipt does not bind exactly one candidate to its Data Scout task.");
+            }
+            sourceBoundSensitivity = await deriveEntityCoreSourceSensitivity(
+              sourceCandidates[0],
+              { sourceRiskStatus: "passed" },
+            );
+          }
 
           const savedInstrument = getSavedCheckpoint("instrument-research");
           let instrument: ResearchResponse;
@@ -3780,11 +3795,38 @@ export function EntityCoreChat() {
             }
           }
 
+          const quantitativeReviewMaterial = instrument.quantitativeReviewMaterial
+            ? createEntityCoreQuantitativeReviewMaterial({
+                ...instrument.quantitativeReviewMaterial,
+                sourceBoundSensitivity,
+              })
+            : null;
+          await recordCapabilityProgress(
+            "instrument-research",
+            "quant-strategist",
+            activeCapabilityExecutorId,
+            sourceBoundSensitivity
+              ? "Quant derived the sensitivity base from the exact Data Scout candidate after the source Risk gate passed."
+              : "Quant completed instrument research; no single eligible captured-page numeric candidate was available for sensitivity.",
+            [],
+            "completed",
+            {
+              ...instrument,
+              ...(quantitativeReviewMaterial ? { quantitativeReviewMaterial } : {}),
+              sourceCandidateStatus: candidateStatus === "single_unambiguous_candidate"
+                || candidateStatus === "multiple_candidates" || candidateStatus === "no_candidate"
+                ? candidateStatus : "no_candidate",
+            },
+          );
           financeResearchResult = {
             sources: [...instrument.sources, ...financeResearchResult.sources].slice(0, MAX_RESEARCH_SOURCES),
             warning: [financeResearchResult.warning, instrument.warning].filter(Boolean).join(" ") || null,
             analysis: instrument.analysis ?? financeResearchResult.analysis,
-            quantitativeReviewMaterial: instrument.quantitativeReviewMaterial ?? null,
+            quantitativeReviewMaterial,
+            sourceCandidates,
+            sourceCandidateStatus: candidateStatus === "single_unambiguous_candidate"
+              || candidateStatus === "multiple_candidates" || candidateStatus === "no_candidate"
+              ? candidateStatus : "no_candidate",
             dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
           };
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
