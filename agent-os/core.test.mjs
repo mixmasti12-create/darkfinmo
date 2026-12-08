@@ -244,6 +244,87 @@ test("only the Commander can create missions and mission scope cannot be widened
   assert.equal(mission.scope, "finance_only");
   assert.equal(mission.status, "queued");
   assert.equal(mission.priority, 4);
+  assert.equal(mission.sourceEntityTaskId, null);
+  assert.equal(mission.sourceCoordinationMessageId, null);
+  assert.equal(mission.sourceDispatchReceiptId, null);
+});
+
+test("Node Agent OS source-origin missions bind one exact accepted Entity Core handoff idempotently", (t) => {
+  const { core, dbPath } = fixture(t);
+  const accepted = {
+    createdByAgentId: "commander",
+    objective: "Inspect the owner-approved Entity Core research request.",
+    scope: "finance_only",
+    priority: 4,
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-origin-17",
+    sourceCoordinationMessageId: "cbmsg_origin-17",
+    sourceDispatchReceiptId: "dispatch_receipt_cbmsg_origin-17",
+  };
+
+  const first = core.createMission(accepted);
+  const retry = core.createMission({ ...accepted });
+  assert.equal(retry.missionId, first.missionId);
+  assert.equal(core.listMissions(20).filter((item) =>
+    item.sourceCoordinationMessageId === accepted.sourceCoordinationMessageId
+  ).length, 1);
+  assert.equal(first.sourceEntityTaskId, accepted.sourceEntityTaskId);
+  assert.equal(first.sourceCoordinationMessageId, accepted.sourceCoordinationMessageId);
+  assert.equal(first.sourceDispatchReceiptId, accepted.sourceDispatchReceiptId);
+  assert.equal(first.createdByAgentId, "commander");
+  assert.equal(first.scope, "finance_only");
+
+  assert.throws(() => core.createMission({
+    ...accepted,
+    objective: "A different objective must not reuse the source handoff.",
+  }), error => error.code === "source_handoff_conflict");
+
+  assert.throws(() => core.createMission({
+    ...accepted,
+    sourceEntityTaskId: "entity-task-other",
+  }), error => error.code === "source_handoff_conflict");
+
+  core.close();
+  const reopened = createAgentOS({ dbPath });
+  try {
+    const afterRestart = reopened.createMission({ ...accepted });
+    assert.equal(afterRestart.missionId, first.missionId);
+    assert.equal(afterRestart.sourceEntityTaskId, accepted.sourceEntityTaskId);
+    assert.equal(afterRestart.sourceCoordinationMessageId, accepted.sourceCoordinationMessageId);
+  } finally {
+    reopened.close();
+  }
+});
+
+test("Node source-origin mission creation fails closed on incomplete references or wrong target", (t) => {
+  const { core } = fixture(t);
+  const base = {
+    createdByAgentId: "commander",
+    objective: "Owner-approved source task.",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-origin-18",
+    sourceCoordinationMessageId: "cbmsg_origin-18",
+    sourceDispatchReceiptId: "dispatch_receipt_cbmsg_origin-18",
+  };
+  assert.throws(() => core.createMission({
+    ...base, sourceDispatchReceiptId: undefined,
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, sourceEntityTaskId: undefined,
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, targetRuntime: "browser-agent-os",
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, sourceDispatchReceiptId: "dispatch_receipt_different-message",
+  }), error => error.code === "invalid_source_handoff");
+  assert.throws(() => core.createMission({
+    ...base, createdByAgentId: "data-scout",
+  }), error => error.code === "permission_denied");
+  assert.throws(() => core.createMission({
+    objective: "A normal mission cannot self-declare a remote runtime.",
+    targetRuntime: "node-agent-os",
+  }), error => error.code === "invalid_source_handoff");
 });
 
 test("task bus enforces the assigned agent, one active lease and structured output artifacts", (t) => {
@@ -448,6 +529,44 @@ test("existing task rows gain parent-task lineage on SQLite migration without da
   assert.equal(core.getMission(mission.missionId).tasks[0].parentTaskId, null);
   assert.ok(core.db.prepare("PRAGMA table_info(agent_tasks)").all().some(column => column.name === "parent_task_id"));
   core.close();
+});
+
+test("legacy Node missions gain nullable Entity Core origin columns without losing mission data", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-mission-origin-migration-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath });
+  const mission = core.createMission({ objective: "Preserve a legacy Node mission.", priority: 2 });
+  core.close();
+
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec([
+    "DROP INDEX IF EXISTS missions_source_coordination_message_uidx;",
+    "ALTER TABLE missions DROP COLUMN source_dispatch_receipt_id;",
+    "ALTER TABLE missions DROP COLUMN source_coordination_message_id;",
+    "ALTER TABLE missions DROP COLUMN source_entity_task_id;",
+  ].join("\n"));
+  legacy.close();
+
+  core = createAgentOS({ dbPath });
+  try {
+    const migrated = core.getMission(mission.missionId);
+    assert.equal(migrated.objective, "Preserve a legacy Node mission.");
+    assert.equal(migrated.priority, 2);
+    assert.equal(migrated.scope, "finance_only");
+    assert.equal(migrated.sourceEntityTaskId, null);
+    assert.equal(migrated.sourceCoordinationMessageId, null);
+    assert.equal(migrated.sourceDispatchReceiptId, null);
+    const columns = core.db.prepare("PRAGMA table_info(missions)").all().map((column) => column.name);
+    assert.ok(columns.includes("source_entity_task_id"));
+    assert.ok(columns.includes("source_coordination_message_id"));
+    assert.ok(columns.includes("source_dispatch_receipt_id"));
+    assert.equal(core.db.prepare("PRAGMA index_list(missions)").all()
+      .some((index) => index.name === "missions_source_coordination_message_uidx"), true);
+  } finally {
+    core.close();
+  }
 });
 
 test("parent tasks wait for child completion and Risk verification before checkpoint-based resumption", (t) => {

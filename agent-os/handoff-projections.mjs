@@ -128,6 +128,25 @@ function projectTask(row) {
     updatedAt: requiredText(row.updatedAt, "updatedAt"),
   };
 
+  const hasSourceEntityTask = row.sourceEntityTaskId !== undefined && row.sourceEntityTaskId !== null;
+  const hasSourceCoordinationMessage = row.sourceCoordinationMessageId !== undefined
+    && row.sourceCoordinationMessageId !== null;
+  if (hasSourceEntityTask || hasSourceCoordinationMessage) {
+    if (!hasSourceEntityTask || !hasSourceCoordinationMessage) {
+      const error = new TypeError("Source Entity Core task and Coordination Bus message references must be supplied together.");
+      error.code = "invalid_source_origin";
+      throw error;
+    }
+    input.originRef = {
+      sourceTaskRef: {
+        runtime: "entity-core",
+        kind: "task",
+        id: requiredText(row.sourceEntityTaskId, "sourceEntityTaskId"),
+      },
+      coordinationMessageId: requiredText(row.sourceCoordinationMessageId, "sourceCoordinationMessageId"),
+    };
+  }
+
   if (typeof row.parentTaskId === "string" && row.parentTaskId.trim()) {
     input.parentTaskRef = { runtime: SOURCE_RUNTIME, kind: "task", id: row.parentTaskId };
   }
@@ -442,7 +461,14 @@ export function createNodeAgentOSHandoffProjection(options = {}) {
     const allTasks = missions.flatMap((mission) =>
       Array.isArray(mission?.tasks) ? mission.tasks : []
     );
-    const taskRows = allTasks.slice(0, taskLimit);
+    const taskRows = allTasks.slice(0, taskLimit).map((row) => {
+      const mission = missions.find((item) => item.missionId === row.missionId);
+      return {
+        ...row,
+        sourceEntityTaskId: mission?.sourceEntityTaskId ?? null,
+        sourceCoordinationMessageId: mission?.sourceCoordinationMessageId ?? null,
+      };
+    });
     const evidenceRows = core.listEvidence(null, evidenceLimit);
     const invocationRows = core.listModelInvocations({ limit: invocationLimit });
     const runRows = core.listRuns({ limit: receiptLimit });
