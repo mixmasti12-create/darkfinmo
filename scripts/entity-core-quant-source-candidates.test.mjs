@@ -14,6 +14,7 @@ import {
   normalizeEntityCoreQuantSourceCandidateReview,
   normalizeEntityCoreQuantSourceSensitivity,
   reviewEntityCoreQuantSourceSensitivity,
+  sanitizeEntityCoreCapturedPageExcerpt,
   sha256EntityCoreSourceText,
 } from "../src/entity-core-quant-source-candidates.mjs";
 
@@ -38,6 +39,17 @@ async function capturedSource(pageExcerpt, overrides = {}) {
 }
 
 const oneClaim = "Apple Inc. reported revenue of USD 95 billion for FY 2025.";
+
+test("captured page normalization preserves printable issuer text and numeric claims", () => {
+  assert.equal(
+    sanitizeEntityCoreCapturedPageExcerpt(oneClaim + "\u0001\u001f"),
+    oneClaim,
+  );
+  assert.equal(
+    sanitizeEntityCoreCapturedPageExcerpt("  " + oneClaim + "  "),
+    oneClaim,
+  );
+});
 
 test("extracts one numeric claim only from an integrity-matched retrieved page", async () => {
   const source = await capturedSource(oneClaim);

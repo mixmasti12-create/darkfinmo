@@ -1362,9 +1362,21 @@ function sanitizeCapabilityCheckpointOutput(
     && (!quantInvocation || !quantSummaryRefs.length || !quantSummary)) {
     throw new Error("Completed Quant Strategist synthesis must retain its exact invocation and cited, non-directional summary.");
   }
-  const quantitativeReviewMaterial = value.quantitativeReviewMaterial
+  const rawQuantitativeReviewMaterial = value.quantitativeReviewMaterial
     && typeof value.quantitativeReviewMaterial === "object" && !Array.isArray(value.quantitativeReviewMaterial)
-    ? createEntityCoreQuantitativeReviewMaterial(value.quantitativeReviewMaterial)
+    ? value.quantitativeReviewMaterial as Record<string, unknown>
+    : null;
+  const rawReviewResearch = rawQuantitativeReviewMaterial?.research
+    && typeof rawQuantitativeReviewMaterial.research === "object" && !Array.isArray(rawQuantitativeReviewMaterial.research)
+    ? rawQuantitativeReviewMaterial.research as Record<string, unknown>
+    : null;
+  const acceptedResultCount = Number.isInteger(rawReviewResearch?.resultCount)
+    && (rawReviewResearch?.resultCount as number) >= 0
+    && (rawReviewResearch?.resultCount as number) <= 100
+    ? rawReviewResearch?.resultCount as number
+    : undefined;
+  const quantitativeReviewMaterial = rawQuantitativeReviewMaterial
+    ? createEntityCoreQuantitativeReviewMaterial(rawQuantitativeReviewMaterial, acceptedResultCount)
     : null;
   const quantReviewMaterialWithinLimit = quantitativeReviewMaterial
     && JSON.stringify(quantitativeReviewMaterial).length <= 20_000

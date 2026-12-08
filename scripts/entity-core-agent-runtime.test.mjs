@@ -266,6 +266,54 @@ test("the universal runtime exposes six stable agent identities with separated r
   }
 });
 
+test("agent handler task envelopes avoid duplicating completed step outputs already supplied as priorOutputs", async () => {
+  const largeOutput = { detail: "x".repeat(13_000) };
+  const { runtime, calls } = makeRuntime({
+    handlers: {
+      "data-scout": async ({ task, priorOutputs }) => {
+        assert.equal(task.taskId, "task-1");
+        assert.equal(task.objective, "Research this user request.");
+        assert.equal(task.steps[0].stepId, "earlier-research");
+        assert.equal(task.steps[0].status, "completed");
+        assert.equal(task.steps[0].output, null,
+          "the handler task view must not duplicate the completed output body");
+        assert.equal(priorOutputs[0].stepId, "earlier-research");
+        assert.equal(priorOutputs[0].output.detail.length, 13_000,
+          "the separately bounded priorOutputs channel retains the complete specialist result");
+        return { summary: "Used the separately supplied completed research output." };
+      },
+    },
+  });
+  const request = invocation();
+  request.task.steps = [{
+    stepId: "earlier-research",
+    instruction: "Collect the earlier research result.",
+    expectedOutcome: "A completed, source-linked research result.",
+    agentId: "data-scout",
+    executorId: "entity-core-agent:data-scout",
+    dependsOn: [],
+    status: "completed",
+    attempt: 1,
+    startedAt: "2026-12-09T00:00:00.000Z",
+    completedAt: "2026-12-09T00:00:01.000Z",
+    output: largeOutput,
+    error: null,
+  }];
+  request.priorOutputs = [{
+    stepId: "earlier-research",
+    agentId: "data-scout",
+    output: largeOutput,
+  }];
+
+  const result = await runtime.getExecutors()["entity-core-agent:data-scout"](request);
+  assert.equal(result.summary, "Used the separately supplied completed research output.");
+  assert.equal(request.task.steps[0].output, largeOutput,
+    "the source-owned task passed into execution must remain unchanged");
+  const executeAuthorization = calls.authorization.find((item) => item.operation === "agent.execute");
+  assert.equal(executeAuthorization.task.steps[0].output.detail.length, 13_000,
+    "Core authorization continues to evaluate the full canonical task");
+});
+
 test("all six Entity Core roles retain identity-scoped memory, workspaces and terminal checkpoints", async () => {
   const records = {
     memoryReads: [],

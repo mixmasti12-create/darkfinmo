@@ -114,6 +114,25 @@ function cloneJsonObject(value, field, maxBytes) {
   return result;
 }
 
+/**
+ * Keep the handler-facing task envelope bounded without duplicating completed
+ * step outputs. Those outputs are supplied separately through priorOutputs,
+ * which has its own explicit size limit. The canonical task and authorization
+ * checks continue to use the full source-owned task.
+ */
+function createAgentTaskEnvelope(task) {
+  const steps = Array.isArray(task.steps)
+    ? task.steps.map((step) => {
+        if (!step || typeof step !== "object" || Array.isArray(step)) return step;
+        return { ...step, output: null };
+      })
+    : task.steps;
+  return cloneJsonObject({
+    ...task,
+    ...(Array.isArray(task.steps) ? { steps } : {}),
+  }, "Agent task", 12_000);
+}
+
 function requireAgentId(value) {
   if (typeof value !== "string" || !ENTITY_CORE_AGENT_IDS.includes(value)) {
     throw new Error("Unknown Entity Core agent identity.");
@@ -388,7 +407,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
       try {
         const rawOutput = await handler({
           identity: cloneJson(profile, "Agent identity", 4_000),
-          task: cloneJsonObject(task, "Agent task", 12_000),
+          task: createAgentTaskEnvelope(task),
           step: cloneJsonObject(step, "Agent step", 4_000),
           context,
           priorOutputs: cloneJson(input.priorOutputs ?? [], "Prior task outputs", 20_000),

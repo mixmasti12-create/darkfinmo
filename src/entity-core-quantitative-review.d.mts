@@ -7,7 +7,7 @@ export interface EntityCoreQuantitativeReviewResult {
   summary: string;
   checks: EntityCoreQuantitativeReviewCheck[];
 }
-export function createEntityCoreQuantitativeReviewMaterial(value: unknown): Record<string, unknown> | null;
+export function createEntityCoreQuantitativeReviewMaterial(value: unknown, acceptedResultCount?: number): Record<string, unknown> | null;
 export function reviewEntityCoreQuantitativeSynthesis(
   value: unknown,
   allowedSourceRefs?: readonly string[],

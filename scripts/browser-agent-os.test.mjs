@@ -511,14 +511,17 @@ test("Entity Core can export an assistant report as a local Markdown file with s
 });
 
 test("Entity Core retrieves a bounded number of public pages after search and keeps provenance separate", async () => {
-  const [chat, store, reader, readerTests] = await Promise.all([
+  const [chat, sourceCandidates, store, reader, readerTests] = await Promise.all([
     read("src/entity-core-chat.tsx"),
+    read("src/entity-core-quant-source-candidates.mjs"),
     read("src/entity-chat-store.ts"),
     read("research-page.mjs"),
     read("research-page.test.mjs"),
   ]);
   assert.match(chat, /MAX_RESEARCH_PAGE_FETCHES = 2/);
-  assert.match(chat, /MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200/);
+  assert.match(chat, /sanitizeEntityCoreCapturedPageExcerpt\(pageText\)/);
+  assert.match(sourceCandidates, /MAX_SOURCE_EXCERPT_CHARS = 2_200/);
+  assert.match(sourceCandidates, /function cleanExcerpt\(value\)/);
   assert.match(chat, /fetch\("\/api\/v1\/research\/page"/);
   assert.match(chat, /pagePublishedAt/);
   assert.match(chat, /pageRetrievedAt/);

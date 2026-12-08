@@ -1,0 +1,339 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chromium } from "playwright";
+
+const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
+const sourceUrl = "https://investor.example.test/reports/fy2025";
+const pageExcerpt = "Apple Inc. reported revenue of USD 95 billion for FY 2025.";
+const expectedPageHash = "sha256:" + createHash("sha256").update(pageExcerpt, "utf8").digest("hex");
+const now = () => new Date().toISOString();
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
+page.setDefaultTimeout(20_000);
+
+const calls = { publicSearch: 0, instrumentSearch: 0, pageRead: 0 };
+const pageErrors = [];
+page.on("pageerror", (error) => pageErrors.push(error.message));
+
+async function readFinanceTask() {
+  return page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const state = await new Promise((resolve, reject) => {
+        const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+        item.capabilityId === "finance-news.direct-research"
+        && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
+      if (!task) return null;
+      const checkpoints = task.capabilityCheckpoints ?? [];
+      const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
+      const sourceReviewCheckpoint = checkpoint("risk-review");
+      const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
+      const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
+      const instrumentCheckpoint = checkpoint("instrument-research");
+      const instrumentSources = Array.isArray(instrumentCheckpoint?.output?.sources)
+        ? instrumentCheckpoint.output.sources : [];
+      const capturedPage = instrumentSources.find((item) => item?.pageStatus === "retrieved-unverified") ?? null;
+      const verifications = (state?.executionVerifications ?? [])
+        .filter((item) => item.taskId === task.taskId);
+      const invocations = (state?.executionToolInvocations ?? [])
+        .filter((item) => item.taskId === task.taskId)
+        .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
+      const events = (state?.taskTrace ?? [])
+        .filter((event) => event.taskId === task.taskId)
+        .map((event) => ({
+          eventType: event.orchestrationEventType,
+          agentId: event.agentId,
+          stepId: event.stepId,
+          toolId: event.toolId,
+          sequence: event.sequence,
+        }));
+      return {
+        taskId: task.taskId,
+        traceId: task.traceId,
+        executionRunId: task.executionRunId,
+        status: task.status,
+        summary: task.summary,
+        checkpoints: checkpoints.map((item) => ({
+          stageId: item.stageId,
+          status: item.status,
+          agentId: item.agentId,
+          executorId: item.executorId,
+          summary: item.summary,
+          output: item.output ?? null,
+        })),
+        sourcePageExcerpt: capturedPage?.pageExcerpt ?? null,
+        sourcePageHash: capturedPage?.pageExcerptSha256 ?? null,
+        candidateReview: sourceReviewCheckpoint?.output?.quantSourceCandidateReview ?? null,
+        sensitivity: sensitivityCheckpoint?.output?.quantSourceSensitivity ?? null,
+        riskReview: quantRiskCheckpoint?.output?.quantitativeReview ?? null,
+        verifications,
+        invocations,
+        events,
+      };
+    } finally {
+      db.close();
+    }
+  });
+}
+
+try {
+  await page.route("**/api/v1/research/search*", async (route) => {
+    calls.publicSearch += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retrievedAt: now(),
+        results: [],
+        warning: "Synthetic acceptance fixture: no general-news source was supplied.",
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/intelligence/search*", async (route) => {
+    calls.instrumentSearch += 1;
+    const retrievedAt = now();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schemaVersion: 1,
+        query: "AAPL",
+        queryType: "instrument",
+        generatedAt: retrievedAt,
+        resolution: {
+          status: "matched_reference_catalog",
+          instrument: {
+            instrumentId: "fixture-apple-nasdaq-equity",
+            symbol: "AAPL",
+            name: "Apple Inc.",
+            market: "United States",
+            exchange: "NASDAQ",
+            exchangeId: "nasdaq-equity",
+            currency: "USD",
+            assetClass: "equity",
+            metadataStatus: "reference_only_unverified",
+            matchType: "exact_symbol",
+          },
+          candidates: [],
+          catalogStatus: "reference_only_unverified",
+          pricesIncluded: false,
+          warning: "Synthetic test fixture; catalogue metadata is not proof of a current listing.",
+        },
+        research: {
+          status: "evidence_found",
+          provider: "Synthetic Entity Core browser acceptance",
+          searchNode: null,
+          retrievedAt,
+          publicationDatesVerified: false,
+          results: [{
+            title: "Apple FY 2025 annual results — synthetic fixture",
+            url: sourceUrl,
+            snippet: "Synthetic test source. Numeric candidate extraction must use the subsequently captured page text, not this search snippet.",
+            engine: "Synthetic fixture",
+            publishedDate: "2025-10-31",
+            publicationDateStatus: "available",
+            retrievedAt,
+          }],
+          error: null,
+          warning: "Synthetic fixture only; no live market or publisher claim is asserted.",
+        },
+        marketData: {
+          status: "disabled_or_unavailable",
+          provider: "No market-data provider in this acceptance fixture",
+          message: "The browser acceptance deliberately supplies no quote or candle data.",
+          rawCandlesReturned: false,
+          realTimeQuote: false,
+        },
+        fiveYearHistory: { status: "not_connected", message: "No five-year history is included in the test fixture." },
+        fundamentals: { status: "not_connected", message: "The synthetic issuer claim is not independently verified." },
+        scenarios: { status: "not_generated", message: "No historical probability model is included." },
+        investmentPlan: { status: "not_generated", message: "No investment plan is included." },
+        forecast: {
+          generated: false,
+          status: "abstain",
+          validationStatus: "not_validated",
+          reason: "The browser fixture supplies no validated forecasting cohort.",
+        },
+        nextStep: "Independently corroborate any issuer claim against the original filing.",
+        limitations: ["Synthetic data used for browser acceptance only."],
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/research/page", async (route) => {
+    calls.pageRead += 1;
+    const request = route.request().postDataJSON();
+    assert.equal(request?.url, sourceUrl, "Only the explicitly supplied synthetic issuer URL should be read.");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        title: "Apple FY 2025 annual results — synthetic captured page",
+        publishedAt: "2025-10-31",
+        retrievedAt: now(),
+        text: pageExcerpt,
+      }),
+    });
+  });
+
+  const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Entity Core test target must return HTTP 200.");
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).waitFor({ state: "visible" });
+  assert.match(await page.locator(".entity-chat-model").innerText(), /No model loaded/i,
+    "The test must not silently download or invoke a generative model.");
+
+  const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(request);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const trace = page.locator('[aria-label="Task execution trace"]');
+  await trace.waitFor({ state: "visible" });
+  // The task ledger is authoritative. Wait for a terminal task state before
+  // asserting on its rendered trace, and report persisted stage details on
+  // failure instead of hiding the executor's actual disposition behind a UI timeout.
+  const workflowDeadline = Date.now() + 35_000;
+  let currentFinanceTask = await readFinanceTask();
+  while (!currentFinanceTask || ["created", "running"].includes(currentFinanceTask.status)) {
+    if (Date.now() >= workflowDeadline) break;
+    await page.waitForTimeout(250);
+    currentFinanceTask = await readFinanceTask();
+  }
+  if (!currentFinanceTask || currentFinanceTask.status !== "completed") {
+    const traceText = await trace.innerText().catch(() => "");
+    const bodyText = await page.locator("body").innerText().catch(() => "");
+    throw new Error("Finance & News task did not complete. Persisted diagnostic state: "
+      + JSON.stringify({ calls, pageErrors, task: currentFinanceTask, traceText: traceText.slice(-5_000), bodyText: bodyText.slice(-1_500) }));
+  }
+  await trace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  const report = page.locator(".entity-chat-message.is-assistant").filter({
+    hasText: /Finance & News research report/i,
+  });
+  await report.waitFor({ state: "visible" });
+  const reportText = await report.last().innerText();
+  assert.match(reportText, /Source-bound hypothetical sensitivity \(not a forecast\)/i);
+  assert.match(reportText, /Claim truth and source independence remain unassessed/i);
+  assert.match(reportText, /No trade, broker order or external financial transaction was performed/i);
+
+  await page.waitForFunction(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const state = await new Promise((resolve, reject) => {
+        const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result?.state ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+        item.capabilityId === "finance-news.direct-research"
+        && /AAPL stock source-bound sensitivity/i.test(item.query ?? ""));
+      return task?.status === "completed";
+    } finally {
+      db.close();
+    }
+  }, { timeout: 25_000 });
+
+  const beforeReload = await readFinanceTask();
+  assert.ok(beforeReload, "The canonical Entity Core Finance & News task must be persisted.");
+  assert.equal(beforeReload.status, "completed");
+  assert.equal(beforeReload.sourcePageExcerpt, pageExcerpt,
+    "The browser page-text sanitizer must preserve every printable source character.");
+  assert.equal(beforeReload.sourcePageHash, expectedPageHash,
+    "The persisted digest must cover the exact captured page excerpt.");
+  assert.ok(beforeReload.taskId && beforeReload.traceId && beforeReload.executionRunId,
+    "The completed workflow retains canonical task, trace and execution-run identities.");
+  assert.equal(beforeReload.candidateReview?.status, "passed",
+    "Risk Auditor must select exactly one candidate from the captured page.");
+  assert.equal(beforeReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
+  assert.equal(beforeReload.candidateReview?.candidate?.claimTruthStatus, "not_assessed");
+  assert.equal(beforeReload.candidateReview?.candidate?.sourceIndependenceStatus, "not_assessed");
+  assert.equal(beforeReload.sensitivity?.candidateId, beforeReload.candidateReview.candidate.candidateId);
+  assert.equal(beforeReload.sensitivity?.sourcePageHash, expectedPageHash);
+  assert.equal(beforeReload.sensitivity?.baseValue, 95_000_000_000);
+  assert.equal(beforeReload.sensitivity?.displayValue, 95);
+  assert.equal(beforeReload.sensitivity?.displayUnit, "USD billion");
+  assert.equal(beforeReload.sensitivity?.resultHash?.length, 71);
+  assert.equal(beforeReload.riskReview?.verificationStatus, "passed");
+  assert.ok(beforeReload.riskReview.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
+
+  const invocationFor = (stepId, agentId) => beforeReload.invocations.find((item) =>
+    item.stepId === stepId && item.agentId === agentId);
+  const requiredInvocations = [
+    ["collect-finance-evidence", "data-scout", "entity-core-finance-news"],
+    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit"],
+    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant"],
+    ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit"],
+    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis"],
+    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit"],
+    ["publish-finance-report", "commander", "entity-core-finance-news-publish"],
+  ];
+  for (const [stepId, agentId, toolId] of requiredInvocations) {
+    const invocation = invocationFor(stepId, agentId);
+    assert.ok(invocation, "Missing persisted execution invocation for " + stepId + " / " + agentId + ".");
+    assert.equal(invocation.toolId, toolId);
+    assert.equal(invocation.status, "succeeded");
+    assert.match(invocation.outputHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  }
+
+  const sourceRisk = beforeReload.verifications.find((item) => item.reviewScope === "source-provenance");
+  const quantRisk = beforeReload.verifications.find((item) =>
+    item.reviewScope === "quantitative-output-integrity"
+      && item.reviewedStepId === "analyze-finance-instrument");
+  const commanderRisk = beforeReload.verifications.find((item) =>
+    item.reviewScope === "commander-output-integrity"
+      && item.reviewedStepId === "synthesize-finance-report");
+  assert.equal(sourceRisk?.verificationStatus, "passed");
+  assert.equal(quantRisk?.verificationStatus, "passed");
+  assert.equal(commanderRisk?.verificationStatus, "passed");
+  const quantInvocation = invocationFor("analyze-finance-instrument", "quant-strategist");
+  const quantRiskInvocation = invocationFor("audit-finance-quantitative-output", "risk-auditor");
+  assert.equal(quantRisk.reviewedToolInvocationId, quantInvocation.invocationId);
+  assert.equal(quantRisk.reviewedToolOutputHash, quantInvocation.outputHash);
+  assert.equal(quantRisk.reviewerToolInvocationId, quantRiskInvocation.invocationId);
+  assert.equal(quantRisk.reviewerToolOutputHash, quantRiskInvocation.outputHash);
+
+  // Reload the actual Entity Core application and reconstruct the same workflow
+  // from its browser-persistent Entity Core ledger, not from the test's fixture variables.
+  const callCountsBeforeReload = { ...calls };
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await page.locator(".entity-chat-message.is-assistant").filter({
+    hasText: /Finance & News research report/i,
+  }).waitFor({ state: "visible" });
+  const afterReload = await readFinanceTask();
+  assert.ok(afterReload, "The original canonical task must be restored after browser reload.");
+  assert.equal(afterReload.taskId, beforeReload.taskId, "Reload must preserve the exact task identity.");
+  assert.equal(afterReload.traceId, beforeReload.traceId, "Reload must preserve the exact trace identity.");
+  assert.equal(afterReload.executionRunId, beforeReload.executionRunId, "Reload must preserve the exact execution-run identity.");
+  assert.equal(afterReload.status, "completed");
+  assert.equal(afterReload.sourcePageExcerpt, pageExcerpt);
+  assert.equal(afterReload.sourcePageHash, expectedPageHash);
+  assert.equal(afterReload.candidateReview?.candidate?.candidateId, beforeReload.candidateReview.candidate.candidateId);
+  assert.equal(afterReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
+  assert.equal(afterReload.sensitivity?.resultHash, beforeReload.sensitivity.resultHash);
+  assert.equal(afterReload.riskReview?.verificationStatus, "passed");
+  assert.equal(afterReload.verifications.find((item) => item.verificationId === quantRisk.verificationId)?.reviewOutputHash,
+    quantRisk.reviewOutputHash);
+  assert.deepEqual(calls, callCountsBeforeReload,
+    "Reload must reconstruct the completed task without repeating public search or page retrieval.");
+  assert.deepEqual(pageErrors, [], "The browser must not emit uncaught application errors.");
+
+  console.log("PASS: Entity Core Data Scout → source Risk → candidate-derived Quant sensitivity → quantitative Risk → Commander → report Risk → publish, including exact invocation receipts and IndexedDB page-reload recovery.");
+} finally {
+  await context.close();
+  await browser.close();
+}

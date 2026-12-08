@@ -1790,7 +1790,7 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
           pricesIncluded: false,
           instrument: { symbol: 'AAPL', exchangeId: 'NASDAQ', currency: 'USD', assetClass: 'equity', metadataStatus: 'reference_only_unverified' },
         },
-        research: { status: 'no_results', retrievedAt: null, publicationDatesVerified: false, resultCount: 0 },
+        research: { status: 'evidence_found', retrievedAt: '2026-12-05T12:00:00.000Z', publicationDatesVerified: false, resultCount: 1 },
         marketData: { status: 'not_requested', rawCandlesReturned: false, realTimeQuote: false, summary: null },
         fiveYearHistory: { status: 'not_connected' },
         fundamentals: { status: 'unavailable' },
@@ -1825,6 +1825,9 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.equal(completed.output.dataScoutSynthesis.rawPrompt, undefined);
   assert.equal(completed.output.quantitativeReviewMaterial.materialVersion, 1);
   assert.equal(completed.output.quantitativeReviewMaterial.resolution.instrument.symbol, 'AAPL');
+  assert.equal(completed.output.quantitativeReviewMaterial.research.status, 'evidence_found');
+  assert.equal(completed.output.quantitativeReviewMaterial.research.resultCount, 1,
+    'the accepted source count survives the checkpoint sanitizer round trip');
   assert.equal(completed.output.quantitativeReviewMaterial.lastPrice, undefined);
   assert.equal(JSON.stringify(completed.output.quantitativeReviewMaterial).includes('must not be persisted'), false);
   assert.deepEqual(completed.output.audit, {
