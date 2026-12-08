@@ -325,7 +325,8 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "risk-review": 50,
   "evidence-ledger": 55,
   "quantitative-synthesis": 57,
-  "quantitative-integrity-review": 58,
+  "quantitative-sensitivity": 58,
+  "quantitative-integrity-review": 59,
   "finance-synthesis": 60,
   "commander-handoff": 60,
   "task-history": 60,
@@ -2979,6 +2980,9 @@ export function EntityCoreChat() {
         const quantRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
         const savedQuantitativeSynthesis = getSavedCheckpoint("quantitative-synthesis")?.output?.quantitativeSynthesis;
+        const savedQuantSourceCandidateReview = getSavedCheckpoint("risk-review")?.output?.quantSourceCandidateReview;
+        const savedQuantSourceSensitivity = getSavedCheckpoint("quantitative-sensitivity")?.output?.quantSourceSensitivity
+          ?? quantOutput?.output?.quantSourceSensitivity;
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
 
@@ -3027,6 +3031,12 @@ export function EntityCoreChat() {
               : {}),
             ...(quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis
               ? { quantitativeSynthesis: (quantOutput?.output?.quantitativeSynthesis ?? savedQuantitativeSynthesis) as EntityCapabilityCheckpointQuantitativeSynthesis }
+              : {}),
+            ...(savedQuantSourceCandidateReview
+              ? { quantSourceCandidateReview: savedQuantSourceCandidateReview as EntityCoreQuantSourceCandidateReview }
+              : {}),
+            ...(savedQuantSourceSensitivity
+              ? { quantSourceSensitivity: savedQuantSourceSensitivity as EntityCoreQuantSourceSensitivity }
               : {}),
           };
         }
@@ -3800,6 +3810,31 @@ export function EntityCoreChat() {
             || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
             throw new Error("Quant Strategist is blocked because Data Scout did not supply versioned quantitative review material.");
           }
+          const quantSourceCandidateReview = financeResearchResult.quantSourceCandidateReview
+            ?? await assessEntityCoreQuantSourceCandidates(financeResearchResult.sources);
+          const quantSourceSensitivity = quantSourceCandidateReview.status === "passed"
+            && quantSourceCandidateReview.candidate
+            ? await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate)
+            : null;
+          financeResearchResult = {
+            ...financeResearchResult,
+            quantSourceCandidateReview,
+            quantSourceSensitivity,
+          };
+          await recordCapabilityProgress(
+            "quantitative-sensitivity",
+            "quant-strategist",
+            activeCapabilityExecutorId,
+            quantSourceSensitivity
+              ? "Quant Strategist generated a hash-bound illustrative sensitivity from the exact Risk-reviewed source candidate."
+              : "Quant Strategist did not generate a source-derived sensitivity because no single integrity-matched numeric candidate was available.",
+            researchAuditResult.evidenceMemoryIds,
+            "completed",
+            {
+              quantSourceCandidateReview,
+              quantSourceSensitivity,
+            },
+          );
           const quantitativeSynthesis = await runQuantStrategistModelSynthesis(
             input,
             userText,
