@@ -372,14 +372,31 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
 export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidateReview, sensitivity }) {
   const checks = [];
   const rechecked = await assessEntityCoreQuantSourceCandidates(sources);
-  const candidateAvailable = isRecord(candidateReview) && candidateReview.status === "passed"
+  const reviewShapeValid = isRecord(candidateReview)
+    && candidateReview.version === 1
+    && ["passed", "not_available", "ambiguous", "invalid_capture"].includes(candidateReview.status)
+    && Number.isInteger(candidateReview.capturedPageCount)
+    && Number.isInteger(candidateReview.candidateCount);
+  const candidateAvailable = reviewShapeValid
+    && candidateReview.status === "passed"
     && isRecord(candidateReview.candidate);
   const sensitivityPresent = isRecord(sensitivity);
-  let calculationPassed = false;
+
+  const reviewStatusMatches = reviewShapeValid && candidateReview.status === rechecked.status
+    && candidateReview.capturedPageCount === rechecked.capturedPageCount
+    && candidateReview.candidateCount === rechecked.candidateCount;
+  checks.push({
+    checkId: "risk_candidate_review_matches_independent_reextraction",
+    status: reviewStatusMatches ? "passed" : "failed",
+  });
+
   if (candidateAvailable) {
     const candidateMatches = rechecked.status === "passed"
       && sameCandidate(candidateReview.candidate, rechecked.candidate);
-    checks.push({ checkId: "quant_source_candidate_matches_risk_receipt", status: candidateMatches ? "passed" : "failed" });
+    checks.push({
+      checkId: "quant_source_candidate_matches_risk_receipt",
+      status: candidateMatches ? "passed" : "failed",
+    });
     if (sensitivityPresent && candidateMatches) {
       const expected = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate, sensitivity.assumptions);
       const fieldsMatch = sensitivity.version === expected.version
@@ -390,42 +407,54 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
         && sensitivity.sourcePageRetrievedAt === expected.sourcePageRetrievedAt
         && sensitivity.sentenceHash === expected.sentenceHash
         && sensitivity.entityKey === expected.entityKey
+        && sensitivity.entityLabel === expected.entityLabel
         && sensitivity.metricKey === expected.metricKey
         && sensitivity.reportingPeriodKey === expected.reportingPeriodKey
         && sensitivity.baseValue === expected.baseValue
         && sensitivity.unitKey === expected.unitKey
+        && sensitivity.displayUnit === expected.displayUnit
+        && JSON.stringify(sensitivity.assumptions) === JSON.stringify(expected.assumptions)
         && sensitivity.claimTruthStatus === "not_assessed"
         && sensitivity.sourceIndependenceStatus === "not_assessed"
         && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
         && JSON.stringify(sensitivity.scenarios) === JSON.stringify(expected.scenarios)
+        && sensitivity.note === expected.note
         && sensitivity.resultHash === expected.resultHash;
-      calculationPassed = fieldsMatch;
-      checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: fieldsMatch ? "passed" : "failed" });
+      checks.push({
+        checkId: "source_candidate_sensitivity_formula_and_hash_match",
+        status: fieldsMatch ? "passed" : "failed",
+      });
     } else {
       checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: "failed" });
     }
   } else {
-    const noSensitivityClaimed = !sensitivityPresent;
+    const safeNoSensitivity = reviewShapeValid
+      && reviewStatusMatches
+      && ["not_available", "ambiguous"].includes(rechecked.status)
+      && !sensitivityPresent;
     checks.push({
       checkId: "source_candidate_sensitivity_not_fabricated_when_unavailable",
-      status: noSensitivityClaimed ? "passed" : "failed",
+      status: safeNoSensitivity ? "passed" : "failed",
     });
-    checks.push({ checkId: "source_candidate_sensitivity_formula_and_hash_match", status: "not_applicable" });
-    calculationPassed = noSensitivityClaimed;
+    checks.push({
+      checkId: "source_candidate_sensitivity_formula_and_hash_match",
+      status: "not_applicable",
+    });
   }
+
   checks.push({
     checkId: "source_candidate_claim_truth_and_independence_remain_unassessed",
     status: sensitivityPresent
       && sensitivity.claimTruthStatus === "not_assessed"
       && sensitivity.sourceIndependenceStatus === "not_assessed"
       ? "passed"
-      : candidateAvailable ? "failed" : "not_applicable",
+      : candidateAvailable ? "failed" : sensitivityPresent ? "failed" : "not_applicable",
   });
   checks.push({
     checkId: "source_candidate_sensitivity_is_not_a_forecast",
     status: sensitivityPresent && sensitivity.interpretation === "illustrative_sensitivity_not_forecast"
       ? "passed"
-      : candidateAvailable ? "failed" : "not_applicable",
+      : candidateAvailable || sensitivityPresent ? "failed" : "not_applicable",
   });
   const verificationStatus = checks.some((item) => item.status === "failed") ? "failed" : "passed";
   return {
@@ -434,7 +463,7 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
       ? candidateAvailable
         ? "Risk Auditor independently re-extracted the hash-bound source candidate and verified the exact Quant sensitivity arithmetic and result hash. Source truth and independence remain unassessed."
         : "Risk Auditor confirmed that no unambiguous hash-bound source candidate was available and no source-derived sensitivity was fabricated."
-      : "Risk Auditor rejected the Quant source-candidate sensitivity because its source lineage, arithmetic, digest or limitation labels did not match.",
+      : "Risk Auditor rejected the Quant source-candidate sensitivity because its independent source review, lineage, arithmetic, digest or limitation labels did not match.",
     checks,
   };
 }
