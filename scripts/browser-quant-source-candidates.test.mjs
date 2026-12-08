@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractBrowserQuantSourceCandidates } from "../src/browser-agent-os/quant-source-candidates.mjs";
+import {
+  extractBrowserQuantSourceCandidates,
+  validateBrowserQuantSourceCandidateLineage,
+} from "../src/browser-agent-os/quant-source-candidates.mjs";
 
 const source = {
   factId: "fact-browser-annual-report",
@@ -72,4 +75,77 @@ test("percentage candidates use percentage units and normalize basis points", as
   assert.equal(candidates[0].metricKey, "policy_rate");
   assert.equal(candidates[0].normalizedValue, 0.25);
   assert.equal(candidates[0].unitKey, "percent");
+});
+
+
+test("Risk lineage verifier binds task input, exact candidate, source evidence and stored calculation", async () => {
+  const candidate = (await extractBrowserQuantSourceCandidates([source], source.taskId))[0];
+  const binding = {
+    sourceTaskId: source.taskId,
+    candidateId: candidate.candidateId,
+    sourceFactId: source.factId,
+  };
+  const requestedCalculation = {
+    operation: "scenario_sensitivity",
+    bullChangePercent: 25,
+    baseChangePercent: 0,
+    stressChangePercent: -20,
+  };
+  const candidateReview = {
+    sourceTaskId: candidate.sourceTaskId,
+    candidateId: candidate.candidateId,
+    sourceFactId: candidate.sourceFactId,
+    normalizedValue: candidate.normalizedValue,
+    unitKey: candidate.unitKey,
+    metricKey: candidate.metricKey,
+    reportingPeriodKey: candidate.reportingPeriodKey,
+    retrievedAtUtc: candidate.retrievedAtUtc,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "illustrative_sensitivity_not_forecast",
+  };
+  const calculation = {
+    operation: "scenario_sensitivity",
+    inputs: {
+      ...requestedCalculation,
+      baseValue: candidate.normalizedValue,
+      sourceBinding: binding,
+      sourceCandidateSnapshot: {
+        sourceTaskId: candidate.sourceTaskId,
+        candidateId: candidate.candidateId,
+        sourceFactId: candidate.sourceFactId,
+        entityKey: candidate.entityKey,
+        metricKey: candidate.metricKey,
+        reportingPeriodKey: candidate.reportingPeriodKey,
+        normalizedValue: candidate.normalizedValue,
+        unitKey: candidate.unitKey,
+        retrievedAtUtc: candidate.retrievedAtUtc,
+      },
+    },
+  };
+  const args = {
+    binding,
+    candidateReview,
+    expectedCandidate: candidate,
+    calculation,
+    evidenceFactIds: [source.factId],
+    requestedCalculation,
+  };
+  assert.equal(validateBrowserQuantSourceCandidateLineage(args), true);
+  assert.equal(validateBrowserQuantSourceCandidateLineage({
+    ...args,
+    calculation: { ...calculation, inputs: { ...calculation.inputs, baseValue: 99 } },
+  }), false);
+  assert.equal(validateBrowserQuantSourceCandidateLineage({
+    ...args,
+    candidateReview: { ...candidateReview, candidateId: "forged-candidate" },
+  }), false);
+  assert.equal(validateBrowserQuantSourceCandidateLineage({
+    ...args,
+    evidenceFactIds: [],
+  }), false);
+  assert.equal(validateBrowserQuantSourceCandidateLineage({
+    ...args,
+    requestedCalculation: { ...requestedCalculation, baseValue: 120 },
+  }), false);
 });
