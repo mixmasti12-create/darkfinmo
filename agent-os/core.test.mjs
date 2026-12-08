@@ -546,7 +546,7 @@ test("legacy Node missions gain nullable Entity Core origin columns without losi
     "ALTER TABLE missions DROP COLUMN source_dispatch_receipt_id;",
     "ALTER TABLE missions DROP COLUMN source_coordination_message_id;",
     "ALTER TABLE missions DROP COLUMN source_entity_task_id;",
-  ].join("\\n"));
+  ].join("\n"));
   legacy.close();
 
   core = createAgentOS({ dbPath });
