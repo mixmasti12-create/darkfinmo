@@ -171,20 +171,21 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
   const source = await capturedSource(oneClaim);
   const candidateReview = await assessEntityCoreQuantSourceCandidates([source]);
   const sensitivity = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate);
+  const createdAt = new Date().toISOString();
   const created = createEntityTaskRecord(createInitialEntityState(), {
     taskId: "quant-source-checkpoint-task",
     traceId: "quant-source-checkpoint-trace",
     conversationId: "quant-source-checkpoint-conversation",
-    query: "Review source-bound financial evidence",
-    domain: "finance-news",
-    capabilityId: "finance-news.direct-research",
+    query: "Research a public topic with source evidence",
+    domain: "general",
+    capabilityId: "general.public-web-research",
     executionPlan: {
       version: 1,
-      route: "finance-news-direct-research",
-      capabilityId: "finance-news.direct-research",
-      approvalGate: "none",
-      createdAt: "2026-12-09T00:00:00.000Z",
-      steps: [{ stepId: "quantitative-sensitivity", instruction: "Create source-bound sensitivity.", expectedOutcome: "Persisted deterministic sensitivity." }],
+      route: "public-web-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      createdAt,
+      steps: [{ stepId: "search", instruction: "Collect public source evidence.", expectedOutcome: "Persisted source evidence." }],
     },
   });
   const fingerprint = "a1b2c3d4";
@@ -202,7 +203,7 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
       quantSourceCandidateReview: candidateReview,
       quantSourceSensitivity: sensitivity,
     },
-  }, new Date("2026-12-09T00:02:00.000Z"));
+  }, new Date());
   const saved = getEntityTaskCapabilityCheckpoint(next, created.task.taskId, "quantitative-sensitivity", fingerprint);
   assert.equal(saved?.status, "completed");
   assert.equal(saved.output.sources[0].pageExcerptSha256, source.pageExcerptSha256);
