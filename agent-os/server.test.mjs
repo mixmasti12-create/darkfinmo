@@ -1087,3 +1087,67 @@ test("authenticated Node companion exposes v4 recommendations separately from le
   assert.equal(result.autoAssignmentPerformed, false);
   assert.deepEqual(received, body);
 });
+
+test("Node source-message mission lookup is bearer-authenticated and returns only exact origin metadata", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-source-message-lookup-"));
+  const token = "test-source-message-lookup-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const sourceTaskId = "entity_task_native_handoff_01";
+  const messageId = "coord_message_native_handoff_01";
+  const receiptId = "dispatch_receipt_" + messageId;
+  const objective = "Review the supplied issuer announcement and summarize the finance implications.";
+
+  const denied = await fetch(base + "/missions/by-source-message/" + messageId);
+  assert.equal(denied.status, 401);
+
+  const missing = await fetch(base + "/missions/by-source-message/" + messageId, { headers });
+  assert.equal(missing.status, 200);
+  assert.deepEqual(await missing.json(), { mission: null });
+
+  const created = await fetch(base + "/missions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      createdByAgentId: "commander",
+      objective,
+      priority: 3,
+      scope: "finance_only",
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId: sourceTaskId,
+      sourceCoordinationMessageId: messageId,
+      sourceDispatchReceiptId: receiptId,
+    }),
+  });
+  assert.equal(created.status, 201);
+  const createdMission = await created.json();
+  assert.equal(createdMission.status, "queued");
+  assert.equal(createdMission.tasks.length, 0);
+
+  const lookup = await fetch(base + "/missions/by-source-message/" + messageId, { headers });
+  assert.equal(lookup.status, 200);
+  const payload = await lookup.json();
+  assert.deepEqual(payload, {
+    mission: {
+      missionId: createdMission.missionId,
+      objective,
+      scope: "finance_only",
+      status: "queued",
+      priority: 3,
+      createdByAgentId: "commander",
+      targetRuntime: "node-agent-os",
+      sourceEntityTaskId: sourceTaskId,
+      sourceCoordinationMessageId: messageId,
+      sourceDispatchReceiptId: receiptId,
+    },
+  });
+  assert.equal(Object.hasOwn(payload.mission, "tasks"), false);
+  assert.equal(JSON.stringify(payload).includes("Private"), false);
+});
