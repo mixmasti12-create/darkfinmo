@@ -395,6 +395,161 @@ function verifyStoredHash(value, expected) {
     "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
 }
 
+function assessDataScoutSourceEvidence(factIds, evidenceFacts) {
+  const ids = Array.isArray(factIds) ? factIds : [];
+  const distinctIds = [...new Set(ids)];
+  const factsById = new Map((Array.isArray(evidenceFacts) ? evidenceFacts : []).map(fact => [fact.factId, fact]));
+  let searchLeadCount = 0;
+  let officialPageCaptureCount = 0;
+  let distinctOfficialHosts = new Set();
+  let staleSourceCount = 0;
+  let unclassifiedOrMalformedCount = 0;
+  let sourceMetadataBoundCount = 0;
+  let contentHashesMatch = true;
+  let allSourcesRecordedByDataScout = true;
+  let allSourcesOfficialAllowlist = true;
+  let allSourcesFresh = true;
+  const sourceChecks = [];
+
+  for (const factId of distinctIds) {
+    const fact = factsById.get(factId);
+    if (!fact) {
+      unclassifiedOrMalformedCount++;
+      contentHashesMatch = false;
+      allSourcesRecordedByDataScout = false;
+      allSourcesOfficialAllowlist = false;
+      allSourcesFresh = false;
+      sourceChecks.push({ factId, status: "missing_fact", passed: false });
+      continue;
+    }
+
+    const rawContent = typeof fact.content === "string" ? fact.content : "";
+    const expectedContentHash = "sha256:" + createHash("sha256").update(rawContent, "utf8").digest("hex");
+    const contentHashMatches = Boolean(rawContent) && fact.contentSha256 === expectedContentHash;
+    contentHashesMatch = contentHashesMatch && contentHashMatches;
+
+    let payload = null;
+    try {
+      const parsed = JSON.parse(rawContent);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed;
+    } catch {
+      // Legacy, free-form evidence is deliberately not treated as a structured source capture.
+    }
+
+    const recordedByDataScout = fact.recordedByAgentId === "data-scout";
+    const correctDomain = fact.domain === "financial_research";
+    allSourcesRecordedByDataScout = allSourcesRecordedByDataScout && recordedByDataScout && correctDomain;
+
+    let canonicalFactUrl = null;
+    let urlAllowed = false;
+    try {
+      canonicalFactUrl = validateOfficialFinanceSourceUrl(fact.sourceLocation);
+      urlAllowed = true;
+      distinctOfficialHosts.add(new URL(canonicalFactUrl).hostname.toLowerCase());
+    } catch {
+      urlAllowed = false;
+    }
+    allSourcesOfficialAllowlist = allSourcesOfficialAllowlist && urlAllowed;
+
+    const freshnessStatus = fact.freshness?.status ?? "unknown";
+    const fresh = freshnessStatus === "fresh";
+    if (!fresh) staleSourceCount++;
+    allSourcesFresh = allSourcesFresh && fresh;
+
+    let sourceKind = "unclassified";
+    let sourceUrlMatches = false;
+    let retrievalTimestampMatches = false;
+    let structuredCaptureValid = false;
+    const metadataUrl = typeof payload?.sourceUrl === "string" ? payload.sourceUrl : null;
+    const metadataRetrievedAt = typeof payload?.retrievedAtUtc === "string" ? payload.retrievedAtUtc : null;
+    if (canonicalFactUrl && metadataUrl && metadataRetrievedAt) {
+      try {
+        sourceUrlMatches = validateOfficialFinanceSourceUrl(metadataUrl) === canonicalFactUrl;
+      } catch {
+        sourceUrlMatches = false;
+      }
+      retrievalTimestampMatches = metadataRetrievedAt === fact.retrievedAtUtc
+        && Number.isFinite(Date.parse(metadataRetrievedAt));
+    }
+    const sourceMetadataBound = sourceUrlMatches && retrievalTimestampMatches;
+    if (sourceMetadataBound) sourceMetadataBoundCount++;
+
+    if (payload?.evidenceStatus === "unverified_search_lead") {
+      sourceKind = "search_lead";
+      const validLead = typeof payload.title === "string" && payload.title.trim().length > 0
+        && typeof payload.snippet === "string"
+        && typeof payload.provider === "string" && payload.provider.trim().length > 0
+        && typeof payload.searchNode === "string" && payload.searchNode.trim().length > 0;
+      structuredCaptureValid = validLead && sourceMetadataBound;
+      if (structuredCaptureValid) searchLeadCount++;
+    } else if (payload?.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified") {
+      sourceKind = "official_page_capture";
+      const validPage = typeof payload.title === "string" && payload.title.trim().length > 0
+        && typeof payload.contentType === "string" && payload.contentType.trim().length > 0
+        && payload.extraction === "bounded_plain_text"
+        && typeof payload.excerpt === "string" && payload.excerpt.trim().length >= 80;
+      structuredCaptureValid = validPage && sourceMetadataBound;
+      if (structuredCaptureValid) officialPageCaptureCount++;
+    }
+
+    if (!structuredCaptureValid) unclassifiedOrMalformedCount++;
+    sourceChecks.push({
+      factId,
+      status: structuredCaptureValid ? sourceKind : "unclassified_or_malformed",
+      contentHashMatches,
+      recordedByDataScout: recordedByDataScout && correctDomain,
+      officialUrlAllowed: urlAllowed,
+      sourceUrlMatches,
+      retrievalTimestampMatches,
+      fresh,
+      passed: contentHashMatches && recordedByDataScout && correctDomain && urlAllowed
+        && sourceMetadataBound && fresh && structuredCaptureValid,
+    });
+  }
+
+  const sourceFactCount = distinctIds.length;
+  const noDuplicateReferences = ids.length === distinctIds.length;
+  const passed = sourceFactCount > 0 && noDuplicateReferences
+    && contentHashesMatch && allSourcesRecordedByDataScout
+    && allSourcesOfficialAllowlist && allSourcesFresh
+    && unclassifiedOrMalformedCount === 0
+    && sourceChecks.length === sourceFactCount
+    && sourceChecks.every(item => item.passed);
+
+  let sourceCaptureStatus = "unclassified_or_malformed_source_records";
+  if (sourceFactCount === 0) sourceCaptureStatus = "no_source_evidence";
+  else if (unclassifiedOrMalformedCount === 0 && officialPageCaptureCount > 0 && searchLeadCount > 0) {
+    sourceCaptureStatus = "search_and_official_page_captures";
+  } else if (unclassifiedOrMalformedCount === 0 && officialPageCaptureCount > 0) {
+    sourceCaptureStatus = "official_pages_captured";
+  } else if (unclassifiedOrMalformedCount === 0 && searchLeadCount > 0) {
+    sourceCaptureStatus = "search_leads_only";
+  }
+
+  return {
+    passed,
+    sourceCaptureStatus,
+    sourceFactCount,
+    searchLeadCount,
+    officialPageCaptureCount,
+    distinctOfficialHostCount: distinctOfficialHosts.size,
+    staleSourceCount,
+    unclassifiedOrMalformedCount,
+    sourceMetadataBoundCount,
+    contentHashesMatch,
+    allSourcesRecordedByDataScout,
+    allSourcesOfficialAllowlist,
+    allSourcesFresh,
+    claimCorroborationStatus: "not_assessed",
+    limitations: [
+      "Source capture integrity and metadata linkage do not establish the truth of the source's claims.",
+      "Search results remain unverified leads; an official-domain page capture is not independent publisher or issuer corroboration.",
+      "Distinct host count is descriptive only and is not a measure of source independence.",
+    ],
+    sourceChecks,
+  };
+}
+
 export function createTrustedToolExecutors(options = {}) {
   const core = options.core;
   if (!core || typeof core.recordEvidence !== "function") throw new Error("Trusted finance tools require the persistent Agent OS core.");
@@ -737,6 +892,7 @@ export function createTrustedToolExecutors(options = {}) {
           ttlSeconds: 3600,
           content: JSON.stringify({
             title: item.title, snippet: item.snippet, searchEngine: item.engine,
+            sourceUrl: item.url, retrievedAtUtc: retrievedAt,
             publishedDate: item.publishedDate ?? null,
             publicationDateStatus: item.publicationDateStatus ?? "not_provided",
             evidenceStatus: "unverified_search_lead",
@@ -769,6 +925,7 @@ export function createTrustedToolExecutors(options = {}) {
         ttlSeconds: 86400,
         content: JSON.stringify({
           title: source.title, contentType: source.contentType,
+          sourceUrl: source.url, retrievedAtUtc: source.retrievedAt,
           excerpt: source.text, extraction: "bounded_plain_text",
           publicationDate: source.publicationDate ?? null,
           publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
@@ -863,6 +1020,10 @@ export function createTrustedToolExecutors(options = {}) {
         verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
+      const isDataScoutFinanceResearchTask = task.agentId === "data-scout" && task.taskType === "finance_research";
+      const sourceEvidenceAssessment = isDataScoutFinanceResearchTask
+        ? assessDataScoutSourceEvidence(factIds, core.listEvidence(context.missionId))
+        : null;
       const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
       const isUxObservationTask = task.agentId === "ux-intelligence"
         && task.taskType === "first_party_experience_review";
@@ -888,6 +1049,7 @@ export function createTrustedToolExecutors(options = {}) {
         calculationLinksExist,
         calculationHashesMatch,
         independentRecalculationsPass,
+        dataScoutSourceEvidenceIntegrity: !isDataScoutFinanceResearchTask || sourceEvidenceAssessment.passed,
         uxObservationHashBound,
         uxDimensionSetComplete,
         uxRawTextExcluded,
@@ -897,18 +1059,24 @@ export function createTrustedToolExecutors(options = {}) {
       const verificationReason = passed
         ? isUxObservationTask
           ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
-          : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
+          : isDataScoutFinanceResearchTask
+            ? "Data Scout source-capture integrity passed for " + sourceEvidenceAssessment.sourceFactCount + " source record(s): content hashes, exact source URL and retrieval timestamp bindings, Data Scout ownership, official-host allowlisting and freshness passed. Claim truth and cross-source corroboration were not assessed; capture status is " + sourceEvidenceAssessment.sourceCaptureStatus + "."
+            : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
         : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
         summary: passed
           ? isUxObservationTask
             ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
-            : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
+            : isDataScoutFinanceResearchTask
+              ? "Data Scout source-capture integrity passed (" + sourceEvidenceAssessment.sourceCaptureStatus + "). The Risk Auditor checked content hashes, source URL and retrieval-time bindings, Data Scout ownership, official-host allowlisting and freshness. Publisher/issuer claim truth and cross-source corroboration remain unassessed."
+              : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
           : "Artifact integrity review failed; a critical risk veto will be recorded after the reviewer invocation succeeds.",
         result: {
           targetTaskId, targetRunId, targetArtifactId: artifact?.artifactId ?? null,
           targetArtifactHash: artifact?.contentHash ?? null,
-          checks, calculationReviews, verificationPassed: passed,
+          checks, calculationReviews,
+          ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
+          verificationPassed: passed,
           shouldRecordVerification, verificationReason,
           verificationStatus: task.verificationStatus,
         },

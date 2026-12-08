@@ -462,6 +462,8 @@ test("official source fetch extracts readable text and records a provenance fact
   assert.match(fact.claim, /Official-source page retrieved/);
   assert.equal(JSON.parse(fact.content).publicationDate, "2026-11-20");
   assert.equal(JSON.parse(fact.content).publicationDateStatus, "metadata_extracted_not_independently_verified");
+  assert.equal(JSON.parse(fact.content).sourceUrl, fact.sourceLocation);
+  assert.equal(JSON.parse(fact.content).retrievedAtUtc, fact.retrievedAtUtc);
 });
 
 test("official source fetch blocks unapproved domains and cross-domain redirects before following them", async (t) => {
@@ -611,6 +613,115 @@ test("Risk Auditor vetoes a hash-consistent calculation record whose result fail
   assert.equal(core.listTaskVerificationReceipts({ taskId: task.taskId }).length, 0);
   assert.equal(core.hasCriticalVeto(mission.missionId), false,
     "the target is not marked failed until the successful reviewer invocation is receipt-bound");
+});
+
+
+test("Risk Auditor verifies hash-bound Data Scout source captures while explicitly leaving claim corroboration unassessed", async (t) => {
+  const { core, mission } = fixture(t);
+  const retrievedAtUtc = new Date().toISOString();
+  const sourceUrl = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx";
+  const payload = {
+    title: "RBI official policy release",
+    contentType: "text/html; charset=utf-8",
+    sourceUrl,
+    retrievedAtUtc,
+    excerpt: "The Reserve Bank of India publishes this official policy release for regulated financial institutions. ".repeat(2),
+    extraction: "bounded_plain_text",
+    publicationDate: "2026-12-08",
+    publicationDateStatus: "metadata_extracted_not_independently_verified",
+    publicationDateSource: "meta",
+    evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+  };
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official source page retrieved: RBI official policy release",
+    sourceLocation: sourceUrl, retrievedAtUtc, ttlSeconds: 86400, content: JSON.stringify(payload),
+  });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", taskType: "finance_research",
+    objective: "Capture official central-bank policy source material and preserve provenance.",
+  });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { summary: "Captured one official source page.", runId: targetRun.runId, evidenceFactIds: [fact.factId], calculationIds: [] },
+  });
+  const tools = createTrustedToolExecutors({ core });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(result.result.checks.dataScoutSourceEvidenceIntegrity, true);
+  assert.equal(result.result.sourceEvidenceAssessment.sourceCaptureStatus, "official_pages_captured");
+  assert.equal(result.result.sourceEvidenceAssessment.sourceFactCount, 1);
+  assert.equal(result.result.sourceEvidenceAssessment.officialPageCaptureCount, 1);
+  assert.equal(result.result.sourceEvidenceAssessment.sourceMetadataBoundCount, 1);
+  assert.equal(result.result.sourceEvidenceAssessment.claimCorroborationStatus, "not_assessed");
+  assert.equal(result.result.verificationPassed, true);
+  assert.match(result.result.verificationReason, /Claim truth and cross-source corroboration were not assessed/);
+});
+
+test("Risk Auditor rejects Data Scout source evidence with a content hash or URL binding mismatch", async (t) => {
+  const { core, mission } = fixture(t);
+  const retrievedAtUtc = new Date().toISOString();
+  const sourceUrl = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx";
+  const payload = {
+    title: "RBI official policy release",
+    contentType: "text/html; charset=utf-8",
+    sourceUrl,
+    retrievedAtUtc,
+    excerpt: "The Reserve Bank of India publishes this official policy release for regulated financial institutions. ".repeat(2),
+    extraction: "bounded_plain_text",
+    evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+  };
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official source page retrieved: RBI official policy release",
+    sourceLocation: sourceUrl, retrievedAtUtc, ttlSeconds: 86400, content: JSON.stringify(payload),
+  });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", taskType: "finance_research",
+    objective: "Capture official central-bank policy source material and preserve provenance.",
+  });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { summary: "Captured one official source page.", runId: targetRun.runId, evidenceFactIds: [fact.factId], calculationIds: [] },
+  });
+  const auditedCore = Object.create(core);
+  auditedCore.listEvidence = (missionId, limit) => core.listEvidence(missionId, limit).map(item => ({
+    ...item,
+    contentSha256: "sha256:" + "0".repeat(64),
+  }));
+  const tools = createTrustedToolExecutors({ core: auditedCore });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(result.result.sourceEvidenceAssessment.contentHashesMatch, false);
+  assert.equal(result.result.checks.dataScoutSourceEvidenceIntegrity, false);
+  assert.equal(result.result.verificationPassed, false);
+});
+
+test("Risk Auditor blocks a Data Scout finance research task with no source evidence", async (t) => {
+  const { core, mission } = fixture(t);
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout", taskType: "finance_research",
+    objective: "Research official financial source material.",
+  });
+  const targetRun = core.claimNextTask("data-scout");
+  core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { summary: "No source evidence was collected.", runId: targetRun.runId, evidenceFactIds: [], calculationIds: [] },
+  });
+  const tools = createTrustedToolExecutors({ core });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(result.result.sourceEvidenceAssessment.sourceCaptureStatus, "no_source_evidence");
+  assert.equal(result.result.checks.dataScoutSourceEvidenceIntegrity, false);
+  assert.equal(result.result.verificationPassed, false);
 });
 
 test("Risk Auditor verifies stored artifact hash and mission evidence IDs before passing the task", async (t) => {
