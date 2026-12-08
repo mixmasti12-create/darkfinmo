@@ -6,6 +6,11 @@ function reject(code, message) {
   return error;
 }
 
+function verifyStoredHash(value, expected) {
+  return typeof expected === "string" && /^sha256:[a-f0-9]{64}$/.test(expected)
+    && "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
+}
+
 /**
  * Resolve one numeric candidate only from the exact Risk-passed Data Scout
  * artifact. A candidate remains unverified: this helper binds its lineage and
@@ -35,6 +40,7 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
 
   const sourceArtifact = core.listArtifacts(missionId).find(item => item.taskId === targetTaskId);
   if (!sourceArtifact || sourceArtifact.contentHash !== sourceTask.outputHash
+    || !verifyStoredHash(sourceArtifact.content, sourceArtifact.contentHash)
     || sourceArtifact.content?.taskId !== targetTaskId
     || !Array.isArray(sourceArtifact.content?.evidenceFactIds)
     || !sourceArtifact.content.evidenceFactIds.includes(selection.sourceFactId)) {
@@ -54,6 +60,7 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
   const reviewerArtifact = core.listArtifacts(missionId).find(item => item.taskId === verification.reviewerTaskId);
   if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.taskType !== "risk_review"
     || reviewerTask.status !== "completed" || reviewerArtifact?.contentHash !== reviewerTask.outputHash
+    || !verifyStoredHash(reviewerArtifact?.content, reviewerArtifact?.contentHash)
     || reviewerArtifact.content?.runId !== verification.reviewerRunId) {
     throw reject("quant_source_risk_artifact_mismatch", "The source Risk review artifact does not match its persisted reviewer receipt.");
   }
