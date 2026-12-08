@@ -1,0 +1,274 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  listRiskPassedDataScoutCandidates,
+  resolveRiskPassedDataScoutCandidate,
+} from "./quant-source-binding.mjs";
+
+const hashJson = value => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const hashText = value => "sha256:" + createHash("sha256").update(value, "utf8").digest("hex");
+
+function fixture() {
+  const missionId = "mission-quant-risk-invocation";
+  const targetTaskId = "task-data-scout";
+  const targetRunId = "run-data-scout";
+  const targetArtifactId = "artifact-data-scout";
+  const reviewerTaskId = "task-risk-auditor";
+  const reviewerRunId = "run-risk-auditor";
+  const reviewerArtifactId = "artifact-risk-auditor";
+  const reviewerInvocationId = "invocation-risk-auditor";
+  const verificationId = "verification-data-scout";
+  const candidateId = "claim_aaaaaaaaaaaaaaaaaaaa";
+  const sourceFactId = "fact-official-source";
+
+  const sourcePayload = {
+    title: "Issuer financial results",
+    contentType: "text/html; charset=utf-8",
+    sourceUrl: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+    retrievedAtUtc: "2026-12-09T10:00:00.000Z",
+    excerpt: "The Reserve Bank of India reported a policy statement for the relevant reporting period. ".repeat(2),
+    extraction: "bounded_plain_text",
+    evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+  };
+  const sourceContent = JSON.stringify(sourcePayload);
+  const fact = {
+    factId: sourceFactId,
+    missionId,
+    recordedByAgentId: "data-scout",
+    domain: "financial_research",
+    sourceLocation: sourcePayload.sourceUrl,
+    retrievedAtUtc: sourcePayload.retrievedAtUtc,
+    freshness: { status: "fresh", expiresAt: "2026-12-10T10:00:00.000Z" },
+    content: sourceContent,
+    contentSha256: hashText(sourceContent),
+  };
+
+  const sourceArtifactContent = {
+    taskId: targetTaskId,
+    runId: targetRunId,
+    evidenceFactIds: [sourceFactId],
+    calculationIds: [],
+  };
+  const sourceArtifactHash = hashJson(sourceArtifactContent);
+  const sourceTask = {
+    taskId: targetTaskId,
+    missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "passed",
+    outputHash: sourceArtifactHash,
+  };
+  const sourceArtifact = {
+    artifactId: targetArtifactId,
+    missionId,
+    taskId: targetTaskId,
+    contentHash: sourceArtifactHash,
+    content: sourceArtifactContent,
+  };
+
+  const riskResult = {
+    verificationId,
+    targetTaskId,
+    verificationPassed: true,
+    checks: {
+      dataScoutSourceEvidenceIntegrity: true,
+      dataScoutClaimCandidateReviewBound: true,
+    },
+    sourceEvidenceAssessment: {
+      passed: true,
+      sourceChecks: [{
+        factId: sourceFactId,
+        status: "official_page_capture",
+        passed: true,
+      }],
+    },
+    dataScoutFinancialClaimReview: {
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      crossSourceConflicts: "not_assessed",
+      sourceFactIds: [sourceFactId],
+      candidates: [{
+        candidateId,
+        status: "candidate_unverified",
+        sourceIndex: 0,
+        contextNormalization: {
+          metric: {
+            status: "single_metric_phrase_candidate",
+            key: "revenue",
+            phrase: "revenue",
+          },
+          entity: {
+            status: "explicit_entity_candidate_unverified",
+            key: "corporate:acme_ltd",
+          },
+          reportingPeriod: {
+            status: "explicit_period_candidate_unverified",
+            key: "FY_RANGE:2025-2026",
+          },
+          numericValue: {
+            status: "comparable_candidate_value_unverified",
+            unitKey: "currency:INR",
+            normalizedValue: 1_200_000_000,
+          },
+        },
+      }],
+    },
+  };
+  const reviewerOutput = { result: riskResult };
+  const reviewerOutputHash = hashJson(reviewerOutput);
+  const reviewerArtifactContent = {
+    runId: reviewerRunId,
+    toolResults: [{
+      toolId: "risk.artifact.verify",
+      toolInvocationId: reviewerInvocationId,
+      result: riskResult,
+    }],
+  };
+  const reviewerArtifactHash = hashJson(reviewerArtifactContent);
+  const reviewerTask = {
+    taskId: reviewerTaskId,
+    missionId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    status: "completed",
+    verificationStatus: "pending",
+    outputHash: reviewerArtifactHash,
+  };
+  const reviewerArtifact = {
+    artifactId: reviewerArtifactId,
+    missionId,
+    taskId: reviewerTaskId,
+    contentHash: reviewerArtifactHash,
+    content: reviewerArtifactContent,
+  };
+  const receipt = {
+    verificationId,
+    missionId,
+    targetTaskId,
+    targetRunId,
+    targetArtifactId,
+    targetArtifactHash: sourceArtifactHash,
+    reviewerTaskId,
+    reviewerRunId,
+    reviewerAgentId: "risk-auditor",
+    reviewerInvocationId,
+    reviewerOutputHash,
+    checks: riskResult.checks,
+    passed: true,
+  };
+  const invocation = {
+    invocationId: reviewerInvocationId,
+    missionId,
+    taskId: reviewerTaskId,
+    runId: reviewerRunId,
+    agentId: "risk-auditor",
+    toolId: "risk.artifact.verify",
+    status: "succeeded",
+    inputHash: hashJson({ targetTaskId, targetRunId, targetArtifactId }),
+    outputHash: reviewerOutputHash,
+  };
+  const stores = {
+    mission: {
+      missionId,
+      tasks: [sourceTask, reviewerTask],
+    },
+    artifacts: [sourceArtifact, reviewerArtifact],
+    receipts: [receipt],
+    facts: [fact],
+    invocations: [invocation],
+  };
+  const core = {
+    getMission(id) {
+      return id === missionId ? stores.mission : null;
+    },
+    listArtifacts(id) {
+      return id === missionId ? stores.artifacts : [];
+    },
+    listTaskVerificationReceipts(input = {}) {
+      return stores.receipts.filter(item =>
+        (!input.missionId || item.missionId === input.missionId)
+        && (!input.taskId || item.targetTaskId === input.taskId)
+        && (!input.reviewerTaskId || item.reviewerTaskId === input.reviewerTaskId));
+    },
+    listEvidence(id) {
+      return id === missionId ? stores.facts : [];
+    },
+    listToolInvocations(input = {}) {
+      return stores.invocations.filter(item =>
+        (!input.taskId || item.taskId === input.taskId)
+        && (!input.runId || item.runId === input.runId)
+        && (!input.agentId || item.agentId === input.agentId));
+    },
+  };
+  return {
+    core,
+    stores,
+    missionId,
+    targetTaskId,
+    selection: { candidateId, sourceFactId },
+    reviewerInvocationId,
+    reviewerOutputHash,
+  };
+}
+
+test("Node Quant accepts a candidate only when its exact Risk verifier invocation exists in the persisted invocation ledger", () => {
+  const f = fixture();
+  const resolved = resolveRiskPassedDataScoutCandidate(
+    f.core, f.missionId, f.targetTaskId, f.selection,
+  );
+  assert.equal(resolved.candidateId, f.selection.candidateId);
+  assert.equal(resolved.sourceFactId, f.selection.sourceFactId);
+  assert.equal(resolved.baseValue, 1_200_000_000);
+  assert.equal(resolved.unitKey, "currency:INR");
+  assert.equal(resolved.candidateStatus, "candidate_unverified");
+  assert.equal(resolved.claimTruthStatus, "not_assessed");
+
+  const listed = listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].candidateId, f.selection.candidateId);
+  assert.equal(listed[0].status, "candidate_unverified");
+  assert.equal(Object.hasOwn(listed[0], "excerpt"), false);
+});
+
+test("Node Quant rejects a receipt when the exact verifier invocation is absent", () => {
+  const f = fixture();
+  f.stores.invocations.length = 0;
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_risk_invocation_mismatch",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant revalidates every persisted Risk invocation identity and digest field", () => {
+  const mutations = [
+    ["missionId", "another-mission"],
+    ["taskId", "another-review-task"],
+    ["runId", "another-review-run"],
+    ["agentId", "quant-strategist"],
+    ["toolId", "finance.source.fetch"],
+    ["status", "failed"],
+    ["inputHash", "sha256:bad"],
+    ["outputHash", "sha256:" + "b".repeat(64)],
+  ];
+  for (const [field, value] of mutations) {
+    const f = fixture();
+    f.stores.invocations[0][field] = value;
+    assert.throws(
+      () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+      error => error.code === "quant_source_risk_invocation_mismatch",
+      "reject changed persisted invocation field: " + field,
+    );
+  }
+});
+
+test("Node Quant rejects duplicate exact verifier invocation records instead of selecting one", () => {
+  const f = fixture();
+  f.stores.invocations.push(structuredClone(f.stores.invocations[0]));
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_risk_invocation_mismatch",
+  );
+});
