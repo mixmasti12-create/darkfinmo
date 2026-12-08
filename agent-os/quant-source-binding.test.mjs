@@ -58,6 +58,7 @@ function fixture() {
     taskType: "finance_research",
     status: "completed",
     verificationStatus: "passed",
+    completedAt: "2026-12-09T10:00:00.000Z",
     outputHash: sourceArtifactHash,
   };
   const sourceArtifact = {
@@ -249,6 +250,57 @@ test("Node Quant recomputes the exact Data Scout and Risk artifact content hashe
       reviewerTamper.core, reviewerTamper.missionId, reviewerTamper.targetTaskId, reviewerTamper.selection,
     ),
     error => error.code === "quant_source_risk_artifact_mismatch",
+  );
+});
+
+test("Node Quant suppresses an older Risk-passed candidate while a newer Data Scout task awaits Risk review", () => {
+  const f = fixture();
+  f.stores.mission.tasks.push({
+    taskId: "task-data-scout-newer",
+    missionId: f.missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "pending",
+    completedAt: "2026-12-09T10:30:00.000Z",
+  });
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(f.core, f.missionId, f.targetTaskId, f.selection),
+    error => error.code === "quant_source_task_not_latest_completed_data_scout_task",
+  );
+  assert.deepEqual(listRiskPassedDataScoutCandidates(f.core, f.missionId, f.targetTaskId), []);
+});
+
+test("Node Quant fails closed when Data Scout completion order is ambiguous", () => {
+  const tied = fixture();
+  tied.stores.mission.tasks.push({
+    taskId: "task-data-scout-tied",
+    missionId: tied.missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "pending",
+    completedAt: "2026-12-09T10:00:00.000Z",
+  });
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(tied.core, tied.missionId, tied.targetTaskId, tied.selection),
+    error => error.code === "quant_source_task_not_latest_completed_data_scout_task",
+  );
+
+  const missingTimestamp = fixture();
+  missingTimestamp.stores.mission.tasks.push({
+    taskId: "task-data-scout-unknown-order",
+    missionId: missingTimestamp.missionId,
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "pending",
+  });
+  assert.throws(
+    () => resolveRiskPassedDataScoutCandidate(
+      missingTimestamp.core, missingTimestamp.missionId, missingTimestamp.targetTaskId, missingTimestamp.selection,
+    ),
+    error => error.code === "quant_source_task_not_latest_completed_data_scout_task",
   );
 });
 
