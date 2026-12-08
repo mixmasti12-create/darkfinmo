@@ -4052,8 +4052,6 @@ export function EntityCoreChat() {
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
-          const sourceRiskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
           const quantitativeReviewSummary = financeQuantReviewResult?.verificationStatus === "passed"
             ? financeQuantReviewResult.summary : null;
           const expectedReportText = buildFinanceResearchAnswer(
@@ -6432,8 +6430,8 @@ export function EntityCoreChat() {
                 return {
                   status: "completed",
                   summary: financeResearchResult.analysis
-                    ? "Quant Strategist returned instrument research and quantitative status."
-                    : "Quant Strategist completed the instrument lookup with an explicit quantitative-data limitation.",
+                    ? "Quant Strategist analyzed the Risk-reviewed instrument evidence and quantitative material."
+                    : "Quant Strategist reviewed the instrument intake with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
                   ...(financeResearchResult.quantitativeSynthesis
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
