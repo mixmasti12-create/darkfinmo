@@ -1051,6 +1051,10 @@ export function CoordinationPanel({
                       const nodeSnapshot = nodeMissionId ? nodeMissionSnapshots[nodeMissionId] : undefined;
                       const nodeDataScoutTask = nodeSnapshot?.tasks.find(task =>
                         task.agentId === "data-scout" && task.taskType === "finance_research");
+                      const nodeQuantSourceCandidates = nodeSnapshot?.quantSourceCandidates.filter(candidate =>
+                        candidate.sourceTaskId === nodeDataScoutTask?.taskId) ?? [];
+                      const selectedNodeQuantSourceCandidate = nodeQuantSourceCandidates.find(candidate =>
+                        candidate.candidateId === nodeQuantSourceCandidateSelections[nodeMissionId]);
                       const nodeRiskTask = nodeDataScoutTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
                           && task.taskType === "risk_review" && task.targetTaskId === nodeDataScoutTask.taskId)
@@ -1159,6 +1163,37 @@ export function CoordinationPanel({
                                       {canRunNodeQuant ? (
                                         <>
                                           <label className="coordination-field">
+                                            Risk-reviewed Data Scout claim candidate (optional)
+                                            <select
+                                              value={nodeQuantSourceCandidateSelections[nodeMissionId] ?? ""}
+                                              onChange={(event) => {
+                                                const candidateId = event.target.value;
+                                                setNodeQuantSourceCandidateSelections(previous => ({ ...previous, [nodeMissionId]: candidateId }));
+                                                if (candidateId) {
+                                                  setNodeQuantInputJson(JSON.stringify({
+                                                    toolId: "quant.scenario.create",
+                                                    toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
+                                                  }, null, 2));
+                                                }
+                                              }}
+                                              aria-label="Quant Strategist Risk-reviewed source candidate"
+                                              disabled={busy || nodeQuantSourceCandidates.length === 0}
+                                            >
+                                              <option value="">No source candidate — owner-supplied calculation</option>
+                                              {nodeQuantSourceCandidates.map(candidate => (
+                                                <option key={candidate.candidateId} value={candidate.candidateId}>
+                                                  {candidate.entityKey} · {candidate.metricPhrase} · {candidate.reportingPeriodKey}
+                                                  {" · " + candidate.baseValue + " " + candidate.unitKey + " · " + candidate.sourceDomain}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </label>
+                                          {nodeQuantSourceCandidates.length > 0 ? (
+                                            <small>These options are limited to exact official-page claim candidates in this Data Scout task after Risk Auditor integrity review. Selecting one inserts a hypothetical sensitivity template; its base value is derived by Node Agent OS. Publisher truth and source independence remain unverified.</small>
+                                          ) : (
+                                            <small>No eligible source candidate is currently available. Complete Data Scout research and its independent Risk Auditor review first. The existing owner-supplied deterministic calculation remains available.</small>
+                                          )}
+                                          <label className="coordination-field">
                                             Quant Strategist calculation · JSON (example inputs — edit before approval)
                                             <textarea
                                               value={nodeQuantInputJson}
@@ -1168,7 +1203,7 @@ export function CoordinationPanel({
                                               aria-label="Quant Strategist deterministic calculation input"
                                             />
                                           </label>
-                                          <small>Only the registered deterministic calculator or scenario sensitivity tool is available here. Inputs are owner-supplied; no market data is inferred and no buy, sell, hold or price forecast is generated.</small>
+                                          <small>With a source candidate selected, use only bull/base/stress percentage changes; do not include a baseValue. Without a candidate, the registered deterministic calculator or scenario tool accepts owner-supplied inputs. Scenarios are sensitivities, not forecasts, and no buy, sell or hold recommendation is generated.</small>
                                           <button type="button" className="coordination-primary"
                                             onClick={() => {
                                               try {
@@ -1179,11 +1214,22 @@ export function CoordinationPanel({
                                                   || !parsed.toolInput || typeof parsed.toolInput !== "object" || Array.isArray(parsed.toolInput)) {
                                                   throw new Error("Use a registered calculation toolId and a JSON toolInput object.");
                                                 }
+                                                const selectedCandidateId = nodeQuantSourceCandidateSelections[nodeMissionId] ?? "";
+                                                const selectedCandidate = selectedCandidateId
+                                                  ? nodeQuantSourceCandidates.find(candidate => candidate.candidateId === selectedCandidateId)
+                                                  : undefined;
+                                                if (selectedCandidateId && !selectedCandidate) {
+                                                  throw new Error("The selected source candidate is no longer present in the current Risk-reviewed mission snapshot. Refresh the mission before approval.");
+                                                }
+                                                if (selectedCandidate && (parsed.toolId !== "quant.scenario.create"
+                                                  || Object.keys(parsed.toolInput).sort().join(",") !== "baseChangePercent,bullChangePercent,stressChangePercent")) {
+                                                  throw new Error("For a source-bound sensitivity, select quant.scenario.create and provide only bullChangePercent, baseChangePercent and stressChangePercent. Node Agent OS derives baseValue from the source candidate.");
+                                                }
                                                 if (sourceTask && nodeDataScoutTask) void dispatchNodeHandoffTask(item, sourceTask, "quant-strategist",
                                                   nodeDataScoutTask.taskId, {
                                                     toolId: parsed.toolId as "quant.decimal.calculate" | "quant.scenario.create",
                                                     toolInput: parsed.toolInput,
-                                                  });
+                                                  }, undefined, selectedCandidate);
                                               } catch (caught) {
                                                 setError(errorText(caught));
                                               }
