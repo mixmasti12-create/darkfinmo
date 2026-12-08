@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -273,4 +274,195 @@ test("Node Quant rejects a persisted evidence hash tampered while Agent OS SQLit
     ),
     error => error.code === "quant_source_fact_hash_mismatch",
   );
+});
+
+
+function spawnNodeAcceptanceChild(script, env) {
+  return spawn(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+function waitForChildMarker(child, marker, timeoutMs = 15_000) {
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error("Timed out waiting for child marker " + marker + ". stderr: " + stderr));
+    }, timeoutMs);
+    timeout.unref();
+
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve(value);
+    }
+
+    child.stdout.on("data", chunk => {
+      stdout += chunk.toString();
+      const line = stdout.split(/\r?\n/).find(item => item.startsWith(marker));
+      if (!line) return;
+      try {
+        finish(null, { payload: JSON.parse(line.slice(marker.length)), stdout, stderr });
+      } catch (error) {
+        finish(new Error("Invalid child marker payload: " + error.message + ". stdout: " + stdout));
+      }
+    });
+    child.stderr.on("data", chunk => { stderr += chunk.toString(); });
+    child.once("error", error => finish(error));
+    child.once("exit", (code, signal) => {
+      finish(new Error(
+        "Child exited before marker " + marker + " (code=" + code + ", signal=" + signal + "). stderr: " + stderr,
+      ));
+    });
+  });
+}
+
+function waitForChildExit(child, timeoutMs = 15_000) {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve({ code: child.exitCode, signal: child.signalCode });
+  }
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("Timed out waiting for child process exit."));
+    }, timeoutMs);
+    timeout.unref();
+    child.once("exit", (code, signal) => {
+      clearTimeout(timeout);
+      resolve({ code, signal });
+    });
+    child.once("error", error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
+
+function runNodeAcceptanceChild(script, env, marker, timeoutMs = 15_000) {
+  const child = spawnNodeAcceptanceChild(script, env);
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error("Timed out waiting for child completion. stderr: " + stderr));
+    }, timeoutMs);
+    timeout.unref();
+
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve(value);
+    }
+
+    child.stdout.on("data", chunk => { stdout += chunk.toString(); });
+    child.stderr.on("data", chunk => { stderr += chunk.toString(); });
+    child.once("error", error => finish(error));
+    child.once("exit", (code, signal) => {
+      if (code !== 0 || signal) {
+        finish(new Error(
+          "Recovery child failed (code=" + code + ", signal=" + signal + "). stdout: " + stdout + ". stderr: " + stderr,
+        ));
+        return;
+      }
+      const line = stdout.split(/\r?\n/).find(item => item.startsWith(marker));
+      if (!line) {
+        finish(new Error("Recovery child did not emit " + marker + ". stdout: " + stdout));
+        return;
+      }
+      try {
+        finish(null, JSON.parse(line.slice(marker.length)));
+      } catch (error) {
+        finish(new Error("Invalid recovery payload: " + error.message + ". stdout: " + stdout));
+      }
+    });
+  });
+}
+
+test("Node Agent OS task state recovers after an actual worker process kill", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "darkfinmo-node-process-recovery-"));
+  const dbPath = join(directory, "agent-os.sqlite");
+  const coreModuleUrl = new URL("./core.mjs", import.meta.url).href;
+  let seedChild = null;
+  let recoveryChild = null;
+
+  t.after(() => {
+    for (const child of [seedChild, recoveryChild]) {
+      if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const seedScript = [
+    'const { createAgentOS } = await import(process.env.DARKFINMO_CORE_MODULE_URL);',
+    'const core = createAgentOS({ dbPath: process.env.DARKFINMO_DB_PATH, now: () => new Date("2026-12-09T10:00:00.000Z"), leaseMs: 1000 });',
+    'const mission = core.createMission({ objective: "Process-kill recovery acceptance for a bounded Data Scout task." });',
+    'const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", requestedByAgentId: "commander", taskType: "finance_research", objective: "Run a bounded public finance research step and persist its checkpoint.", input: { query: "Reserve Bank of India monetary policy" } });',
+    'const claimed = core.claimNextTask("data-scout", task.taskId);',
+    'if (!claimed || claimed.status !== "running") throw new Error("Data Scout task was not claimed.");',
+    'const invocation = core.startToolInvocation({ agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId, runId: claimed.runId, toolId: "finance.public_search", stepNumber: 1, input: { query: "Reserve Bank of India monetary policy" } });',
+    'const state = { query: "Reserve Bank of India monetary policy", sourceStatus: "unverified_search_lead", completedSearchCount: 1, results: [{ title: "Synthetic completed public-search checkpoint", url: "https://www.rbi.org.in/" }] };',
+    'const checkpoint = core.saveCheckpoint({ agentId: "data-scout", taskId: task.taskId, runId: claimed.runId, checkpointName: "data-scout.search-complete", state });',
+    'process.stdout.write("DARKFINMO_NODE_SEEDED " + JSON.stringify({ missionId: mission.missionId, taskId: task.taskId, originalRunId: claimed.runId, invocationId: invocation.invocationId, checkpointId: checkpoint.checkpointId, checkpointState: state }) + "\\n");',
+    'setInterval(() => {}, 60000);',
+  ].join("\n");
+
+  seedChild = spawnNodeAcceptanceChild(seedScript, {
+    DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
+    DARKFINMO_DB_PATH: dbPath,
+  });
+  const seeded = await waitForChildMarker(seedChild, "DARKFINMO_NODE_SEEDED ");
+  assert.equal(seedChild.kill("SIGKILL"), true, "The worker process must be terminated abruptly.");
+  const killed = await waitForChildExit(seedChild);
+  assert.equal(killed.signal, "SIGKILL", "The first process must be terminated abruptly, not closed gracefully.");
+
+  const recoveryScript = [
+    'const { createAgentOS } = await import(process.env.DARKFINMO_CORE_MODULE_URL);',
+    'const core = createAgentOS({ dbPath: process.env.DARKFINMO_DB_PATH, now: () => new Date("2026-12-09T10:00:10.000Z"), leaseMs: 1000 });',
+    'try {',
+    '  const claimed = core.claimNextTask("data-scout", process.env.DARKFINMO_TASK_ID);',
+    '  if (!claimed) throw new Error("Interrupted Data Scout task was not re-claimed.");',
+    '  const runs = core.listRuns({ taskId: claimed.taskId, limit: 20 });',
+    '  const invocations = core.listToolInvocations({ taskId: claimed.taskId, agentId: "data-scout", limit: 20 });',
+    '  const checkpoints = core.listCheckpoints({ taskId: claimed.taskId, limit: 20 });',
+    '  const checkpoint = checkpoints.find(item => item.checkpointName === "data-scout.search-complete");',
+    '  const originalRun = runs.find(item => item.runId === process.env.DARKFINMO_ORIGINAL_RUN_ID);',
+    '  const interruptedInvocation = invocations.find(item => item.invocationId === process.env.DARKFINMO_INVOCATION_ID);',
+    '  process.stdout.write("DARKFINMO_NODE_RECOVERED " + JSON.stringify({ taskId: claimed.taskId, taskStatus: claimed.status, attempts: claimed.attempts, newRunId: claimed.runId, latestCheckpoint: claimed.latestCheckpoint, checkpoint, originalRun, interruptedInvocation }) + "\\n");',
+    '} finally {',
+    '  core.close();',
+    '}',
+  ].join("\n");
+
+  const recovered = await runNodeAcceptanceChild(recoveryScript, {
+    DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
+    DARKFINMO_DB_PATH: dbPath,
+    DARKFINMO_TASK_ID: seeded.payload.taskId,
+    DARKFINMO_ORIGINAL_RUN_ID: seeded.payload.originalRunId,
+    DARKFINMO_INVOCATION_ID: seeded.payload.invocationId,
+  }, "DARKFINMO_NODE_RECOVERED ");
+
+  assert.equal(recovered.taskId, seeded.payload.taskId, "Recovery must preserve the original task identity.");
+  assert.equal(recovered.taskStatus, "running", "The recovered task must be claimable after lease expiry.");
+  assert.equal(recovered.attempts, 2, "Recovery must create a new bounded attempt.");
+  assert.ok(recovered.newRunId && recovered.newRunId !== seeded.payload.originalRunId,
+    "A resumed execution must have a new run identity.");
+  assert.equal(recovered.originalRun?.status, "recovered",
+    "The old run must be terminally marked as recovered.");
+  assert.equal(recovered.interruptedInvocation?.status, "interrupted",
+    "A tool invocation without a durable result must not be reported as successful.");
+  assert.equal(recovered.interruptedInvocation?.errorCode, "run_lease_expired");
+  assert.equal(recovered.checkpoint?.checkpointId, seeded.payload.checkpointId,
+    "The durable checkpoint must survive abrupt process termination.");
+  assert.deepEqual(recovered.checkpoint?.state, seeded.payload.checkpointState);
+  assert.equal(recovered.latestCheckpoint?.checkpointId, seeded.payload.checkpointId);
 });
