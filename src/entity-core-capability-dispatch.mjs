@@ -711,6 +711,7 @@ function capabilityOutput(outcome) {
       try { return JSON.stringify(rawReviewMaterial).length <= 24_000; } catch { return false; }
     })()
     ? rawReviewMaterial : null;
+  const sourceProvenanceStatus = outcome.sourceProvenanceStatus === "passed" ? "passed" : null;
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
@@ -874,6 +875,7 @@ function capabilityOutput(outcome) {
           ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
           : summary,
     evidenceRefs,
+    ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
