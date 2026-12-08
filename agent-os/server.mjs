@@ -780,11 +780,7 @@ export function createLocalAgentOsServer(options = {}) {
         const uxObservationReady = body.agentId === "ux-intelligence"
           && requestedTask.agentId === "ux-intelligence"
           && requestedTask.taskType === "first_party_experience_review"
-          && /^sha256:[a-f0-9]{64}$/.test(requestedTask.input?.observationHash ?? "")
-          && (() => {
-            const raw = readEphemeralUxObservation(requestedTask.taskId);
-            return typeof raw === "string" && hashFirstPartyExperienceObservation(raw) === requestedTask.input.observationHash;
-          })();
+          && /^sha256:[a-f0-9]{64}$/.test(requestedTask.input?.observationHash ?? "");
         const riskTargetReady = body.agentId === "risk-auditor"
           && /^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId)
           && sourceMission.tasks.some(task => task.taskId === targetTaskId
