@@ -1289,6 +1289,7 @@ export function createAgentOS(options = {}) {
       sourceEntityTaskId: row.source_entity_task_id ?? null,
       sourceCoordinationMessageId: row.source_coordination_message_id ?? null,
       sourceDispatchReceiptId: row.source_dispatch_receipt_id ?? null,
+      targetRuntime: row.source_coordination_message_id ? "node-agent-os" : null,
       tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
     };
   }
