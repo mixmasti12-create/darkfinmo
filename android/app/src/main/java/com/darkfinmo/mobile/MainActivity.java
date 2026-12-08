@@ -854,9 +854,16 @@ public final class MainActivity extends Activity {
                             if (quantStrategist && !isNodeQuantSourceReady(mission, targetTaskId)) {
                                 throw new SecurityException("The exact Data Scout source is no longer Risk-verified for Quant execution.");
                             }
+                            if (sourceCandidateProvided
+                                    && findNodeQuantSourceCandidate(mission, targetTaskId, sourceCandidate) == null) {
+                                throw new SecurityException("The selected Quant source candidate changed or expired before owner approval.");
+                            }
                             JSONObject taskBody = new JSONObject().put("agentId", agentId);
                             if (riskAuditor || quantStrategist) taskBody.put("targetTaskId", targetTaskId);
-                            if (quantStrategist) taskBody.put("calculation", calculation);
+                            if (quantStrategist) {
+                                taskBody.put("calculation", calculation);
+                                if (sourceCandidateProvided) taskBody.put("sourceCandidate", sourceCandidate);
+                            }
                             if (dataScout) taskBody.put("query", query);
                             if (uxIntelligence) taskBody.put("observation", observation);
                             JSONObject taskResponse = requestLocalAgentOs(
@@ -888,7 +895,8 @@ public final class MainActivity extends Activity {
                                 }
                                 JSONObject afterTask = uxIntelligence
                                         ? findNodeHandoffTaskById(afterMission, taskId)
-                                        : findNodeHandoffTask(afterMission, agentId, targetTaskId);
+                                        : findNodeHandoffTask(afterMission, agentId, targetTaskId,
+                                            sourceCandidateProvided ? sourceCandidate.optString("candidateId", "") : "");
                                 if (afterTask == null || !taskId.equals(afterTask.optString("taskId", ""))) {
                                     throw new SecurityException("The exact Node task is missing from the final mission snapshot.");
                                 }
