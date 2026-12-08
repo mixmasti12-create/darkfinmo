@@ -171,7 +171,7 @@ test("Research follow-up queue recovery cannot bypass approval or reuse a mismat
     "Approval state must be checked before an existing task can be recovered.");
   assert.match(queue, /\["approved", "queueing", "queued"\]/);
   assert.match(queue, /await this\.assertResearchFollowupIntegrity\(proposal\)/);
-  assert.match(queue, /existingInput\.proposalHash !== proposal\.proposalHash/);
+  assert.match(queue, /existingInput\.proposalHash === proposal\.proposalHash/);
   assert.match(queue, /existingInput\.autoDispatch !== false/);
   assert.match(queue, /JSON\.stringify\(existingInput\.sourceReferences\) === JSON\.stringify\(proposal\.sourceReferences\)/);
   assert.match(queue, /An existing Data Scout task does not match the approved research proposal/);
