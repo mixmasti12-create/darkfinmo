@@ -3,6 +3,14 @@ import { createHash } from "node:crypto";
 export const UX_FIRST_PARTY_OBSERVATION_MIN_CHARS = 20;
 export const UX_FIRST_PARTY_OBSERVATION_MAX_CHARS = 5_000;
 
+const REVIEW_CAVEATS = Object.freeze([
+  "This index evaluates only whether topics are mentioned in the owner's supplied text.",
+  "Mentioned does not mean the product passes a criterion; not-mentioned does not prove a product defect.",
+  "No live page, DOM, screenshot, telemetry, analytics, customer account or external data was inspected.",
+  "This is not a WCAG conformance result, usability study or product score; human reproduction and review remain required.",
+  "The raw observation is processed in memory and is not included in persisted task input, evidence, invocation output or artifacts.",
+]);
+
 const DIMENSIONS = Object.freeze([
   {
     id: "task_clarity",
@@ -82,12 +90,68 @@ export function buildFirstPartyExperienceCoverageIndex(value, options = {}) {
     generatedAt: (options.now ?? (() => new Date()))().toISOString(),
     characterCount: observation.length,
     dimensions,
-    caveats: [
-      "This index evaluates only whether topics are mentioned in the owner's supplied text.",
-      "Mentioned does not mean the product passes a criterion; not-mentioned does not prove a product defect.",
-      "No live page, DOM, screenshot, telemetry, analytics, customer account or external data was inspected.",
-      "This is not a WCAG conformance result, usability study or product score; human reproduction and review remain required.",
-      "The raw observation is processed in memory and is not included in persisted task input, evidence, invocation output or artifacts.",
-    ],
+    caveats: [...REVIEW_CAVEATS],
   };
+}
+
+/**
+ * Independently validates the exact persisted coverage-index envelope.
+ * It deliberately validates fixed labels, prompts and caveats, rather than
+ * attempting to reconstruct the private raw observation.
+ */
+export function validateFirstPartyExperienceCoverageIndex(value, expectedObservationHash) {
+  const failResult = {
+    passed: false,
+    checks: {
+      reviewTypeMatches: false,
+      observationHashMatches: false,
+      generatedAtValid: false,
+      characterCountValid: false,
+      dimensionSetComplete: false,
+      fixedCaveatsMatch: false,
+      noUnexpectedFields: false,
+    },
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return failResult;
+  const expectedTopKeys = [
+    "reviewType", "observationHash", "generatedAt",
+    "characterCount", "dimensions", "caveats",
+  ].sort();
+  const topKeys = Object.keys(value).sort();
+  const noUnexpectedFields = topKeys.length === expectedTopKeys.length
+    && expectedTopKeys.every((key, index) => key === topKeys[index]);
+  const reviewTypeMatches = value.reviewType === "owner-supplied-first-party-observation-index";
+  const observationHashMatches = typeof expectedObservationHash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(expectedObservationHash)
+    && value.observationHash === expectedObservationHash;
+  const generatedAtValid = typeof value.generatedAt === "string"
+    && Number.isFinite(Date.parse(value.generatedAt));
+  const characterCountValid = Number.isInteger(value.characterCount)
+    && value.characterCount >= UX_FIRST_PARTY_OBSERVATION_MIN_CHARS
+    && value.characterCount <= UX_FIRST_PARTY_OBSERVATION_MAX_CHARS;
+  const dimensions = Array.isArray(value.dimensions) ? value.dimensions : [];
+  const dimensionSetComplete = dimensions.length === DIMENSIONS.length
+    && dimensions.every((item, index) => {
+      const expected = DIMENSIONS[index];
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const keys = Object.keys(item).sort();
+      return keys.join(",") === "coverage,id,label,reviewPrompt"
+        && item.id === expected.id
+        && item.label === expected.label
+        && item.reviewPrompt === expected.reviewPrompt
+        && (item.coverage === "mentioned" || item.coverage === "not-mentioned");
+    });
+  const caveats = Array.isArray(value.caveats) ? value.caveats : [];
+  const fixedCaveatsMatch = caveats.length === REVIEW_CAVEATS.length
+    && REVIEW_CAVEATS.every((item, index) => caveats[index] === item);
+  const checks = {
+    reviewTypeMatches,
+    observationHashMatches,
+    generatedAtValid,
+    characterCountValid,
+    dimensionSetComplete,
+    fixedCaveatsMatch,
+    noUnexpectedFields,
+  };
+  return { passed: Object.values(checks).every(Boolean), checks };
 }
