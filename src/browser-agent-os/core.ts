@@ -3678,6 +3678,8 @@ export class BrowserAgentOSCore {
     if (!mission) throw new Error("Learning review requires an existing finance mission.");
     const summary = cleanText(input.summary, "learning summary", 900);
     if (!Array.isArray(input.candidates) || input.candidates.length > 3) throw new Error("A learning review may propose at most three doctrine candidates.");
+    const researchInputs = input.researchFollowups === undefined ? [] : input.researchFollowups;
+    if (!Array.isArray(researchInputs) || researchInputs.length > 3) throw new Error("A learning review may propose at most three targeted Data Scout follow-ups.");
     const [facts, calculations, tasks, runs, traces] = await Promise.all([
       this.getAll<Record<string, unknown>>("evidence"),
       this.getAll<Record<string, unknown>>("calculations"),
@@ -3688,6 +3690,7 @@ export class BrowserAgentOSCore {
     const reviewId = makeId("review");
     const createdAt = nowIso();
     const rules: Array<Record<string, unknown>> = [];
+    const researchFollowups: Array<Record<string, unknown>> = [];
     for (const raw of input.candidates) {
       const candidate = jsonObject(raw, "Doctrine candidate", 8_000);
       const title = cleanText(candidate.title, "Doctrine title", 160);
@@ -3748,19 +3751,163 @@ export class BrowserAgentOSCore {
       };
       rules.push(rule);
     }
+    for (const raw of researchInputs) {
+      const candidate = jsonObject(raw, "Targeted research follow-up", 8_000);
+      const title = cleanText(candidate.title, "Research follow-up title", 140);
+      const objective = cleanText(candidate.objective, "Research follow-up objective", 500);
+      const query = cleanText(candidate.query, "Research follow-up query", 220);
+      const reason = cleanText(candidate.reason, "Research follow-up reason", 500);
+      const expectedEvidence = cleanText(candidate.expectedEvidence, "Expected research evidence", 500);
+      if (FORBIDDEN_TEXT.test([title, objective, query, reason, expectedEvidence].join("\n"))) {
+        throw new Error("Research follow-up contains a prohibited execution or privileged-access request.");
+      }
+      const refsRaw = Array.isArray(candidate.sourceReferences)
+        ? candidate.sourceReferences.slice(0, 8).map((value) => jsonObject(value, "Research follow-up source reference", 300))
+        : [];
+      if (refsRaw.length < 1 || refsRaw.length > 8) throw new Error("Each research follow-up must cite one through eight existing mission records.");
+      const normalizedRefs: Array<{ type: string; id: string }> = [];
+      let actionableGap = false;
+      for (const ref of refsRaw) {
+        const type = String(ref.type ?? "");
+        const id = cleanText(ref.id, "Research follow-up source ID", 160);
+        let exists = false;
+        let signal = false;
+        if (type === "evidence") {
+          const fact = facts.find((item) => item.factId === id && item.missionId === missionId);
+          exists = Boolean(fact);
+          if (fact) {
+            const freshness = fact.freshness && typeof fact.freshness === "object"
+              ? fact.freshness as Record<string, unknown> : {};
+            const expiry = Date.parse(String(freshness.expiresAt ?? ""));
+            signal = freshness.status !== "fresh" || !Number.isFinite(expiry) || expiry < Date.now();
+          }
+        } else if (type === "calculation") {
+          const calc = calculations.find((item) => item.calcId === id && item.missionId === missionId);
+          exists = Boolean(calc);
+          if (calc) {
+            const hashes = await sha256Json(calc.inputs) === calc.inputHash
+              && await sha256Json(calc.result) === calc.resultHash;
+            const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+            const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+              const actual = (calc.result as Record<string, unknown>)?.[key];
+              return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+            });
+            if (!hashes || !recomputed) throw new Error("Research follow-up cannot cite a calculation with an integrity or recomputation mismatch.");
+          }
+        } else if (type === "task") {
+          const task = tasks.find((item) => item.taskId === id && item.missionId === missionId);
+          exists = Boolean(task);
+          if (task) {
+            const status = String(task.status ?? "");
+            signal = ["failed", "blocked", "interrupted", "waiting_for_input"].includes(status)
+              || (status === "completed" && task.verificationStatus !== "passed")
+              || (status === "completed" && (!Array.isArray(task.evidenceRefs) || task.evidenceRefs.length === 0));
+          }
+        } else if (type === "run") {
+          const run = runs.find((item) => item.runId === id && item.missionId === missionId);
+          exists = Boolean(run);
+          if (run) signal = ["failed", "recovered"].includes(String(run.status ?? ""));
+        } else if (type === "trace") {
+          const event = traces.find((item) => item.traceId === id && item.missionId === missionId);
+          exists = Boolean(event);
+          if (event) {
+            const signalText = String(event.eventType ?? "") + " " + String(event.summary ?? "");
+            signal = /fail|block|stale|unavailable|timeout|incomplete|gap|missing|rejected|retry|abstain/i.test(signalText);
+          }
+        }
+        if (!exists) throw new Error("Research follow-up source reference is missing or outside this mission: " + type + "/" + id);
+        actionableGap ||= signal;
+        normalizedRefs.push({ type, id });
+      }
+      if (!actionableGap) {
+        throw new Error("A targeted research follow-up requires a source-backed failure, stale/expired evidence, missing evidence or incomplete-review signal.");
+      }
+      const riskReviewInput = jsonObject(candidate.riskReview, "Risk Auditor research follow-up review", 3_000);
+      if (riskReviewInput.reviewerAgentId !== "risk-auditor") {
+        throw new Error("Each targeted research follow-up requires a separate Risk Auditor review.");
+      }
+      const decision = riskReviewInput.decision;
+      if (!["passed", "needs_review", "rejected"].includes(String(decision))) {
+        throw new Error("Risk Auditor research follow-up decision must be passed, needs_review or rejected.");
+      }
+      const passed = decision === "passed" && riskReviewInput.passed === true;
+      if (Boolean(riskReviewInput.passed) !== passed) {
+        throw new Error("Risk Auditor pass status must match its decision.");
+      }
+      const explanation = cleanText(riskReviewInput.explanation, "Risk Auditor follow-up explanation", 600);
+      const objections = Array.isArray(riskReviewInput.objections)
+        ? riskReviewInput.objections.slice(0, 4).map((item) => cleanText(item, "Risk Auditor objection", 240))
+        : [];
+      const reviewCallId = cleanText(riskReviewInput.reviewCallId, "Risk review call ID", 120);
+      const reviewModelId = cleanText(riskReviewInput.modelId, "Risk review model ID", 180);
+      const reviewedAt = cleanText(riskReviewInput.reviewedAt, "Risk review timestamp", 40);
+      if (!Number.isFinite(Date.parse(reviewedAt))) throw new Error("Risk Auditor follow-up review requires a valid review timestamp.");
+      const outputHash = cleanText(riskReviewInput.outputHash, "Risk review output hash", 80);
+      const reviewMaterial = { decision, passed, explanation, objections };
+      if (!/^(?:sha256:)?[a-f0-9]{64}$/i.test(outputHash) || await sha256Json(reviewMaterial) !== outputHash) {
+        throw new Error("Risk Auditor research follow-up output hash does not match its recorded review.");
+      }
+      const riskStatus = decision === "passed" && passed ? "passed" : decision === "rejected" ? "rejected" : "needs_review";
+      const priority = Number.isInteger(candidate.priority) ? Math.max(1, Math.min(5, Number(candidate.priority))) : 3;
+      const riskReview = {
+        reviewerAgentId: "risk-auditor",
+        decision,
+        passed,
+        reviewCallId,
+        modelId: reviewModelId,
+        reviewedAt: new Date(reviewedAt).toISOString(),
+        explanation,
+        objections,
+        outputHash,
+        provenanceType: "learning-review-model-output-hash",
+      };
+      const proposalMaterial = {
+        title, objective, query, reason, expectedEvidence, priority,
+        targetAgentId: "data-scout", taskType: "finance_research",
+        sourceReferences: normalizedRefs, riskStatus, riskReview,
+      };
+      researchFollowups.push({
+        proposalId: makeId("research"),
+        reviewId,
+        missionId,
+        ...proposalMaterial,
+        proposalHash: await sha256Json(proposalMaterial),
+        status: riskStatus === "passed" ? "candidate" : riskStatus,
+        createdAt,
+        updatedAt: createdAt,
+        approvedByAgentId: null,
+        approvedAt: null,
+        ownerApprovedAt: null,
+        queueClaimId: null,
+        queuedTaskId: null,
+        queuedAt: null,
+      });
+    }
+
     const review = {
       reviewId, missionId, createdByAgentId: "commander",
-      status: rules.some((rule) => rule.status === "needs_review") ? "completed_with_review_needed" : "completed",
-      summary, candidateCount: rules.length, blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
+      status: rules.some((rule) => rule.status === "needs_review") || researchFollowups.some((item) => item.status === "needs_review") ? "completed_with_review_needed" : "completed",
+      summary, candidateCount: rules.length, researchFollowupCount: researchFollowups.length,
+      blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
       createdAt, completedAt: createdAt,
     };
     const trace = makeTrace("learning_review_completed", summary, "commander", missionId, { reviewId, candidateCount: rules.length, status: review.status });
-    await this.write(["learningReviews", "doctrine", "trace"], (tx) => {
+    const tracesToWrite = [
+      trace,
+      ...researchFollowups.map((proposal) => makeTrace(
+        "research_followup_proposed",
+        "Evolution Agent proposed an inactive, Risk-reviewed Data Scout follow-up; no task was queued.",
+        "evolution-agent", missionId,
+        { proposalId: proposal.proposalId, proposalHash: proposal.proposalHash, riskStatus: proposal.riskStatus, sourceReferenceCount: proposal.sourceReferences.length },
+      )),
+    ];
+    await this.write(["learningReviews", "doctrine", "researchFollowups", "trace"], (tx) => {
       tx.objectStore("learningReviews").add(review);
       for (const rule of rules) tx.objectStore("doctrine").add(rule);
-      tx.objectStore("trace").add(trace);
+      for (const proposal of researchFollowups) tx.objectStore("researchFollowups").add(proposal);
+      for (const item of tracesToWrite) tx.objectStore("trace").add(item);
     });
-    return { review, rules };
+    return { review, rules, researchFollowups };
   }
 
   async decideDoctrine(ruleIdInput: string, decision: "approve" | "reject", input: Record<string, unknown>): Promise<Record<string, unknown>> {
