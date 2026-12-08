@@ -741,7 +741,7 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
   assert.equal(review.humanReviewRequired, true);
   assert.equal(review.sourceFactIds.includes(searchFact.factId), false);
   assert.equal(result.result.verificationPassed, true);
-  assert.match(result.result.verificationReason, /claim truth, source independence and cross-source conflicts remain unassessed/i);
+  assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
 });
 
 test("Risk Auditor flags different normalized candidate values for human review without calling them verified conflicts", async (t) => {
