@@ -908,7 +908,9 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(quantRun.taskId, quantTask.task.taskId);
   assert.match(quantRun.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(quantModelCalls, 2);
-  assert.deepEqual(quantRun.artifact.evidenceFactIds, [sourceCandidate.sourceFactId]);
+  const quantArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === quantTask.task.taskId);
+  assert.ok(quantArtifact);
+  assert.deepEqual(quantArtifact.content.evidenceFactIds, [sourceCandidate.sourceFactId]);
   const quantCalculation = core.listQuantCalculations(mission.missionId).find(item => item.taskId === quantTask.task.taskId);
   assert.ok(quantCalculation);
   assert.equal(quantCalculation.inputs.baseValue, candidate.contextNormalization.numericValue.normalizedValue);
