@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
 import { buildEvidenceReview, extractPublicationDateMetadata } from "./evidence-review.mjs";
+import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -1038,6 +1039,30 @@ export function createTrustedToolExecutors(options = {}) {
       validMissionContext(context);
       if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can create scenario calculations.", 403);
       enforceQuantitativeHandoffInput(input, context, "quant.scenario.create");
+      let sourceCandidateBinding = null;
+      let evidenceFactIds = [];
+      if (context.taskInput?.sourceCandidate) {
+        const resolved = resolveRiskPassedDataScoutCandidate(
+          core, context.missionId, context.taskInput.targetTaskId, context.taskInput.sourceCandidate,
+        );
+        if (input.baseValue !== resolved.baseValue) {
+          throw fail("quant_source_base_value_mismatch", "The scenario base value must equal the exact selected Risk-reviewed candidate value.", 403);
+        }
+        sourceCandidateBinding = {
+          candidateId: resolved.candidateId,
+          sourceFactId: resolved.sourceFactId,
+          baseValue: resolved.baseValue,
+          unitKey: resolved.unitKey,
+          metricKey: resolved.metricKey,
+          entityKey: resolved.entityKey,
+          reportingPeriodKey: resolved.reportingPeriodKey,
+          candidateStatus: "candidate_unverified",
+          claimTruthStatus: "not_assessed",
+          sourceIndependenceStatus: "not_assessed",
+          interpretation: "illustrative_sensitivity_not_forecast",
+        };
+        evidenceFactIds = [resolved.sourceFactId];
+      }
       const result = createScenario(input);
       const calculation = core.recordQuantCalculation({
         agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
@@ -1045,9 +1070,15 @@ export function createTrustedToolExecutors(options = {}) {
         inputs: input, result,
       });
       return {
-        summary: "Created hypothetical sensitivity cases and stored the assumptions, scenario outputs and hashes under a calc_id.",
-        result: { ...result, calcId: calculation.calcId, inputHash: calculation.inputHash, resultHash: calculation.resultHash },
-        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds: [],
+        summary: sourceCandidateBinding
+          ? "Created a hypothetical sensitivity from the exact numeric value in a Risk-reviewed but still unverified official-source candidate. The source fact was attached to the Quant artifact; the result is not a forecast."
+          : "Created hypothetical sensitivity cases and stored the assumptions, scenario outputs and hashes under a calc_id.",
+        result: {
+          ...result, calcId: calculation.calcId, inputHash: calculation.inputHash,
+          resultHash: calculation.resultHash,
+          ...(sourceCandidateBinding ? { sourceCandidateBinding } : {}),
+        },
+        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds,
       };
     },
 
@@ -1075,6 +1106,7 @@ export function createTrustedToolExecutors(options = {}) {
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
       const isDataScoutFinanceResearchTask = task.agentId === "data-scout" && task.taskType === "finance_research";
+      const isQuantitativeReviewTask = task.agentId === "quant-strategist" && task.taskType === "quantitative_review";
       const missionEvidence = core.listEvidence(context.missionId);
       const sourceEvidenceAssessment = isDataScoutFinanceResearchTask
         ? assessDataScoutSourceEvidence(factIds, missionEvidence)
@@ -1082,6 +1114,43 @@ export function createTrustedToolExecutors(options = {}) {
       const dataScoutFinancialClaimReview = isDataScoutFinanceResearchTask
         ? buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, missionEvidence)
         : null;
+      let quantSourceCandidateReview = null;
+      let quantSourceCandidateBindingPassed = !isQuantitativeReviewTask || !task.input?.sourceCandidate;
+      if (isQuantitativeReviewTask && task.input?.sourceCandidate) {
+        try {
+          const resolved = resolveRiskPassedDataScoutCandidate(
+            core, context.missionId, task.input.targetTaskId, task.input.sourceCandidate,
+          );
+          const taskCalculations = linkedCalculations.filter(item => item.taskId === targetTaskId);
+          const scenarioToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
+            .filter(item => item?.toolId === "quant.scenario.create");
+          const outputBinding = scenarioToolResults.length === 1
+            ? scenarioToolResults[0]?.result?.sourceCandidateBinding : null;
+          quantSourceCandidateReview = {
+            candidateId: resolved.candidateId,
+            sourceFactId: resolved.sourceFactId,
+            baseValue: resolved.baseValue,
+            candidateStatus: resolved.candidateStatus,
+            claimTruthStatus: resolved.claimTruthStatus,
+            sourceIndependenceStatus: resolved.sourceIndependenceStatus,
+            interpretation: "illustrative_sensitivity_not_forecast",
+          };
+          quantSourceCandidateBindingPassed = taskCalculations.length === 1
+            && taskCalculations[0].operation === "scenario_sensitivity"
+            && taskCalculations[0].inputs?.baseValue === resolved.baseValue
+            && factIds.includes(resolved.sourceFactId)
+            && scenarioToolResults.length === 1
+            && outputBinding?.candidateId === resolved.candidateId
+            && outputBinding?.sourceFactId === resolved.sourceFactId
+            && outputBinding?.baseValue === resolved.baseValue
+            && outputBinding?.candidateStatus === "candidate_unverified"
+            && outputBinding?.claimTruthStatus === "not_assessed"
+            && outputBinding?.sourceIndependenceStatus === "not_assessed"
+            && outputBinding?.interpretation === "illustrative_sensitivity_not_forecast";
+        } catch {
+          quantSourceCandidateBindingPassed = false;
+        }
+      }
       const dataScoutClaimCandidateReviewBound = !isDataScoutFinanceResearchTask || Boolean(
         dataScoutFinancialClaimReview
         && dataScoutFinancialClaimReview.sourceCount === dataScoutFinancialClaimReview.sourceFactIds.length
@@ -1122,6 +1191,7 @@ export function createTrustedToolExecutors(options = {}) {
         independentRecalculationsPass,
         dataScoutSourceEvidenceIntegrity: !isDataScoutFinanceResearchTask || sourceEvidenceAssessment.passed,
         dataScoutClaimCandidateReviewBound,
+        quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
         uxObservationHashBound,
         uxDimensionSetComplete,
         uxRawTextExcluded,
@@ -1149,6 +1219,7 @@ export function createTrustedToolExecutors(options = {}) {
           checks, calculationReviews,
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
+          ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
           verificationPassed: passed,
           shouldRecordVerification, verificationReason,
           verificationStatus: task.verificationStatus,
