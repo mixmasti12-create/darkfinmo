@@ -3,6 +3,7 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
+import { isActionableResearchGapRecord } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
@@ -3957,6 +3958,33 @@ export class BrowserAgentOSCore {
         });
         if (!hashes || !recomputed) throw new Error("Research follow-up calculation failed integrity or independent recomputation.");
       }
+    }
+    const gapStillExists = sourceReferences.some((ref) => {
+      if (ref.type === "evidence") {
+        const item = facts.find((value) => value.factId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({ type: "evidence", freshness: item.freshness }));
+      }
+      if (ref.type === "task") {
+        const item = tasks.find((value) => value.taskId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({
+          type: "task", status: item.status, verificationStatus: item.verificationStatus,
+          evidenceRefs: item.evidenceRefs,
+        }));
+      }
+      if (ref.type === "run") {
+        const item = runs.find((value) => value.runId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({ type: "run", status: item.status }));
+      }
+      if (ref.type === "trace") {
+        const item = traces.find((value) => value.traceId === ref.id && value.missionId === missionId);
+        return Boolean(item && isActionableResearchGapRecord({
+          type: "trace", eventType: item.eventType, summary: item.summary,
+        }));
+      }
+      return false;
+    });
+    if (!gapStillExists) {
+      throw new Error("The targeted research gap has been resolved or is no longer supported by the cited source records.");
     }
     const riskReview = proposal.riskReview && typeof proposal.riskReview === "object"
       ? proposal.riskReview as Record<string, unknown> : {};
