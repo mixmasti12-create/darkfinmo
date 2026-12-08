@@ -105,16 +105,30 @@ export function createLocalAgentOsServer(options = {}) {
   const handoffProjection = createNodeAgentOSHandoffProjection({ core, now: options.now });
   // UX text is held only in process memory for a short review window. Only its hash is persisted.
   const ephemeralUxObservations = new Map();
+  const ephemeralUxObservationTimers = new Map();
   const uxObservationTtlMs = 15 * 60 * 1000;
   const currentTimeMs = () => (options.now ? options.now() : new Date()).getTime();
+  const deleteEphemeralUxObservation = taskId => {
+    ephemeralUxObservations.delete(taskId);
+    const timer = ephemeralUxObservationTimers.get(taskId);
+    if (timer) clearTimeout(timer);
+    ephemeralUxObservationTimers.delete(taskId);
+  };
   const saveEphemeralUxObservation = (taskId, observation) => {
+    deleteEphemeralUxObservation(taskId);
     ephemeralUxObservations.set(taskId, { observation, expiresAt: currentTimeMs() + uxObservationTtlMs });
+    const timer = setTimeout(() => {
+      ephemeralUxObservations.delete(taskId);
+      ephemeralUxObservationTimers.delete(taskId);
+    }, uxObservationTtlMs);
+    timer.unref?.();
+    ephemeralUxObservationTimers.set(taskId, timer);
   };
   const readEphemeralUxObservation = taskId => {
     const entry = ephemeralUxObservations.get(taskId);
     if (!entry || typeof entry.observation !== "string"
       || !Number.isFinite(entry.expiresAt) || entry.expiresAt <= currentTimeMs()) {
-      ephemeralUxObservations.delete(taskId);
+      deleteEphemeralUxObservation(taskId);
       return null;
     }
     return entry.observation;
@@ -822,7 +836,7 @@ export function createLocalAgentOsServer(options = {}) {
         }
         const result = await agentRuntime.runTask(body.agentId, requestedTaskId);
         if (body.agentId === "ux-intelligence" && result.status === "completed") {
-          ephemeralUxObservations.delete(requestedTaskId);
+          deleteEphemeralUxObservation(requestedTaskId);
         }
         send(res, 200, {
           status: result.status,
@@ -934,6 +948,7 @@ export function createLocalAgentOsServer(options = {}) {
   }
   async function close() {
     if (scheduler) clearInterval(scheduler);
+    for (const taskId of ephemeralUxObservations.keys()) deleteEphemeralUxObservation(taskId);
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
