@@ -185,6 +185,17 @@ export function createAgentOS(options = {}) {
   db.exec("CREATE INDEX IF NOT EXISTS model_inference_source_task_idx ON model_inference_runs(source_runtime, source_task_id, created_at)");
   db.exec("CREATE INDEX IF NOT EXISTS model_inference_task_profile_idx ON model_inference_runs(source_runtime, purpose, source_task_id, agent_id, provider_id, provider_kind, created_at)");
 
+  const missionColumns = new Set(db.prepare("PRAGMA table_info(missions)").all().map(column => column.name));
+  const missionOriginMigrations = [
+    ["source_entity_task_id", "TEXT"],
+    ["source_coordination_message_id", "TEXT"],
+    ["source_dispatch_receipt_id", "TEXT"],
+  ];
+  for (const [column, definition] of missionOriginMigrations) {
+    if (!missionColumns.has(column)) db.exec("ALTER TABLE missions ADD COLUMN " + column + " " + definition);
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS missions_source_coordination_message_uidx ON missions(source_coordination_message_id) WHERE source_coordination_message_id IS NOT NULL");
+
   const taskColumns = new Set(db.prepare("PRAGMA table_info(agent_tasks)").all().map(column => column.name));
   if (!taskColumns.has("parent_task_id")) {
     db.exec("ALTER TABLE agent_tasks ADD COLUMN parent_task_id TEXT REFERENCES agent_tasks(task_id)");
@@ -1206,12 +1217,66 @@ export function createAgentOS(options = {}) {
     if (input.scope !== undefined && input.scope !== AGENT_OS_SCOPE) throw fail("scope_not_allowed", "Agent OS accepts finance-only missions and first-party website operations.");
     const priority = Number.isInteger(input.priority) ? input.priority : 3;
     if (priority < 1 || priority > 5) throw fail("invalid_priority", "Mission priority must be from 1 to 5.");
-    const missionId = id("mis");
+
+    const sourceEntityTaskId = input.sourceEntityTaskId == null
+      ? null : clean(input.sourceEntityTaskId, 180, "source_entity_task_id");
+    const sourceCoordinationMessageId = input.sourceCoordinationMessageId == null
+      ? null : clean(input.sourceCoordinationMessageId, 180, "source_coordination_message_id");
+    const sourceDispatchReceiptId = input.sourceDispatchReceiptId == null
+      ? null : clean(input.sourceDispatchReceiptId, 220, "source_dispatch_receipt_id");
+    const targetRuntime = input.targetRuntime ?? null;
+    const hasOrigin = Boolean(sourceEntityTaskId || sourceCoordinationMessageId || sourceDispatchReceiptId);
+
+    if (hasOrigin) {
+      if (createdByAgentId !== "commander" || !sourceEntityTaskId || !sourceCoordinationMessageId || !sourceDispatchReceiptId
+        || targetRuntime !== "node-agent-os"
+        || sourceDispatchReceiptId !== "dispatch_receipt_" + sourceCoordinationMessageId) {
+        throw fail("invalid_source_handoff", "A Node-origin mission requires Commander creation, an explicit node-agent-os target, and an exact Entity Core task/message/accepted-dispatch receipt tuple.");
+      }
+    } else if (targetRuntime !== null) {
+      throw fail("invalid_source_handoff", "A target runtime cannot be declared without a complete source-owned handoff reference.");
+    }
+
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
-    transaction(() => {
-      db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
-        .run(missionId, objective, AGENT_OS_SCOPE, "queued", priority, createdByAgentId, createdAt, createdAt);
-      writeTrace({ missionId, agentId: createdByAgentId, eventType: "mission.created", summary: "Created a finance-only mission.", details: { objective, priority, scope: AGENT_OS_SCOPE }, createdAt });
+    const missionId = transaction(() => {
+      if (sourceCoordinationMessageId) {
+        const existing = db.prepare("SELECT * FROM missions WHERE source_coordination_message_id=?")
+          .get(sourceCoordinationMessageId);
+        if (existing) {
+          const sameOrigin = existing.source_entity_task_id === sourceEntityTaskId
+            && existing.source_dispatch_receipt_id === sourceDispatchReceiptId
+            && existing.objective === objective
+            && existing.priority === priority
+            && existing.created_by_agent_id === createdByAgentId;
+          if (!sameOrigin) {
+            throw fail("source_handoff_conflict", "This accepted Entity Core message is already bound to a different Node mission or objective.", 409);
+          }
+          return existing.mission_id;
+        }
+      }
+
+      const newMissionId = id("mis");
+      db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at,source_entity_task_id,source_coordination_message_id,source_dispatch_receipt_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .run(newMissionId, objective, AGENT_OS_SCOPE, "queued", priority, createdByAgentId, createdAt, createdAt,
+          sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId);
+      writeTrace({
+        missionId: newMissionId,
+        agentId: createdByAgentId,
+        eventType: "mission.created",
+        summary: "Created a finance-only mission.",
+        details: {
+          objective, priority, scope: AGENT_OS_SCOPE,
+          ...(hasOrigin ? {
+            sourceRuntime: "entity-core",
+            targetRuntime: "node-agent-os",
+            sourceEntityTaskId,
+            sourceCoordinationMessageId,
+            sourceDispatchReceiptId,
+          } : {}),
+        },
+        createdAt,
+      });
+      return newMissionId;
     });
     return getMission(missionId);
   }
@@ -1220,7 +1285,11 @@ export function createAgentOS(options = {}) {
     return {
       missionId: row.mission_id, objective: row.objective, scope: row.scope, status: row.status,
       priority: row.priority, createdByAgentId: row.created_by_agent_id, createdAt: row.created_at,
-      updatedAt: row.updated_at, tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
+      updatedAt: row.updated_at,
+      sourceEntityTaskId: row.source_entity_task_id ?? null,
+      sourceCoordinationMessageId: row.source_coordination_message_id ?? null,
+      sourceDispatchReceiptId: row.source_dispatch_receipt_id ?? null,
+      tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
     };
   }
   function listMissions(limit = 50) {
