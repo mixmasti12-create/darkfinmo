@@ -461,8 +461,8 @@ test("GitHub and Render use Data Scout intake, Commander draft, Risk review and 
   assert.match(chat, /connectorIntent !== "github" && connectorIntent !== "render"/);
   for (const provider of ["github", "render"]) {
     assert.match(dispatch, new RegExp('capabilityId: "general\\.' + provider + '-readonly"[\\s\\S]*?executorId: "entity-core-' + provider + '-readonly"[\\s\\S]*?agentId: "data-scout"'));
-    assert.match(dispatch, new RegExp('stepId: "read-selected-resource"[\\s\\S]*?executorId: "entity-core-' + provider + '-readonly"[\\s\\S]*?dependsOn: \\[\\]'));
-    assert.match(dispatch, new RegExp('stepId: "refresh-selected-resource-for-risk"[\\s\\S]*?agentId: "data-scout"[\\s\\S]*?executorId: "entity-core-' + provider + '-readonly"[\\s\\S]*?dependsOn: \\["synthesize-selected-resource-report"\\]'));
+    assert.match(dispatch, /stepId: "read-selected-resource"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId,[\s\S]*?dependsOn: \[\]/);
+    assert.match(dispatch, /stepId: "refresh-selected-resource-for-risk"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId,[\s\S]*?dependsOn: \["synthesize-selected-resource-report"\]/);
     assert.match(dispatch, new RegExp('stepId: "audit-selected-resource-report"[\\s\\S]*?agentId: "risk-auditor"[\\s\\S]*?dependsOn: \\["refresh-selected-resource-for-risk"\\]'));
     assert.match(dispatch, new RegExp('stepId: "publish-selected-resource-report"[\\s\\S]*?agentId: "commander"[\\s\\S]*?dependsOn: \\["audit-selected-resource-report"\\]'));
   }
