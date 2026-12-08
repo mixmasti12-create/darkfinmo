@@ -3990,6 +3990,85 @@ export function EntityCoreChat() {
         }
       };
 
+      const executeFinanceNewsQuantRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeQuantCompleted) {
+            throw new Error("Risk Auditor requires the completed Entity Core Data Scout source review and Quant output.");
+          }
+          const sourceCandidate = researchAuditResult.sourceCandidates.length === 1
+            ? researchAuditResult.sourceCandidates[0] : null;
+          const sensitivity = financeResearchResult.sourceBoundSensitivity ?? null;
+          let sourceReview: {
+            verificationStatus: "passed" | "failed" | "not_applicable";
+            checks: Array<{ checkId: string; status: "passed" | "failed" | "not_applicable" }>;
+            summary: string;
+          };
+          if (sourceCandidate && sensitivity) {
+            const sourceRiskVerification = (activeState.executionVerifications ?? []).find((item) =>
+              item.verificationId === sensitivity.sourceRiskVerificationId
+              && item.taskId === activeTask.taskId
+              && item.traceId === activeTask.traceId
+              && item.executionRunId === activeTask.executionRunId
+              && item.reviewerAgentId === "risk-auditor"
+              && item.reviewedAgentId === "data-scout"
+              && item.reviewedStepId === "collect-finance-evidence"
+              && item.reviewerStepId === "audit-finance-evidence"
+              && item.reviewScope === "source-provenance"
+              && item.verificationStatus === "passed");
+            sourceReview = reviewEntityCoreQuantSourceBoundSensitivity(
+              sourceCandidate,
+              sensitivity,
+              researchAuditResult.evidenceMemoryIds,
+              sourceRiskVerification ?? {},
+            );
+          } else if (researchAuditResult.sourceCandidates.length === 1) {
+            sourceReview = {
+              verificationStatus: "failed",
+              summary: "A single Risk-reviewed source candidate existed, but Quant did not persist its exact derived sensitivity.",
+              checks: [{ checkId: "source_bound_sensitivity_missing", status: "failed" }],
+            };
+          } else {
+            sourceReview = {
+              verificationStatus: "not_applicable",
+              summary: researchAuditResult.sourceCandidates.length > 1
+                ? "More than one eligible source candidate was present; Quant abstained rather than selecting an ambiguous base."
+                : "No fresh, unambiguous full-page Data Scout candidate was available; no source-bound sensitivity was produced.",
+              checks: [{ checkId: "source_bound_sensitivity_not_applicable", status: "not_applicable" }],
+            };
+          }
+          const quantitativeReview = reviewEntityCoreQuantitativeOutput(
+            financeResearchResult.quantitativeReviewMaterial ?? null,
+          );
+          const checks = [...quantitativeReview.checks, ...sourceReview.checks];
+          const verificationStatus = quantitativeReview.verificationStatus === "passed"
+            && sourceReview.verificationStatus !== "failed" ? "passed" : "failed";
+          const summary = verificationStatus === "passed"
+            ? "Risk Auditor independently reviewed the Quant output and source lineage. Any sensitivity is illustrative; source claim truth and independence remain not assessed."
+            : "Risk Auditor blocked the Entity Core Quant result because quantitative integrity or the source-bound sensitivity lineage did not pass.";
+          financeQuantRiskReviewResult = { summary, verificationStatus, checks };
+          await recordCapabilityProgress(
+            "quant-output-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            summary,
+            researchAuditResult.evidenceMemoryIds,
+            verificationStatus === "passed" ? "completed" : "failed",
+            {
+              sourceCandidates: sourceCandidate ? [sourceCandidate] : [],
+              ...(sensitivity ? { sourceBoundSensitivity: sensitivity } : {}),
+            },
+          );
+          taskState = activeState;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsSynthesisCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
@@ -6245,6 +6324,10 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
+            "entity-core-finance-news-quant-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsQuantRiskAuditCapability(input.priorOutputs);
+            },
             "entity-core-finance-news-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
@@ -6486,6 +6569,8 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: "Data Scout collected " + financeResearchResult.sources.length
                     + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
+                  sources: financeResearchResult.sources.slice(0, 6),
+                  sourceCandidates: financeResearchResult.sourceCandidates ?? [],
                   ...(financeResearchResult.dataScoutSynthesis
                     ? {
                         dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
@@ -6502,6 +6587,8 @@ export function EntityCoreChat() {
                     ? "Quant Strategist returned instrument research and quantitative status."
                     : "Quant Strategist completed the instrument lookup with an explicit quantitative-data limitation.",
                   quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                  sourceCandidates: financeResearchResult.sourceCandidates ?? [],
+                  sourceBoundSensitivity: financeResearchResult.sourceBoundSensitivity ?? null,
                   ...(financeResearchResult.quantitativeSynthesis
                     ? { quantitativeSynthesis: financeResearchResult.quantitativeSynthesis } : {}),
                   ...(financeResearchResult.quantitativeSynthesis?.modelInvocation
@@ -6514,6 +6601,18 @@ export function EntityCoreChat() {
                   status: "completed",
                   summary: researchAuditResult.summary,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  sourceCandidates: researchAuditResult.sourceCandidates,
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-quant-risk-audit" && financeQuantRiskReviewResult) {
+                return {
+                  status: "completed",
+                  summary: financeQuantRiskReviewResult.summary,
+                  sourceBoundSensitivityReview: {
+                    verificationStatus: financeQuantRiskReviewResult.verificationStatus,
+                    checks: financeQuantRiskReviewResult.checks,
+                  },
+                  evidenceRefs: researchAuditResult?.evidenceMemoryIds ?? [],
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
