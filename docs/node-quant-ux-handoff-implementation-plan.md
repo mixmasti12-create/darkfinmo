@@ -1,7 +1,7 @@
 # Node Agent OS Quant Strategist and UX Intelligence Handoff — Implementation Plan
 
-**Status:** Quant Strategist Node handoff implemented on this branch; awaiting CI and native acceptance. UX Intelligence slice remains pending  
-**Base:** `main` at `f4391d15cf18a637c19f72c00659dba63906f629`  
+**Status:** Quant Strategist Node handoff is merged. UX Intelligence Node handoff implementation is under PR #358; awaiting CI and native acceptance.  
+**Base:** `main` at `413eca7a70ebdf5db6bb5e6614e9c8c9b0f33ef7`  
 **Scope:** Extend the existing Entity Core-origin, native-owner-approved Node mission handoff with two separate, narrow specialist task contracts.
 
 ## 1. Current verified foundation
@@ -41,13 +41,14 @@
 
 ### 3.2 UX Intelligence
 
-**Proposed role/task pair:** `ux-intelligence` / `first_party_experience_review`.
+**Implemented role/task pair on this branch:** `ux-intelligence` / `first_party_experience_review`.
 
-- Accept only a bounded, explicitly user-supplied first-party observation. Preserve the existing 60–5,000 character observation boundary and the six declared dimensions: task clarity, accessibility, mobile layout, error/loading states, privacy/consent, and evidence/risk disclosure.
-- Do not accept URLs as permission to browse, inspect live DOM, take screenshots, access telemetry/customer accounts, or claim WCAG conformance/usability-study results. No new browser automation authority is part of this task.
-- Reuse the deterministic UX report generator and independent recomputation verifier where compatible with Node's tool contracts. If an equivalent trusted Node adapter does not exist, define and test a narrow adapter; do not expose generic Entity Core executors.
-- Keep the raw observation ephemeral to the task execution path. Persist only the minimum report artifact, hashes, dimension/check status and exact source task/run/step/tool lineage required for audit; do not copy the raw observation into the handoff projection or shared ledger.
-- Require a separate Risk Auditor task bound to the exact UX output and reviewer invocation. Completion requires the independent recomputation receipt.
+- Accept only one bounded, explicitly owner-supplied first-party observation through the paired native bridge (20–5,000 characters). Reject credentials, contact details and personal account data; multiline prose is allowed.
+- The Node companion normalizes the observation in process memory, computes a SHA-256 hash and persists only the hash plus exact dispatch lineage in task input. Raw text is held in a bounded eight-entry process-local map for at most 15 minutes; it is deleted after successful completion.
+- Resubmitting the exact observation after expiry or a local-process restart reuses the same idempotent task and repopulates its in-memory observation entry. If it cannot be resubmitted, execution fails closed with an explicit expiry response; it does not invent or reconstruct content.
+- The trusted ux.observation.review adapter receives only an observationHash field in the model action. It requires the exact task-bound hash and emits a deterministic six-dimension mention index with fixed labels/prompts/caveats; it stores no excerpts, raw observations or evidence fact containing the text.
+- The Android companion shows the exact observation in a native approval dialog and separately validates the accepted Entity Core source tuple before task creation and exact-task execution. The Coordination panel receives only task state, output hash and observation hash, not the Node bearer.
+- Risk Auditor uses a separate exact-task review invocation. It validates the output hash, the task-bound observation hash, timestamp/character-count bounds, exact ordered dimension metadata and fixed caveats, and absence of extra/raw-text fields. It does not recompute semantic coverage from the raw observation, inspect a live page, inspect telemetry/customer data, or certify WCAG/usability conformance.
 - UX Intelligence cannot publish reports on behalf of Commander or claim observed interface properties that were not explicitly supplied.
 
 ## 4.1 Quant Strategist implementation slice added to this branch
@@ -61,18 +62,24 @@
 - Each specialist handoff requires a separate Android native owner confirmation that gates creation/recovery and execution of only its exact task. The Coordination panel exposes only the bounded calculation envelope and status metadata; the Node bearer token remains in the native companion.
 - The Node mission snapshot includes the exact target-task reference for Quant tasks so Android can recover and correlate the task without importing another runtime ledger.
 
-## 4.2 Still pending
+## 4.2 UX Intelligence implementation slice added to this branch
 
-- UX Intelligence `first_party_experience_review` native-owner-approved task creation/run and separate Risk review.
-- End-to-end native Android acceptance for the Quant and UX slices.
-- Full CI, TypeScript, production build, Android debug build and complete regression results for this implementation branch.
-- Entity Core end-to-end closeout acceptance for the expanded Quant → Risk task pair. The existing read-only projection and correlation contract already support the relevant specialist identity and separate receipt pattern, but that alone does not prove the whole UI flow.
+- The native-approved UX task pair, hash-only task input, bounded process-memory observation map, expiry/recovery route, specialist-scoped runtime prompt, trusted deterministic adapter, Coordination UI and Android approval dialog are implemented on this branch.
+- Raw observation text is not stored in task input, evidence, model prompt, model invocation, artifact, checkpoint, trace or mission projection. The only source-derived content persisted is the SHA-256 hash, character count and six-dimension metadata generated by the trusted adapter.
+- Risk Auditor can create a separate review task for the exact completed UX artifact. Its checks cover artifact/run integrity, observation-hash lineage, fixed review metadata and absence of unknown/raw-text fields; semantic accuracy and real-world UX quality remain unverified.
+- A restart/expiry requires the owner to resubmit the same observation through native confirmation. The Node process does not promise durable raw-observation storage or unattended L3 recovery.
+
+## 4.3 Acceptance still pending
+
+- Full CI, TypeScript, unit/integration tests, production build, built-server/API smoke, full Chromium/auth/account-isolation, Android native-shell/debug APK and CircleCI for this branch.
+- End-to-end UX native acceptance on an actual paired Android device, beyond the CI debug build.
+- Entity Core terminal closeout acceptance for the UX task → separate Risk receipt pair. The read-only projection exposes only bounded hash/status metadata; closeout must still be demonstrated by an integrated exact-source test.
 
 ## 4. Implementation sequence
 
 1. **Contract audit:** inspect the current Node agent manifest, permissions, registered tool schemas, executor map, task-type allowlists, exact-handoff route, Android native approval bridge and tests. Confirm whether Quant deterministic tools and UX review tools are actually registered and executable for their respective roles. A skill description or Entity Core executor is not proof of a Node adapter.
-2. **Quant slice:** add only the Quant task creation allowlist and exact native approval path; implement the smallest trusted Node adapters needed; bind source/calculation references and outputs; add exact Risk review and receipt closeout. Test all failure paths before adding UX.
-3. **UX slice:** add the separate UX task contract and native approval path; reuse only deterministic review logic with a Node-owned adapter; keep observations ephemeral; add exact Risk review and receipt closeout.
+2. **Quant slice [MERGED in PR #357]:** add only the Quant task creation allowlist and exact native approval path; bind one owner-supplied deterministic calculation to the task; require a separate Risk review and receipt.
+3. **UX slice [IMPLEMENTED ON THIS BRANCH; ACCEPTANCE PENDING]:** add the separate hash-bound UX task contract, native approval dialog and Node-owned deterministic adapter; keep raw observations in a bounded, expiring process-memory map; add exact Risk review and receipt validation.
 4. **Entity Core reconciliation:** extend the bounded projection and closeout verifier only with allowlisted metadata for these two role/task pairs. Preserve runtime identity and reject mixed-runtime IDs, mismatched source tuple, missing receipts, stale receipts, failed checks and empty missions.
 5. **Acceptance:** run unit/integration tests for idempotency, body/schema rejection, wrong role/type, wrong source tuple, wrong mission, wrong target, unrelated queued task isolation, unrelated expired lease isolation, paused/revoked agent, missing model, missing tool binding, blocked/failed Risk review, duplicate approval, cancellation, process interruption and retry/resume. Run TypeScript, full tests, production build, built-server/API smoke, Chromium/auth/account-isolation, Android native-shell/debug APK and CircleCI.
 6. **Evidence and limitations:** update the acceptance matrix with exact PR head and actual workflow results. Clearly distinguish deterministic fixture acceptance from live public-source truth, physical-device acceptance and measured real-task cohorts.

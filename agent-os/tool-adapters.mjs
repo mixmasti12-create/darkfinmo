@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
 import { extractPublicationDateMetadata } from "./evidence-review.mjs";
+import {
+  buildFirstPartyExperienceCoverageIndex,
+  hashFirstPartyExperienceObservation,
+  normalizeFirstPartyExperienceObservation,
+  validateFirstPartyExperienceCoverageIndex,
+} from "./ux-first-party-observation.mjs";
 
 const OFFICIAL_FINANCE_HOSTS = Object.freeze([
   "rbi.org.in",
@@ -400,6 +406,7 @@ export function createTrustedToolExecutors(options = {}) {
   });
   const readTelemetry = options.readTelemetry;
   const aggregateFeedback = options.aggregateFeedback;
+  const ephemeralUxObservations = options.ephemeralUxObservations ?? new Map();
 
   const executors = {
     "commander.mission.inspect": async (input, context) => {
@@ -590,6 +597,36 @@ export function createTrustedToolExecutors(options = {}) {
       validMissionContext(context);
       if (context.agentId !== "ux-intelligence") {
         throw fail("ux_agent_only", "Only UX Intelligence can triage first-party financial-product UX observations.", 403);
+      }
+      if (context.taskType === "first_party_experience_review") {
+        if (Object.keys(input).length !== 1 || typeof input.observationHash !== "string"
+          || input.observationHash !== context.taskInput?.observationHash
+          || !/^sha256:[a-f0-9]{64}$/.test(input.observationHash)) {
+          throw fail("ux_observation_hash_mismatch", "UX Intelligence must review only the observation hash bound to this owner-approved task.", 403);
+        }
+        const ephemeralEntry = ephemeralUxObservations.get(context.taskId);
+        const rawObservation = typeof ephemeralEntry?.observation === "string" ? ephemeralEntry.observation : null;
+        const currentTime = now().getTime();
+        if (!rawObservation || !Number.isFinite(ephemeralEntry?.expiresAt) || ephemeralEntry.expiresAt <= currentTime) {
+          ephemeralUxObservations.delete(context.taskId);
+          throw fail("ux_observation_expired", "The raw UX observation is no longer available in process memory. The owner must resubmit it through native approval before this exact task can resume.", 409);
+        }
+        let review;
+        try {
+          const normalized = normalizeFirstPartyExperienceObservation(rawObservation);
+          if (hashFirstPartyExperienceObservation(normalized) !== input.observationHash) {
+            throw fail("ux_observation_hash_mismatch", "The in-memory UX observation does not match the approved observation hash.", 409);
+          }
+          review = buildFirstPartyExperienceCoverageIndex(normalized, { now });
+        } catch (error) {
+          if (error?.code) throw error;
+          throw fail("invalid_ux_observation", "The owner-supplied first-party observation failed validation.");
+        }
+        return {
+          summary: "Created a deterministic six-dimension coverage index from the exact owner-approved observation. Raw text was processed in memory only and is not included in persisted records.",
+          result: review,
+          evidenceFactIds: [],
+        };
       }
       if (!Array.isArray(input.observations) || input.observations.length < 1 || input.observations.length > 5) {
         throw fail("invalid_ux_observations", "Provide between one and five owner-supplied UX observations.");
@@ -827,6 +864,21 @@ export function createTrustedToolExecutors(options = {}) {
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
       const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
+      const isUxObservationTask = task.agentId === "ux-intelligence"
+        && task.taskType === "first_party_experience_review";
+      const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
+        .filter(item => item?.toolId === "ux.observation.review");
+      const uxReview = uxToolResults.length === 1 ? uxToolResults[0]?.result : null;
+      const uxValidation = isUxObservationTask
+        ? validateFirstPartyExperienceCoverageIndex(uxReview, task.input?.observationHash)
+        : null;
+      const uxObservationHashBound = !isUxObservationTask
+        || uxValidation.checks.reviewTypeMatches && uxValidation.checks.observationHashMatches;
+      const uxDimensionSetComplete = !isUxObservationTask
+        || uxToolResults.length === 1 && uxValidation.checks.generatedAtValid
+          && uxValidation.checks.characterCountValid && uxValidation.checks.dimensionSetComplete;
+      const uxRawTextExcluded = !isUxObservationTask
+        || uxValidation.checks.fixedCaveatsMatch && uxValidation.checks.noUnexpectedFields;
       const checks = {
         taskCompleted: task.status === "completed",
         targetRunBound: Boolean(targetRunId),
@@ -836,15 +888,22 @@ export function createTrustedToolExecutors(options = {}) {
         calculationLinksExist,
         calculationHashesMatch,
         independentRecalculationsPass,
+        uxObservationHashBound,
+        uxDimensionSetComplete,
+        uxRawTextExcluded,
       };
       const passed = Object.values(checks).every(Boolean);
       const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);
       const verificationReason = passed
-        ? "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
+        ? isUxObservationTask
+          ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
+          : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
         : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
         summary: passed
-          ? "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
+          ? isUxObservationTask
+            ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
+            : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
           : "Artifact integrity review failed; a critical risk veto will be recorded after the reviewer invocation succeeds.",
         result: {
           targetTaskId, targetRunId, targetArtifactId: artifact?.artifactId ?? null,

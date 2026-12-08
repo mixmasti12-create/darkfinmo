@@ -5,6 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import {
+  buildFirstPartyExperienceCoverageIndex,
+  hashFirstPartyExperienceObservation,
+  normalizeFirstPartyExperienceObservation,
+  validateFirstPartyExperienceCoverageIndex,
+} from "./ux-first-party-observation.mjs";
 
 function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-tools-"));
@@ -31,6 +37,39 @@ function fakeResponse({ status = 200, body = "", contentType = "text/html; chars
     body: null,
   };
 }
+
+
+test("UX first-party observation index is deterministic, multiline-safe and schema-verifiable without raw excerpts", () => {
+  const observation = "Mobile flow:\nThe primary action is difficult to locate after scrolling.\nThe source freshness disclosure is separate from the result.";
+  const normalized = normalizeFirstPartyExperienceObservation(observation);
+  const hash = hashFirstPartyExperienceObservation(normalized);
+  const result = buildFirstPartyExperienceCoverageIndex(normalized, {
+    now: () => new Date("2026-12-08T12:00:00.000Z"),
+  });
+  assert.equal(result.observationHash, hash);
+  assert.equal(result.dimensions.length, 6);
+  assert.equal(result.dimensions.find(item => item.id === "mobile_layout").coverage, "mentioned");
+  assert.equal(result.dimensions.find(item => item.id === "task_clarity").coverage, "mentioned");
+  assert.equal(JSON.stringify(result).includes(observation), false);
+  assert.equal(validateFirstPartyExperienceCoverageIndex(result, hash).passed, true);
+
+  const alteredLabel = structuredClone(result);
+  alteredLabel.dimensions[0].label = observation;
+  const alteredCheck = validateFirstPartyExperienceCoverageIndex(alteredLabel, hash);
+  assert.equal(alteredCheck.passed, false);
+  assert.equal(alteredCheck.checks.dimensionSetComplete, false);
+
+  const injectedField = structuredClone(result);
+  injectedField.rawObservation = observation;
+  assert.equal(validateFirstPartyExperienceCoverageIndex(injectedField, hash).checks.noUnexpectedFields, false);
+
+  const alteredCaveat = structuredClone(result);
+  alteredCaveat.caveats[0] = observation;
+  assert.equal(validateFirstPartyExperienceCoverageIndex(alteredCaveat, hash).checks.fixedCaveatsMatch, false);
+
+  assert.throws(() => normalizeFirstPartyExperienceObservation("password: abcdefghijklmnopqrstuvwxyz"));
+  assert.throws(() => normalizeFirstPartyExperienceObservation("Contact user@example.com about this product flow with a mobile issue."));
+});
 
 test("Commander can inspect a mission, create another finance mission and assign its four specialists", async (t) => {
   const { core, mission } = fixture(t);

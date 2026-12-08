@@ -7,6 +7,7 @@ import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createLocalAgentOsServer } from "./server.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { hashFirstPartyExperienceObservation } from "./ux-first-party-observation.mjs";
 
 test("loopback companion requires a bearer token for operational endpoints", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-"));
@@ -859,6 +860,213 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const serialized = JSON.stringify(handoff);
   assert.equal(serialized.includes("official RBI monetary policy statement"), false);
   assert.equal(serialized.includes("An unrelated higher-priority Data Scout task"), false);
+});
+
+
+test("UX Intelligence runs a native-approved ephemeral observation, resumes after expiry and receives independent Risk review", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-ephemeral-"));
+  let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(currentTime),
+  });
+  const rawObservation = "On mobile the primary action is difficult to find after scrolling. The loading state does not explain the next step, and the source freshness disclosure is separated from the financial result.";
+  const observationHash = hashFirstPartyExperienceObservation(rawObservation);
+  let uxCalls = 0;
+  let riskCalls = 0;
+  let riskTargetTaskId = "";
+  const modelPrompts = [];
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "ux-intelligence", modelName: "local-ux-test-model", modelAvailable: true },
+      { agentId: "risk-auditor", modelName: "local-risk-test-model", modelAvailable: true },
+    ],
+    async generate(input) {
+      modelPrompts.push(JSON.stringify(input.messages));
+      if (input.agentId === "ux-intelligence") {
+        uxCalls += 1;
+        return {
+          modelName: "local-ux-test-model",
+          output: uxCalls === 1 ? {
+            decision: "call_tool",
+            actionSummary: "Create the fixed six-dimension coverage index for the approved observation hash.",
+            toolId: "ux.observation.review",
+            toolInput: { observationHash },
+            resultSummary: "",
+            evidenceFactIds: [],
+          } : {
+            decision: "complete",
+            actionSummary: "Summarize the deterministic mention index and its limitations.",
+            toolId: "",
+            toolInput: {},
+            resultSummary: "The six-dimension coverage index was created. It identifies topics mentioned in the submitted observation, not whether the interface passes those criteria.",
+            evidenceFactIds: [],
+          },
+        };
+      }
+      if (input.agentId === "risk-auditor") {
+        riskCalls += 1;
+        return {
+          modelName: "local-risk-test-model",
+          output: riskCalls === 1 ? {
+            decision: "call_tool",
+            actionSummary: "Independently validate the exact UX artifact structure and observation-hash lineage.",
+            toolId: "risk.artifact.verify",
+            toolInput: { targetTaskId: riskTargetTaskId },
+            resultSummary: "",
+            evidenceFactIds: [],
+          } : {
+            decision: "complete",
+            actionSummary: "Complete the independent UX artifact-integrity review.",
+            toolId: "",
+            toolInput: {},
+            resultSummary: "The hash binding and fixed six-dimension artifact structure passed. Semantic coverage accuracy and accessibility conformance were not tested.",
+            evidenceFactIds: [],
+          },
+        };
+      }
+      throw new Error("Unexpected model role in the UX handoff test: " + input.agentId);
+    },
+    async generateLearningReview() {
+      throw new Error("Evolution learning is not part of this foreground UX acceptance test.");
+    },
+  };
+  const companionOptions = {
+    core,
+    token: "test-agent-os-ux-ephemeral-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre,
+    now: () => new Date(currentTime),
+    schedulerIntervalMs: 60_000,
+    webSearch: { search: async () => ({ results: [] }) },
+  };
+  let companion = createLocalAgentOsServer(companionOptions);
+  t.after(async () => {
+    await companion.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let bound = await companion.start(0);
+  let base = "http://127.0.0.1:" + bound.port;
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+  };
+  const mission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Review one owner-supplied first-party product observation.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-node-ux-01",
+    sourceCoordinationMessageId: "coord-message-node-ux-01",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-node-ux-01",
+  });
+
+  const createBody = { agentId: "ux-intelligence", observation: rawObservation };
+  const created = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers, body: JSON.stringify(createBody),
+  });
+  assert.equal(created.status, 201);
+  const taskResponse = await created.json();
+  const taskId = taskResponse.task.taskId;
+  const persistedTask = core.getTask(taskId);
+  assert.equal(persistedTask.agentId, "ux-intelligence");
+  assert.equal(persistedTask.taskType, "first_party_experience_review");
+  assert.deepEqual(Object.keys(persistedTask.input).sort(), ["handoffDispatchKey", "observationHash"]);
+  assert.equal(persistedTask.input.observationHash, observationHash);
+  assert.equal(JSON.stringify(persistedTask).includes(rawObservation), false);
+
+  const projected = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
+  assert.equal(projected.status, 200);
+  const projectedBody = await projected.json();
+  assert.equal(projectedBody.mission.tasks.find(item => item.taskId === taskId).observationHash, observationHash);
+  assert.equal(JSON.stringify(projectedBody).includes(rawObservation), false);
+
+  const interruptedClaim = core.claimTask("ux-intelligence", taskId);
+  assert.ok(interruptedClaim);
+  assert.equal(interruptedClaim.status, "running");
+  core.saveCheckpoint({
+    agentId: "ux-intelligence",
+    taskId,
+    runId: interruptedClaim.runId,
+    checkpointName: "before-process-restart",
+    state: { stepCount: 0, toolResults: [] },
+  });
+
+  // A new local companion instance has an empty process-memory observation map.
+  await companion.close();
+  currentTime += 16 * 60 * 1000; // The observation and exact task lease have both expired.
+  companion = createLocalAgentOsServer(companionOptions);
+  bound = await companion.start(0);
+  base = "http://127.0.0.1:" + bound.port;
+
+  const expiredRun = await fetch(base + "/tasks/" + taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "ux-intelligence" }),
+  });
+  assert.equal(expiredRun.status, 409);
+  assert.equal((await expiredRun.json()).error, "ux_observation_expired");
+
+  const resumed = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers, body: JSON.stringify(createBody),
+  });
+  assert.equal(resumed.status, 200);
+  const resumedTask = await resumed.json();
+  assert.equal(resumedTask.reused, true);
+  assert.equal(resumedTask.task.taskId, taskId);
+  assert.equal(resumedTask.task.status, "running");
+
+  // The companion requests the exact running task again. Node reclaims it only
+  // because its persisted lease expired, restoring the prior checkpoint.
+  const run = await fetch(base + "/tasks/" + taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "ux-intelligence" }),
+  });
+  assert.equal(run.status, 200);
+  const runResult = await run.json();
+  assert.equal(runResult.status, "completed");
+  assert.equal(runResult.taskId, taskId);
+  assert.match(runResult.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(uxCalls, 2);
+  assert.equal(modelPrompts.some(prompt => prompt.includes(rawObservation)), false);
+  assert.equal(modelPrompts.some(prompt => prompt.includes("This is a resumed run.")), true);
+
+  const artifact = core.listArtifacts(mission.missionId).find(item => item.taskId === taskId);
+  assert.ok(artifact);
+  const uxToolResult = artifact.content.toolResults.find(item => item.toolId === "ux.observation.review");
+  assert.equal(uxToolResult.result.observationHash, observationHash);
+  assert.equal(uxToolResult.result.dimensions.length, 6);
+  const persistedAfterUx = JSON.stringify({
+    mission: core.getMission(mission.missionId),
+    task: core.getTask(taskId),
+    snapshot: core.getSnapshot(),
+    artifacts: core.listArtifacts(mission.missionId),
+    evidence: core.listEvidence(mission.missionId),
+    checkpoints: core.listCheckpoints({ taskId }),
+    trace: core.listTrace({ missionId: mission.missionId, limit: 100 }),
+  });
+  assert.equal(persistedAfterUx.includes(rawObservation), false);
+  assert.equal(persistedAfterUx.includes("primary action is difficult to find"), false);
+
+  const riskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: taskId }),
+  });
+  assert.equal(riskTaskResponse.status, 201);
+  const riskTask = await riskTaskResponse.json();
+  riskTargetTaskId = taskId;
+  const riskRun = await fetch(base + "/tasks/" + riskTask.task.taskId + "/run", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "risk-auditor" }),
+  });
+  assert.equal(riskRun.status, 200);
+  assert.equal((await riskRun.json()).status, "completed");
+  assert.equal(riskCalls, 2);
+  assert.equal(core.getTask(taskId).verificationStatus, "passed");
+  const receipt = core.listTaskVerificationReceipts({ taskId })[0];
+  assert.ok(receipt);
+  assert.equal(receipt.reviewerAgentId, "risk-auditor");
+  assert.equal(receipt.reviewerTaskId, riskTask.task.taskId);
+  assert.equal(Object.keys(receipt.checks).includes("uxRawTextExcluded"), true);
+  assert.equal(receipt.checks.uxObservationHashBound, true);
+  assert.equal(receipt.checks.uxDimensionSetComplete, true);
+  assert.equal(receipt.checks.uxRawTextExcluded, true);
 });
 
 test("authenticated companion exposes two-round Round Table status, debate and transcript history", async (t) => {

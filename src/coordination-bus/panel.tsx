@@ -56,6 +56,7 @@ type NodeHandoffTaskSummary = {
   verificationStatus?: string;
   outputHash?: string | null;
   targetTaskId?: string | null;
+  observationHash?: string | null;
 };
 type NodeHandoffMissionSnapshot = {
   missionId: string;
@@ -85,7 +86,7 @@ const AGENTS: Array<{ id: AgentId; name: string }> = [
   { id: "data-scout", name: "Data Scout" },
   { id: "quant-strategist", name: "Quant Strategist" },
   { id: "risk-auditor", name: "Risk Auditor" },
-  { id: "ux-intelligence", name: "News Intelligence" },
+  { id: "ux-intelligence", name: "UX Intelligence" },
 ];
 const MESSAGE_TYPES: Array<{ value: CoordinationMessageType; label: string }> = [
   { value: "handoff", label: "Work handoff" },
@@ -149,6 +150,7 @@ export function CoordinationPanel({
       toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
     }, null, 2),
   );
+  const [nodeUxObservation, setNodeUxObservation] = useState("");
 
   const [agentIdentity, setAgentIdentity] = useState<AgentId>("commander");
   const [recipientAgent, setRecipientAgent] = useState<AgentId>("commander");
@@ -580,12 +582,13 @@ export function CoordinationPanel({
   const dispatchNodeHandoffTask = useCallback(async (
     message: CoordinationMessage,
     sourceTask: EntityTaskRecord,
-    agentId: "data-scout" | "quant-strategist" | "risk-auditor",
+    agentId: "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence",
     targetTaskId?: string,
     calculation?: {
       toolId: "quant.decimal.calculate" | "quant.scenario.create";
       toolInput: Record<string, unknown>;
     },
+    observation?: string,
   ) => {
     const missionId = message.missionRef ?? "";
     const receipt = dispatchReceipts.find((item) => item.sourceMessageId === message.messageId);
@@ -614,6 +617,15 @@ export function CoordinationPanel({
       || JSON.stringify(calculation).length > 4_096)) {
       throw new Error("Quant Strategist requires one exact Data Scout task and a bounded registered calculation input.");
     }
+    const safeObservation = (observation ?? "").trim();
+    const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
+      const code = character.charCodeAt(0);
+      return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
+    });
+    if (agentId === "ux-intelligence" && (safeObservation.length < 20 || safeObservation.length > 5_000
+      || hasUnsafeControls(safeObservation))) {
+      throw new Error("UX Intelligence requires 20–5,000 characters of plain-text first-party observations without control characters.");
+    }
 
     setBusy(true); setError(""); setNotice("");
     try {
@@ -625,7 +637,8 @@ export function CoordinationPanel({
         agentId,
         ...(agentId === "data-scout" ? { query }
           : agentId === "quant-strategist" ? { targetTaskId, calculation }
-            : { targetTaskId }),
+            : agentId === "ux-intelligence" ? { observation: safeObservation }
+              : { targetTaskId }),
         subject: message.subject,
       });
       if (result.cancelled) {
@@ -638,10 +651,12 @@ export function CoordinationPanel({
       const output = result.outputHash ? " · output " + result.outputHash.slice(0, 19) + "…" : "";
       if (result.runStatus === "completed") {
         setNotice("Node " + (agentId === "data-scout" ? "Data Scout"
-          : agentId === "quant-strategist" ? "Quant Strategist" : "Risk Auditor")
+          : agentId === "quant-strategist" ? "Quant Strategist"
+            : agentId === "ux-intelligence" ? "UX Intelligence" : "Risk Auditor")
           + " completed exact task " + result.taskId + "." + output
           + (agentId === "risk-auditor" ? " Check the target task's independent verification status."
             : " Evidence remains pending until a separate Risk Auditor review."));
+        if (agentId === "ux-intelligence") setNodeUxObservation("");
       } else if (result.taskStatus === "queued" && result.runStatus === "blocked") {
         setNotice("Task " + result.taskId + " is safely queued but was not run (" + (result.errorCode ?? "prerequisite_missing")
           + "). Assign an installed local model, then explicitly approve the task again.");
@@ -972,9 +987,16 @@ export function CoordinationPanel({
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "quant-strategist"
                           && task.taskType === "quantitative_review" && task.targetTaskId === nodeDataScoutTask.taskId)
                         : undefined;
-                      const nodeQuantRiskTask = nodeQuantTask
+                                      const nodeQuantRiskTask = nodeQuantTask
                         ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
                           && task.taskType === "risk_review" && task.targetTaskId === nodeQuantTask.taskId)
+                        : undefined;
+                      const nodeUxTasks = nodeSnapshot?.tasks.filter(task =>
+                        task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review") ?? [];
+                      const nodeUxTask = nodeUxTasks.length > 0 ? nodeUxTasks[nodeUxTasks.length - 1] : undefined;
+                      const nodeUxRiskTask = nodeUxTask
+                        ? nodeSnapshot?.tasks.find(task => task.agentId === "risk-auditor"
+                          && task.taskType === "risk_review" && task.targetTaskId === nodeUxTask.taskId)
                         : undefined;
                       const nodeSourceIsLinked = Boolean(sourceTask?.status === "delegated"
                         && sourceTask.linkedMissionId === nodeMissionId);
@@ -999,6 +1021,12 @@ export function CoordinationPanel({
                         && nodeQuantTask.verificationStatus === "pending"
                         && nodeQuantTask.outputHash
                         && (!nodeQuantRiskTask || nodeQuantRiskTask.status === "queued"));
+                      const canRunNodeUxRiskReview = Boolean(nodeMissionReceipt && nodeSourceIsLinked
+                        && isNativeDeviceRunnerAvailable() && nodeUxTask
+                        && nodeUxTask.status === "completed"
+                        && nodeUxTask.verificationStatus === "pending"
+                        && nodeUxTask.outputHash
+                        && (!nodeUxRiskTask || nodeUxRiskTask.status === "queued"));
                       const canExpire = typeof item.expiresAt === "string"
                         && Number.isFinite(Date.parse(item.expiresAt)) && Date.now() >= Date.parse(item.expiresAt);
                       return (
@@ -1107,6 +1135,43 @@ export function CoordinationPanel({
                                       ) : null}
                                       {nodeQuantTask?.verificationStatus === "passed" ? (
                                         <small>Risk Auditor independently verified the Quant task's stored calculation and artifact integrity. This does not validate market assumptions or guarantee outcomes.</small>
+                                      ) : null}
+                                      <label className="coordination-field">
+                                        UX Intelligence first-party observation (20–5,000 characters)
+                                        <textarea
+                                          value={nodeUxObservation}
+                                          onChange={(event) => setNodeUxObservation(event.target.value.slice(0, 5000))}
+                                          rows={5}
+                                          maxLength={5000}
+                                          aria-label="UX Intelligence first-party product observation"
+                                          placeholder="Describe one first-party product experience observation. Remove credentials, personal contact details and customer data."
+                                        />
+                                      </label>
+                                      <small>The paired Android companion will show this exact text in a native approval dialog. The Node companion processes it in memory for up to 15 minutes; only the SHA-256 hash and six-dimension mention index are persisted. This is not a live-site, accessibility-conformance or usability audit.</small>
+                                      <button type="button" className="coordination-primary"
+                                        onClick={() => {
+                                          if (sourceTask) void dispatchNodeHandoffTask(item, sourceTask, "ux-intelligence",
+                                            undefined, undefined, nodeUxObservation);
+                                        }}
+                                        disabled={busy || nodeUxObservation.trim().length < 20 || nodeUxObservation.trim().length > 5000}>
+                                        {busy ? "Waiting for native approval…" : "Approve & run UX Intelligence"}
+                                      </button>
+                                      {nodeUxTask ? (
+                                        <small>UX Intelligence · {nodeUxTask.status} · verification {nodeUxTask.verificationStatus ?? "pending"}
+                                          {nodeUxTask.outputHash ? " · output " + nodeUxTask.outputHash.slice(0, 19) + "…" : ""}
+                                          {nodeUxTask.observationHash ? " · observation " + nodeUxTask.observationHash.slice(0, 19) + "…" : ""}
+                                        </small>
+                                      ) : null}
+                                      {canRunNodeUxRiskReview && nodeUxTask ? (
+                                        <button type="button" className="coordination-primary"
+                                          onClick={() => {
+                                            if (sourceTask) void dispatchNodeHandoffTask(item, sourceTask, "risk-auditor", nodeUxTask.taskId);
+                                          }} disabled={busy}>
+                                          {busy ? "Waiting for native approval…" : nodeUxRiskTask ? "Approve & run queued UX Risk review" : "Approve & run Risk review of UX result"}
+                                        </button>
+                                      ) : null}
+                                      {nodeUxTask?.verificationStatus === "passed" ? (
+                                        <small>Risk Auditor verified the UX artifact hash, observation-hash lineage and six-dimension schema. It did not re-evaluate the original text or certify accessibility/usability conformance.</small>
                                       ) : null}
                                       {nodeDataScoutTask && ["failed", "blocked"].includes(nodeDataScoutTask.status) ? (
                                         <small>Data Scout work did not complete successfully. A new owner-reviewed recovery task is required; no automatic retry was started.</small>

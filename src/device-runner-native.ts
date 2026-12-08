@@ -375,7 +375,7 @@ export type NativeNodeAgentHandoffTaskResult = {
   reused: boolean;
   missionId: string;
   taskId: string | null;
-  agentId: "data-scout" | "quant-strategist" | "risk-auditor";
+  agentId: "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
   taskStatus: string | null;
   runStatus: string | null;
   runId: string | null;
@@ -396,9 +396,10 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   sourceEntityTaskId: string;
   sourceCoordinationMessageId: string;
   sourceDispatchReceiptId: string;
-  agentId: "data-scout" | "quant-strategist" | "risk-auditor";
+  agentId: "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
   query?: string;
   targetTaskId?: string;
+  observation?: string;
   calculation?: {
     toolId: "quant.decimal.calculate" | "quant.scenario.create";
     toolInput: Record<string, unknown>;
@@ -413,7 +414,17 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
   const targetTaskId = (input.targetTaskId ?? "").trim();
   const subject = input.subject.trim();
   const calculation = input.calculation;
+  const observation = (input.observation ?? "").trim();
   const calculationJson = calculation ? JSON.stringify(calculation) : "";
+  const hasUnsafeControls = (value: string) => Array.from(value).some(character => {
+    const code = character.charCodeAt(0);
+    return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
+  });
+  const validUxObservation = observation.length >= 20 && observation.length <= 5_000
+    && !hasUnsafeControls(observation)
+    && !/\b(?:password|passcode|api[\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\b/i.test(observation)
+    && !/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(observation)
+    && !/\b(?:\+?\d[\d ()-]{8,}\d)\b/.test(observation);
   const validQuantCalculation = Boolean(calculation
     && ["quant.decimal.calculate", "quant.scenario.create"].includes(calculation.toolId)
     && calculation.toolInput && typeof calculation.toolInput === "object"
@@ -423,13 +434,14 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     || !idPattern.test(input.sourceEntityTaskId)
     || !idPattern.test(input.sourceCoordinationMessageId)
     || input.sourceDispatchReceiptId !== "dispatch_receipt_" + input.sourceCoordinationMessageId
-    || !["data-scout", "quant-strategist", "risk-auditor"].includes(input.agentId)
-    || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0 || calculation !== undefined))
-    || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0 || calculation !== undefined))
-    || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation))
+    || !["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(input.agentId)
+    || (input.agentId === "data-scout" && (!query || query.length > 240 || targetTaskId.length > 0 || calculation !== undefined || observation.length > 0))
+    || (input.agentId === "risk-auditor" && (!idPattern.test(targetTaskId) || query.length > 0 || calculation !== undefined || observation.length > 0))
+    || (input.agentId === "quant-strategist" && (!idPattern.test(targetTaskId) || query.length > 0 || !validQuantCalculation || observation.length > 0))
+    || (input.agentId === "ux-intelligence" && (!validUxObservation || query.length > 0 || targetTaskId.length > 0 || calculation !== undefined))
     || subject.length === 0 || subject.length > 160
-    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(subject)
-    || /[\\r\\n\\u0000-\\u001f\\u007f]/.test(query)) {
+    || hasUnsafeControls(subject)
+    || hasUnsafeControls(query)) {
     throw new Error("The Node specialist task request is invalid or exceeds its bounded fields.");
   }
   const { accountId, accessToken } = await currentAccountSession();
@@ -442,8 +454,9 @@ export async function dispatchNativeNodeAgentHandoffTask(input: {
     sourceDispatchReceiptId: input.sourceDispatchReceiptId,
     agentId: input.agentId,
     ...(input.agentId === "data-scout" ? { query }
-      : input.agentId === "risk-auditor" ? { targetTaskId }
-        : { targetTaskId, calculation }),
+      : input.agentId === "quant-strategist" ? { targetTaskId, calculation }
+        : input.agentId === "ux-intelligence" ? { observation }
+          : { targetTaskId }),
     subject,
   });
   const result = response.result;

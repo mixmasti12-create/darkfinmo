@@ -311,6 +311,7 @@ public final class MainActivity extends Activity {
                             payload.optString("query", ""),
                             payload.optString("targetTaskId", ""),
                             payload.optJSONObject("calculation"),
+                            payload.optString("observation", ""),
                             payload.optString("subject", ""),
                             replyProxy
                     );
@@ -671,14 +672,22 @@ public final class MainActivity extends Activity {
     private void dispatchNodeAgentHandoffTask(
             String requestId, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
-            JavaScriptReplyProxy replyProxy
+            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
+            String subject, JavaScriptReplyProxy replyProxy
     ) {
         boolean dataScout = "data-scout".equals(agentId);
         boolean quantStrategist = "quant-strategist".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
+        boolean uxIntelligence = "ux-intelligence".equals(agentId);
         String safeQuery = query == null ? "" : query.trim();
         String safeTarget = targetTaskId == null ? "" : targetTaskId.trim();
+        String safeObservation = observation == null ? "" : observation.trim();
+        boolean validUxObservation = uxIntelligence && safeObservation.length() >= 20
+                && safeObservation.length() <= 5000
+                && !safeObservation.matches("(?s).*[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f].*")
+                && !Pattern.compile("(?i)\\b(?:password|passcode|api[\\s_-]?key|secret|bearer token|access token|private key|recovery phrase)\\b").matcher(safeObservation).find()
+                && !Pattern.compile("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b").matcher(safeObservation).find()
+                && !Pattern.compile("\\b(?:\\+?\\d[\\d ()-]{8,}\\d)\\b").matcher(safeObservation).find();
         String calculationToolId = calculation == null ? "" : calculation.optString("toolId", "");
         JSONObject calculationInput = calculation == null ? null : calculation.optJSONObject("toolInput");
         boolean validQuantCalculation = quantStrategist && calculation != null
@@ -691,13 +700,14 @@ public final class MainActivity extends Activity {
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceDispatchReceiptId == null || !sourceDispatchReceiptId.equals("dispatch_receipt_" + sourceCoordinationMessageId)
-                || (!dataScout && !quantStrategist && !riskAuditor)
+                || (!dataScout && !quantStrategist && !riskAuditor && !uxIntelligence)
                 || (dataScout && (safeQuery.isEmpty() || safeQuery.length() > 240
-                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null))
+                    || safeQuery.matches(".*[\\u0000-\\u001f\\u007f].*") || !safeTarget.isEmpty() || calculation != null || !safeObservation.isEmpty()))
                 || (quantStrategist && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
-                    || !safeQuery.isEmpty() || !validQuantCalculation))
+                    || !safeQuery.isEmpty() || !validQuantCalculation || !safeObservation.isEmpty()))
                 || (riskAuditor && (!safeTarget.matches("^[A-Za-z0-9_-]{1,180}$")
-                    || !safeQuery.isEmpty() || calculation != null))
+                    || !safeQuery.isEmpty() || calculation != null || !safeObservation.isEmpty()))
+                || (uxIntelligence && (!validUxObservation || !safeQuery.isEmpty() || !safeTarget.isEmpty() || calculation != null))
                 || subject == null || subject.trim().isEmpty() || subject.length() > 160
                 || subject.matches(".*[\\u0000-\\u001f\\u007f].*")) {
             replyProxy.postMessage(errorResponse(requestId, "The Node specialist task request is invalid or exceeds its limits."));
@@ -718,16 +728,16 @@ public final class MainActivity extends Activity {
                     throw new SecurityException("The Node mission does not match the exact accepted Entity Core source tuple.");
                 }
                 if (riskAuditor && !isNodeRiskTargetReady(mission, safeTarget)) {
-                    throw new SecurityException("Risk Auditor may review only an exact completed, unverified Data Scout or Quant Strategist task in this mission.");
+                    throw new SecurityException("Risk Auditor may review only an exact completed, unverified Data Scout, Quant Strategist or UX Intelligence task in this mission.");
                 }
                 if (quantStrategist && !isNodeQuantSourceReady(mission, safeTarget)) {
                     throw new SecurityException("Quant Strategist requires the exact Data Scout task to pass Risk Auditor verification first.");
                 }
-                JSONObject existingTask = findNodeHandoffTask(mission, agentId, safeTarget);
+                JSONObject existingTask = uxIntelligence ? null : findNodeHandoffTask(mission, agentId, safeTarget);
                 runOnUiThread(() -> showNodeHandoffTaskApprovalDialog(
                         requestId, approvalKey, accountId, missionId, sourceEntityTaskId,
                         sourceCoordinationMessageId, sourceDispatchReceiptId, agentId,
-                        safeQuery, safeTarget, calculation, subject, existingTask, replyProxy));
+                        safeQuery, safeTarget, calculation, safeObservation, subject, existingTask, replyProxy));
             } catch (Exception error) {
                 pendingNodeTaskApprovals.remove(approvalKey);
                 postLocalAgentReply(replyProxy, errorResponseObject(
@@ -739,8 +749,8 @@ public final class MainActivity extends Activity {
     private void showNodeHandoffTaskApprovalDialog(
             String requestId, String approvalKey, String accountId, String missionId,
             String sourceEntityTaskId, String sourceCoordinationMessageId, String sourceDispatchReceiptId,
-            String agentId, String query, String targetTaskId, JSONObject calculation, String subject,
-            JSONObject existingTask, JavaScriptReplyProxy replyProxy
+            String agentId, String query, String targetTaskId, JSONObject calculation, String observation,
+            String subject, JSONObject existingTask, JavaScriptReplyProxy replyProxy
     ) {
         if (webView == null || webView.getUrl() == null || !isAppOrigin(Uri.parse(webView.getUrl()))) {
             pendingNodeTaskApprovals.remove(approvalKey);
@@ -750,23 +760,30 @@ public final class MainActivity extends Activity {
         boolean dataScout = "data-scout".equals(agentId);
         boolean riskAuditor = "risk-auditor".equals(agentId);
         boolean quantStrategist = "quant-strategist".equals(agentId);
+        boolean uxIntelligence = "ux-intelligence".equals(agentId);
         String existingId = existingTask == null ? "" : existingTask.optString("taskId", "");
         String existingStatus = existingTask == null ? "not_created" : existingTask.optString("status", "");
+        String existingTaskSummary = uxIntelligence
+                ? "An existing task with this exact observation hash will be recovered instead of duplicated."
+                : (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus);
         String details = riskAuditor
                 ? "Risk Auditor will independently inspect specialist task " + targetTaskId + "."
                 : quantStrategist
                     ? "Quant Strategist will execute only this owner-approved deterministic calculation after the Data Scout artifact-integrity review has passed for task " + targetTaskId + ":\n" + calculation
-                    : "Data Scout will search permitted public finance sources for:\n" + query;
+                    : uxIntelligence
+                        ? "UX Intelligence will create a six-dimension mention index from this owner-supplied observation. It is processed in memory only, not retained in the task ledger, and expires from process memory after 15 minutes:\n\n" + observation
+                        : "Data Scout will search permitted public finance sources for:\n" + query;
         String message = "Entity Core request:\n" + subject
                 + "\n\nNode mission: " + missionId
                 + "\nSource Entity Core task: " + sourceEntityTaskId
                 + "\nSource coordination message: " + sourceCoordinationMessageId
                 + "\n\n" + details
-                + "\n\nExisting task: " + (existingId.isEmpty() ? "none" : existingId + " · " + existingStatus)
+                + "\n\nExisting task: " + existingTaskSummary
                 + "\n\nOnly this exact assigned task may be run. Execution uses the locally assigned model and permitted local tools. If the model is unavailable, the task remains queued. No trade, broker order, external financial transaction, permission change, secret access or production deployment will occur.";
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(riskAuditor ? "Approve & run Risk Auditor?"
-                        : quantStrategist ? "Approve & run Quant Strategist?" : "Approve & run Data Scout?")
+                        : quantStrategist ? "Approve & run Quant Strategist?"
+                        : uxIntelligence ? "Approve & run UX Intelligence?" : "Approve & run Data Scout?")
                 .setMessage(message)
                 .setNegativeButton("Cancel", (ignored, which) -> {
                     pendingNodeTaskApprovals.remove(approvalKey);
@@ -800,6 +817,7 @@ public final class MainActivity extends Activity {
                             if (riskAuditor || quantStrategist) taskBody.put("targetTaskId", targetTaskId);
                             if (quantStrategist) taskBody.put("calculation", calculation);
                             if (dataScout) taskBody.put("query", query);
+                            if (uxIntelligence) taskBody.put("observation", observation);
                             JSONObject taskResponse = requestLocalAgentOs(
                                     "/missions/" + missionId + "/handoff-tasks", "POST", taskBody, token);
                             JSONObject task = taskResponse.optJSONObject("task");
@@ -814,7 +832,8 @@ public final class MainActivity extends Activity {
                             String runId = null;
                             String outputHash = task.optString("outputHash", null);
                             String errorCode = null;
-                            if ("queued".equals(status)) {
+                            if ("queued".equals(status) || (uxIntelligence && "running".equals(status))) {
+                                // UX restart recovery re-requests only this exact task; Node reclaims it only if its own lease expired.
                                 JSONObject run = requestLocalAgentOs("/tasks/" + taskId + "/run", "POST",
                                         new JSONObject().put("agentId", agentId), token);
                                 runStatus = run.optString("status", "unknown");
@@ -826,7 +845,9 @@ public final class MainActivity extends Activity {
                                 if (!isExactNodeHandoffOrigin(afterMission, missionId, sourceEntityTaskId, sourceCoordinationMessageId, sourceDispatchReceiptId)) {
                                     throw new SecurityException("The Node mission origin changed before the final task status read.");
                                 }
-                                JSONObject afterTask = findNodeHandoffTask(afterMission, agentId, targetTaskId);
+                                JSONObject afterTask = uxIntelligence
+                                        ? findNodeHandoffTaskById(afterMission, taskId)
+                                        : findNodeHandoffTask(afterMission, agentId, targetTaskId);
                                 if (afterTask == null || !taskId.equals(afterTask.optString("taskId", ""))) {
                                     throw new SecurityException("The exact Node task is missing from the final mission snapshot.");
                                 }
@@ -878,6 +899,16 @@ public final class MainActivity extends Activity {
                 && sourceDispatchReceiptId.equals(mission.optString("sourceDispatchReceiptId", ""));
     }
 
+    private static JSONObject findNodeHandoffTaskById(JSONObject mission, String taskId) {
+        JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
+        if (tasks == null) return null;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task != null && taskId.equals(task.optString("taskId", ""))) return task;
+        }
+        return null;
+    }
+
     private static JSONObject findNodeHandoffTask(JSONObject mission, String agentId, String targetTaskId) {
         JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
         if (tasks == null) return null;
@@ -917,7 +948,8 @@ public final class MainActivity extends Activity {
             String taskAgent = task.optString("agentId", "");
             String taskType = task.optString("taskType", "");
             return (("data-scout".equals(taskAgent) && "finance_research".equals(taskType))
-                    || ("quant-strategist".equals(taskAgent) && "quantitative_review".equals(taskType)))
+                    || ("quant-strategist".equals(taskAgent) && "quantitative_review".equals(taskType))
+                    || ("ux-intelligence".equals(taskAgent) && "first_party_experience_review".equals(taskType)))
                     && "completed".equals(task.optString("status", ""))
                     && "pending".equals(task.optString("verificationStatus", ""))
                     && task.optString("outputHash", "").matches("^sha256:[a-f0-9]{64}$");
