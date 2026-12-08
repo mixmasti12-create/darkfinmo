@@ -834,9 +834,11 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].sourceIndependenceStatus, "not_assessed");
   assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].interpretation, "illustrative_sensitivity_not_forecast");
   assert.equal(Object.hasOwn(handoffSnapshot.mission.quantSourceCandidates[0], "excerpt"), false);
-  assert.equal(handoffSnapshot.mission.closeoutReadiness.status, "ready_for_commander_review");
+  assert.equal(handoffSnapshot.mission.closeoutReadiness.status, "work_in_progress");
   assert.equal(handoffSnapshot.mission.closeoutReadiness.verifiedDeliverableCount, 1);
-  assert.equal(handoffSnapshot.mission.closeoutReadiness.deliverableCount, 1);
+  assert.equal(handoffSnapshot.mission.closeoutReadiness.deliverableCount, 2);
+  assert.equal(handoffSnapshot.mission.closeoutReadiness.pendingTaskCount, 1);
+  assert.equal(handoffSnapshot.mission.closeoutReadiness.pendingDeliverableCount, 1);
   assert.equal(handoffSnapshot.mission.closeoutReadiness.missionCompletionChanged, false);
   const candidate = claimReview.candidates[0];
   const sourceCandidate = {
@@ -967,9 +969,12 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const finalHandoffSnapshotResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
   assert.equal(finalHandoffSnapshotResponse.status, 200);
   const finalHandoffSnapshot = await finalHandoffSnapshotResponse.json();
-  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.status, "ready_for_commander_review");
+  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.status, "work_in_progress");
   assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.verifiedDeliverableCount, 2);
-  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.deliverableCount, 2);
+  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.deliverableCount, 3);
+  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.pendingTaskCount, 1,
+    "the unrelated owner-assigned task remains queued and must prevent mission closeout readiness");
+  assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.pendingDeliverableCount, 1);
   assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.completedRiskReviewTaskCount, 2);
   assert.equal(finalHandoffSnapshot.mission.closeoutReadiness.missionCompletionChanged, false);
 
