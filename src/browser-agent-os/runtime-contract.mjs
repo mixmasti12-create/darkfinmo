@@ -80,6 +80,10 @@ export function normalizeAgentResponse(input) {
 }
 export function validateTaskInputs(agentId, taskInput, taskType = null) {
   if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
+  if (agentId === "data-scout" && taskType !== null && taskType !== undefined && taskType !== ""
+    && taskType !== "finance_research") {
+    throw new Error("Data Scout only supports finance_research tasks.");
+  }
   const toolId = expectedToolForAgent(agentId, taskType);
   if (agentId === "data-scout") {
     if (taskInput.requestType === "targeted_research_followup") {
