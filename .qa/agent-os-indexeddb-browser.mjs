@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { build as viteBuild } from "vite";
 import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+const browserAgentOsCore = await readFile(resolve(process.cwd(), "src/browser-agent-os/core.ts"), "utf8");
+const schemaVersionMatch = browserAgentOsCore.match(/BROWSER_AGENT_OS_SCHEMA_VERSION\\s*=\\s*(\\d+)/);
+assert.ok(schemaVersionMatch, "The production Browser Agent OS schema version must be declared.");
+const browserAgentOsSchemaVersion = Number(schemaVersionMatch[1]);
+assert.ok(Number.isSafeInteger(browserAgentOsSchemaVersion) && browserAgentOsSchemaVersion >= 1,
+  "The production Browser Agent OS schema version must be a positive integer.");
 
 function chunksOf(result) {
   const outputs = Array.isArray(result) ? result : [result];
@@ -82,7 +89,7 @@ try {
   await page.addScriptTag({ content: runtimeSource, type: "module" });
   await page.addScriptTag({ content: coordinationSource });
 
-  const firstPass = await page.evaluate(async ({ modelId }) => {
+  const firstPass = await page.evaluate(async ({ modelId, browserAgentOsSchemaVersion }) => {
     const modelName = modelId;
     const runtime = window.__darkfinmoAcceptanceRuntime;
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
@@ -312,7 +319,7 @@ try {
     };
 
     const setAgentPermissions = async (agentId, nextPermissions = null) => {
-      const opening = indexedDB.open("darkfinmo-agent-os-browser", 7);
+      const opening = indexedDB.open("darkfinmo-agent-os-browser", browserAgentOsSchemaVersion);
       const db = await new Promise((resolve, reject) => {
         opening.onsuccess = () => resolve(opening.result);
         opening.onerror = () => reject(opening.error ?? new Error("Could not open the Agent OS authorization test database."));
@@ -1193,7 +1200,7 @@ try {
       resultStatuses: runs.map((item) => [item.agentId,item.status]),
       apiRequests: apiCalls.length,
     };
-  }, { modelId });
+  }, { modelId, browserAgentOsSchemaVersion });
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.addScriptTag({ content: runtimeSource, type: "module" });
