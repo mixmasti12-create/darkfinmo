@@ -958,17 +958,55 @@ public final class MainActivity extends Activity {
         return null;
     }
 
-    private static JSONObject findNodeHandoffTask(JSONObject mission, String agentId, String targetTaskId) {
+    private static JSONObject findNodeHandoffTask(JSONObject mission, String agentId, String targetTaskId, String sourceCandidateId) {
         JSONArray tasks = mission == null ? null : mission.optJSONArray("tasks");
         if (tasks == null) return null;
+        String selectedCandidateId = sourceCandidateId == null ? "" : sourceCandidateId;
         for (int i = 0; i < tasks.length(); i++) {
             JSONObject task = tasks.optJSONObject(i);
             if (task == null || !agentId.equals(task.optString("agentId", ""))) continue;
             if ("data-scout".equals(agentId) && "finance_research".equals(task.optString("taskType", ""))) return task;
             if ("quant-strategist".equals(agentId) && "quantitative_review".equals(task.optString("taskType", ""))
-                    && targetTaskId.equals(task.optString("targetTaskId", ""))) return task;
+                    && targetTaskId.equals(task.optString("targetTaskId", ""))) {
+                JSONObject taskInput = task.optJSONObject("input");
+                JSONObject storedCandidate = taskInput == null ? null : taskInput.optJSONObject("sourceCandidate");
+                String storedCandidateId = storedCandidate == null ? "" : storedCandidate.optString("candidateId", "");
+                if (selectedCandidateId.equals(storedCandidateId)) return task;
+            }
             if ("risk-auditor".equals(agentId) && "risk_review".equals(task.optString("taskType", ""))
                     && targetTaskId.equals(task.optString("targetTaskId", ""))) return task;
+        }
+        return null;
+    }
+
+    private static JSONObject findNodeQuantSourceCandidate(JSONObject mission, String sourceTaskId, JSONObject selection) {
+        if (mission == null || selection == null
+                || !selection.optString("candidateId", "").matches("^claim_[a-f0-9]{20}$")
+                || !selection.optString("sourceFactId", "").matches("^[A-Za-z0-9_-]{1,100}$")) return null;
+        JSONArray candidates = mission.optJSONArray("quantSourceCandidates");
+        if (candidates == null) return null;
+        String candidateId = selection.optString("candidateId", "");
+        String sourceFactId = selection.optString("sourceFactId", "");
+        for (int i = 0; i < candidates.length(); i++) {
+            JSONObject candidate = candidates.optJSONObject(i);
+            if (candidate == null
+                    || !candidateId.equals(candidate.optString("candidateId", ""))
+                    || !sourceFactId.equals(candidate.optString("sourceFactId", ""))
+                    || !sourceTaskId.equals(candidate.optString("sourceTaskId", ""))
+                    || !"candidate_unverified".equals(candidate.optString("status", ""))
+                    || !"not_assessed".equals(candidate.optString("claimTruthStatus", ""))
+                    || !"not_assessed".equals(candidate.optString("sourceIndependenceStatus", ""))
+                    || !"illustrative_sensitivity_not_forecast".equals(candidate.optString("interpretation", ""))
+                    || candidate.optString("entityKey", "").isEmpty()
+                    || candidate.optString("metricPhrase", "").isEmpty()
+                    || candidate.optString("reportingPeriodKey", "").isEmpty()
+                    || candidate.optString("unitKey", "").isEmpty()
+                    || candidate.optString("sourceDomain", "").isEmpty()
+                    || !candidate.optString("sourceUrl", "").matches("^https://[^\\s]+$")
+                    || !Double.isFinite(candidate.optDouble("baseValue", Double.NaN))
+                    || candidate.optDouble("baseValue", Double.NaN) <= 0
+                    || !candidate.optString("retrievedAtUtc", "").matches("^\\d{4}-\\d{2}-\\d{2}T.*Z$")) continue;
+            return candidate;
         }
         return null;
     }
