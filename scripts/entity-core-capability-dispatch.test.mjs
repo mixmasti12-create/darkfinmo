@@ -204,6 +204,13 @@ test("instrument query detection does not treat title-case country names as tick
   assert.equal(macro.steps.some((step) => step.agentId === "quant-strategist"), false);
   assert.equal(macro.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
 
+  const standaloneMacroIndicator = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "GDP",
+  });
+  assert.equal(standaloneMacroIndicator.steps.some((step) => step.agentId === "quant-strategist"), false);
+
   const instrument = createEntityCoreCapabilityDispatchPlan({
     route: "finance-news-direct-research",
     capabilityId: "finance-news.direct-research",
