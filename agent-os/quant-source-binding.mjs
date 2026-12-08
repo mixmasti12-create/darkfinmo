@@ -11,6 +11,31 @@ function verifyStoredHash(value, expected) {
     && "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
 }
 
+function requireLatestCompletedDataScoutTask(mission, selectedTask) {
+  const completedTasks = (Array.isArray(mission?.tasks) ? mission.tasks : []).filter(task =>
+    task.agentId === "data-scout"
+    && task.taskType === "finance_research"
+    && task.status === "completed");
+  if (completedTasks.length <= 1) return;
+  const selectedCompletedAt = Date.parse(selectedTask?.completedAt ?? "");
+  if (!Number.isFinite(selectedCompletedAt)) {
+    throw reject(
+      "quant_source_task_not_latest_completed_data_scout_task",
+      "The selected Data Scout task has no reliable completion timestamp for ordering against other completed research tasks.",
+    );
+  }
+  for (const task of completedTasks) {
+    if (task.taskId === selectedTask.taskId) continue;
+    const completedAt = Date.parse(task.completedAt ?? "");
+    if (!Number.isFinite(completedAt) || completedAt === selectedCompletedAt || completedAt > selectedCompletedAt) {
+      throw reject(
+        "quant_source_task_not_latest_completed_data_scout_task",
+        "A newer or ambiguously ordered completed Data Scout task exists; its Risk review must be resolved before using an older source candidate.",
+      );
+    }
+  }
+}
+
 /**
  * Resolve one numeric candidate only from the exact Risk-passed Data Scout
  * artifact. A candidate remains unverified: this helper binds its lineage and
@@ -32,6 +57,7 @@ export function resolveRiskPassedDataScoutCandidate(core, missionId, targetTaskI
 
   const mission = core.getMission(missionId);
   const sourceTask = mission?.tasks?.find(task => task.taskId === targetTaskId);
+  if (sourceTask) requireLatestCompletedDataScoutTask(mission, sourceTask);
   if (!sourceTask || sourceTask.agentId !== "data-scout" || sourceTask.taskType !== "finance_research"
     || sourceTask.status !== "completed" || sourceTask.verificationStatus !== "passed"
     || !/^sha256:[a-f0-9]{64}$/.test(sourceTask.outputHash ?? "")) {
