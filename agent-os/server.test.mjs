@@ -828,6 +828,39 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
     toolId: "quant.scenario.create",
     toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
   };
+  const forgedCandidateResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
+      sourceCandidate: { candidateId: "claim_00000000000000000000", sourceFactId: sourceCandidate.sourceFactId },
+      calculation,
+    }),
+  });
+  assert.equal(forgedCandidateResponse.status, 409);
+  const mismatchedSourceResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
+      sourceCandidate: { ...sourceCandidate, sourceFactId: "fact_not_the_selected_page" },
+      calculation,
+    }),
+  });
+  assert.equal(mismatchedSourceResponse.status, 409);
+  const callerBaseValueResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
+      sourceCandidate,
+      calculation: {
+        toolId: "quant.scenario.create",
+        toolInput: {
+          baseValue: candidate.contextNormalization.numericValue.normalizedValue,
+          bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30,
+        },
+      },
+    }),
+  });
+  assert.equal(callerBaseValueResponse.status, 400);
   const quantRequestBody = {
     agentId: "quant-strategist", targetTaskId: selectedTask.task.taskId,
     sourceCandidate, calculation,
@@ -841,6 +874,12 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(quantTask.task.agentId, "quant-strategist");
   assert.equal(quantTask.task.taskType, "quantitative_review");
   assert.equal(quantTask.task.status, "queued");
+  const storedQuantTask = core.getMission(mission.missionId).tasks.find(task => task.taskId === quantTask.task.taskId);
+  assert.equal(storedQuantTask.input.sourceCandidate.candidateId, sourceCandidate.candidateId);
+  assert.equal(
+    storedQuantTask.input.calculation.toolInput.baseValue,
+    candidate.contextNormalization.numericValue.normalizedValue,
+  );
 
   const quantRetry = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
     method: "POST", headers,
