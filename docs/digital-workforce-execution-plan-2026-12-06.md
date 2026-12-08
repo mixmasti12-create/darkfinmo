@@ -1,5 +1,5 @@
 # DarkFinMo Digital Workforce — Execution Plan
-Date: 8 December 2026
+Date: 9 December 2026
 Status: active implementation plan
 
 ## Permanent architectural principle — Digital Workforce
@@ -47,7 +47,19 @@ Initial deployment must remain free-first: no new paid APIs, always-on paid work
 
 Progress through this roadmap is evidence-based, not percentage-based. Each phase is complete only for the roles, runtime and tasks that have passed their stated acceptance tests. Capability in one runtime does not imply the same capability in the other runtimes.
 
-## Current repository checkpoint — 8 December 2026
+## Latest validated repository checkpoint — 9 December 2026
+
+**Verified main:** `f6c19d57725262b002dd220b8a05d2df30a47e18`. Exact-main GitHub CI [48155838793](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48155838793) and dedicated Chromium browser acceptance [48155838872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48155838872) both passed.
+
+- **Browser Agent OS recovery gate:** the full source-bound Quant sensitivity path is now exercised across a complete page reload: synthetic Data Scout source capture → invocation-bound Risk source review → exact candidate → candidate-derived `scenario_sensitivity` → separate Risk review of the Quant output. The reload checks reconstruct the source task, evidence fact, Risk receipt and invocation, candidate, derived base value, calculation and Quant/Risk artifacts and receipts from Browser Agent OS's own IndexedDB ledger. This proves deterministic persistence/recovery, not publisher-claim truth or market accuracy.
+- **Node Agent OS recovery gate:** PR #392 already proves the source-candidate-derived sensitivity and separate Risk output survive SQLite companion/core close and reopen. Its process boundary is still within one OS process; OS process-kill/crash recovery and hosted worker resume remain unaccepted.
+- **Entity Core gap:** the existing Finance & News chain has Data Scout retrieval, Risk provenance checks, Quant instrument research and independent quantitative-output structural review. It does not yet derive Quant's sensitivity base from one exact Data Scout candidate only after an Entity Core-owned passing Risk source receipt. That source-candidate workflow must be implemented and tested independently; do not merge Entity Core, Browser and Node ledgers or private memory.
+- **Next implementation gate:** restructure the Entity Core finance instrument task graph to Data Scout collection → persisted invocation-bound Risk source review → candidate-derived Quant sensitivity → separate Risk Quant-output review → Commander synthesis/report review/publication. Re-resolve the exact task, run, source, evidence/checkpoint, tool/model invocation and output hashes at execution and recovery. Stale, ambiguous, hash-changed, snippet-only, expired or unreviewed candidates must fail closed. The exact base value must be derived by the trusted Entity Core execution path, not accepted from client/model input.
+- **Release boundary:** L1 remains substantially present; L2 remains accepted only for selected role/runtime lanes. All-six-role L2, autonomous L3 departments, L4 organization management, physical Android field acceptance, real-world claim corroboration, OS crash recovery and hosted worker commissioning remain open. Browser auto-run is owner-opt-in, visible-page foreground work. Neon/Render workers and recurring hosted schedules remain uncommissioned. No autonomous real-money trading; no paper-trading path.
+
+This checkpoint supersedes the older PR #377 status paragraph below. The prior detailed history is retained for traceability.
+
+## Prior repository checkpoint — 8 December 2026 (historical)
 
 **Verified main:** `f35a4d402591d51b79bd05a87b04b5b7f7eda6dc` (PR #377 merged).
 
