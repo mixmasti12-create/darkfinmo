@@ -1146,6 +1146,7 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   }), /cannot exceed the total number/);
   const receiptSummary = {
     version: 1,
+    targetRuntime: "browser-agent-os",
     sourceTaskId: created.task.taskId,
     coordinationMessageId: "coord-message-1",
     missionId: "finance-mission-1",
@@ -1263,6 +1264,37 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   });
   assert.equal(closed.tasks[0].status, "completed");
   assert.equal(closed.tasks[0].linkedMissionProgress.terminalReceipt.resultHash, terminalReceipt.resultHash);
+
+  const nodeReceiptSummary = { ...verifiedSummary, targetRuntime: "node-agent-os" };
+  const nodeTerminalReceipt = {
+    ...terminalReceipt,
+    targetMissionRef: { runtime: "node-agent-os", kind: "mission", id: "finance-mission-1" },
+    targetExecutionReceiptRefs: terminalReceipt.targetExecutionReceiptRefs.map((ref) => ({
+      ...ref,
+      targetTaskRef: { ...ref.targetTaskRef, runtime: "node-agent-os" },
+      receiptRef: { ...ref.receiptRef, runtime: "node-agent-os" },
+      runRef: { ...ref.runRef, runtime: "node-agent-os" },
+      verificationRef: { ...ref.verificationRef, runtime: "node-agent-os" },
+    })),
+  };
+  const withNodeTerminalReceipt = updateEntityTaskMissionProgress(
+    delegated, created.task.taskId, "finance-mission-1", {
+      ...completedProgress,
+      receiptSummary: nodeReceiptSummary,
+      terminalReceipt: nodeTerminalReceipt,
+    },
+  );
+  assert.equal(withNodeTerminalReceipt.tasks[0].linkedMissionProgress.receiptSummary.targetRuntime, "node-agent-os");
+  assert.equal(withNodeTerminalReceipt.tasks[0].linkedMissionProgress.terminalReceipt.targetMissionRef.runtime, "node-agent-os");
+  assert.equal(withNodeTerminalReceipt.tasks[0].linkedMissionProgress.terminalReceipt.targetExecutionReceiptRefs[0].runRef.runtime, "node-agent-os");
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...completedProgress,
+    receiptSummary: nodeReceiptSummary,
+    terminalReceipt: {
+      ...nodeTerminalReceipt,
+      targetExecutionReceiptRefs: terminalReceipt.targetExecutionReceiptRefs,
+    },
+  }), /every latest correlated and independently verified execution receipt/);
 
   assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
     ...completedProgress,
