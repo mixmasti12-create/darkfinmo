@@ -103,8 +103,25 @@ export function createLocalAgentOsServer(options = {}) {
     now: options.now,
   });
   const handoffProjection = createNodeAgentOSHandoffProjection({ core, now: options.now });
-  // UX observation text must remain process-local and bounded; only its hash is persisted.
+  // UX text is held only in process memory for a short review window. Only its hash is persisted.
   const ephemeralUxObservations = new Map();
+  const uxObservationTtlMs = 15 * 60 * 1000;
+  const currentTimeMs = () => (options.now ? options.now() : new Date()).getTime();
+  const saveEphemeralUxObservation = (taskId, observation) => {
+    ephemeralUxObservations.set(taskId, { observation, expiresAt: currentTimeMs() + uxObservationTtlMs });
+  };
+  const readEphemeralUxObservation = taskId => {
+    const entry = ephemeralUxObservations.get(taskId);
+    if (!entry || typeof entry.observation !== "string"
+      || !Number.isFinite(entry.expiresAt) || entry.expiresAt <= currentTimeMs()) {
+      ephemeralUxObservations.delete(taskId);
+      return null;
+    }
+    return entry.observation;
+  };
+  const pruneEphemeralUxObservations = () => {
+    for (const taskId of ephemeralUxObservations.keys()) readEphemeralUxObservation(taskId);
+  };
   const performanceReporter = createAgentPerformanceReporter({ core, now: options.now });
   const modelProvider = options.modelProvider ?? process.env.DARKFINMO_MODEL_PROVIDER ?? "ollama";
   const modelOrigin = options.modelOrigin ?? (
@@ -313,6 +330,9 @@ export function createLocalAgentOsServer(options = {}) {
                 || task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
                 && typeof task.input?.targetTaskId === "string"
                 ? { targetTaskId: task.input.targetTaskId } : {}),
+              ...(task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"
+                && typeof task.input?.observationHash === "string"
+                ? { observationHash: task.input.observationHash } : {}),
               ...(task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"
                 && /^sha256:[a-f0-9]{64}$/.test(task.input?.observationHash ?? "")
                 ? { observationHash: task.input.observationHash } : {}),
@@ -648,7 +668,7 @@ export function createLocalAgentOsServer(options = {}) {
           dispatchKey = mission.sourceCoordinationMessageId + ":risk-auditor:risk_review:" + targetTaskId;
           taskInput = { targetTaskId, handoffDispatchKey: dispatchKey };
         } else {
-          send(res, 400, { error: "specialist_target_not_supported", message: "This Node handoff slice supports Data Scout, Quant Strategist and separate Risk Auditor review tasks only." });
+          send(res, 400, { error: "specialist_target_not_supported", message: "This Node handoff slice supports Data Scout, Quant Strategist, UX Intelligence and separate Risk Auditor review tasks only." });
           return;
         }
         const existing = mission.tasks.find(task => task.input?.handoffDispatchKey === dispatchKey);
@@ -659,7 +679,7 @@ export function createLocalAgentOsServer(options = {}) {
             return;
           }
           if (agentId === "ux-intelligence" && existing.status !== "completed") {
-            ephemeralUxObservations.set(existing.taskId, ephemeralUxObservation);
+            saveEphemeralUxObservation(existing.taskId, ephemeralUxObservation);
           }
           send(res, 200, {
             reused: true,
@@ -683,15 +703,18 @@ export function createLocalAgentOsServer(options = {}) {
           send(res, 409, { error: "data_scout_task_already_exists", message: "This Node mission already has a Data Scout research task; recover that exact task instead of creating another." });
           return;
         }
-        if (agentId === "ux-intelligence" && ephemeralUxObservations.size >= 8) {
-          send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
-          return;
+        if (agentId === "ux-intelligence") {
+          pruneEphemeralUxObservations();
+          if (ephemeralUxObservations.size >= 8) {
+            send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
+            return;
+          }
         }
         const task = core.enqueueTask({
           missionId: mission.missionId, agentId, requestedByAgentId: "commander",
           taskType, objective, input: taskInput,
         });
-        if (agentId === "ux-intelligence") ephemeralUxObservations.set(task.taskId, ephemeralUxObservation);
+        if (agentId === "ux-intelligence") saveEphemeralUxObservation(task.taskId, ephemeralUxObservation);
         send(res, 201, {
           reused: false,
           task: {
@@ -758,7 +781,7 @@ export function createLocalAgentOsServer(options = {}) {
           && requestedTask.taskType === "first_party_experience_review"
           && /^sha256:[a-f0-9]{64}$/.test(requestedTask.input?.observationHash ?? "")
           && (() => {
-            const raw = ephemeralUxObservations.get(requestedTask.taskId);
+            const raw = readEphemeralUxObservation(requestedTask.taskId);
             return typeof raw === "string" && hashFirstPartyExperienceObservation(raw) === requestedTask.input.observationHash;
           })();
         const riskTargetReady = body.agentId === "risk-auditor"
@@ -792,7 +815,7 @@ export function createLocalAgentOsServer(options = {}) {
           return;
         }
         if (body.agentId === "ux-intelligence") {
-          const rawObservation = ephemeralUxObservations.get(requestedTaskId);
+          const rawObservation = readEphemeralUxObservation(requestedTaskId);
           if (typeof rawObservation !== "string"
             || hashFirstPartyExperienceObservation(rawObservation) !== requestedTask.input?.observationHash) {
             send(res, 409, { error: "ux_observation_expired", message: "The observation is not available in process memory. Resubmit it through native owner approval to resume this exact task." });
@@ -804,6 +827,9 @@ export function createLocalAgentOsServer(options = {}) {
           return;
         }
         const result = await agentRuntime.runTask(body.agentId, requestedTaskId);
+        if (body.agentId === "ux-intelligence" && result.status === "completed") {
+          ephemeralUxObservations.delete(requestedTaskId);
+        }
         send(res, 200, {
           status: result.status,
           agentId: body.agentId,
