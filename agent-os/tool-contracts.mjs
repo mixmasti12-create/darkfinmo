@@ -223,6 +223,7 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
     },
   }),
   "ux.observation.review": object({
+    observationHash: string(80),
     observations: {
       type: "array", minItems: 1, maxItems: 5,
       items: object({
@@ -235,7 +236,7 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
         reproductionSteps: string(600),
       }, ["observationId", "route", "area", "description", "severity"]),
     },
-  }, ["observations"]),
+  }),
   "ux.telemetry.read": object({ route: string(180) }),
   "ux.feedback.aggregate": object({ route: string(180) }),
 });
