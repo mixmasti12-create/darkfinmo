@@ -938,7 +938,7 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   });
   const claimed = core.claimNextTask("data-scout");
   assert.equal(claimed.taskId, task.taskId);
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Completed." } });
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Completed.", runId: claimed.runId } });
   core.recordModelInvocation({
     agentId: "data-scout",
     modelName: "qwen2.5:0.5b",
@@ -976,12 +976,43 @@ test("authenticated /models/recommend returns an advisory local recommendation w
   const historyMissingProfile = await fetch(base + "/models/task-evidence-history", { headers });
   assert.equal(historyMissingProfile.status, 400);
 
-  core.verifyTask({
-    reviewerAgentId: "risk-auditor",
-    taskId: task.taskId,
-    passed: true,
-    reason: "The task evidence artifact passed independent Risk Auditor review.",
+  const reviewerTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Review the exact Data Scout artifact before it is eligible for model evidence.",
+    input: { targetTaskId: task.taskId },
   });
+  const reviewerClaim = core.claimNextTask("risk-auditor");
+  assert.equal(reviewerClaim.taskId, reviewerTask.taskId);
+  const artifact = core.listArtifacts(mission.missionId).find(item => item.taskId === task.taskId);
+  const checks = { targetTaskCompleted: true, artifactHashMatches: true };
+  const reviewerInvocation = core.startToolInvocation({
+    agentId: "risk-auditor", taskId: reviewerTask.taskId, missionId: mission.missionId,
+    runId: reviewerClaim.runId, toolId: "risk.artifact.verify", stepNumber: 1,
+    input: { targetTaskId: task.taskId },
+  });
+  const completedReviewerInvocation = core.completeToolInvocation({
+    invocationId: reviewerInvocation.invocationId, agentId: "risk-auditor",
+    output: { summary: "The exact target artifact was independently reviewed.", result: { targetTaskId: task.taskId, checks }, evidenceFactIds: [], calculationIds: [] },
+  });
+  const riskVerification = core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: task.taskId, passed: true,
+    reason: "The task evidence artifact passed invocation-bound Risk Auditor review.",
+    receipt: {
+      reviewerTaskId: reviewerTask.taskId, reviewerRunId: reviewerClaim.runId,
+      reviewerInvocationId: reviewerInvocation.invocationId,
+      reviewerOutputHash: completedReviewerInvocation.outputHash,
+      targetRunId: claimed.runId, targetArtifactId: artifact.artifactId,
+      targetArtifactHash: artifact.contentHash, checks,
+    },
+  });
+  core.completeTask({
+    agentId: "risk-auditor", taskId: reviewerTask.taskId,
+    output: { summary: "Completed invocation-bound Risk review.", runId: reviewerClaim.runId },
+  });
+  assert.ok(riskVerification.verificationReceipt?.verificationId);
   const historyResponse = await fetch(
     base + "/models/task-evidence-history?agentId=data-scout&taskType=finance_research&complexity=routine",
     { headers },
