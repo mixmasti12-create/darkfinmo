@@ -529,10 +529,11 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
   assert.match(chat, /resumeInterruptedEntityTask/);
   assert.match(chat, /heartbeatEntityTaskExecution/);
-  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
-  assert.match(chat, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
+  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, true\)/);
   assert.match(chat, /window\.setInterval\(\(\) =>/);
   assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, false\)/);
+  assert.match(chat, /const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId\(\)/);
+  assert.doesNotMatch(chat, /sessionStorage\.getItem\(ENTITY_CHAT_EXECUTION_SESSION_KEY\)/);
   assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
   assert.match(chat, /executionSessionId,/);
   assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
@@ -543,6 +544,8 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /missingOriginalRequest \|\| missingFileNames\.length > 0/);
   assert.match(chat, /aria-label="Interrupted task recovery"/);
   assert.match(chat, /onClick=\{\(\) => void submit\(undefined, task\.taskId\)\}/);
+  assert.match(chat, /disabled=\{busy \|\| loadingEntityState \|\| missingOriginalRequest \|\| missingFileNames\.length > 0\}/);
+  assert.match(chat, /loadingEntityState \? "Recovering…" : busy \? "Working…" : "Resume task"/);
   assert.match(chat, /Automatic replay is disabled to avoid creating duplicate handoffs/);
   assert.match(core, /ENTITY_MAX_TASK_RESUMES = 3/);
   assert.match(core, /ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES/);
@@ -605,7 +608,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   const visibleHydration = chat.indexOf("const visibleState = await loadEntityState()", startupEffect);
   const startupLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock(", startupEffect);
   const lockedReload = chat.indexOf("const state = await loadEntityState()", startupLock);
-  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", lockedReload);
+  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true)", lockedReload);
   assert.ok(startupEffect >= 0 && visibleHydration > startupEffect && startupLock > visibleHydration
     && lockedReload > startupLock && startupInterrupt > lockedReload,
     "Startup may hydrate read-only state first, but must acquire the profile lock and reload before examining or mutating task states.");

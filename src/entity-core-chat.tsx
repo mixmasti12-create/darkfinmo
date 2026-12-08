@@ -291,23 +291,21 @@ function isEntityCoreModelStatusReady(
   return false;
 }
 
-const ENTITY_CHAT_EXECUTION_SESSION_KEY = "darkfinmo.entity-core.execution-session.v1";
-let fallbackEntityChatExecutionSessionId: string | null = null;
+function createEntityChatDocumentExecutionSessionId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : "entity-document-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+
+// This ID is generated once per browser document. React remounts in the same
+// document retain it; a reload or restored browser process gets a new ID even
+// when the browser restores the previous tab's sessionStorage.
+const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId();
 
 function getEntityChatExecutionSessionId(): string {
-  if (typeof window === "undefined") return "entity-core-server";
-  try {
-    const stored = window.sessionStorage.getItem(ENTITY_CHAT_EXECUTION_SESSION_KEY);
-    if (stored && stored.length <= 120) return stored;
-    const generated = typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : "entity-session-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-    window.sessionStorage.setItem(ENTITY_CHAT_EXECUTION_SESSION_KEY, generated);
-    return generated;
-  } catch {
-    fallbackEntityChatExecutionSessionId ??= "entity-session-memory-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-    return fallbackEntityChatExecutionSessionId;
-  }
+  return typeof window === "undefined"
+    ? "entity-core-server"
+    : ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID;
 }
 
 const MAX_ATTACHMENTS = 3;
@@ -2180,7 +2178,7 @@ export function EntityCoreChat() {
         entityStateRef.current = state;
         let recovered = state;
         if (state) {
-          const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
+          const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, true);
           if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
         }
         // Surface the durable browser snapshot before optional cross-runtime handoff reconciliation.
@@ -7634,9 +7632,9 @@ export function EntityCoreChat() {
                   <button
                     type="button"
                     onClick={() => void submit(undefined, task.taskId)}
-                    disabled={busy || missingOriginalRequest || missingFileNames.length > 0}
+                    disabled={busy || loadingEntityState || missingOriginalRequest || missingFileNames.length > 0}
                   >
-                    {busy ? "Working…" : "Resume task"}
+                    {loadingEntityState ? "Recovering…" : busy ? "Working…" : "Resume task"}
                   </button>
                 </div>
               ))}

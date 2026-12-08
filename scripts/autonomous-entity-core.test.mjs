@@ -1502,22 +1502,36 @@ test('task session ownership prevents another active tab from being marked inter
   const running = transitionEntityTaskRecord(
     created.state, created.task.taskId, 'running', {}, new Date('2026-12-05T12:00:00.000Z'),
   );
-  const foreignTab = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b',
+  const periodicForeignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b', false,
   );
-  assert.equal(foreignTab.tasks[0].status, 'running', 'fresh work owned by another tab remains active');
+  assert.equal(periodicForeignTab.tasks[0].status, 'running',
+    'the periodic watcher respects a fresh heartbeat from a different active tab');
   const periodicSameTab = interruptUnfinishedEntityTasks(
     running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', false,
   );
-  assert.equal(periodicSameTab.tasks[0].status, 'running', 'periodic checks do not interrupt a fresh lease owned by this tab');
-  const sameTabReload = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
+  assert.equal(periodicSameTab.tasks[0].status, 'running',
+    'periodic checks do not interrupt a fresh lease owned by this tab');
+  const restartedProcess = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b', true,
   );
-  assert.equal(sameTabReload.tasks[0].status, 'interrupted', 'reload in the owning tab detects its previous page execution');
+  assert.equal(restartedProcess.tasks[0].status, 'interrupted',
+    'startup recovery under the exclusive profile lock interrupts a fresh task owned by the previous process session');
+  const sameDocumentRemount = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', true,
+  );
+  assert.equal(sameDocumentRemount.tasks[0].status, 'running',
+    'a React remount in the current browser document must not interrupt work it still owns');
+  const reloadedDocument = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'document-b', true,
+  );
+  assert.equal(reloadedDocument.tasks[0].status, 'interrupted',
+    'a new browser document gets a different execution identity and interrupts prior-document work');
   const staleForeignTab = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b',
+    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b', false,
   );
-  assert.equal(staleForeignTab.tasks[0].status, 'interrupted', 'a lease that stops heartbeating becomes recoverable');
+  assert.equal(staleForeignTab.tasks[0].status, 'interrupted',
+    'a lease that stops heartbeating becomes recoverable during periodic checks');
 
   const heartbeat = heartbeatEntityTaskExecution(
     running, created.task.taskId, 'tab-a', new Date('2026-12-05T12:00:45.000Z'),
@@ -1700,6 +1714,43 @@ test('interrupted task recovery is bounded and requires a new task after three e
   assert.throws(() => resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry'), /safe resume limit/);
 });
 
+
+test('completed empty public-search results survive checkpoint sanitization and remain reusable', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'empty-public-search-task',
+    traceId: 'empty-public-search-trace',
+    conversationId: 'empty-public-search-conversation',
+    query: 'Research a public topic whose search returns no sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1,
+      route: 'public-web-research',
+      capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'A completed source result.' }],
+    },
+  });
+  const inputFingerprint = 'e1e2e3e4';
+  const saved = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public search completed and returned no eligible source leads.',
+    evidenceMemoryIds: [],
+    output: { sources: [], warning: 'No public search results were returned.', analysis: null },
+  }, new Date('2026-12-09T00:00:01.000Z'));
+  const checkpoint = getEntityTaskCapabilityCheckpoint(saved, created.task.taskId, 'public-search', inputFingerprint);
+  assert.equal(checkpoint?.status, 'completed');
+  assert.ok(Object.prototype.hasOwnProperty.call(checkpoint?.output ?? {}, 'sources'),
+    'A completed empty result must remain distinguishable from a checkpoint without a result array.');
+  assert.deepEqual(checkpoint?.output?.sources, [],
+    'The explicit empty source array must survive the checkpoint sanitizer round trip.');
+});
 
 test('capability checkpoints are typed, bounded, idempotent and tied to one input fingerprint', () => {
   const initial = createInitialEntityState();

@@ -451,8 +451,8 @@ test("the optional tools console does not interrupt a task owned by the active c
     read("src/entity-core-chat.tsx"),
   ]);
   assert.doesNotMatch(consoleSource, /interruptUnfinishedEntityTasks/);
-  assert.match(chatSource, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
-  assert.match(chatSource, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
+  assert.match(chatSource, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, true\)/);
+  assert.match(chatSource, /const ENTITY_CHAT_DOCUMENT_EXECUTION_SESSION_ID = createEntityChatDocumentExecutionSessionId\(\)/);
 });
 
 test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {

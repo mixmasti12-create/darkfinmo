@@ -176,14 +176,12 @@ try {
     });
     const task = state?.tasks?.slice().reverse().find((item) => item.status === "waiting-for-input");
     if (!task) throw new Error("Could not find the waiting task to simulate interruption.");
-    const sessionId = sessionStorage.getItem("darkfinmo.entity-core.execution-session.v1");
-    if (!sessionId) throw new Error("The browser execution session ID is missing from sessionStorage.");
-    if (task.executionSessionId !== sessionId) {
-      throw new Error("The waiting task is not owned by this browser execution session: "
-        + JSON.stringify({ taskSessionId: task.executionSessionId ?? null, pageSessionId: sessionId }));
+    const previousDocumentSessionId = task.executionSessionId;
+    if (typeof previousDocumentSessionId !== "string" || !previousDocumentSessionId.trim()) {
+      throw new Error("The waiting task has no persisted document execution identity.");
     }
-    // Model a hard page interruption while the task is running. The same tab
-    // session ID survives reload, so Entity Core must mark this run interrupted.
+    // Model a hard page interruption while the task is running. The page reload
+    // generates a new document identity, so startup must interrupt the prior run.
     task.status = "running";
     task.completedAt = null;
     task.updatedAt = new Date().toISOString();
@@ -203,7 +201,7 @@ try {
       traceId: task.traceId,
       conversationId: task.conversationId,
       evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
-      executionSessionId: sessionId,
+      executionSessionId: previousDocumentSessionId,
     };
   });
   await page.reload({ waitUntil: "domcontentloaded" });
