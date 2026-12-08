@@ -288,6 +288,7 @@ public final class MainActivity extends Activity {
                             payload.optString("sourceEntityTaskId", ""),
                             payload.optString("sourceCoordinationMessageId", ""),
                             payload.optString("sourceDispatchReceiptId", ""),
+                            payload.optLong("expiresAtEpochMs", 0L),
                             payload.optString("objective", ""),
                             payload.optString("subject", ""),
                             replyProxy
@@ -415,11 +416,13 @@ public final class MainActivity extends Activity {
             String sourceEntityTaskId,
             String sourceCoordinationMessageId,
             String sourceDispatchReceiptId,
+            long expiresAtEpochMs,
             String objective,
             String subject,
             JavaScriptReplyProxy replyProxy
     ) {
-        if (accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+        if (expiresAtEpochMs <= System.currentTimeMillis()
+                || accountId == null || !accountId.matches("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
                 || sourceEntityTaskId == null || !sourceEntityTaskId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceCoordinationMessageId == null || !sourceCoordinationMessageId.matches("^[A-Za-z0-9_-]{1,180}$")
                 || sourceDispatchReceiptId == null
@@ -452,7 +455,7 @@ public final class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> showNodeAgentMissionApprovalDialog(
                         requestId, approvalKey, accountId, sourceEntityTaskId,
-                        sourceCoordinationMessageId, sourceDispatchReceiptId,
+                        sourceCoordinationMessageId, sourceDispatchReceiptId, expiresAtEpochMs,
                         objective, subject, existingMission, replyProxy));
             } catch (Exception error) {
                 pendingNodeMissionApprovals.remove(approvalKey);
@@ -469,6 +472,7 @@ public final class MainActivity extends Activity {
             String sourceEntityTaskId,
             String sourceCoordinationMessageId,
             String sourceDispatchReceiptId,
+            long expiresAtEpochMs,
             String objective,
             String subject,
             JSONObject previouslyFoundMission,
@@ -503,6 +507,9 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(previouslyFoundMission == null ? "Create mission" : "Use existing mission",
                         (ignored, which) -> localAgentExecutor.execute(() -> {
                             try {
+                                if (System.currentTimeMillis() >= expiresAtEpochMs) {
+                                    throw new SecurityException("The Entity Core handoff expired before mission creation was confirmed.");
+                                }
                                 if (webView == null || webView.getUrl() == null
                                         || !isAppOrigin(Uri.parse(webView.getUrl()))) {
                                     throw new SecurityException("The trusted DarkFinMo page is no longer active.");
