@@ -824,6 +824,16 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   const claimReview = dataRiskResult.dataScoutFinancialClaimReview;
   assert.equal(claimReview.candidateCount, 1);
   assert.equal(claimReview.candidates[0].status, "candidate_unverified");
+  const handoffSnapshotResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff", { headers });
+  assert.equal(handoffSnapshotResponse.status, 200);
+  const handoffSnapshot = await handoffSnapshotResponse.json();
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates.length, 1);
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].sourceTaskId, selectedTask.task.taskId);
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].status, "candidate_unverified");
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].claimTruthStatus, "not_assessed");
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].sourceIndependenceStatus, "not_assessed");
+  assert.equal(handoffSnapshot.mission.quantSourceCandidates[0].interpretation, "illustrative_sensitivity_not_forecast");
+  assert.equal(Object.hasOwn(handoffSnapshot.mission.quantSourceCandidates[0], "excerpt"), false);
   const candidate = claimReview.candidates[0];
   const sourceCandidate = {
     candidateId: candidate.candidateId,
