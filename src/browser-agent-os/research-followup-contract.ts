@@ -9,7 +9,8 @@ export function isActionableResearchGapRecord(record: Record<string, unknown>): 
       const freshness = record.freshness && typeof record.freshness === "object" && !Array.isArray(record.freshness)
         ? record.freshness as Record<string, unknown>
         : {};
-      return freshness.status !== "fresh";
+      const freshnessStatus = typeof record.freshness === "string" ? record.freshness : freshness.status;
+      return freshnessStatus !== "fresh";
     }
     case "task": {
       const status = String(record.status ?? "");
