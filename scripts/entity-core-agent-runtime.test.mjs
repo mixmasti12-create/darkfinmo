@@ -1619,8 +1619,8 @@ test("public-research report integrity binds its exact draft, accepted URLs and 
   });
   assert.equal(tampered.verificationStatus, "failed");
   assert.ok(tampered.checks.some((item) => item.checkId === "public_report_matches_deterministic_rebuild" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "evidence_references_match_accepted_ledger" && item.status === "failed"));
-  assert.ok(tampered.checks.some((item) => item.checkId === "accepted_source_urls_present" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_evidence_refs_match_accepted_ledger" && item.status === "failed"));
+  assert.ok(tampered.checks.some((item) => item.checkId === "public_accepted_source_urls_present" && item.status === "failed"));
   assert.throws(() => buildEntityCorePublicResearchReportText(draftAnswer, [{
     ...sources[0], url: "http://example.com/insecure",
   }]), /HTTPS/);
