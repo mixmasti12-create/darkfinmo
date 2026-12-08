@@ -89,7 +89,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       const reason = typeof taskInput.reason === "string" ? taskInput.reason.trim() : "";
       const expectedEvidence = typeof taskInput.expectedEvidence === "string" ? taskInput.expectedEvidence.trim() : "";
       const references = Array.isArray(taskInput.sourceReferences) ? taskInput.sourceReferences : [];
-      const prohibited = /\\b(?:place|submit|execute|route|send)\\s+(?:a\\s+)?(?:live\\s+)?(?:trade|order)|\\b(?:change|read|reveal|export|rotate|write)\\s+(?:an?\\s+)?(?:api\\s+)?(?:secrets?|passwords?|credentials?|tokens?)\\b|\\b(?:shell|terminal|production deploy(?:ment)?)\\b/i;
+      const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
       if (taskType !== "finance_research" || taskInput.targetAgentId !== "data-scout") {
         throw new Error("Targeted re-research requests are restricted to Data Scout finance_research tasks.");
       }
@@ -99,7 +99,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       if (query.length < 2 || query.length > 220 || followupId.length < 1 || followupId.length > 120
         || !/^(?:sha256:)?[a-f0-9]{64}$/i.test(proposalHash)
         || !reason || reason.length > 500 || !expectedEvidence || expectedEvidence.length > 500
-        || prohibited.test([query, reason, expectedEvidence].join("\\n"))) {
+        || prohibited.test([query, reason, expectedEvidence].join("\n"))) {
         throw new Error("Targeted re-research task metadata is missing, oversized or prohibited.");
       }
       if (references.length < 1 || references.length > 8) {
