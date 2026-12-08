@@ -3842,7 +3842,8 @@ export function EntityCoreChat() {
                 && item.evidenceRefs.includes(sourceCandidate.sourceEvidenceRef ?? "")
                 && item.reviewedToolInvocationId === scoutToolReceipt?.invocationId
                 && item.reviewedToolOutputHash === scoutToolReceipt?.outputHash
-                && item.reviewerToolInvocationId === sourceRiskToolReceipt?.invocationId)
+                && item.reviewerToolInvocationId === sourceRiskToolReceipt?.invocationId
+                && item.reviewerToolOutputHash === sourceRiskToolReceipt?.outputHash)
             : null;
           let sourceBoundSensitivity: EntityCapabilityCheckpointSourceBoundSensitivity | null = null;
           if (sourceCandidate && sourceRiskVerification?.verificationId) {
@@ -4209,11 +4210,11 @@ export function EntityCoreChat() {
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
-          const sourceRiskOutput = priorOutputs.find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          const quantitativeReviewSummary = sourceRiskOutput?.output?.quantitativeReviewStatus === "passed"
-            && typeof sourceRiskOutput.output.summary === "string"
-            ? sourceRiskOutput.output.summary : null;
+          const quantRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-quant" && item.agentId === "risk-auditor");
+          const quantitativeReviewSummary = quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
+            && typeof quantRiskOutput.output.summary === "string"
+            ? quantRiskOutput.output.summary : null;
           const expectedReportText = buildFinanceResearchAnswer(
             userText,
             financeResearchResult,
