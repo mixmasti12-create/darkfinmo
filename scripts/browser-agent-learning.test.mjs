@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isActionableResearchGapRecord } from "../src/browser-agent-os/research-followup-contract.ts";
+import {
+  isActionableResearchGapRecord,
+  assertQueuedResearchFollowupExecutionMatches,
+} from "../src/browser-agent-os/research-followup-contract.ts";
+import { searchFreeResearch } from "../src/browser-agent-os/free-research-search.mjs";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -130,8 +134,8 @@ test("targeted re-research gap predicate rejects resolved evidence and resolved 
   assert.equal([
     ...resolvedSources,
     { type: "trace", eventType: "research_gap_closed", summary: "The gap was resolved." },
-  ].some(isActionableResearchGapRecord), true,
-  "An explicit trace gap remains actionable until the source trace is superseded or removed.");
+  ].some(isActionableResearchGapRecord), false,
+  "A trace that explicitly records gap closure must not keep a follow-up actionable.");
 });
 
 test("approval and queue revalidate a currently actionable source gap rather than relying only on an old reference", async () => {
@@ -186,4 +190,129 @@ test("queued research validation route matches only the intended proposal execut
   assert.equal("/learning/research-followups/proposal-123/validate-queued-task".match(matcher)?.[1], "proposal-123");
   assert.equal("/learning/research-followups/proposal-123/approve".match(matcher), null);
   assert.equal("/learning/research-followups/a/b/validate-queued-task".match(matcher), null);
+});
+
+
+test("queued research execution accepts only the exact running task from an owner-approved Risk-passed proposal", () => {
+  const proposal = {
+    missionId: "mission-1",
+    status: "queued",
+    queuedTaskId: "task-1",
+    targetAgentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Refresh the regulator filing evidence.",
+    query: "regulator filing update",
+    reason: "The cited evidence expired.",
+    expectedEvidence: "Current official filing and its publication date.",
+    proposalHash: "sha256:" + "a".repeat(64),
+    riskStatus: "passed",
+    approvedByAgentId: "commander",
+    approvedAt: "2026-12-08T10:00:00.000Z",
+    ownerApprovedAt: "2026-12-08T10:00:00.000Z",
+    queuedAt: "2026-12-08T10:01:00.000Z",
+    sourceReferences: [{ type: "evidence", id: "expired-evidence-1" }],
+  };
+  const task = {
+    taskId: "task-1",
+    missionId: "mission-1",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: proposal.objective,
+    status: "running",
+    input: {
+      requestType: "targeted_research_followup",
+      targetAgentId: "data-scout",
+      researchFollowupId: "proposal-1",
+      proposalHash: proposal.proposalHash,
+      query: proposal.query,
+      reason: proposal.reason,
+      expectedEvidence: proposal.expectedEvidence,
+      sourceReferences: proposal.sourceReferences,
+      autoDispatch: false,
+    },
+  };
+  assert.doesNotThrow(() => assertQueuedResearchFollowupExecutionMatches(
+    proposal, task, "proposal-1", "task-1",
+  ));
+
+  const rejected = [
+    [{ ...proposal, status: "approved" }, task],
+    [{ ...proposal, approvedByAgentId: null }, task],
+    [{ ...proposal, ownerApprovedAt: null }, task],
+    [{ ...proposal, riskStatus: "pending" }, task],
+    [{ ...proposal, queuedTaskId: "different-task" }, task],
+    [proposal, { ...task, status: "queued" }],
+    [proposal, { ...task, agentId: "quant-strategist" }],
+    [proposal, { ...task, missionId: "different-mission" }],
+    [proposal, { ...task, input: { ...task.input, proposalHash: "sha256:" + "b".repeat(64) } }],
+    [proposal, { ...task, input: { ...task.input, query: "different query" } }],
+    [proposal, { ...task, input: { ...task.input, autoDispatch: true } }],
+    [proposal, { ...task, input: { ...task.input, sourceReferences: [] } }],
+  ];
+  for (const [invalidProposal, invalidTask] of rejected) {
+    assert.throws(() => assertQueuedResearchFollowupExecutionMatches(
+      invalidProposal, invalidTask, "proposal-1", "task-1",
+    ));
+  }
+});
+
+test("free targeted research only calls the same-origin search endpoint and filters unsafe or undated leads", async () => {
+  const calls = [];
+  const payload = {
+    status: "ok",
+    query: "regulator filing update",
+    provider: "Free public web search",
+    searchNode: "public-node-1",
+    retrievedAt: "2026-12-08T10:05:00.000Z",
+    timeRange: "month",
+    newsOnlyFallback: false,
+    warning: "Search results are unverified leads.",
+    results: [
+      {
+        title: "Official filing announcement",
+        url: "https://www.regulator.example/filings/123#section",
+        snippet: "The regulator lists a new filing.",
+        engine: "Google",
+        publishedDate: "2026-12-07",
+        publicationDateStatus: "available",
+        retrievedAt: "2026-12-08T10:04:00.000Z",
+      },
+      {
+        title: "Unsafe HTTP lead",
+        url: "http://unsafe.example/article",
+        snippet: "Must be discarded.",
+        engine: "Google",
+      },
+      {
+        title: "Local address lead",
+        url: "https://127.0.0.1/private",
+        snippet: "Must be discarded.",
+        engine: "Google",
+      },
+      {
+        title: "Second safe lead",
+        url: "https://news.example/story",
+        snippet: "A second search snippet.",
+        engine: "Bing",
+        publishedDate: "not a date",
+        publicationDateStatus: "available",
+      },
+    ],
+  };
+  const result = await searchFreeResearch("regulator filing update", async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => payload };
+  });
+  assert.equal(calls.length, 1, "publisher URLs are recorded as leads, not fetched by the agent");
+  assert.match(calls[0].url, /^\\/api\\/v1\\/research\\/search\\?q=/);
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.credentials, "same-origin");
+  assert.equal(calls[0].options.cache, "no-store");
+  assert.equal(result.results.length, 2);
+  assert.equal(result.results[0].url, "https://www.regulator.example/filings/123");
+  assert.equal(result.results[0].publicationDate, "2026-12-07");
+  assert.equal(result.results[0].retrievedAt, "2026-12-08T10:04:00.000Z");
+  assert.equal(result.results[1].publicationDate, null);
+  assert.equal("eventDate" in result.results[0], false);
+  assert.equal(result.newsOnlyFallback, false);
 });
