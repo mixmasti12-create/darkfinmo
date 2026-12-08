@@ -151,7 +151,7 @@ test("Browser Agent OS Chromium acceptance uses the production IndexedDB schema 
   ]);
   assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION\s*=\s*\d+/);
   assert.match(browserAcceptance, /browserAgentOsSchemaVersion/);
-  assert.match(browserAcceptance, /readFile\\(resolve\\(process\.cwd\(\), "src\/browser-agent-os\/core\.ts"\)/);
+  assert.ok(browserAcceptance.includes('readFile(resolve(process.cwd(), "src/browser-agent-os/core.ts")'));
   assert.doesNotMatch(browserAcceptance, /indexedDB\.open\("darkfinmo-agent-os-browser",\s*\d+\)/);
 });
 
