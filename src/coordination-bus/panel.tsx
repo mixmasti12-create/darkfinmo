@@ -1173,12 +1173,13 @@ export function CoordinationPanel({
                                               onChange={(event) => {
                                                 const candidateId = event.target.value;
                                                 setNodeQuantSourceCandidateSelections(previous => ({ ...previous, [nodeMissionId]: candidateId }));
-                                                if (candidateId) {
-                                                  setNodeQuantInputJson(JSON.stringify({
-                                                    toolId: "quant.scenario.create",
-                                                    toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
-                                                  }, null, 2));
-                                                }
+                                                setNodeQuantInputJson(JSON.stringify(candidateId ? {
+                                                  toolId: "quant.scenario.create",
+                                                  toolInput: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30 },
+                                                } : {
+                                                  toolId: "quant.decimal.calculate",
+                                                  toolInput: { operation: "percent_change", fromValue: 100, toValue: 110 },
+                                                }, null, 2));
                                               }}
                                               aria-label="Quant Strategist Risk-reviewed source candidate"
                                               disabled={busy || nodeQuantSourceCandidates.length === 0}
