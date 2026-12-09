@@ -505,7 +505,7 @@ test("Node Agent OS private workspaces for all six employees survive an actual w
     'if (traceContainsPrivateContent) throw new Error("Private workspace content leaked into the shared trace ledger.");',
     'process.stdout.write("DARKFINMO_WORKSPACE_SEEDED " + JSON.stringify({ entries, traceContainsPrivateContent }) + "\\n");',
     'setInterval(() => {}, 60000);',
-  ].join("\\n");
+  ].join("\n");
 
   seedChild = spawnNodeAcceptanceChild(seedScript, {
     DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
@@ -544,7 +544,7 @@ test("Node Agent OS private workspaces for all six employees survive an actual w
     '} finally {',
     '  core.close();',
     '}',
-  ].join("\\n");
+  ].join("\n");
 
   const recovered = await runNodeAcceptanceChild(recoveryScript, {
     DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
