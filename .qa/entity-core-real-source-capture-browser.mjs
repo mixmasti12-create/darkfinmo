@@ -10,10 +10,11 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 page.setDefaultTimeout(25_000);
 const pageErrors = [];
-const calls = { instrumentSearch: 0, actualPageReader: [] };
+const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("request", (request) => {
   const url = new URL(request.url());
+  if (url.pathname === "/api/v1/research/search") calls.publicSearch += 1;
   if (url.pathname === "/api/v1/intelligence/search") calls.instrumentSearch += 1;
   if (url.pathname === "/api/v1/research/page" && request.method() === "POST") {
     calls.actualPageReader.push({ method: request.method(), url: request.url() });
@@ -134,6 +135,19 @@ async function readFinanceTask() {
 }
 
 try {
+  await page.route("**/api/v1/research/search*", async (route) => {
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        retrievedAt,
+        results: [],
+        warning: "The general-news lane is fixed to no results in this instrument-specific acceptance; the official SEC filing lead is supplied by the dedicated instrument research fixture.",
+      }),
+    });
+  });
+
   await page.route("**/api/v1/intelligence/search*", async (route) => {
     const requestUrl = new URL(route.request().url());
     assert.match(requestUrl.searchParams.get("q") || "", /AAPL|Apple/i);
@@ -250,6 +264,7 @@ try {
   assert.equal(result.task.capabilityId, "finance-news.direct-research");
   assert.ok(result.task.taskId && result.task.traceId && result.task.executionRunId);
   assert.equal(calls.instrumentSearch, 1);
+  assert.ok(calls.publicSearch <= 1, "The general-search adapter must remain bounded to at most one deterministic call.");
   assert.equal(calls.actualPageReader.length, 1,
     "The app must call its production same-origin page reader for the fixed SEC filing exhibit.");
   const sourceCaptureCheckpoint = result.checkpoints.find((item) => item.stageId === "instrument-research");
@@ -338,7 +353,7 @@ try {
   assert.match(reportText, /not independently verified|unverified/i);
 
   const beforeReload = result;
-  const callsBeforeReload = { instrumentSearch: calls.instrumentSearch, pageCaptureCount: calls.actualPageReader.length };
+  const callsBeforeReload = { publicSearch: calls.publicSearch, instrumentSearch: calls.instrumentSearch, pageCaptureCount: calls.actualPageReader.length };
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   const restoredReport = page.locator(".entity-chat-message.is-assistant").filter({ hasText: /Finance & News research report/i });
@@ -357,7 +372,7 @@ try {
   const restoredRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
   assert.equal(restoredRisk.reviewOutputHash, sourceRisk.reviewOutputHash);
   assert.deepEqual(
-    { instrumentSearch: calls.instrumentSearch, pageCaptureCount: calls.actualPageReader.length },
+    { publicSearch: calls.publicSearch, instrumentSearch: calls.instrumentSearch, pageCaptureCount: calls.actualPageReader.length },
     callsBeforeReload,
     "Reload must reconstruct saved evidence without repeating the instrument-search lead or real SEC page fetch.",
   );
