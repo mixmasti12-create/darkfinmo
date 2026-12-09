@@ -550,6 +550,8 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   assert.equal(result.autoAssignmentPerformed, false);
   assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
   assert.equal(result.routineCohortEligible, false);
+  assert.equal(result.toolExecutionPerformed, false);
+  assert.equal(result.liveSourcesRetrieved, false);
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
   assert.deepEqual(centre.listAssignments(), assignmentsBefore);
   assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
@@ -569,6 +571,8 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   assert.equal(task.verificationStatus, "passed");
   assert.equal(task.input.taskPurpose, "model_task_benchmark");
   assert.equal(task.input.syntheticDataOnly, true);
+  assert.equal(task.input.toolExecutionPerformed, false);
+  assert.equal(task.input.liveSourcesRetrieved, false);
 
   const cohort = centre.listTaskEvidenceCohort({
     agentId: "data-scout",
