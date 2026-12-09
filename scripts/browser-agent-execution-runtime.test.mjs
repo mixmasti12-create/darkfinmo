@@ -1175,33 +1175,61 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
   const timeline = [];
   let validationCalls = 0;
   let searchCalls = 0;
+  let pageCaptureCalls = 0;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    timeline.push("search");
-    searchCalls += 1;
-    assert.equal(url, "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update");
-    assert.equal(options?.credentials, "same-origin");
-    return {
-      ok: true,
-      json: async () => ({
-        status: "ok",
-        query: task.input.query,
-        provider: "Free public HTML search",
-        searchNode: "search.example.test (HTML)",
-        retrievedAt: "2026-12-08T10:30:00.000Z",
-        newsOnlyFallback: false,
-        warning: "Search excerpts are unverified; inspect original publisher pages.",
-        results: [{
-          title: "RBI circular update",
-          url: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
-          snippet: "An unverified excerpt from the search result.",
-          engine: "SearXNG",
-          publishedDate: "2026-12-07",
-          publicationDateStatus: "available",
+    if (url === "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update") {
+      timeline.push("search");
+      searchCalls += 1;
+      assert.equal(options?.credentials, "same-origin");
+      return {
+        ok: true,
+        json: async () => ({
+          status: "ok",
+          query: task.input.query,
+          provider: "Free public HTML search",
+          searchNode: "search.example.test (HTML)",
           retrievedAt: "2026-12-08T10:30:00.000Z",
-        }],
-      }),
-    };
+          newsOnlyFallback: false,
+          warning: "Search excerpts are unverified; inspect original publisher pages.",
+          results: [{
+            title: "RBI circular update",
+            url: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+            snippet: "An unverified excerpt from the search result.",
+            engine: "SearXNG",
+            publishedDate: "2026-12-07",
+            publicationDateStatus: "available",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
+          }],
+        }),
+      };
+    }
+    if (url === "/api/v1/research/page") {
+      timeline.push("page");
+      pageCaptureCalls += 1;
+      assert.equal(options?.method, "POST");
+      assert.equal(options?.credentials, "same-origin");
+      assert.equal(options?.redirect, "error");
+      assert.deepEqual(JSON.parse(options.body), { url: "https://www.rbi.org.in/scripts/NotificationUser.aspx" });
+      return {
+        ok: true,
+        json: async () => ({
+          sourceUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          finalUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          canonicalUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          title: "RBI circular update",
+          description: "Official public page metadata.",
+          publishedAt: "2026-12-07",
+          text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(8),
+          wordCount: 96,
+          contentType: "text/html",
+          retrievedAt: "2026-12-08T10:31:00.000Z",
+          status: "extracted_unverified_public_page",
+          limitation: "Retrieved public HTML; contents remain unverified.",
+        }),
+      };
+    }
+    throw new Error("Unexpected same-origin public research route: " + url);
   };
   const api = async (path, method = "GET", body) => {
     apiCalls.push({ path, method, body });
@@ -1265,17 +1293,24 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(result.status, "completed");
     assert.equal(validationCalls, 1);
     assert.equal(searchCalls, 1);
-    assert.deepEqual(timeline, ["validate", "search"], "stored approval validation must happen before public search");
+    assert.equal(pageCaptureCalls, 1);
+    assert.deepEqual(timeline, ["validate", "search", "page"], "stored approval validation must precede search and bounded page capture");
     assert.equal(evidenceWrites.length, 1);
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
     assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
-    assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:30:00.000Z");
+    assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
+    assert.match(evidenceWrites[0].claim, /^Unverified public-page capture:/);
+    assert.match(evidenceWrites[0].content, /Captured public page text \(unverified\)/);
+    assert.match(evidenceWrites[0].content, /Search retrieval timestamp: 2026-12-08T10:30:00.000Z/);
     const invocation = apiCalls.find((call) => call.path === "/runtime/invocations");
     assert.equal(invocation.body.toolId, "public-web-search");
-    assert.equal(invocation.body.output.retrievalMode, "free_public_web_search");
+    assert.equal(invocation.body.output.retrievalMode, "free_public_search_with_bounded_page_capture");
     assert.equal(invocation.body.output.sourceClaimsVerified, false);
-    assert.equal(invocation.body.output.originalPublisherPagesFetched, false);
+    assert.equal(invocation.body.output.pageCaptureCount, 1);
+    assert.equal(invocation.body.output.snippetOnlyCount, 0);
+    assert.equal(invocation.body.output.publicPagesCaptured, 1);
+    assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
     const claim = apiCalls.find((call) => call.path === "/runtime/claim-next");
     assert.equal(claim.body.autoDispatchOnly, undefined);
     assert.equal(task.input.autoDispatch, false);
