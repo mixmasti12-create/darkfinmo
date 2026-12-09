@@ -161,7 +161,7 @@ test("approved Evolution doctrine receives a matched 30-day before/after outcome
   assert.equal(cohort.before.completionRate, 0.6);
   assert.equal(cohort.after.completionRate, 1);
   assert.equal(cohort.before.verificationCoverageRate, 0.6);
-  assert.equal(cohort.before.riskReviewPassRate, 2 / 3);
+  assert.equal(cohort.before.riskReviewPassRate, 0.6667);
   assert.equal(cohort.after.riskReviewPassRate, 1);
   assert.equal(cohort.deltas.completionRatePercentagePoints, 40);
   assert.equal(cohort.deltas.verificationCoveragePercentagePoints, 40);
