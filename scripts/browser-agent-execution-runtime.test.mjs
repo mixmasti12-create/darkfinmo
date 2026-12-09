@@ -1208,6 +1208,14 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
             publishedDate: "2026-12-06",
             publicationDateStatus: "available",
             retrievedAt: "2026-12-08T10:30:00.000Z",
+          }, {
+            title: "Unapproved market commentary",
+            url: "https://unapproved.example/research-note",
+            snippet: "A third public HTTPS lead outside the approved finance/news publisher allowlist.",
+            engine: "SearXNG",
+            publishedDate: null,
+            publicationDateStatus: "not_provided_or_unverified",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
           }],
         }),
       };
@@ -1311,9 +1319,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(result.status, "completed");
     assert.equal(validationCalls, 1);
     assert.equal(searchCalls, 1);
-    assert.equal(pageCaptureCalls, 2);
+    assert.equal(pageCaptureCalls, 2, "the off-allowlist lead must not be sent to the page reader");
     assert.deepEqual(timeline, ["validate", "search", "page", "page"], "stored approval validation must precede search and every bounded page capture");
-    assert.equal(evidenceWrites.length, 2);
+    assert.equal(evidenceWrites.length, 2, "off-allowlist results are not persisted as finance evidence");
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
     assert.equal(evidenceWrites[0].publicationDate, null,
       "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
@@ -1339,6 +1347,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(invocation.body.output.snippetOnlyCount, 1);
     assert.equal(invocation.body.output.publicPagesCaptured, 1);
     assert.equal(invocation.body.output.pageCaptureFailureReasons[0], "page_text_unavailable");
+    assert.equal(invocation.body.output.excludedSourceCount, 1);
+    assert.equal(invocation.body.output.excludedSourceLeads[0].reason, "source_not_on_finance_news_allowlist");
+    assert.equal(invocation.body.output.excludedSourceLeads[0].sourceUrl, "https://unapproved.example/research-note");
     assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
     assert.equal(invocation.body.output.evidence[0].pageTextTruncated, true);
     assert.ok(invocation.body.output.evidence[0].pageTextCapturedCharacters < 8_600);
