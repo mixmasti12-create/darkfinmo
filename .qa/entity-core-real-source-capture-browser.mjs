@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
-const query = "Research Apple Inc's annual financial-report filing metadata from its official investor-relations filing detail page. Identify the filing form, filing date and reporting-period reference; keep filing dates separate from page retrieval time, and do not infer financial performance or investment implications.";
-const issuerUrl = "https://investor.apple.com/sec-filings/sec-filings-details/default.aspx?FilingId=19895604";
+const query = "Research Apple Inc's 2026 annual financial-report filing metadata from the Securities and Exchange Commission filing index. Cross-check the filing identity against the company's investor-relations listing. Distinguish filing date, reporting period and retrieval time; do not infer financial performance or investment implications.";
 const secIndexUrl = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html";
+const issuerUrl = "https://investor.apple.com/sec-filings/sec-filings-details/default.aspx?FilingId=19895604";
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
@@ -109,16 +109,16 @@ try {
         retrievedAt,
         results: [
           {
-            title: "Apple Investor Relations — SEC filing detail",
-            url: issuerUrl,
-            snippet: "Fixed acceptance lead only. The page reader must retrieve the issuer page before any filing detail is used.",
+            title: "Securities and Exchange Commission — Apple Inc. Form 10-K filing index",
+            url: secIndexUrl,
+            snippet: "Fixed acceptance lead only. The filing index itself must be retrieved before any filing date or reporting period is used.",
             engine: "Deterministic real-source qualification input",
             publishedDate: null,
           },
           {
-            title: "SEC EDGAR — Apple Inc. Form 10-K filing index",
-            url: secIndexUrl,
-            snippet: "Fixed acceptance lead only. The SEC index is an additional regulator-hosted reference; no filing fact is asserted from this snippet.",
+            title: "Apple Investor Relations — SEC filing detail",
+            url: issuerUrl,
+            snippet: "Fixed acceptance lead only. The issuer page is a secondary cross-check; no filing fact is asserted from this snippet.",
             engine: "Deterministic real-source qualification input",
             publishedDate: null,
           },
@@ -174,35 +174,35 @@ try {
   assert.ok(Array.isArray(result.dataScoutOutput.sources));
   assert.equal(result.sources.length, 2);
 
-  const issuer = result.sources.find((source) => source.url === issuerUrl);
   const secIndex = result.sources.find((source) => source.url === secIndexUrl);
-  assert.ok(issuer, "The issuer page must remain bound to the exact Data Scout source manifest.");
-  assert.ok(secIndex, "The SEC filing-index reference must remain bound to the same manifest.");
-  assert.equal(issuer.pageStatus, "retrieved-unverified",
-    "The issuer source must be fetched by the server-side reader, not accepted as a search snippet.");
-  assert.equal(typeof issuer.pageExcerpt, "string");
-  assert.ok(issuer.pageExcerpt.length >= 120);
-  assert.match(issuer.pageExcerpt, /Form 10-K/i);
-  assert.match(issuer.pageExcerpt, /Nov\s+03,\s+2026/i,
-    "The actual issuer page should contain its filing date; it must not be inferred from search metadata.");
-  assert.match(issuer.pageExcerptSha256, /^sha256:[a-f0-9]{64}$/);
-  const actualHash = "sha256:" + createHash("sha256").update(issuer.pageExcerpt, "utf8").digest("hex");
-  assert.equal(issuer.pageExcerptSha256, actualHash,
-    "The saved digest must bind the exact printable excerpt returned by the real page reader.");
-  assert.ok(Number.isFinite(Date.parse(issuer.pageRetrievedAt)));
-  assert.ok(Number.isFinite(Date.parse(issuer.retrievedAt)));
-  assert.equal(issuer.publishedAt, null,
-    "The fixed search lead supplies no publication date; the page body date must not be promoted into publication metadata.");
-  assert.equal(issuer.pageStatus, "retrieved-unverified");
-  assert.match(issuer.pageFinalUrl, /^https:\/\//);
-  assert.ok(["declared_unverified", "not_reported", "declared_unusable"].includes(issuer.pageCanonicalUrlStatus));
+  const issuer = result.sources.find((source) => source.url === issuerUrl);
+  assert.ok(secIndex, "The regulator filing index must remain bound to the exact Data Scout source manifest.");
+  assert.ok(issuer, "The issuer-hosted filing detail must remain bound to the same manifest.");
+  assert.equal(secIndex.pageStatus, "retrieved-unverified",
+    "The SEC filing index must be fetched by the server-side reader, not accepted as a search snippet.");
+  assert.equal(typeof secIndex.pageExcerpt, "string");
+  assert.ok(secIndex.pageExcerpt.length >= 120);
+  assert.match(secIndex.pageExcerpt, /Form 10-K/i);
+  assert.match(secIndex.pageExcerpt, /0000320193-26-000026/i);
+  assert.match(secIndex.pageExcerpt, /2026-11-03/i, "The captured SEC index must contain its filing date.");
+  assert.match(secIndex.pageExcerpt, /2026-09-26/i, "The captured SEC index must contain the period-of-report date separately.");
+  assert.match(secIndex.pageExcerptSha256, /^sha256:[a-f0-9]{64}$/);
+  const actualHash = "sha256:" + createHash("sha256").update(secIndex.pageExcerpt, "utf8").digest("hex");
+  assert.equal(secIndex.pageExcerptSha256, actualHash,
+    "The saved digest must bind the exact printable excerpt returned by the real SEC page reader.");
+  assert.ok(Number.isFinite(Date.parse(secIndex.pageRetrievedAt)));
+  assert.ok(Number.isFinite(Date.parse(secIndex.retrievedAt)));
+  assert.equal(secIndex.publishedAt, null,
+    "The fixed search lead supplies no publication date; filing dates in the captured body are not promoted into publication metadata.");
+  assert.match(secIndex.pageFinalUrl, /^https:\/\//);
+  assert.ok(["declared_unverified", "not_reported", "declared_unusable"].includes(secIndex.pageCanonicalUrlStatus));
 
-  if (secIndex.pageStatus === "retrieved-unverified") {
-    assert.match(secIndex.pageExcerpt, /0000320193-26-000026|2026-11-03/i);
-    assert.match(secIndex.pageExcerptSha256, /^sha256:[a-f0-9]{64}$/);
+  if (issuer.pageStatus === "retrieved-unverified") {
+    assert.match(issuer.pageExcerpt, /Form 10-K/i);
+    assert.match(issuer.pageExcerptSha256, /^sha256:[a-f0-9]{64}$/);
   } else {
-    assert.equal(secIndex.pageStatus, "search-snippet-only",
-      "The SEC lead remains explicitly unverified when the regulator page is unavailable.");
+    assert.equal(issuer.pageStatus, "search-snippet-only",
+      "The Apple Investor Relations lead remains a search lead when its page is not retrievable.");
   }
 
   const sourceRisk = result.verifications.find((item) => item.reviewScope === "source-provenance");
@@ -231,8 +231,8 @@ try {
 
   assert.ok(result.memoryIds.length >= 1, "Risk must persist source-linked evidence memory.");
   assert.ok(result.memories.some((memory) =>
-    memory.kind === "research" && memory.sourceUrl === issuerUrl
-      && memory.content.includes(issuer.pageExcerptSha256)),
+    memory.kind === "research" && memory.sourceUrl === secIndexUrl
+      && memory.content.includes(secIndex.pageExcerptSha256)),
   "The memory record must bind the issuer URL and exact page hash, not only the search snippet.");
   assert.ok(result.traceEvents.some((event) => event.agentId === "data-scout" && event.stepId === "collect-finance-evidence"));
   assert.ok(result.traceEvents.some((event) => event.agentId === "risk-auditor" && event.stepId === "audit-finance-evidence"));
@@ -264,7 +264,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "The real-source browser run must not emit uncaught application errors.");
 
-  console.log("PASS: Entity Core Data Scout retrieved the real Apple Investor Relations filing-detail page through the production public-page reader, persisted exact excerpt/hash/timestamps, received an invocation-bound Risk source-provenance receipt, and recovered the same evidence after reload. Search leads were fixed test inputs; claim truth, source independence and reuse rights remain unassessed.");
+  console.log("PASS: Entity Core Data Scout retrieved the real SEC EDGAR filing index through the production public-page reader, persisted exact excerpt/hash/timestamps, received an invocation-bound Risk source-provenance receipt, and recovered the same evidence after reload. Search leads were fixed test inputs; claim truth, independent corroboration and reuse rights remain unassessed.");
 } finally {
   await context.close();
   await browser.close();
