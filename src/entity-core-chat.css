@@ -322,3 +322,27 @@
 .entity-model-recommendation-candidate small{grid-column:1/-1}
 @media(max-width:900px){.entity-model-recommendation-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.entity-model-recommendation-fields{grid-template-columns:1fr}}
+
+
+.entity-chat-owner-claim-review{grid-column:1/-1;justify-self:start;max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font-size:9px;line-height:1.35;font-weight:700;text-align:left;cursor:pointer}
+.entity-chat-owner-claim-review:disabled{opacity:.55;cursor:wait}
+.entity-chat-owner-claim-panel{grid-column:1/-1;display:grid;gap:9px;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
+.entity-chat-owner-claim-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.entity-chat-owner-claim-head strong{font-size:11px;color:var(--text)}
+.entity-chat-owner-claim-head button{border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);padding:4px 7px;font:inherit;font-size:9px;cursor:pointer}
+.entity-chat-owner-claim-panel>p{margin:0;color:var(--muted);font-size:9px;line-height:1.45}
+.entity-chat-owner-claim-panel>small{color:var(--muted);font-size:8px;line-height:1.4;overflow-wrap:anywhere}
+.entity-chat-owner-claim-candidate{display:grid;gap:7px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.entity-chat-owner-claim-candidate>strong{font-size:10px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+.entity-chat-owner-claim-candidate>small{font-size:8px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.entity-chat-owner-claim-sources{display:grid;gap:6px}
+.entity-chat-owner-claim-sources>div{display:grid;gap:2px;min-width:0}
+.entity-chat-owner-claim-sources a{color:var(--accent,#a78bfa);font-size:9px;overflow-wrap:anywhere}
+.entity-chat-owner-claim-sources small{color:var(--muted);font-size:8px;line-height:1.35;overflow-wrap:anywhere}
+.entity-chat-owner-claim-prior{padding:6px;border-left:2px solid var(--line);background:var(--panel2)}
+.entity-chat-owner-claim-candidate label{display:grid;gap:4px;color:var(--muted);font-size:9px}
+.entity-chat-owner-claim-candidate textarea{width:100%;min-width:0;resize:vertical;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--text);font:inherit;font-size:9px;line-height:1.4}
+.entity-chat-owner-claim-actions{display:flex;gap:6px;flex-wrap:wrap}
+.entity-chat-owner-claim-actions button{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--text);font:inherit;font-size:8px;font-weight:700;cursor:pointer}
+.entity-chat-owner-claim-actions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:680px){.entity-chat-owner-claim-review,.entity-chat-owner-claim-actions button{width:100%}.entity-chat-owner-claim-actions{display:grid;grid-template-columns:1fr}}
