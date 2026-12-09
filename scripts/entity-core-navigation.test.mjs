@@ -35,7 +35,7 @@ test("Finance & News research intake accepts broader financial and economic ques
 
 test("application brand uses violet accents in dark and light themes", async () => {
   const html = await read("index.html");
-  assert.match(html, /<title>DarkFinMo — Autonomous Intelligence Platform<\/title>/);
+  assert.match(html, /<title>DarkFinMo — Intelligent Finance OS<\/title>/);
   assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/);
   assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/);
   assert.match(html, /<style id="darkfinmo-violet-identity">/);
