@@ -301,7 +301,7 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
   const closeoutToolResult = closeoutResult.artifact.toolResults.find(item => item.toolId === "commander.mission.inspect");
   assert.ok(closeoutToolResult);
   assert.equal(closeoutToolResult.result.closeoutReadiness.status, "ready_for_commander_review");
-  assert.deepEqual(closeoutToolResult.result.closeoutReadiness.verifiedDeliverableTaskIds, [assignedTask.taskId]);
+  assert.deepEqual([...closeoutToolResult.result.closeoutReadiness.verifiedDeliverableTaskIds].sort(), [assignedTask.taskId, quantTask.taskId].sort());
   assert.equal(closeoutResult.artifact.runId, core.getTask(closeoutTask.taskId).outputHash
     ? core.listRuns({ taskId: closeoutTask.taskId, limit: 1 })[0].runId : null);
 
