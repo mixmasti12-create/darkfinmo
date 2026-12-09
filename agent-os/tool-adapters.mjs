@@ -460,7 +460,7 @@ function assessDataScoutSourceEvidence(factIds, evidenceFacts) {
       ? getFinanceSourceIdentityForUrl(canonicalFactUrl, "official")
       : null;
     const sourceIdentityMapped = Boolean(sourceIdentity);
-    if (sourceIdentity) distinctOfficialSourceIdentities.add(sourceIdentity.domain);
+    if (sourceIdentity) distinctOfficialSourceIdentities.add(sourceIdentity.identityGroup);
     else sourceIdentityMapMissingCount++;
 
     const freshnessStatus = fact.freshness?.status ?? "unknown";
@@ -516,7 +516,7 @@ function assessDataScoutSourceEvidence(factIds, evidenceFacts) {
       fresh,
       sourceIdentityMapped,
       canonicalSourceIdentity: sourceIdentity?.canonicalName ?? null,
-      sourceIdentityGroup: sourceIdentity?.domain ?? null,
+      sourceIdentityGroup: sourceIdentity?.identityGroup ?? null,
       passed: contentHashMatches && recordedByDataScout && correctDomain && urlAllowed
         && sourceMetadataBound && sourceIdentityMapped && fresh && structuredCaptureValid,
     });
@@ -609,7 +609,7 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
       sourceIndex,
       sourceFactId: factId,
       canonicalSourceIdentity: getFinanceSourceIdentityForUrl(payload.sourceUrl, "official")?.canonicalName ?? null,
-      sourceIdentityGroup: getFinanceSourceIdentityForUrl(payload.sourceUrl, "official")?.domain ?? null,
+      sourceIdentityGroup: getFinanceSourceIdentityForUrl(payload.sourceUrl, "official")?.identityGroup ?? null,
       publicationDate,
       publicationDateStatus: publicationDate
         ? "metadata_extracted_not_independently_verified"

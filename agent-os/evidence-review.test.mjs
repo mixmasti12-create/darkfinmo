@@ -203,7 +203,7 @@ test("normalizes legal suffixes, fiscal periods and currency scales conservative
   assert.equal(review.crossSourceConflicts, "not_assessed");
 });
 
-test("canonical allowlisted domain groups prevent same-organization subdomains from being compared", () => {
+test("canonical source identity groups prevent same-organization domains from being compared", () => {
   const sameOrganization = buildEvidenceReview([
     {
       url: "https://www.rbi.org.in/policy",
@@ -219,6 +219,21 @@ test("canonical allowlisted domain groups prevent same-organization subdomains f
   assert.equal(sameOrganization.candidateComparisons.length, 0);
   assert.equal(sameOrganization.crossSourceAgreement, "not_assessed");
   assert.ok(sameOrganization.candidates.every(item => !Object.hasOwn(item, "sourceIdentityGroup")));
+
+  const samePublisherAcrossDomains = buildEvidenceReview([
+    {
+      url: "https://www.bbc.com/news/business",
+      requireCanonicalSourceIdentity: true,
+      text: "The Reserve Bank of India set the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bbc.co.uk/news/business",
+      requireCanonicalSourceIdentity: true,
+      text: "RBI set the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(samePublisherAcrossDomains.candidateComparisons.length, 0);
+  assert.equal(samePublisherAcrossDomains.crossSourceAgreement, "not_assessed");
 
   const distinctOrganizations = buildEvidenceReview([
     {

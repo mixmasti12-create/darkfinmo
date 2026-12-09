@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
-import { matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
+import { getFinanceSourceIdentityForUrl, matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -1536,4 +1536,18 @@ test("UX news publisher label must match the allowlisted hostname", () => {
     matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reuters", "official").matches,
     false,
   );
+  assert.deepEqual(
+    getFinanceSourceIdentityForUrl("https://www.bbc.co.uk/news", "publisher"),
+    {
+      category: "publisher",
+      canonicalName: "BBC",
+      domain: "bbc.co.uk",
+      identityGroup: "bbc",
+    },
+  );
+  assert.equal(
+    getFinanceSourceIdentityForUrl("https://www.reuters.com/markets", "official"),
+    null,
+  );
+
 });

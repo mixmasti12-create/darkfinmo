@@ -56,6 +56,7 @@ export function getFinanceSourceIdentityForUrl(sourceUrl, expectedCategory = nul
     category: identity.category,
     canonicalName: identity.canonicalName,
     domain: identity.domain,
+    identityGroup: normalizeFinanceSourceIdentity(identity.canonicalName),
   };
 }
 

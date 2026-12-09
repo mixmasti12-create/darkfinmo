@@ -465,7 +465,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
   const retrievedAt = typeof source.retrievedAt === "string" ? source.retrievedAt : null;
   const publicationDate = typeof source.publicationDate === "string" ? source.publicationDate : null;
   const canonicalSourceIdentity = getFinanceSourceIdentityForUrl(fullSourceUrl);
-  const sourceIdentityGroup = canonicalSourceIdentity?.domain
+  const sourceIdentityGroup = canonicalSourceIdentity?.identityGroup
     ?? (source.requireCanonicalSourceIdentity === true ? null : sourceHost(fullSourceUrl));
   const seen = new Set();
   const candidates = [];
