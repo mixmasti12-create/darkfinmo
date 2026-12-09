@@ -390,6 +390,186 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
   return candidates;
 }
 
+
+function createEntityCoreQuantSourceComparison(candidates) {
+  const grouped = new Map();
+  for (const candidate of candidates.slice(0, MAX_CANDIDATES)) {
+    if (!isRecord(candidate) || !safeHttpsUrl(candidate.sourceUrl)) continue;
+    const scopeKey = JSON.stringify([
+      candidate.entityKey,
+      candidate.metricKey,
+      candidate.reportingPeriodKey,
+      candidate.unitKey,
+    ]);
+    if (!grouped.has(scopeKey)) grouped.set(scopeKey, []);
+    grouped.get(scopeKey).push(candidate);
+  }
+
+  const groups = [...grouped.entries()].sort(([left], [right]) => left.localeCompare(right))
+    .map(([, items]) => {
+      const byUrl = new Map();
+      for (const item of items) {
+        const sourceUrl = safeHttpsUrl(item.sourceUrl);
+        if (!byUrl.has(sourceUrl)) {
+          byUrl.set(sourceUrl, {
+            sourceUrl,
+            host: new URL(sourceUrl).hostname.toLowerCase(),
+            candidateIds: [],
+            normalizedValues: [],
+          });
+        }
+        const source = byUrl.get(sourceUrl);
+        source.candidateIds.push(item.candidateId);
+        source.normalizedValues.push(Number(item.normalizedValue));
+      }
+      const sources = [...byUrl.values()].map((source) => ({
+        ...source,
+        candidateIds: [...new Set(source.candidateIds)].sort(),
+        normalizedValues: [...new Set(source.normalizedValues)].sort((left, right) => left - right),
+      })).sort((left, right) => left.sourceUrl.localeCompare(right.sourceUrl));
+      const values = [...new Set(sources.flatMap((source) => source.normalizedValues))]
+        .sort((left, right) => left - right);
+      const sourceCount = sources.length;
+      const distinctHostCount = new Set(sources.map((source) => source.host)).size;
+      const withinSourceConflict = sources.some((source) => source.normalizedValues.length > 1);
+      const status = withinSourceConflict ? "within_source_conflict"
+        : sourceCount < 2 ? "single_source"
+          : values.length === 1 ? "values_agree" : "values_conflict";
+      return {
+        entityKey: items[0].entityKey,
+        entityLabel: items[0].entityLabel,
+        metricKey: items[0].metricKey,
+        reportingPeriodKey: items[0].reportingPeriodKey,
+        unitKey: items[0].unitKey,
+        candidateCount: items.length,
+        sourceCount,
+        distinctHostCount,
+        values,
+        sources,
+        status,
+      };
+    });
+
+  const candidateCount = candidates.length;
+  const status = groups.length === 0 ? "not_available"
+    : groups.length === 1 ? groups[0].status : "multiple_scopes";
+  const coverageLimited = candidateCount >= MAX_CANDIDATES;
+  return {
+    version: 1,
+    status,
+    candidateCount,
+    coverageLimited,
+    groups,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "observed_value_comparison_not_claim_verification",
+    summary: groups.length === 0
+      ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
+      : "Compared up to " + candidateCount + " bounded numeric claim candidate(s) across " + groups.length
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + (coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
+  };
+}
+
+function normalizeEntityCoreQuantSourceComparison(value) {
+  const statuses = ["not_available", "single_source", "values_agree", "values_conflict", "within_source_conflict", "multiple_scopes"];
+  const groupStatuses = ["single_source", "values_agree", "values_conflict", "within_source_conflict"];
+  if (!isRecord(value) || value.version !== 1 || !statuses.includes(value.status)
+    || !Number.isInteger(value.candidateCount) || value.candidateCount < 0 || value.candidateCount > MAX_CANDIDATES
+    || typeof value.coverageLimited !== "boolean"
+    || !Array.isArray(value.groups) || value.groups.length > MAX_CANDIDATES
+    || value.claimTruthStatus !== "not_assessed"
+    || value.sourceIndependenceStatus !== "not_assessed"
+    || value.interpretation !== "observed_value_comparison_not_claim_verification"
+    || typeof value.summary !== "string" || value.summary.length > 500) return null;
+
+  const groups = [];
+  let countedCandidates = 0;
+  for (const group of value.groups) {
+    if (!isRecord(group)
+      || typeof group.entityKey !== "string" || !/^[a-z0-9_]{1,120}$/.test(group.entityKey)
+      || typeof group.entityLabel !== "string" || group.entityLabel.length > 220
+      || typeof group.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(group.metricKey)
+      || typeof group.reportingPeriodKey !== "string" || group.reportingPeriodKey.length > 30
+      || typeof group.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(group.unitKey)
+      || !Number.isInteger(group.candidateCount) || group.candidateCount < 1 || group.candidateCount > MAX_CANDIDATES
+      || !Number.isInteger(group.sourceCount) || group.sourceCount < 1 || group.sourceCount > 6
+      || !Number.isInteger(group.distinctHostCount) || group.distinctHostCount < 1 || group.distinctHostCount > group.sourceCount
+      || !Array.isArray(group.values) || group.values.length < 1 || group.values.length > MAX_CANDIDATES
+      || group.values.some((number) => !Number.isFinite(number) || number <= 0 || number > 1e15)
+      || !Array.isArray(group.sources) || group.sources.length !== group.sourceCount
+      || !groupStatuses.includes(group.status)) return null;
+
+    const sourceUrls = new Set();
+    const hosts = new Set();
+    const candidateIds = new Set();
+    const sourceValues = new Set();
+    const sources = [];
+    let sourceConflict = false;
+    for (const source of group.sources) {
+      const sourceUrl = isRecord(source) ? safeHttpsUrl(source.sourceUrl) : null;
+      if (!sourceUrl || sourceUrls.has(sourceUrl)
+        || typeof source.host !== "string" || source.host !== new URL(sourceUrl).hostname.toLowerCase()
+        || !Array.isArray(source.candidateIds) || source.candidateIds.length < 1 || source.candidateIds.length > MAX_CANDIDATES
+        || source.candidateIds.some((id) => typeof id !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(id))
+        || !Array.isArray(source.normalizedValues) || source.normalizedValues.length < 1 || source.normalizedValues.length > MAX_CANDIDATES
+        || source.normalizedValues.some((number) => !Number.isFinite(number) || number <= 0 || number > 1e15)) return null;
+      sourceUrls.add(sourceUrl);
+      hosts.add(source.host);
+      for (const id of source.candidateIds) {
+        if (candidateIds.has(id)) return null;
+        candidateIds.add(id);
+      }
+      if (source.normalizedValues.length > 1) sourceConflict = true;
+      for (const number of source.normalizedValues) sourceValues.add(number);
+      sources.push({
+        sourceUrl,
+        host: source.host,
+        candidateIds: [...source.candidateIds].sort(),
+        normalizedValues: [...new Set(source.normalizedValues)].sort((left, right) => left - right),
+      });
+    }
+    const values = [...sourceValues].sort((left, right) => left - right);
+    const expectedStatus = sourceConflict ? "within_source_conflict"
+      : sourceUrls.size < 2 ? "single_source"
+        : values.length === 1 ? "values_agree" : "values_conflict";
+    if (group.status !== expectedStatus
+      || group.candidateCount !== candidateIds.size
+      || group.distinctHostCount !== hosts.size
+      || JSON.stringify([...group.values].sort((left, right) => left - right)) !== JSON.stringify(values)) return null;
+    countedCandidates += group.candidateCount;
+    groups.push({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      values,
+      sources: sources.sort((left, right) => left.sourceUrl.localeCompare(right.sourceUrl)),
+      status: expectedStatus,
+    });
+  }
+  const expectedOverallStatus = groups.length === 0 ? "not_available"
+    : groups.length === 1 ? groups[0].status : "multiple_scopes";
+  if (countedCandidates !== value.candidateCount
+    || value.status !== expectedOverallStatus
+    || value.coverageLimited !== (value.candidateCount >= MAX_CANDIDATES)) return null;
+  return {
+    version: 1,
+    status: expectedOverallStatus,
+    candidateCount: value.candidateCount,
+    coverageLimited: value.coverageLimited,
+    groups,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    interpretation: "observed_value_comparison_not_claim_verification",
+    summary: value.summary.trim(),
+  };
+}
+
 /**
  * Risk Auditor's source-candidate intake. Only a single, hash-valid candidate
  * is eligible for automatic sensitivity. Zero candidates are a valid limitation;
@@ -412,6 +592,8 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
   const candidates = await extractEntityCoreQuantSourceCandidates(sources);
   const sourceDateLineage = createSourceDateLineage(sources, candidates);
   const sourceDateLineageHash = await sha256EntityCoreSourceText(JSON.stringify(sourceDateLineage));
+  const crossSourceComparison = createEntityCoreQuantSourceComparison(candidates);
+  const crossSourceComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(crossSourceComparison));
   const hashesPassed = captured.length > 0 && hashValid.length === captured.length && hashValid.every(Boolean);
   const dateLineageSemanticsValid = sourceDateLineage.every((item) =>
     item.eventDate === null
@@ -449,6 +631,15 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
       checkId: "source_rights_status_not_assumed",
       status: sourceDateLineage.every((item) => item.sourceRightsStatus === "not_assessed") ? "passed" : "failed",
     },
+    {
+      checkId: "cross_source_value_comparison_hash_matches",
+      status: crossSourceComparisonHash ? "passed" : "failed",
+    },
+    {
+      checkId: "cross_source_comparison_does_not_assert_truth_or_independence",
+      status: crossSourceComparison.claimTruthStatus === "not_assessed"
+        && crossSourceComparison.sourceIndependenceStatus === "not_assessed" ? "passed" : "failed",
+    },
   ];
   const status = !hashesPassed && captured.length > 0
     ? "invalid_capture"
@@ -462,11 +653,13 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     candidate: status === "passed" ? candidates[0] : null,
     sourceDateLineage,
     sourceDateLineageHash,
+    crossSourceComparison,
+    crossSourceComparisonHash,
     checks,
     summary: status === "passed"
       ? "Risk Auditor isolated one numeric claim from a hash-matched retrieved page excerpt. Search/page publication dates and retrieval time are recorded separately; event dates are not extracted or inferred; source rights remain unassessed. Claim truth and source independence remain unassessed."
       : status === "ambiguous"
-        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated. Available publication and retrieval dates remain separately labelled; event dates and source rights are not assessed."
+        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated. A bounded source-value comparison is available, but it does not establish claim truth or source independence. Publication/retrieval dates remain separately labelled; event dates and source rights are not assessed."
         : status === "invalid_capture"
           ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated. Event dates and source rights are not assessed."
           : "No unambiguous numeric claim was available in the hash-matched captured page excerpts. No source-derived sensitivity was generated. Event dates and source rights are not assessed.",
@@ -577,6 +770,22 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     checkId: "source_date_lineage_matches_independent_reextraction",
     status: !dateLineageFieldsPresent ? "not_applicable" : sourceDateLineageMatches ? "passed" : "failed",
   });
+  const comparisonFieldsPresent = Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "crossSourceComparison")
+    || Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "crossSourceComparisonHash");
+  let crossSourceComparisonMatches = null;
+  if (comparisonFieldsPresent) {
+    const expectedComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(rechecked.crossSourceComparison));
+    crossSourceComparisonMatches = Boolean(
+      normalizeEntityCoreQuantSourceComparison(candidateReview.crossSourceComparison)
+      && typeof candidateReview.crossSourceComparisonHash === "string"
+      && candidateReview.crossSourceComparisonHash === expectedComparisonHash
+      && JSON.stringify(candidateReview.crossSourceComparison) === JSON.stringify(rechecked.crossSourceComparison),
+    );
+  }
+  checks.push({
+    checkId: "cross_source_value_comparison_matches_independent_reextraction",
+    status: !comparisonFieldsPresent ? "not_applicable" : crossSourceComparisonMatches ? "passed" : "failed",
+  });
   checks.push({
     checkId: "risk_candidate_review_matches_independent_reextraction",
     status: reviewStatusMatches ? "passed" : "failed",
@@ -672,7 +881,7 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
     || !Number.isInteger(value.capturedPageCount) || value.capturedPageCount < 0 || value.capturedPageCount > 6
     || !Number.isInteger(value.candidateCount) || value.candidateCount < 0 || value.candidateCount > MAX_CANDIDATES
     || typeof value.summary !== "string" || value.summary.length > 500
-    || !Array.isArray(value.checks) || value.checks.length > 8) return null;
+    || !Array.isArray(value.checks) || value.checks.length > 12) return null;
   const checks = value.checks.flatMap((item) =>
     isRecord(item) && typeof item.checkId === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId)
       && ["passed", "failed", "not_applicable"].includes(item.status)
@@ -690,6 +899,14 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
   if (dateLineageFieldsPresent && (!sourceDateLineage
     || typeof value.sourceDateLineageHash !== "string"
     || !/^sha256:[a-f0-9]{64}$/.test(value.sourceDateLineageHash))) return null;
+  const comparisonFieldsPresent = Object.prototype.hasOwnProperty.call(value, "crossSourceComparison")
+    || Object.prototype.hasOwnProperty.call(value, "crossSourceComparisonHash");
+  const crossSourceComparison = comparisonFieldsPresent
+    ? normalizeEntityCoreQuantSourceComparison(value.crossSourceComparison)
+    : null;
+  if (comparisonFieldsPresent && (!crossSourceComparison
+    || typeof value.crossSourceComparisonHash !== "string"
+    || !/^sha256:[a-f0-9]{64}$/.test(value.crossSourceComparisonHash))) return null;
   if (candidate) {
     const safeUrl = safeHttpsUrl(candidate.sourceUrl);
     if (!safeUrl || typeof candidate.candidateId !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
@@ -719,6 +936,10 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
     ...(dateLineageFieldsPresent ? {
       sourceDateLineage,
       sourceDateLineageHash: value.sourceDateLineageHash,
+    } : {}),
+    ...(comparisonFieldsPresent ? {
+      crossSourceComparison,
+      crossSourceComparisonHash: value.crossSourceComparisonHash,
     } : {}),
     candidate: candidate ? {
       candidateId: candidate.candidateId,
