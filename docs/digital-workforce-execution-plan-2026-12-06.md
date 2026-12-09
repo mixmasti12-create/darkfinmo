@@ -49,7 +49,12 @@ Progress through this roadmap is evidence-based, not percentage-based. Each phas
 
 ## Latest validated repository checkpoint — 9 December 2026
 
-**Verified main:** `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3` (PR #404 merged). Post-merge repository CI [48184716698](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48184716698), browser smoke [48184716789](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48184716789) and CircleCI passed on this exact merge commit.
+**Verified main:** `23bf21121c4a7347c39c7dff40431753cd3467b5` (PR #410 merged after PR #409). PR #410's exact head passed DarkFinMo CI [48192963332](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192963332), browser smoke [48192963323](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192963323), and CircleCI. Fresh post-merge validation for the new main SHA remains a separate gate.
+
+- **Node Agent OS process-kill recovery — PR #407 [MERGED]:** exact head `7e71d1031d2a7b63f488838834661b711c2e65a7` passed GitHub CI [48189217481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48189217481) and CircleCI. A synthetic Data Scout task and checkpoint survive worker SIGKILL and a fresh Node process reopening the same SQLite file after lease expiry; the old run is recovered, unfinished invocation interrupted and a new run created. This is a local process-recovery proof, not host power-loss, device or hosted-worker acceptance.
+
+- **PR #409 — source chronology and rights boundary:** separate search-provider/page publication metadata and retrieval timestamps; reporting period distinct from event date; event dates and source reuse rights explicitly unassessed; chronology hash bound and independently re-extracted by Risk.
+- **PR #410 — bounded source-value comparison [MERGED]:** exact-scope captured candidate comparison for agreement/conflict, within-source conflict identification, duplicate URL/candidate deduplication, hashed comparison receipt and independent Risk re-extraction. Multiple candidates remain ambiguous and no automatic Quant base is selected. Truth and source independence remain unassessed.
 
 - **Entity Core Data Scout/source Risk:** captures a bounded HTTPS publisher-page excerpt with retrieval timestamp and SHA-256; candidate extraction excludes search snippets, rejects stale/invalid/tampered captures, and allows only one unambiguous entity/metric/period/unit candidate. The candidate remains unverified.
 - **Entity Core Quant:** the trusted executor derives the sensitivity base from the exact Risk-passed candidate rather than accepting client/model input. Bull/base/stress values use deterministic arithmetic and are hypothetical, not forecasts, probabilities, price targets or recommendations.
