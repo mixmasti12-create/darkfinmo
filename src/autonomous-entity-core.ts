@@ -204,6 +204,10 @@ export interface EntityCapabilityCheckpointSource {
   pageTitle?: string | null;
   pagePublishedAt?: string | null;
   pageRetrievedAt?: string | null;
+  pageFinalUrl?: string | null;
+  pageFinalUrlStatus?: "reported_unverified" | "not_reported";
+  pageCanonicalUrl?: string | null;
+  pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
