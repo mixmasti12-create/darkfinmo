@@ -1141,6 +1141,57 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   assert.equal(updated.taskTrace.at(-1).eventType, "mission_progress");
   assert.equal(updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", progress), updated);
   assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "different-mission", progress), /matching delegated Entity Core task/);
+  const failureDiagnostics = {
+    missionId: "finance-mission-1",
+    sourceRuntime: "browser-agent-os",
+    targetTaskIds: ["browser-task-failed", "browser-task-risk-rejected", "browser-task-active"],
+    failedTaskCount: 1,
+    riskRejectedDeliverableCount: 1,
+    itemCount: 2,
+    truncated: false,
+    items: [
+      {
+        taskId: "browser-task-failed",
+        agentId: "data-scout",
+        taskType: "finance_research",
+        status: "failed",
+        verificationStatus: "pending",
+        kind: "terminal_task_failure",
+      },
+      {
+        taskId: "browser-task-risk-rejected",
+        agentId: "quant-strategist",
+        taskType: "finance_calculation",
+        status: "completed",
+        verificationStatus: "failed",
+        kind: "risk_rejected_deliverable",
+      },
+    ],
+  };
+  const withFailureDiagnostics = updateEntityTaskMissionProgress(
+    delegated, created.task.taskId, "finance-mission-1", {
+      ...progress, failedTasks: 1, activeTasks: 1, failureDiagnostics,
+    },
+  );
+  assert.deepEqual(withFailureDiagnostics.tasks[0].linkedMissionProgress.failureDiagnostics, failureDiagnostics);
+  assert.match(withFailureDiagnostics.taskTrace.at(-1).summary, /1 terminal failures/);
+  assert.match(withFailureDiagnostics.taskTrace.at(-1).summary, /1 Risk-rejected deliverables/);
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...progress, failedTasks: 1, activeTasks: 1,
+    failureDiagnostics: { ...failureDiagnostics, missionId: "other-mission" },
+  }), /must match the linked target runtime and mission/);
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...progress, failedTasks: 1, activeTasks: 1,
+    failureDiagnostics: { ...failureDiagnostics, itemCount: 1 },
+  }), /counts must match progress/);
+  assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
+    ...progress, failedTasks: 1, activeTasks: 1,
+    failureDiagnostics: {
+      ...failureDiagnostics,
+      items: [{ ...failureDiagnostics.items[0], taskId: "not-in-target-mission" }, failureDiagnostics.items[1]],
+    },
+  }), /outside the linked target mission/);
+
   assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
     ...progress, completedTasks: 4,
   }), /cannot exceed the total number/);

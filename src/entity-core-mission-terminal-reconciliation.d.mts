@@ -1,4 +1,5 @@
 import type {
+  EntityLinkedMissionFailureDiagnostics,
   EntityLinkedMissionReceiptSummary,
   EntityLinkedMissionTerminalReceipt,
   EntityTaskRecord,
@@ -13,11 +14,17 @@ export interface EntityCoreMissionTerminalReconciliationResult {
   readonly completedTasks: number;
   readonly failedTasks: number;
   readonly activeTasks: number;
+  readonly riskRejectedDeliverableCount: number;
+  readonly failureDiagnostics: EntityLinkedMissionFailureDiagnostics;
   readonly latestSummary: string;
   readonly receiptSummary: EntityLinkedMissionReceiptSummary;
   readonly terminalReceipt: EntityLinkedMissionTerminalReceipt | null;
   readonly updatedAt: string;
 }
+export function createEntityLinkedMissionFailureDiagnostics(
+  mission: Record<string, unknown> & { missionId: string; tasks: readonly Record<string, unknown>[] },
+  sourceRuntime: "browser-agent-os" | "node-agent-os",
+): EntityLinkedMissionFailureDiagnostics;
 export function reconcileEntityCoreMissionTerminalReceipt(input: {
   sourceTask: EntityTaskRecord;
   message: Record<string, unknown>;
