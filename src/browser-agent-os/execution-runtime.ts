@@ -1288,7 +1288,7 @@ export async function planMissionWithCommander(
   const planMessages = [
     {
       role: "system" as const,
-      content: "You are Commander, the finance-only mission coordinator. Produce a bounded work breakdown for specialist agents. Use only these lanes: data-scout with finance_research, quant-strategist with finance_calculation, ux-intelligence with ux_audit. Risk Auditor verification is assigned separately after specialist tasks complete. Do not invent source text, prices, dates, numeric inputs, evidence IDs or calculations. Return JSON only with tasks array of 1 to 4 items, each with agentId, taskType, objective and requiredInput. Do not propose trading, shell access, credentials or production changes.",
+      content: "You are Commander, the finance-only mission coordinator. Produce a bounded work breakdown for specialist agents. Use only these lanes: data-scout with finance_research, quant-strategist with finance_calculation, ux-intelligence with ux_audit or news_research. Risk Auditor verification is assigned separately after specialist tasks complete. Do not invent source text, prices, dates, numeric inputs, evidence IDs or calculations. Return JSON only with tasks array of 1 to 4 items, each with agentId, taskType, objective and requiredInput. Do not propose trading, shell access, credentials or production changes.",
     },
     {
       role: "user" as const,
@@ -1296,7 +1296,7 @@ export async function planMissionWithCommander(
         mission: { missionId: mission.missionId, objective: mission.objective },
         existingTaskCount: mission.tasks.length,
         existingTasks: mission.tasks.map((item) => ({ agentId: item.agentId, taskType: item.taskType, objective: item.objective, status: item.status })),
-        returnSchema: { tasks: [{ agentId: "data-scout | quant-strategist | ux-intelligence", taskType: "finance_research | finance_calculation | ux_audit", objective: "string", requiredInput: "Describe the exact user-supplied JSON fields needed. Do not fabricate their values." }] },
+        returnSchema: { tasks: [{ agentId: "data-scout | quant-strategist | ux-intelligence", taskType: "finance_research | finance_calculation | ux_audit | news_research", objective: "string", requiredInput: "Describe the exact user-supplied JSON fields needed. Do not fabricate their values." }] },
       }),
     },
   ];
@@ -1345,17 +1345,17 @@ export async function planMissionWithCommander(
   });
   const raw = parseAgentJson(response.content);
   if (!Array.isArray(raw.tasks) || raw.tasks.length < 1 || raw.tasks.length > 4) throw new Error("Commander returned an invalid specialist task plan.");
-  const allowed = new Map<string, string>([
-    ["data-scout", "finance_research"],
-    ["quant-strategist", "finance_calculation"],
-    ["ux-intelligence", "ux_audit"],
+  const allowed = new Map<string, Set<string>>([
+    ["data-scout", new Set(["finance_research"])],
+    ["quant-strategist", new Set(["finance_calculation"])],
+    ["ux-intelligence", new Set(["ux_audit", "news_research"])],
   ]);
   const tasks = raw.tasks.map((value, index) => {
     const item = asObject(value, "Commander task " + (index + 1));
     const agent = item.agentId;
     if (typeof agent !== "string" || !allowed.has(agent)) throw new Error("Commander proposed an unsupported specialist lane.");
     const taskType = typeof item.taskType === "string" ? item.taskType : "";
-    if (taskType !== allowed.get(agent)) throw new Error("Commander proposed a mismatched task type for " + agent + ".");
+    if (!allowed.get(agent)?.has(taskType)) throw new Error("Commander proposed a mismatched task type for " + agent + ".");
     return {
       agentId: agent as Exclude<RuntimeAgentId, "commander" | "risk-auditor">,
       taskType,
