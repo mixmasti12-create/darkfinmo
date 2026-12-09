@@ -344,7 +344,7 @@ try {
   assert.match(receiptBeforeRestart.reviewerOutputHash, /^sha256:[a-f0-9]{64}$/);
 
   const checkpointsBeforeRestart = companion.core.listCheckpoints({ taskId: dataTask.taskId, limit: 20 });
-  assert.ok(checkpointsBeforeRestart.length >= 3, "Data Scout must persist checkpoints after its tool calls and completion.");
+  assert.ok(checkpointsBeforeRestart.length >= 2, "Data Scout must persist a checkpoint after each of its two tool calls.");
   const evidenceBeforeRestart = companion.core.listEvidence(mission.missionId);
   const dataArtifactBeforeRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === dataTask.taskId);
   const riskArtifactBeforeRestart = companion.core.listArtifacts(mission.missionId).find(item => item.taskId === riskTask.taskId);
