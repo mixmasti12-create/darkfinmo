@@ -308,6 +308,20 @@ test("contextual extraction requires the hinted issuer alias in the previous sen
   const absentHint = await capturedSource(issuerContext + " " + claim);
   assert.equal((await extractEntityCoreQuantSourceCandidates([absentHint])).length, 0);
 
+  const differentIssuer = await capturedSource(
+    issuerContext + " Microsoft Corporation reported quarterly revenue of USD 112 billion.",
+    { entityContextHint: "Apple Inc." },
+  );
+  assert.equal((await extractEntityCoreQuantSourceCandidates([differentIssuer])).length, 0,
+    "A prior Apple reporting period must not attach to a following Microsoft revenue sentence.");
+
+  const ambiguousPriorIssuer = await capturedSource(
+    "Apple Inc. and Microsoft Corporation announced results for fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion.",
+    { entityContextHint: "Apple Inc." },
+  );
+  assert.equal((await extractEntityCoreQuantSourceCandidates([ambiguousPriorIssuer])).length, 0,
+    "A prior sentence naming multiple issuers cannot supply unique entity context.");
+
   const crossParagraph = await capturedSource(issuerContext + String.fromCharCode(10) + claim, { entityContextHint: "Apple Inc." });
   assert.equal((await extractEntityCoreQuantSourceCandidates([crossParagraph])).length, 0);
 });
