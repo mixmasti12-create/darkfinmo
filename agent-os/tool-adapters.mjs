@@ -636,6 +636,125 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     ],
   };
 }
+function compactDataScoutSourceEvidenceAssessment(assessment) {
+  if (!assessment || typeof assessment !== "object") return null;
+  return {
+    passed: assessment.passed === true,
+    sourceCaptureStatus: assessment.sourceCaptureStatus,
+    sourceFactCount: assessment.sourceFactCount,
+    searchLeadCount: assessment.searchLeadCount,
+    officialPageCaptureCount: assessment.officialPageCaptureCount,
+    distinctOfficialHostCount: assessment.distinctOfficialHostCount,
+    distinctOfficialSourceIdentityCount: assessment.distinctOfficialSourceIdentityCount,
+    sourceIdentityMapMissingCount: assessment.sourceIdentityMapMissingCount,
+    staleSourceCount: assessment.staleSourceCount,
+    unclassifiedOrMalformedCount: assessment.unclassifiedOrMalformedCount,
+    sourceMetadataBoundCount: assessment.sourceMetadataBoundCount,
+    contentHashesMatch: assessment.contentHashesMatch === true,
+    allSourcesRecordedByDataScout: assessment.allSourcesRecordedByDataScout === true,
+    allSourcesOfficialAllowlist: assessment.allSourcesOfficialAllowlist === true,
+    allSourcesFresh: assessment.allSourcesFresh === true,
+    claimCorroborationStatus: "not_assessed",
+    sourceChecks: (Array.isArray(assessment.sourceChecks) ? assessment.sourceChecks : []).slice(0, 3).map(item => ({
+      factId: item.factId,
+      status: item.status,
+      sourceIdentityMapped: item.sourceIdentityMapped === true,
+      canonicalSourceIdentity: item.canonicalSourceIdentity ?? null,
+      sourceIdentityGroup: item.sourceIdentityGroup ?? null,
+      passed: item.passed === true,
+    })),
+  };
+}
+
+function compactDataScoutFinancialClaimReview(review) {
+  if (!review || typeof review !== "object") return null;
+  const candidates = (Array.isArray(review.candidates) ? review.candidates : []).slice(0, 6).map(candidate => {
+    const context = candidate.contextNormalization ?? {};
+    const dates = context.dateMentions ?? {};
+    return {
+      candidateId: candidate.candidateId,
+      sourceIndex: candidate.sourceIndex,
+      status: candidate.status,
+      numericMentions: (Array.isArray(candidate.numericMentions) ? candidate.numericMentions : []).slice(0, 2).map(item => ({
+        raw: item.raw,
+        numericValue: item.numericValue,
+        currency: item.currency ?? null,
+        unit: item.unit ?? null,
+      })),
+      contextNormalization: {
+        metric: {
+          key: context.metric?.key ?? null,
+          phrase: context.metric?.phrase ?? null,
+          status: context.metric?.status,
+        },
+        entity: {
+          key: context.entity?.key ?? null,
+          status: context.entity?.status,
+        },
+        reportingPeriod: {
+          label: context.reportingPeriod?.label ?? null,
+          key: context.reportingPeriod?.key ?? null,
+          status: context.reportingPeriod?.status,
+        },
+        numericValue: {
+          status: context.numericValue?.status,
+          unitKey: context.numericValue?.unitKey ?? null,
+          normalizedValue: context.numericValue?.normalizedValue ?? null,
+        },
+        dateMentions: {
+          status: dates.status,
+          candidates: (Array.isArray(dates.candidates) ? dates.candidates : []).slice(0, 2).map(item => ({
+            date: item.date,
+            status: item.status,
+          })),
+          eventDateStatus: "not_classified",
+        },
+      },
+    };
+  });
+  const docket = review.reviewDocket ?? {};
+  return {
+    method: review.method,
+    status: review.status,
+    sourceCount: review.sourceCount,
+    candidateCount: review.candidateCount,
+    candidateExtractionTruncated: review.candidateExtractionTruncated === true,
+    candidates,
+    candidateComparisons: (Array.isArray(review.candidateComparisons) ? review.candidateComparisons : []).slice(0, 6).map(item => ({
+      comparisonId: item.comparisonId,
+      candidateIds: (Array.isArray(item.candidateIds) ? item.candidateIds : []).slice(0, 2),
+      result: item.result,
+    })),
+    crossSourceAgreement: review.crossSourceAgreement,
+    crossSourceConflicts: "not_assessed",
+    humanReviewRequired: review.humanReviewRequired === true,
+    reviewDocket: {
+      version: docket.version,
+      status: docket.status,
+      itemCount: docket.itemCount,
+      assignmentStatus: "not_dispatched",
+      automatedVerification: "not_performed",
+      reviewerDispatch: "not_requested",
+      dispositionAuthority: "human_review_only",
+      checkIds: (Array.isArray(docket.checkDefinitions) ? docket.checkDefinitions : []).map(item => item.checkId).slice(0, 6),
+      checkStatusLegend: (Array.isArray(docket.checkStatusLegend) ? docket.checkStatusLegend : []).slice(0, 5),
+      items: (Array.isArray(docket.items) ? docket.items : []).slice(0, 6).map(item => ({
+        candidateId: item.candidateId,
+        sourceIndex: item.sourceIndex,
+        checkStatusCodes: (Array.isArray(item.checkStatusCodes) ? item.checkStatusCodes : []).slice(0, 6),
+        disposition: null,
+      })),
+    },
+    reviewStatus: review.reviewStatus,
+    sourceFactIds: (Array.isArray(review.sourceFactIds) ? review.sourceFactIds : []).slice(0, 3),
+    sourceDateProvenance: (Array.isArray(review.sourceDateProvenance) ? review.sourceDateProvenance : []).slice(0, 3),
+    eventDateInferencePolicy: "Date mentions remain unclassified; no event-date inference.",
+    sourceSelectionTruncated: review.sourceSelectionTruncated === true,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+  };
+}
+
 export function buildCommanderMissionReadiness(mission, {
   artifacts = [],
   evidence = [],
@@ -1708,8 +1827,8 @@ export function createTrustedToolExecutors(options = {}) {
           targetArtifactHash: artifact?.contentHash ?? null,
           checks, calculationReviews,
           ...(dataScoutBenchmarkArtifactReview ? { benchmarkArtifactReview: dataScoutBenchmarkArtifactReview } : {}),
-          ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
-          ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
+          ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment: compactDataScoutSourceEvidenceAssessment(sourceEvidenceAssessment) } : {}),
+          ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview: compactDataScoutFinancialClaimReview(dataScoutFinancialClaimReview) } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
           artifactBindingDetails: {
             targetRunBound: Boolean(targetRunId),
