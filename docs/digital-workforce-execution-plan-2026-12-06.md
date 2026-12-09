@@ -21,7 +21,31 @@ Every employee capability must be demonstrable in its source runtime:
 
 The operating principle is: **an agent is operational only when it executes the assigned job, verifies the result and demonstrates what it accomplished.** A plan, model response, skill description, role prompt or completed-looking UI is not execution evidence.
 
-### Latest implementation checkpoint — 9 December 2026
+### Current implementation checkpoint — post PR #462 (9 December 2026)
+
+**Verified application-code checkpoint:** PR #460's Browser Agent OS six-role mission is on main as dc6bba5cb59808dc6bf47f0d2403b016396be9f7. PR #462's Browser owner-disposition ledger is merged as da5874f233a21b0e383667270f55782ee8cb2fdb. Documentation-only checkpoint commits follow these application changes.
+
+**Accepted work:**
+- **Node Agent OS:** six-role synthetic mission acceptance (PR #451), source-bound Quant workflow, Risk-gated readiness, task/checkpoint recovery and a separate SQLite owner-disposition ledger (PR #454).
+- **Browser Agent OS:** six-role synthetic Risk-gated mission acceptance (PR #460), source/candidate/Quant/Risk lineage, reload/recovery coverage and a separate IndexedDB-local append-only owner-disposition ledger (PR #462).
+- **Entity Core:** selected Data Scout → source Risk → Quant → quantitative Risk → Commander/report workflows, invocation-bound provenance and verification receipts, private workspaces, IndexedDB persistence and tested restart/recovery. It does not yet have its own owner-disposition ledger.
+- **Governance and learning:** the six identities, role-scoped workspaces, bounded tool contracts, independent Risk review, Evolution's evidence-gated proposals and descriptive cohort evaluators remain intact. No new authority is granted by these merges.
+
+**PR #462 validation:** exact head 44b973cb4d1f1d34644d7223c2e909fe2cb666de passed GitHub CI [48304176812](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48304176812), browser regression [48304176845](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48304176845) and [CircleCI](https://app.circleci.com/workflow/94eef3af-4b9b-4af0-95d0-ce547713be12/job/cad6b7cf-100e-4fab-b2d0-2b68f2498b02). The full CI passed 1,697 tests, TypeScript, production build, built-server smoke and isolated Function package/standalone-handler validation. The bundle was published only to the dedicated build-artifact branch; no production Function, worker or trigger was deployed or activated. Post-merge mainline checks remain separate from this PR-head evidence.
+
+**Operational maturity:** L1 and selected L2 workflows exist. Synthetic Node and Browser six-role missions demonstrate bounded delegation, tool invocation, Risk review and evidence receipts. They do not prove six employees performing real-world work with reliable factual outcomes. L3 autonomous departments and L4 organization management are not achieved.
+
+**Owner-disposition scope:** Node PR #454 uses its own authenticated SQLite ledger. Browser PR #462 uses its own IndexedDB-local ledger, labels authority browser_local_owner_action and excludes owner decisions from cloud snapshots. Both bind dispositions to exact source and Risk lineage; neither establishes claim truth, source independence, automated verification, or quantitative approval. Entity Core is still outstanding and must keep its own persistence and authority model.
+
+**Next implementation sequence:**
+1. Implement Entity Core owner-disposition parity against its exact Data Scout evidence memory, source URL/content hash, successful tool invocation and passing Risk receipt. Start explicitly as browser-profile-local; only add cross-device/account sync through a separately reviewed authenticated server-side design.
+2. Qualify end-to-end research/review on permitted real financial sources. Keep issuer identity, publication date, event date and retrieval time distinct; assess publisher authenticity, source independence, reuse rights and independent corroboration separately.
+3. Prove L2 on real permitted work for every role and each runtime. Acceptance must show the exact task, tool, persisted artifact, independent verification and measured outcome; synthetic fixture success remains a separate label.
+4. Qualify Model Centre v4 with real settled-task cohorts and report sample size, cohort definition, reliability, latency and limitations. Do not promote models on synthetic results.
+5. Prove host restart, cross-device persistence and recovery without an always-on paid worker; finish paired Android execution/recovery testing.
+6. Keep monitoring, recurring schedules and any free-tier hosted worker uncommissioned until the owner explicitly approves the operational scope, budget, authentication, leases, restart/resume and rollback checks. No real-money trading authority.
+
+### Earlier implementation checkpoint — 9 December 2026 (before PR #451 and later owner ledgers)
 
 Verified `main` is `96a2a61ccf448901b7b5a031db55b08b5900476f`. Five bounded implementation increments are merged:
 
@@ -60,7 +84,7 @@ Initial deployment must remain free-first: no new paid APIs, always-on paid work
 
 Progress through this roadmap is evidence-based, not percentage-based. Each phase is complete only for the roles, runtime and tasks that have passed their stated acceptance tests. Capability in one runtime does not imply the same capability in the other runtimes.
 
-## Latest validated repository checkpoint — 9 December 2026
+## Earlier validated repository checkpoint — 9 December 2026 (pre PR #451–#462)
 
 **Verified main:** `7d7a02a1cc2cf9db11e3792ced6104ff68d5a66f` (PR #425 merge commit). The current post-merge checks for this exact main head remain pending/in progress: GitHub CI [48221950103](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48221950103), browser/account smoke [48221950100](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48221950100), and CircleCI [workflow/job](https://app.circleci.com/workflow/db756287-ec38-4097-bbb8-f64282a44f03/job/a830dd09-c55a-4409-9046-fc9248e18d7f). PR-head validation is recorded separately below. PR #425, PR #426 and PR #427 are merged; none changes the six canonical roles, Entity Core's central governance role, Universal Agent Runtime or the separation of Node, Browser and Entity Core ledgers/private memories.
 
