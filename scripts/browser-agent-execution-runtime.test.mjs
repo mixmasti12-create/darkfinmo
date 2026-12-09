@@ -1318,6 +1318,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(evidenceWrites[0].publicationDate, null,
       "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
+    assert.match(evidenceWrites[0].content, /Retrieved page canonical URL \(reader-reported; may default to the fetched URL\)/);
     assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
     assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
     assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
