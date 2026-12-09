@@ -288,6 +288,32 @@ test("Risk receipt and Quant sensitivity preserve resolved and declared page URL
   assert.equal(normalizeEntityCoreQuantSourceSensitivity(sensitivity).sourcePageCanonicalUrl, source.pageCanonicalUrl);
 });
 
+test("independent Risk review rejects changed redirect and canonical URL metadata", async () => {
+  const source = await capturedSource(oneClaim, {
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const changed = {
+    ...source,
+    pageFinalUrl: "https://cdn.example.net/replaced/fy2025",
+    pageCanonicalUrl: "https://cdn.example.net/annual/fy2025",
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [changed],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "failed"));
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "risk_candidate_review_matches_independent_reextraction" && item.status === "failed"));
+});
+
 test("cross-source comparison deduplicates search-result aliases that resolve to the same final page URL", async () => {
   const first = await capturedSource(oneClaim, {
     url: "https://search.example.com/result-a",
@@ -457,7 +483,12 @@ test("rejects unbounded or out-of-range scenario assumptions", async () => {
 });
 
 test("page hashes, Risk candidate receipts and source-derived sensitivity survive Entity Core checkpoint sanitization", async () => {
-  const source = await capturedSource(oneClaim);
+  const source = await capturedSource(oneClaim, {
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
   const candidateReview = await assessEntityCoreQuantSourceCandidates([source]);
   const sensitivity = await createEntityCoreQuantSourceSensitivity(candidateReview.candidate);
   const createdAt = new Date().toISOString();
