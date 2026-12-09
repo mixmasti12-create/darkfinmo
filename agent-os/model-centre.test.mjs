@@ -631,6 +631,14 @@ test("task benchmark requires explicit model-management authority and the inspec
     centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", suiteId: "unregistered-suite" }),
     error => error.code === "task_benchmark_suite_not_supported",
   );
+  await assert.rejects(
+    centre.runTaskBenchmark(null),
+    error => error.code === "invalid_task_benchmark_input",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", timeoutMs: 15_001 }),
+    error => error.code === "invalid_task_benchmark_timeout",
+  );
 });
 test("llama.cpp on-device runtime inspects a GGUF model and records schema-constrained local inference", async (t) => {
   const { core } = fixture(t);
