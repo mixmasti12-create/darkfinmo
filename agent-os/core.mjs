@@ -160,12 +160,12 @@ export function createAgentOS(options = {}) {
 
   ].join("\n"));
   db.exec([
-    "CREATE TABLE IF NOT EXISTS evidence_claim_dispositions (disposition_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), source_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), source_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), source_artifact_hash TEXT NOT NULL, source_fact_id TEXT NOT NULL REFERENCES evidence_facts(fact_id), source_fact_hash TEXT NOT NULL, candidate_id TEXT NOT NULL, source_index INTEGER NOT NULL CHECK(source_index BETWEEN 0 AND 2), candidate_json TEXT NOT NULL, candidate_hash TEXT NOT NULL, reviewer_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), reviewer_run_id TEXT NOT NULL REFERENCES agent_runs(run_id), reviewer_invocation_id TEXT NOT NULL REFERENCES agent_tool_invocations(invocation_id), reviewer_output_hash TEXT NOT NULL, reviewer_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), reviewer_artifact_hash TEXT NOT NULL, verification_id TEXT NOT NULL REFERENCES task_verification_receipts(verification_id), disposition TEXT NOT NULL CHECK(disposition IN ('supported_after_review','rejected_after_review','more_evidence_required')), rationale TEXT NOT NULL, reviewer_type TEXT NOT NULL CHECK(reviewer_type='authenticated_local_owner'), idempotency_key TEXT NOT NULL UNIQUE, expected_previous_disposition_id TEXT, supersedes_disposition_id TEXT REFERENCES evidence_claim_dispositions(disposition_id), created_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS evidence_claim_dispositions (disposition_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), source_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), source_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), source_artifact_hash TEXT NOT NULL, source_fact_id TEXT NOT NULL REFERENCES evidence_facts(fact_id), source_fact_hash TEXT NOT NULL, candidate_id TEXT NOT NULL, source_index INTEGER NOT NULL CHECK(source_index BETWEEN 0 AND 2), candidate_json TEXT NOT NULL, candidate_hash TEXT NOT NULL, reviewer_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), reviewer_run_id TEXT NOT NULL REFERENCES agent_runs(run_id), reviewer_invocation_id TEXT NOT NULL REFERENCES agent_tool_invocations(invocation_id), reviewer_output_hash TEXT NOT NULL, reviewer_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), reviewer_artifact_hash TEXT NOT NULL, verification_id TEXT NOT NULL REFERENCES task_verification_receipts(verification_id), disposition TEXT NOT NULL CHECK(disposition IN ('supported_after_review','rejected_after_review','more_evidence_required')), rationale TEXT NOT NULL, reviewer_type TEXT NOT NULL CHECK(reviewer_type='authenticated_local_reviewer'), idempotency_key TEXT NOT NULL UNIQUE, expected_previous_disposition_id TEXT, supersedes_disposition_id TEXT REFERENCES evidence_claim_dispositions(disposition_id), created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS evidence_claim_dispositions_candidate_idx ON evidence_claim_dispositions(mission_id,source_task_id,candidate_id,created_at,disposition_id);",
     "CREATE INDEX IF NOT EXISTS evidence_claim_dispositions_mission_idx ON evidence_claim_dispositions(mission_id,created_at);",
     "CREATE TRIGGER IF NOT EXISTS evidence_claim_dispositions_no_update BEFORE UPDATE ON evidence_claim_dispositions BEGIN SELECT RAISE(ABORT,'evidence claim disposition records are append-only'); END;",
     "CREATE TRIGGER IF NOT EXISTS evidence_claim_dispositions_no_delete BEFORE DELETE ON evidence_claim_dispositions BEGIN SELECT RAISE(ABORT,'evidence claim disposition records are append-only'); END;"
-  ].join("\\n"));
+  ].join("\n"));
   db.exec("CREATE TABLE IF NOT EXISTS agent_workspace_items (workspace_item_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), item_key TEXT NOT NULL CHECK(length(item_key) BETWEEN 1 AND 120), value_json TEXT NOT NULL, value_hash TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(agent_id,item_key));");
   db.exec("CREATE INDEX IF NOT EXISTS agent_workspace_items_agent_updated_idx ON agent_workspace_items(agent_id,updated_at DESC,item_key)");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_handoff_dispatch_key_idx ON agent_tasks(mission_id,json_extract(input_json, '$.handoffDispatchKey')) WHERE json_type(input_json, '$.handoffDispatchKey')='text'");
@@ -1972,7 +1972,8 @@ export function createAgentOS(options = {}) {
       expectedPreviousDispositionId: row.expected_previous_disposition_id,
       supersedesDispositionId: row.supersedes_disposition_id,
       createdAt: row.created_at,
-      interpretation: "authenticated_human_owner_disposition_only",
+      interpretation: "authenticated_local_reviewer_disposition_only",
+      reviewAuthority: "local_owner_bearer_token",
       claimTruthStatus: "not_assessed",
       sourceIndependenceStatus: "not_assessed",
       automatedVerification: "not_performed",
@@ -2196,11 +2197,11 @@ export function createAgentOS(options = {}) {
         resolved.reviewerRun.run_id, resolved.reviewerInvocation.invocation_id,
         resolved.reviewerInvocation.output_hash, resolved.reviewerArtifact.artifact_id,
         resolved.reviewerArtifact.content_hash, resolved.verificationId, disposition,
-        rationale, "authenticated_local_owner", requestId, expectedPreviousDispositionId,
+        rationale, "authenticated_local_reviewer", requestId, expectedPreviousDispositionId,
         expectedPreviousDispositionId, createdAt,
       );
       writeTrace({
-        missionId, taskId: sourceTaskId, agentId: "commander",
+        missionId, taskId: sourceTaskId, agentId: null,
         eventType: "evidence.claim_disposition_recorded",
         summary: "Authenticated local owner recorded an append-only claim-level review disposition.",
         details: {
@@ -2208,7 +2209,8 @@ export function createAgentOS(options = {}) {
           sourceFactHash: resolved.sourceFact.content_sha256, sourceArtifactHash: resolved.sourceArtifact.content_hash,
           reviewerTaskId: resolved.reviewerTask.task_id, reviewerInvocationId: resolved.reviewerInvocation.invocation_id,
           verificationId: resolved.verificationId, supersedesDispositionId: expectedPreviousDispositionId,
-          reviewerType: "authenticated_local_owner",
+          reviewerType: "authenticated_local_reviewer",
+          reviewAuthority: "local_owner_bearer_token",
         },
         createdAt,
       });
