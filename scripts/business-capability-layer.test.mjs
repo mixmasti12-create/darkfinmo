@@ -1,0 +1,124 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  BUSINESS_CAPABILITY_DEFINITIONS,
+  getBusinessCapabilityDefinition,
+  listBusinessCapabilityDefinitions,
+  listBusinessCapabilityAssignments,
+  validateBusinessCapabilityAssignment,
+  validateBusinessCapabilityCatalogue
+} from "../shared/business-capability-contract.mjs";
+
+test("Business Capability Layer has a valid versioned catalogue", () => {
+  assert.deepEqual(validateBusinessCapabilityCatalogue(), { valid: true, capabilityCount: 9, errors: [] });
+  assert.equal(Object.keys(BUSINESS_CAPABILITY_DEFINITIONS).length, 9);
+});
+
+test("capabilities describe business outcomes separately from the six employee identities", () => {
+  const research = getBusinessCapabilityDefinition("finance.research-intelligence");
+  assert.equal(research.name, "Finance research and intelligence");
+  assert.equal(research.assignments["node-agent-os"].finance_research[0], "data-scout");
+  assert.equal(research.assignments["browser-agent-os"].news_research[0], "ux-intelligence");
+  assert.ok(research.expectedDeliverables.includes("missing-data-report"));
+  assert.ok(research.requiredEvidence.includes("risk-review-receipt"));
+  assert.equal(research.executionMode, "read-only");
+  assert.equal(research.authorityBoundary.some((item) => /trading action/i.test(item)), true);
+});
+
+test("runtime mappings are explicit and do not imply cross-runtime parity", () => {
+  const repository = getBusinessCapabilityDefinition("technology.repository-inspection");
+  assert.deepEqual(Object.keys(repository.assignments), ["entity-core"]);
+  assert.equal(validateBusinessCapabilityAssignment({
+    capabilityId: "technology.repository-inspection",
+    runtime: "node-agent-os", workUnitType: "general.github-readonly", agentId: "data-scout"
+  }).reasonCode, "runtime_not_supported");
+  const browserUX = validateBusinessCapabilityAssignment({
+    capabilityId: "product.experience-review",
+    runtime: "browser-agent-os", workUnitType: "ux_audit", agentId: "ux-intelligence"
+  });
+  assert.equal(browserUX.allowed, true);
+});
+
+test("assignment validation enforces the exact accountable role", () => {
+  const valid = validateBusinessCapabilityAssignment({
+    capabilityId: "finance.deterministic-analysis",
+    runtime: "node-agent-os", workUnitType: "scenario_analysis", agentId: "quant-strategist"
+  });
+  assert.equal(valid.allowed, true);
+  assert.equal(valid.reasonCode, "catalogue_assignment_valid");
+  assert.equal(valid.reviewerAgentId, "risk-auditor");
+  assert.equal(valid.externalWriteAllowed, false);
+  const wrongRole = validateBusinessCapabilityAssignment({
+    capabilityId: "finance.deterministic-analysis",
+    runtime: "node-agent-os", workUnitType: "scenario_analysis", agentId: "data-scout"
+  });
+  assert.equal(wrongRole.reasonCode, "agent_not_accountable_for_work_unit");
+});
+
+test("unknown capabilities, work units and roles fail closed", () => {
+  assert.equal(validateBusinessCapabilityAssignment({
+    capabilityId: "finance.unknown", runtime: "node-agent-os",
+    workUnitType: "finance_research", agentId: "data-scout"
+  }).reasonCode, "unknown_capability");
+  assert.equal(validateBusinessCapabilityAssignment({
+    capabilityId: "finance.research-intelligence", runtime: "browser-agent-os",
+    workUnitType: "shell_execute", agentId: "data-scout"
+  }).reasonCode, "work_unit_not_supported");
+  assert.throws(() => validateBusinessCapabilityAssignment({
+    capabilityId: "finance.research-intelligence", runtime: "browser-agent-os",
+    workUnitType: "finance_research", agentId: "unregistered-agent"
+  }), /six canonical workforce roles/i);
+});
+
+test("external actions and recurring automation remain disabled", () => {
+  const external = getBusinessCapabilityDefinition("organization.external-actions");
+  assert.equal(external.executionMode, "disabled");
+  assert.deepEqual(external.assignments, {});
+  assert.equal(validateBusinessCapabilityAssignment({
+    capabilityId: "organization.external-actions", runtime: "entity-core",
+    workUnitType: "external_write", agentId: "commander"
+  }).reasonCode, "capability_disabled");
+});
+
+test("catalogue filters hide disabled capabilities by default", () => {
+  assert.deepEqual(
+    listBusinessCapabilityDefinitions({ domain: "financial-analysis" }).map((item) => item.capabilityId),
+    ["finance.deterministic-analysis"]
+  );
+  const core = listBusinessCapabilityDefinitions({ runtime: "entity-core" });
+  assert.ok(core.some((item) => item.capabilityId === "technology.repository-inspection"));
+  assert.ok(!core.some((item) => item.capabilityId === "organization.external-actions"));
+  assert.equal(listBusinessCapabilityDefinitions({ includeDisabled: true }).length, 9);
+});
+
+test("catalogue reads are detached copies and reject unsupported fields", () => {
+  const value = getBusinessCapabilityDefinition("finance.research-intelligence");
+  value.expectedDeliverables.push("mutated");
+  assert.ok(!getBusinessCapabilityDefinition("finance.research-intelligence").expectedDeliverables.includes("mutated"));
+  assert.throws(() => validateBusinessCapabilityAssignment({
+    capabilityId: "finance.research-intelligence", runtime: "node-agent-os",
+    workUnitType: "finance_research", agentId: "data-scout", permission: "admin"
+  }), /unsupported business capability assignment field/i);
+});
+
+test("Node and Browser mappings use each runtime's supported task and learning operations", () => {
+  const node = listBusinessCapabilityAssignments({ runtime: "node-agent-os" });
+  const browser = listBusinessCapabilityAssignments({ runtime: "browser-agent-os" });
+  assert.ok(node.some((item) => item.workUnitType === "scenario_analysis" && item.agentId === "quant-strategist"));
+  assert.ok(!node.some((item) => item.workUnitType === "scenario_sensitivity"));
+  assert.ok(browser.some((item) => item.workUnitType === "finance_calculation" && item.agentId === "quant-strategist"));
+  assert.ok(!browser.some((item) => item.workUnitType === "scenario_sensitivity"));
+  assert.ok(node.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
+  assert.ok(browser.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
+  assert.ok(!listBusinessCapabilityAssignments({ runtime: "entity-core" }).some((item) => item.agentId === "evolution-agent"),
+    "No standalone Evolution executor is exposed by the Entity Core capability dispatcher yet.");
+});
+
+test("Entity Core quality review uses capability-specific registered verifier executors", () => {
+  const quality = listBusinessCapabilityAssignments({
+    runtime: "entity-core", capabilityId: "quality.independent-verification"
+  });
+  assert.equal(quality.length, 8);
+  assert.ok(quality.every((item) => item.workUnitType.startsWith("entity-core-") && item.agentId === "risk-auditor"));
+  assert.ok(!quality.some((item) => item.workUnitType === "risk_review"));
+});

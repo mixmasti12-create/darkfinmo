@@ -1,4 +1,5 @@
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import { listBusinessCapabilityAssignments, validateBusinessCapabilityAssignment } from "../shared/business-capability-contract.mjs";
 import { ENTITY_CORE_AGENT_PROFILES } from "./entity-core-agent-runtime.mjs";
 
 const AGENT_IDS = new Set([
@@ -75,6 +76,12 @@ const CAPABILITIES = Object.freeze([
     agentId: "data-scout",
   },
 ]);
+// Entity Core business capability assignments are projected from the shared BCL catalogue.
+// This is an organizational consistency check, not an authorization grant.
+const ENTITY_CORE_BCL_ASSIGNMENTS = new Map(
+  listBusinessCapabilityAssignments({ runtime: "entity-core" }).map((row) => [row.workUnitType, row]),
+);
+
 const AUXILIARY_EXECUTORS = Object.freeze([
   {
     capabilityId: "finance-news.direct-research",
@@ -254,9 +261,24 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
     throw new Error("Entity Core tool registry received unregistered executors: " + unknown.join(", ") + ".");
   }
   const capabilitiesById = new Map(capabilities.map((capability) => [capability.id, capability]));
-  const contracts = ALL_EXECUTORS
-    .filter((executor) => uniqueExecutorIds.has(executor.executorId))
-    .map((executor) => {
+  const selectedExecutors = ALL_EXECUTORS.filter((executor) => uniqueExecutorIds.has(executor.executorId));
+  for (const executor of selectedExecutors) {
+    const assignment = ENTITY_CORE_BCL_ASSIGNMENTS.get(executor.executorId);
+    if (!assignment) continue;
+    if (assignment.agentId !== executor.agentId) {
+      throw new Error("Entity Core Business Capability Layer assigns the wrong accountable role for " + executor.executorId + ".");
+    }
+    const checked = validateBusinessCapabilityAssignment({
+      capabilityId: assignment.capabilityId,
+      runtime: "entity-core",
+      workUnitType: executor.executorId,
+      agentId: executor.agentId,
+    });
+    if (!checked.allowed) {
+      throw new Error("Entity Core Business Capability Layer mapping failed for " + executor.executorId + ": " + checked.reasonCode + ".");
+    }
+  }
+  const contracts = selectedExecutors.map((executor) => {
       const capability = capabilitiesById.get(executor.capabilityId);
       if (!capability) {
         throw new Error("Entity Core executor " + executor.executorId + " has no live capability definition.");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
 import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS } from "../src/entity-core-skills.ts";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import { listBusinessCapabilityAssignments } from "../shared/business-capability-contract.mjs";
 import {
   createEntityCoreCapabilityDispatchPlan,
   createEntityCoreCapabilityExecutor,
@@ -47,6 +48,12 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const contracts = getEntityCoreToolContracts(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   assert.equal(validateSharedAgentToolContractRegistry(contracts), true);
   const byExecutor = new Map(contracts.map((contract) => [contract.executorId, contract]));
+  const businessAssignments = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  for (const assignment of businessAssignments) {
+    const contract = byExecutor.get(assignment.workUnitType);
+    assert.ok(contract, "BCL assignment must point to a registered Entity Core executor: " + assignment.workUnitType);
+    assert.deepEqual(contract.ownerAgentIds, [assignment.agentId], "BCL accountable role must match actual executor owner: " + assignment.workUnitType);
+  }
 
   const dataScout = byExecutor.get("entity-core-finance-news");
   assert.equal(dataScout.contractId, "entity-core:entity-core-finance-news");
