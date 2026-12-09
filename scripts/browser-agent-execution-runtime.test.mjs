@@ -1200,6 +1200,14 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
             publishedDate: "2026-12-07",
             publicationDateStatus: "available",
             retrievedAt: "2026-12-08T10:30:00.000Z",
+          }, {
+            title: "RBI supplementary notice",
+            url: "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx",
+            snippet: "A second unverified excerpt whose public page cannot be retrieved.",
+            engine: "SearXNG",
+            publishedDate: "2026-12-06",
+            publicationDateStatus: "available",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
           }],
         }),
       };
@@ -1210,7 +1218,15 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
       assert.equal(options?.method, "POST");
       assert.equal(options?.credentials, "same-origin");
       assert.equal(options?.redirect, "error");
-      assert.deepEqual(JSON.parse(options.body), { url: "https://www.rbi.org.in/scripts/NotificationUser.aspx" });
+      const requestBody = JSON.parse(options.body);
+      if (requestBody.url === "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx") {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({ error: "page_text_unavailable", message: "No readable publisher-page text was available." }),
+        };
+      }
+      assert.deepEqual(requestBody, { url: "https://www.rbi.org.in/scripts/NotificationUser.aspx" });
       return {
         ok: true,
         json: async () => ({
@@ -1293,9 +1309,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(result.status, "completed");
     assert.equal(validationCalls, 1);
     assert.equal(searchCalls, 1);
-    assert.equal(pageCaptureCalls, 1);
-    assert.deepEqual(timeline, ["validate", "search", "page"], "stored approval validation must precede search and bounded page capture");
-    assert.equal(evidenceWrites.length, 1);
+    assert.equal(pageCaptureCalls, 2);
+    assert.deepEqual(timeline, ["validate", "search", "page", "page"], "stored approval validation must precede search and every bounded page capture");
+    assert.equal(evidenceWrites.length, 2);
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
     assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
@@ -1303,14 +1319,22 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.match(evidenceWrites[0].claim, /^Unverified public-page capture:/);
     assert.match(evidenceWrites[0].content, /Captured public page text \(unverified\)/);
     assert.match(evidenceWrites[0].content, /Search retrieval timestamp: 2026-12-08T10:30:00.000Z/);
+    assert.equal(evidenceWrites[1].sourceLocation, "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx");
+    assert.match(evidenceWrites[1].claim, /^Unverified search lead:/,
+      "a failed page capture must preserve the original lead without inventing page text");
+    assert.equal(evidenceWrites[1].retrievedAtUtc, "2026-12-08T10:30:00.000Z");
+    assert.match(evidenceWrites[1].content, /Page text was not captured/);
     const invocation = apiCalls.find((call) => call.path === "/runtime/invocations");
     assert.equal(invocation.body.toolId, "public-web-search");
     assert.equal(invocation.body.output.retrievalMode, "free_public_search_with_bounded_page_capture");
     assert.equal(invocation.body.output.sourceClaimsVerified, false);
     assert.equal(invocation.body.output.pageCaptureCount, 1);
-    assert.equal(invocation.body.output.snippetOnlyCount, 0);
+    assert.equal(invocation.body.output.snippetOnlyCount, 1);
     assert.equal(invocation.body.output.publicPagesCaptured, 1);
+    assert.equal(invocation.body.output.pageCaptureFailureReasons[0], "page_text_unavailable");
     assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
+    assert.equal(invocation.body.output.evidence[1].captureStatus, "search_snippet_only");
+    assert.equal(invocation.body.output.evidence[1].pageCaptureFailureReason, "page_text_unavailable");
     const claim = apiCalls.find((call) => call.path === "/runtime/claim-next");
     assert.equal(claim.body.autoDispatchOnly, undefined);
     assert.equal(task.input.autoDispatch, false);
