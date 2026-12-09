@@ -13,7 +13,7 @@ export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAg
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 8;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 9;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -137,6 +137,7 @@ const STORES = Object.freeze({
   toolInvocations: { keyPath: "invocationId", indexes: [["runId", "runId"], ["taskId", "taskId"], ["agentId", "agentId"], ["toolId", "toolId"], ["createdAt", "createdAt"]] },
   verifications: { keyPath: "verificationId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["reviewerAgentId", "reviewerAgentId"], ["createdAt", "createdAt"]] },
   riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
+  claimDispositions: { keyPath: "dispositionId", indexes: [["missionId", "missionId"], ["sourceTaskId", "sourceTaskId"], ["candidateId", "candidateId"], ["requestId", "requestId"], ["createdAt", "createdAt"]] },
   workerTicks: { keyPath: "tickId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   commissioningReports: { keyPath: "reportId", indexes: [["createdAt", "createdAt"]] },
   dispatchCheckpoints: { keyPath: "checkpointId", indexes: [
@@ -404,8 +405,9 @@ export class BrowserAgentOSCore {
         for (const [indexName, keyPath] of definition.indexes) {
           if (!store.indexNames.contains(indexName)) {
             store.createIndex(indexName, keyPath, {
-              unique: (name === "missions" || name === "dispatchCheckpoints")
-                && indexName === "sourceCoordinationMessageId",
+              unique: ((name === "missions" || name === "dispatchCheckpoints")
+                && indexName === "sourceCoordinationMessageId")
+                || (name === "claimDispositions" && indexName === "requestId"),
             });
           }
         }
@@ -1516,7 +1518,7 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "researchFollowups" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "researchFollowups" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "claimDispositions" | "toolInvocations" | "trace" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
     const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
@@ -3279,6 +3281,266 @@ export class BrowserAgentOSCore {
     return { ...verification, veto };
   }
 
+  /**
+   * Project owner-review candidates from one exact, current Data Scout source task.
+   * Risk verification here checks task/artifact/evidence integrity only; the claim remains unverified.
+   */
+  async listEvidenceClaimCandidates(missionIdInput: string, sourceTaskIdInput?: string | null): Promise<Record<string, unknown>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const projection = await this.listQuantSourceCandidates(missionId, sourceTaskIdInput);
+    const sourceTaskId = typeof projection.sourceTaskId === "string" ? projection.sourceTaskId : null;
+    const riskVerificationId = typeof projection.riskVerificationId === "string" ? projection.riskVerificationId : null;
+    if (!sourceTaskId || !riskVerificationId
+      || !["risk_passed_unverified_candidates_available", "no_unambiguous_numeric_claim_candidates"].includes(String(projection.readiness))) {
+      return { missionId, sourceTaskId, candidates: [], readiness: projection.readiness ?? "risk_review_unavailable" };
+    }
+
+    const [tasks, artifacts, evidence, verifications] = await Promise.all([
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("verifications"),
+    ]);
+    const sourceTask = tasks.find((item) => item.taskId === sourceTaskId && item.missionId === missionId);
+    const sourceArtifacts = artifacts.filter((item) => item.taskId === sourceTaskId && item.missionId === missionId);
+    const receiptMatches = verifications.filter((item) => item.verificationId === riskVerificationId
+      && item.missionId === missionId && item.taskId === sourceTaskId
+      && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false);
+    if (!sourceTask || sourceTask.agentId !== "data-scout" || sourceTask.taskType !== "finance_research"
+      || sourceTask.status !== "completed" || sourceTask.verificationStatus !== "passed"
+      || sourceArtifacts.length !== 1 || receiptMatches.length !== 1
+      || sourceArtifacts[0].contentHash !== sourceTask.outputHash
+      || sourceArtifacts[0].createdAt !== sourceTask.completedAt) {
+      return { missionId, sourceTaskId, candidates: [], readiness: "source_review_lineage_invalid" };
+    }
+    const sourceArtifact = sourceArtifacts[0];
+    if (await sha256Json(sourceArtifact.content) !== sourceArtifact.contentHash) {
+      return { missionId, sourceTaskId, candidates: [], readiness: "source_artifact_hash_mismatch" };
+    }
+    const sourceOutput = sourceArtifact.content && typeof sourceArtifact.content === "object"
+      ? sourceArtifact.content as Record<string, unknown> : {};
+    const sourceToolOutput = sourceOutput.toolOutput && typeof sourceOutput.toolOutput === "object" && !Array.isArray(sourceOutput.toolOutput)
+      ? sourceOutput.toolOutput as Record<string, unknown> : {};
+    if (sourceToolOutput.retrievalMode !== "user_supplied_local_import") {
+      return { missionId, sourceTaskId, candidates: [], readiness: "source_retrieval_mode_not_candidate_eligible" };
+    }
+    const factIds = Array.isArray(sourceOutput.evidenceFactIds)
+      ? sourceOutput.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const sourceFacts = evidence.filter((item) => item.missionId === missionId
+      && item.taskId === sourceTaskId && item.agentId === "data-scout"
+      && factIds.includes(String(item.factId)));
+    const receipt = receiptMatches[0];
+    const reviewerArtifacts = artifacts.filter((item) => item.missionId === missionId && item.taskId === receipt.reviewerTaskId);
+    if (reviewerArtifacts.length !== 1 || reviewerArtifacts[0].contentHash !== receipt.reviewerOutputHash
+      || reviewerArtifacts[0].createdAt !== (tasks.find((item) => item.taskId === receipt.reviewerTaskId)?.completedAt ?? null)) {
+      return { missionId, sourceTaskId, candidates: [], readiness: "risk_reviewer_artifact_lineage_invalid" };
+    }
+
+    const candidates: Array<Record<string, unknown>> = [];
+    for (const fact of sourceFacts) {
+      const expectedFactHash = await sha256Json({
+        sourceName: fact.sourceName,
+        publicationDate: fact.publicationDate,
+        eventDate: fact.eventDate,
+        claim: fact.claim,
+        sourceLocation: fact.sourceLocation,
+        retrievedAtUtc: fact.retrievedAtUtc,
+        content: fact.content,
+      });
+      if (fact.contentSha256 !== expectedFactHash
+        || !fact.freshness || (fact.freshness as Record<string, unknown>).status !== "fresh"
+        || typeof fact.claim !== "string" || !fact.claim.trim()
+        || typeof fact.sourceLocation !== "string") continue;
+      const candidateSnapshot = {
+        missionId,
+        sourceTaskId,
+        sourceFactId: String(fact.factId),
+        claimText: String(fact.claim).slice(0, 500),
+        sourceName: typeof fact.sourceName === "string" ? fact.sourceName.slice(0, 160) : null,
+        publicationDate: typeof fact.publicationDate === "string" ? fact.publicationDate.slice(0, 80) : null,
+        eventDate: typeof fact.eventDate === "string" ? fact.eventDate.slice(0, 80) : null,
+        sourceUrl: String(fact.sourceLocation).slice(0, 2048),
+        retrievedAtUtc: typeof fact.retrievedAtUtc === "string" ? fact.retrievedAtUtc : null,
+        sourceFactHash: String(fact.contentSha256),
+      };
+      const candidateHash = await sha256Json(candidateSnapshot);
+      candidates.push({
+        ...candidateSnapshot,
+        candidateId: "browser_claim_" + candidateHash.slice("sha256:".length, "sha256:".length + 20),
+        candidateHash,
+        sourceArtifactId: String(sourceArtifact.artifactId),
+        sourceArtifactHash: String(sourceArtifact.contentHash),
+        sourceTaskCompletedAt: sourceTask.completedAt,
+        verificationId: String(receipt.verificationId),
+        targetRunId: String(receipt.targetRunId),
+        reviewerTaskId: String(receipt.reviewerTaskId),
+        reviewerRunId: String(receipt.reviewerRunId),
+        reviewerInvocationId: String(receipt.reviewerInvocationId),
+        reviewerToolId: String(receipt.reviewerToolId),
+        reviewerOutputHash: String(receipt.reviewerOutputHash),
+        reviewerArtifactId: String(reviewerArtifacts[0].artifactId),
+        reviewerArtifactHash: String(reviewerArtifacts[0].contentHash),
+        reviewStatus: "risk_passed_integrity_only",
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+      });
+    }
+    return {
+      missionId,
+      sourceTaskId,
+      riskVerificationId,
+      candidates: candidates.slice(0, 6),
+      readiness: candidates.length ? "risk_passed_unverified_claims_available" : "no_reviewable_source_claims",
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      reviewAuthority: "browser_local_owner_action",
+    };
+  }
+
+  async listEvidenceClaimDispositions(input: { missionId?: string | null; sourceTaskId?: string | null; candidateId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("claimDispositions");
+    return all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId)
+      && (!input.sourceTaskId || item.sourceTaskId === input.sourceTaskId)
+      && (!input.candidateId || item.candidateId === input.candidateId)
+    ).sort((left, right) =>
+      Number(left.revision ?? 0) - Number(right.revision ?? 0)
+      || String(left.createdAt ?? "").localeCompare(String(right.createdAt ?? ""))
+    ).slice(-Math.max(1, Math.min(250, Number(input.limit ?? 100) || 100)));
+  }
+
+  async recordEvidenceClaimDisposition(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const allowedKeys = new Set([
+      "missionId", "sourceTaskId", "candidateId", "disposition", "rationale",
+      "requestId", "expectedPreviousDispositionId",
+    ]);
+    if (!input || typeof input !== "object" || Array.isArray(input)
+      || Object.keys(input).some((key) => !allowedKeys.has(key))) {
+      throw new Error("Only the mission, source task, candidate, disposition, rationale, request ID and expected previous decision may be submitted.");
+    }
+    if (!Object.prototype.hasOwnProperty.call(input, "expectedPreviousDispositionId")) {
+      throw new Error("expectedPreviousDispositionId is required; use null for the first owner disposition.");
+    }
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const sourceTaskId = cleanText(input.sourceTaskId, "sourceTaskId", 120);
+    const candidateId = cleanText(input.candidateId, "candidateId", 80);
+    if (!/^browser_claim_[a-f0-9]{20}$/.test(candidateId)) throw new Error("candidateId must identify a canonical Browser Agent OS source claim.");
+    const disposition = cleanText(input.disposition, "disposition", 40);
+    if (!["supported_after_review", "rejected_after_review", "more_evidence_required"].includes(disposition)) {
+      throw new Error("The owner disposition is not supported.");
+    }
+    const rationale = cleanText(input.rationale, "rationale", 1_500);
+    if (rationale.length < 20) throw new Error("A human review rationale must contain at least 20 characters.");
+    const requestId = cleanText(input.requestId, "requestId", 120);
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{15,119}$/.test(requestId)) {
+      throw new Error("requestId must be a client-generated idempotency key of 16 to 120 safe characters.");
+    }
+    const expectedPreviousDispositionId = input.expectedPreviousDispositionId === null
+      ? null : cleanText(input.expectedPreviousDispositionId, "expectedPreviousDispositionId", 120);
+    const projection = await this.listEvidenceClaimCandidates(missionId, sourceTaskId);
+    const matches = (Array.isArray(projection.candidates) ? projection.candidates as Array<Record<string, unknown>> : [])
+      .filter((item) => item.candidateId === candidateId && item.sourceTaskId === sourceTaskId);
+    if (matches.length !== 1) throw new Error("The exact source claim is no longer eligible for owner review. Refresh the mission before deciding.");
+    const candidate = matches[0];
+
+    const transaction = this.db().transaction(["claimDispositions", "trace"], "readwrite");
+    const done = transactionDone(transaction);
+    const store = transaction.objectStore("claimDispositions");
+    const getAllRequest = store.getAll();
+    let output: Record<string, unknown> | null = null;
+    let failure: Error | null = null;
+    getAllRequest.onsuccess = () => {
+      try {
+        const rows = getAllRequest.result as Array<Record<string, unknown>>;
+        const existing = rows.find((item) => item.requestId === requestId);
+        if (existing) {
+          const sameRequest = existing.missionId === missionId
+            && existing.sourceTaskId === sourceTaskId
+            && existing.candidateId === candidateId
+            && existing.disposition === disposition
+            && existing.rationale === rationale
+            && existing.expectedPreviousDispositionId === expectedPreviousDispositionId;
+          if (!sameRequest) throw new Error("requestId was already used for a different owner disposition.");
+          output = { ...existing, replayed: true };
+          return;
+        }
+        const history = rows.filter((item) => item.missionId === missionId
+          && item.sourceTaskId === sourceTaskId && item.candidateId === candidateId);
+        const latest = history.reduce<Record<string, unknown> | null>((current, item) =>
+          !current || Number(item.revision ?? 0) > Number(current.revision ?? 0) ? item : current, null);
+        const latestId = typeof latest?.dispositionId === "string" ? latest.dispositionId : null;
+        if (latestId !== expectedPreviousDispositionId) {
+          throw new Error("The expected previous owner disposition does not match the latest saved decision. Reload the review history before revising it.");
+        }
+        const timestamp = nowIso();
+        const record = {
+          dispositionId: makeId("claim-disposition"),
+          missionId,
+          sourceTaskId,
+          candidateId,
+          candidateSnapshot: candidate,
+          candidateHash: candidate.candidateHash,
+          sourceArtifactId: candidate.sourceArtifactId,
+          sourceArtifactHash: candidate.sourceArtifactHash,
+          sourceFactId: candidate.sourceFactId,
+          sourceFactHash: candidate.sourceFactHash,
+          verificationId: candidate.verificationId,
+          targetRunId: candidate.targetRunId,
+          reviewerTaskId: candidate.reviewerTaskId,
+          reviewerRunId: candidate.reviewerRunId,
+          reviewerInvocationId: candidate.reviewerInvocationId,
+          reviewerToolId: candidate.reviewerToolId,
+          reviewerOutputHash: candidate.reviewerOutputHash,
+          reviewerArtifactId: candidate.reviewerArtifactId,
+          reviewerArtifactHash: candidate.reviewerArtifactHash,
+          disposition,
+          rationale,
+          reviewerType: "local_browser_owner",
+          reviewAuthority: "browser_local_owner_action",
+          claimTruthStatus: "not_assessed",
+          sourceIndependenceStatus: "not_assessed",
+          automatedVerification: "not_performed",
+          quantitativeApproval: "not_approved",
+          requestId,
+          expectedPreviousDispositionId,
+          supersedesDispositionId: latestId,
+          revision: Number(latest?.revision ?? 0) + 1,
+          createdAt: timestamp,
+        };
+        store.add(record);
+        transaction.objectStore("trace").add(makeTrace(
+          "evidence.claim_disposition_recorded",
+          "A local browser owner recorded an append-only disposition for one Risk-reviewed source claim. Claim truth and source independence remain unassessed.",
+          null,
+          missionId,
+          {
+            dispositionId: record.dispositionId,
+            sourceTaskId,
+            candidateId,
+            sourceFactId: candidate.sourceFactId,
+            verificationId: candidate.verificationId,
+            reviewerInvocationId: candidate.reviewerInvocationId,
+            disposition,
+            reviewAuthority: "browser_local_owner_action",
+            supersedesDispositionId: latestId,
+          },
+        ));
+        output = record;
+      } catch (error) {
+        failure = error instanceof Error ? error : new Error("Owner disposition could not be saved.");
+        try { transaction.abort(); } catch { /* transaction already closed */ }
+      }
+    };
+    try {
+      await done;
+    } catch (error) {
+      throw failure ?? (error instanceof Error ? error : new Error("Owner disposition transaction failed."));
+    }
+    if (failure) throw failure;
+    if (!output) throw new Error("Owner disposition transaction completed without a result.");
+    return output;
+  }
+
   async listModels(): Promise<Array<Record<string, unknown>>> {
     return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
   }
@@ -4625,6 +4887,22 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/tools") return { tools: await this.listTools(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/evidence/claim-candidates") {
+      const missionId = url.searchParams.get("missionId");
+      if (!missionId) throw new Error("Evidence claim-candidate lookup requires one mission ID.");
+      return this.listEvidenceClaimCandidates(missionId, url.searchParams.get("sourceTaskId"));
+    }
+    if (method === "GET" && route === "/evidence/claim-dispositions") {
+      const missionId = url.searchParams.get("missionId");
+      if (!missionId) throw new Error("Evidence claim-disposition lookup requires one mission ID.");
+      return { dispositions: await this.listEvidenceClaimDispositions({
+        missionId,
+        sourceTaskId: url.searchParams.get("sourceTaskId"),
+        candidateId: url.searchParams.get("candidateId"),
+        limit: limit(100),
+      }) };
+    }
+    if (method === "POST" && route === "/evidence/claim-dispositions") return this.recordEvidenceClaimDisposition(body);
     if (method === "GET" && route === "/quant-source-candidates") {
       const missionId = url.searchParams.get("missionId");
       if (!missionId) throw new Error("Quant source-candidate lookup requires one mission ID.");
