@@ -1,0 +1,49 @@
+name: Node Agent OS real-source capture qualification
+
+on:
+  push:
+    branches:
+      - test/node-agent-os-real-source-capture-qualification
+    paths:
+      - ".qa/node-agent-os-real-source-capture.mjs"
+      - ".github/workflows/node-agent-os-real-source-capture.yml"
+      - "agent-os/core.mjs"
+      - "agent-os/runtime.mjs"
+      - "agent-os/tool-adapters.mjs"
+      - "agent-os/evidence-review.mjs"
+      - "agent-os/finance-source-identity.mjs"
+      - "agent-os/model-evidence-contract.mjs"
+      - "agent-os/tool-contracts.mjs"
+      - "shared/agent-tool-contract.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-agent-os-real-source-capture-qualification
+  cancel-in-progress: true
+
+jobs:
+  node-real-source-capture:
+    name: Node Data Scout real SEC capture and independent Risk verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact qualification branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90c1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Syntax-check the qualification
+        run: node --check .qa/node-agent-os-real-source-capture.mjs
+
+      - name: Run real SEC source capture, Risk review and SQLite recovery acceptance
+        run: node .qa/node-agent-os-real-source-capture.mjs
