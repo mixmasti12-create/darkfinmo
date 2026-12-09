@@ -1,0 +1,91 @@
+name: Entity Core real-source capture qualification
+
+on:
+  push:
+    branches:
+      - test/entity-core-real-source-capture-qualification
+    paths:
+      - ".qa/entity-core-real-source-capture-browser.mjs"
+      - ".github/workflows/entity-core-real-source-capture.yml"
+      - "src/entity-core-chat.tsx"
+      - "src/entity-core-agent-state-adapters.mjs"
+      - "src/entity-core-quant-source-candidates.mjs"
+      - "research-page.mjs"
+      - "server.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: entity-core-real-source-capture-qualification
+  cancel-in-progress: true
+
+jobs:
+  real-source-capture:
+    name: Real issuer page capture, Data Scout evidence and Risk receipt
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.0-noble
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      VITE_NEON_AUTH_URL: https://auth.fixture.test/neondb/auth
+      VITE_NEON_DATA_API_URL: https://data.fixture.test/neondb/rest/v1
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Trust the exact mounted Git workspace inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Build production client
+        run: npm run build
+
+      - name: Install isolated Playwright runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0
+
+      - name: Syntax-check real-source acceptance
+        run: node --check .qa/entity-core-real-source-capture-browser.mjs
+
+      - name: Start built app and run real-source Data Scout acceptance
+        run: |
+          set -euo pipefail
+          PORT=4173 node server.mjs > /tmp/darkfinmo-real-source-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent --show-error http://127.0.0.1:4173/api/health > /tmp/darkfinmo-real-source-health.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/darkfinmo-real-source-server.log
+            exit 1
+          fi
+          node --experimental-strip-types .qa/entity-core-real-source-capture-browser.mjs
+
+      - name: Preserve bounded server diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darkfinmo-real-source-capture-diagnostics
+          path: /tmp/darkfinmo-real-source-*.log
+          if-no-files-found: ignore
+          retention-days: 3
