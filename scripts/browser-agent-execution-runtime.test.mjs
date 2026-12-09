@@ -1280,7 +1280,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     }
     if (path === "/runtime/invocations" || path === "/runtime/checkpoint"
       || path === "/runtime/model-invocations" || path === "/runtime/complete" || path === "/memory") {
-      return { saved: true, summary: "Follow-up completed with unverified search leads." };
+      return { saved: true, summary: "Follow-up completed with one unverified page capture and one search-only lead." };
     }
     if (path === "/runtime/wait-children") return { waiting: false, blocked: false };
     throw new Error("Unexpected targeted follow-up API route: " + path);
@@ -1293,9 +1293,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
       assert.match(messages[1].content, /The public page describes an official circular/,
         "Data Scout's bounded model context must include actual captured page text, not only search snippets");
       return { content: JSON.stringify({
-        summary: "Data Scout found one new public search lead.",
-        findings: ["An RBI result is available for original-page inspection."],
-        limitations: ["Search snippet is not a verified publisher claim; the original page was not fetched."],
+        summary: "Data Scout captured one public page and retained a second result as a search-only lead.",
+        findings: ["The captured RBI page text is available for separate Risk review; a second result remains search-only."],
+        limitations: ["Captured public page text remains unverified; the supplementary search result page could not be captured."],
         openQuestions: ["Does the original page substantiate the expected evidence?"],
         confidence: 0.35,
         evidenceFactIds: ["fact-research-result-1"],
