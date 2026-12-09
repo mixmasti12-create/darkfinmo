@@ -1598,9 +1598,7 @@ export function createTrustedToolExecutors(options = {}) {
         || uxValidation.checks.fixedCaveatsMatch && uxValidation.checks.noUnexpectedFields;
       const checks = {
         taskCompleted: task.status === "completed",
-        targetRunBound: Boolean(targetRunId),
-        artifactExists: Boolean(artifact),
-        artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
+        artifactHashMatchesTask: Boolean(targetRunId && artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
         evidenceLinksExist,
         calculationLinksExist,
         calculationHashesMatch,
@@ -1610,8 +1608,9 @@ export function createTrustedToolExecutors(options = {}) {
         dataScoutBenchmarkArtifactIntegrity: !isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed,
         benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
-        uxObservationArtifactIntegrity: !isUxObservationTask
-          || (uxObservationHashBound && uxDimensionSetComplete && uxRawTextExcluded),
+        uxObservationHashBound,
+        uxDimensionSetComplete,
+        uxRawTextExcluded,
         uxNewsSourceEvidenceIntegrity: !isUxNewsResearchTask || uxNewsSourceAssessment.passed,
         uxNewsToolInvocationBound,
       };
@@ -1648,6 +1647,11 @@ export function createTrustedToolExecutors(options = {}) {
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
+          artifactBindingDetails: {
+            targetRunBound: Boolean(targetRunId),
+            artifactExists: Boolean(artifact),
+            artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
+          },
           ...(uxNewsSourceAssessment ? { uxNewsSourceAssessment } : {}),
           ...(isUxObservationTask ? {
             uxObservationCheckDetails: {
