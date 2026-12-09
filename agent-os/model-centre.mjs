@@ -705,13 +705,22 @@ export function createModelCentre(options = {}) {
       }
       const independentlyReviewedArtifact = core.listArtifacts(mission.missionId)
         .find(item => item.artifactId === persistedArtifact.artifactId);
+      const persistedTask = core.getTask(dataScoutTask.taskId);
+      let postRunInspection = null;
+      try { postRunInspection = await inspect(); } catch { /* a failed reinspection invalidates this benchmark receipt */ }
+      const postRunModel = postRunInspection?.models?.find(item => item.modelName === modelName && item.installed === true);
       const deterministicReview = reviewDataScoutStandardBenchmarkArtifact(independentlyReviewedArtifact?.content);
       const riskChecks = {
         ...deterministicReview.checks,
         targetTaskIdentityMatches: dataScoutCompleted.taskId === dataScoutTask.taskId
           && dataScoutCompleted.agentId === "data-scout"
           && dataScoutCompleted.taskType === suite.taskType
-          && dataScoutCompleted.complexity === suite.complexity,
+          && dataScoutCompleted.complexity === suite.complexity
+          && persistedTask?.input?.taskPurpose === "model_task_benchmark"
+          && persistedTask?.input?.benchmarkSuiteId === suite.suiteId
+          && persistedTask?.input?.modelDigest === model.digest,
+        modelIdentityMatchesPostRunInspection: postRunInspection?.connected === true
+          && postRunModel?.digest === model.digest,
         targetArtifactHashMatchesCompletedTask: persistedArtifact.contentHash === dataScoutCompleted.outputHash
           && /^sha256:[a-f0-9]{64}$/i.test(persistedArtifact.contentHash),
         targetArtifactRunIdentityMatches: persistedArtifact.content?.runId === dataScoutClaim.runId,
