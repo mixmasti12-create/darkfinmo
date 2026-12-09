@@ -372,6 +372,7 @@ test("Risk receipt and Quant sensitivity preserve resolved and declared page URL
 
 test("independent Risk review rejects changed redirect and canonical URL metadata", async () => {
   const source = await capturedSource(oneClaim, {
+    entityContextHint: "Apple Inc.",
     pageFinalUrl: "https://investor.example.com/results/fy2025",
     pageFinalUrlStatus: "reported_unverified",
     pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
@@ -609,6 +610,7 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
   const saved = getEntityTaskCapabilityCheckpoint(next, created.task.taskId, "quantitative-sensitivity", fingerprint);
   assert.equal(saved?.status, "completed");
   assert.equal(saved.output.sources[0].pageExcerptSha256, source.pageExcerptSha256);
+  assert.equal(saved.output.sources[0].entityContextHint, "Apple Inc.");
   assert.equal(saved.output.sources[0].pageFinalUrl, source.pageFinalUrl);
   assert.equal(saved.output.sources[0].pageCanonicalUrl, source.pageCanonicalUrl);
   assert.equal(saved.output.quantSourceCandidateReview.candidate.candidateId, candidateReview.candidate.candidateId);
