@@ -989,7 +989,7 @@ test("Risk Auditor verifies hash-bound Data Scout source captures while explicit
   assert.equal(result.result.sourceEvidenceAssessment.sourceIdentityMapMissingCount, 0);
   assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].sourceIdentityMapped, true);
   assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].canonicalSourceIdentity, "Reserve Bank of India");
-  assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].sourceIdentityGroup, "rbi.org.in");
+  assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].sourceIdentityGroup, "reserve bank of india");
   assert.equal(result.result.sourceEvidenceAssessment.claimCorroborationStatus, "not_assessed");
   assert.equal(result.result.verificationPassed, true);
   assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);

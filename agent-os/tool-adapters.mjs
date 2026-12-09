@@ -608,8 +608,6 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     return {
       sourceIndex,
       sourceFactId: factId,
-      canonicalSourceIdentity: getFinanceSourceIdentityForUrl(payload.sourceUrl, "official")?.canonicalName ?? null,
-      sourceIdentityGroup: getFinanceSourceIdentityForUrl(payload.sourceUrl, "official")?.identityGroup ?? null,
       publicationDate,
       publicationDateStatus: publicationDate
         ? "metadata_extracted_not_independently_verified"
