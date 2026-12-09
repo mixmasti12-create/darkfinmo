@@ -7,8 +7,8 @@ import { createAgentOS } from "../agent-os/core.mjs";
 import { createAgentRuntime } from "../agent-os/runtime.mjs";
 import { createTrustedToolExecutors } from "../agent-os/tool-adapters.mjs";
 
-const RBI_MINUTES_URL = "https://www.rbi.org.in/SCRIPTs/BS_PressReleaseDisplay.aspx?prid=63839";
-const RESEARCH_QUERY = "RBI Monetary Policy Committee minutes October 2026 official policy repo rate";
+const RBI_MINUTES_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
+const RESEARCH_QUERY = "RBI Payments Regulatory Board press release December 2026 digital payments official";
 const MISSION_OBJECTIVE = "Research official RBI monetary-policy material, preserve source provenance, run an owner-supplied illustrative sensitivity, and independently verify each specialist deliverable. No trading or investment recommendation is requested.";
 const SCENARIO_INPUT = Object.freeze({
   baseValue: 1000,
@@ -67,7 +67,7 @@ const testActionModelCentre = {
       }
       if (step === 2) {
         return { output: action("call_tool", {
-          actionSummary: "Retrieve the original RBI Monetary Policy Committee minutes page through the guarded official-source reader.",
+          actionSummary: "Retrieve the original RBI Payments Regulatory Board press-release page through the guarded official-source reader.",
           toolId: "finance.source_fetch",
           toolInput: { url: RBI_MINUTES_URL },
         }) };
@@ -77,7 +77,7 @@ const testActionModelCentre = {
       )];
       return { output: action("complete", {
         actionSummary: "Completed public-source research and retained the exact source and search-lead evidence identifiers.",
-        resultSummary: "The original RBI page and the fixed search lead were persisted with provenance. The source text is not represented as independent proof of any claim, and the search lead is not a verified source.",
+        resultSummary: "The original RBI release page and the fixed search lead were persisted with provenance. The source text is not represented as independent proof of any claim, and the search lead is not a verified source.",
         evidenceFactIds,
       }) };
     }
@@ -162,7 +162,7 @@ const pageFetches = [];
 async function fetchOfficialPage(url, options = {}) {
   const parsed = new URL(url);
   assert.equal(parsed.protocol, "https:");
-  assert.equal(parsed.hostname, "www.rbi.org.in");
+  assert.equal(parsed.hostname, "rbi.org.in");
   pageFetches.push({ url: parsed.toString(), method: options.method ?? "GET" });
   return fetch(url, options);
 }
@@ -198,7 +198,7 @@ try {
     agentId: "data-scout",
     requestedByAgentId: "commander",
     taskType: "finance_research",
-    objective: "Retrieve the original official RBI Monetary Policy Committee minutes page and preserve the search lead and page capture as separate evidence records.",
+    objective: "Retrieve the original RBI Payments Regulatory Board press-release page and preserve the search lead and page capture as separate evidence records.",
     input: { query: RESEARCH_QUERY, limit: 1 },
   });
   const dataScoutResult = await agentRuntime.runNext("data-scout");
@@ -229,8 +229,10 @@ try {
   assert.equal(sourcePayload.sourceUrl, RBI_MINUTES_URL);
   assert.equal(sourcePayload.retrievedAtUtc, officialFact.retrievedAtUtc);
   assert.match(sourcePayload.contentType, /text\/html/i);
-  assert.match(sourcePayload.title, /Reserve Bank of India/i);
-  assert.match(sourcePayload.excerpt, /Monetary Policy Committee/i);
+  assert.ok(typeof sourcePayload.title === "string" && sourcePayload.title.length > 0);
+  assert.match(sourcePayload.excerpt, /Second Meeting of Payments Regulatory Board/i);
+  assert.match(sourcePayload.excerpt, /Dec 09, 2026/i);
+  assert.match(sourcePayload.excerpt, /digital payments/i);
   assert.ok(Number.isFinite(Date.parse(officialFact.retrievedAtUtc)));
   const dataScoutInvocations = core.listToolInvocations({ taskId: dataScoutTask.taskId, limit: 20 });
   assert.deepEqual(dataScoutInvocations.map((item) => item.toolId).sort(), [
