@@ -1150,7 +1150,7 @@ test("Browser Agent OS six-role mission acceptance is wired into CI with Command
   assert.match(runtimeEntry, /planMissionWithCommander/);
   assert.match(runtimeEntry, /runBrowserLearningReview/);
   assert.match(browserAcceptance, /verifiedDeliverableCount: verifications\.length/);
-  assert.match(browserAcceptance, /reviewerInvocation\.outputHash === receipt\.reviewerOutputHash/);
+  assert.match(browserAcceptance, /invocation\.outputHash === receipt\.reviewerOutputHash/);
   assert.match(browserAcceptance, /runBrowserLearningReview/);
   assert.match(browserAcceptance, /evolution-agent-governed-review/);
   assert.match(browserAcceptance, /automaticExecution !== false/);
