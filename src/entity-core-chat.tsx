@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createInitialEntityState, getEntityTaskCapabilityCheckpoint, getEntityAgentCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
+  type EntityCoreExecutionClaimDisposition,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
   type EntityCapabilityCheckpointDataScoutSynthesis,
   type EntityCapabilityCheckpointQuantitativeSynthesis,
@@ -55,6 +56,8 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
+import { loadEntityCoreOwnerClaimReview } from "./entity-core-owner-claim-review.mjs";
 import {
   createBrowserWebLLMProvider,
   createEntityCoreModelCentre,
@@ -136,6 +139,37 @@ type EntityCoreModelRecommendationState =
   | ModelSelectionRecommendation
   | EntityCoreModelRecommendationPayload
   | ModelSelectionTaskEvidenceRecommendationV4;
+
+type EntityCoreOwnerClaimCandidate = {
+  candidateId: string;
+  candidateHash: string;
+  claimText: string;
+  sourceRefs: string[];
+  sources: Array<{
+    sourceRef: string;
+    title: string;
+    url: string;
+    publishedAt: string | null;
+    retrievedAt: string;
+    pageStatus: "retrieved-unverified" | "search-snippet-only" | "unknown";
+    pageExcerptSha256: string | null;
+  }>;
+  riskStatus: string;
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+};
+
+type EntityCoreOwnerClaimReviewSession = {
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  accountId: string;
+  verificationId: string;
+  reviewedOutput: Record<string, unknown>;
+  readiness: string;
+  candidates: EntityCoreOwnerClaimCandidate[];
+  history: EntityCoreExecutionClaimDisposition[];
+};
 
 const ENTITY_CORE_MODEL_TASKS: Record<EntityCoreAgentId, ReadonlyArray<{ value: string; label: string }>> = {
   commander: [{ value: "mission_planning", label: "Mission planning" }],
@@ -1211,6 +1245,11 @@ export function EntityCoreChat() {
   const [entityAgentWorkspaces, setEntityAgentWorkspaces] = useState<EntityAgentWorkspace[]>([]);
   const [evolutionReviewingTaskId, setEvolutionReviewingTaskId] = useState<string | null>(null);
   const evolutionReviewInFlightRef = useRef<string | null>(null);
+  const [ownerClaimReview, setOwnerClaimReview] = useState<EntityCoreOwnerClaimReviewSession | null>(null);
+  const [ownerClaimReviewLoadingTaskId, setOwnerClaimReviewLoadingTaskId] = useState<string | null>(null);
+  const [ownerClaimReviewSavingCandidateId, setOwnerClaimReviewSavingCandidateId] = useState<string | null>(null);
+  const [ownerClaimReviewRationales, setOwnerClaimReviewRationales] = useState<Record<string, string>>({});
+  const [ownerClaimReviewNotice, setOwnerClaimReviewNotice] = useState("");
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
@@ -1233,6 +1272,30 @@ export function EntityCoreChat() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
+  const entityCoreOwnerClaimAdapters = useMemo(() => createEntityCoreAgentStateAdapters({
+    loadState: async () => loadEntityState(),
+    saveState: async (nextState) => {
+      const persistence = await saveEntityState(nextState);
+      if (persistence.supported) {
+        entityStateRef.current = nextState;
+        setEntityTasks(nextState.tasks ?? []);
+        setEntityTaskTrace(nextState.taskTrace ?? []);
+        setEntityAgentWorkspaces(nextState.agentWorkspaces ?? []);
+      }
+      return persistence;
+    },
+    getCurrentAccountId: async () => {
+      if (!authConfigured || !neonClient) return null;
+      try {
+        const session = await neonClient.auth.getSession();
+        return !session.error && typeof session.data?.user?.id === "string"
+          ? session.data.user.id : null;
+      } catch {
+        return null;
+      }
+    },
+    listModelInvocations: ({ taskId, limit }) => listEntityModelInvocations({ taskId, limit }),
+  }), []);
 
   const speechSupported = typeof window !== "undefined"
     && "speechSynthesis" in window
@@ -1589,6 +1652,9 @@ export function EntityCoreChat() {
     const onSignedOut = () => {
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+      setOwnerClaimReview(null);
+      setOwnerClaimReviewRationales({});
+      setOwnerClaimReviewNotice("Signed out. Owner claim review is hidden until the task owner signs in again.");
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
@@ -7000,6 +7066,101 @@ export function EntityCoreChat() {
     }
   }, [busy, draft, executionSessionId, files, financeHandoffTargetRuntime, persist, persistSharedEntityState, researchEnabled]);
 
+  const openOwnerClaimReview = useCallback(async (taskId: string) => {
+    if (busy || ownerClaimReviewLoadingTaskId !== null || ownerClaimReviewSavingCandidateId !== null) return;
+    setOwnerClaimReviewLoadingTaskId(taskId);
+    setOwnerClaimReviewNotice("");
+    try {
+      if (!authConfigured || !neonClient) {
+        throw new Error("Sign in to the owning DarkFinMo account before reviewing source claims.");
+      }
+      const session = await neonClient.auth.getSession();
+      const accountId = !session.error && typeof session.data?.user?.id === "string"
+        ? session.data.user.id : null;
+      if (!accountId) throw new Error("The current signed-in account could not be verified.");
+      const state = await loadEntityState();
+      const task = state?.tasks?.find((item) => item.taskId === taskId);
+      if (!state || !task) throw new Error("The selected Entity Core task is no longer available in this browser profile.");
+      const projected = await loadEntityCoreOwnerClaimReview({
+        state,
+        task,
+        accountId,
+        claimDispositions: entityCoreOwnerClaimAdapters.claimDispositions,
+      }) as EntityCoreOwnerClaimReviewSession;
+      setOwnerClaimReview(projected);
+      setOwnerClaimReviewRationales({});
+      setOwnerClaimReviewNotice(projected.candidates.length
+        ? "Risk source-provenance integrity passed. Review each source-linked claim; this is not factual verification or investment approval."
+        : "The Risk provenance record passed, but no eligible source-linked claims were available for owner disposition.");
+    } catch (caught) {
+      setOwnerClaimReview(null);
+      setOwnerClaimReviewNotice(caught instanceof Error
+        ? caught.message : "Entity Core could not load the exact Risk-reviewed claim output.");
+    } finally {
+      setOwnerClaimReviewLoadingTaskId(null);
+    }
+  }, [busy, entityCoreOwnerClaimAdapters, ownerClaimReviewLoadingTaskId, ownerClaimReviewSavingCandidateId]);
+
+  const saveOwnerClaimDisposition = useCallback(async (
+    candidateId: string,
+    disposition: "supported_after_review" | "rejected_after_review" | "more_evidence_required",
+  ) => {
+    const review = ownerClaimReview;
+    if (!review || ownerClaimReviewSavingCandidateId !== null) return;
+    const candidate = review.candidates.find((item) => item.candidateId === candidateId);
+    const rationale = (ownerClaimReviewRationales[candidateId] ?? "").trim();
+    if (!candidate) {
+      setOwnerClaimReviewNotice("The selected claim is not part of the current Risk-reviewed projection. Reload the review.");
+      return;
+    }
+    if (rationale.length < 20) {
+      setOwnerClaimReviewNotice("Add a rationale of at least 20 characters before recording an owner disposition.");
+      return;
+    }
+    setOwnerClaimReviewSavingCandidateId(candidateId);
+    setOwnerClaimReviewNotice("");
+    try {
+      const query = {
+        accountId: review.accountId,
+        taskId: review.taskId,
+        verificationId: review.verificationId,
+        candidateId,
+        limit: 200,
+      };
+      const before = await entityCoreOwnerClaimAdapters.claimDispositions.list(query);
+      const previous = before
+        .filter((item) => item.candidateId === candidateId)
+        .sort((a, b) => b.revision - a.revision)[0] ?? null;
+      const requestId = globalThis.crypto?.randomUUID?.()
+        ?? "owner-claim-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+      const saved = await entityCoreOwnerClaimAdapters.claimDispositions.record({
+        accountId: review.accountId,
+        taskId: review.taskId,
+        traceId: review.traceId,
+        executionRunId: review.executionRunId,
+        verificationId: review.verificationId,
+        reviewedOutput: review.reviewedOutput,
+        candidateId,
+        disposition,
+        rationale,
+        requestId,
+        expectedPreviousDispositionId: previous?.dispositionId ?? null,
+      });
+      const history = await entityCoreOwnerClaimAdapters.claimDispositions.list(query);
+      setOwnerClaimReview({ ...review, history });
+      setOwnerClaimReviewRationales((current) => ({ ...current, [candidateId]: "" }));
+      setOwnerClaimReviewNotice(
+        "Owner disposition saved locally as revision " + saved.revision
+        + ". Claim truth, source independence and investment approval remain unassessed.",
+      );
+    } catch (caught) {
+      setOwnerClaimReviewNotice(caught instanceof Error
+        ? caught.message : "The owner disposition could not be durably saved.");
+    } finally {
+      setOwnerClaimReviewSavingCandidateId(null);
+    }
+  }, [entityCoreOwnerClaimAdapters, ownerClaimReview, ownerClaimReviewRationales, ownerClaimReviewSavingCandidateId]);
+
   const reviewTaskWithEvolution = useCallback(async (taskId: string) => {
     if (busy || evolutionReviewInFlightRef.current) return;
     evolutionReviewInFlightRef.current = taskId;
@@ -7374,6 +7535,21 @@ export function EntityCoreChat() {
                     {" · "}{task.linkedMissionProgress.terminalReceipt.resultHash}
                   </small>
                 ) : null}
+                {task.capabilityId === "finance-news.direct-research" && task.status === "completed" ? (
+                  <button
+                    type="button"
+                    className="entity-chat-owner-claim-review"
+                    onClick={() => void openOwnerClaimReview(task.taskId)}
+                    disabled={busy || ownerClaimReviewLoadingTaskId !== null || ownerClaimReviewSavingCandidateId !== null}
+                    title="Review only the exact completed Data Scout output with its matching passing Risk source-provenance receipt."
+                  >
+                    {ownerClaimReviewLoadingTaskId === task.taskId
+                      ? "Loading Risk-reviewed claims…"
+                      : ownerClaimReview?.taskId === task.taskId
+                        ? "Refresh owner claim review"
+                        : "Review source claims"}
+                  </button>
+                ) : null}
                 {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
                     type="button"
@@ -7443,6 +7619,69 @@ export function EntityCoreChat() {
                         ))}
                     </details>
                   ) : null}
+                {ownerClaimReview?.taskId === task.taskId ? (
+                  <section className="entity-chat-owner-claim-panel" aria-label="Owner source claim review">
+                    <div className="entity-chat-owner-claim-head">
+                      <strong>Owner source-claim review</strong>
+                      <button type="button" onClick={() => setOwnerClaimReview(null)}>Close</button>
+                    </div>
+                    <p>Risk passed source-provenance integrity for this exact Data Scout output. It did not verify the truth of the claims, source independence, market accuracy or investment suitability.</p>
+                    <small>{ownerClaimReview.candidates.length} eligible claim(s) · {ownerClaimReview.history.length} saved disposition record(s) · account-local browser history</small>
+                    {ownerClaimReview.candidates.length ? ownerClaimReview.candidates.map((candidate) => {
+                      const prior = ownerClaimReview.history
+                        .filter((item) => item.candidateId === candidate.candidateId)
+                        .sort((a, b) => b.revision - a.revision)[0] ?? null;
+                      const saving = ownerClaimReviewSavingCandidateId === candidate.candidateId;
+                      return (
+                        <article className="entity-chat-owner-claim-candidate" key={candidate.candidateId}>
+                          <strong>{candidate.claimText}</strong>
+                          <small>{candidate.sourceRefs.join(", ")} · Risk integrity: passed · Claim truth: not assessed</small>
+                          <div className="entity-chat-owner-claim-sources">
+                            {candidate.sources.map((source) => (
+                              <div key={source.sourceRef}>
+                                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+                                <small>{source.sourceRef} · {source.pageStatus} · Retrieved {formatTime(source.retrievedAt)}{source.publishedAt ? " · Published " + formatTime(source.publishedAt) : ""}</small>
+                              </div>
+                            ))}
+                          </div>
+                          {prior ? (
+                            <small className="entity-chat-owner-claim-prior">
+                              Latest owner disposition: {prior.disposition.replaceAll("_", " ")} · revision {prior.revision} · {formatTime(prior.createdAtUtc)}
+                              {" · "}{prior.rationale}
+                            </small>
+                          ) : <small>No owner disposition has been recorded for this claim.</small>}
+                          <label>
+                            Owner rationale (minimum 20 characters)
+                            <textarea
+                              value={ownerClaimReviewRationales[candidate.candidateId] ?? ""}
+                              onChange={(event) => setOwnerClaimReviewRationales((current) => ({
+                                ...current, [candidate.candidateId]: event.target.value,
+                              }))}
+                              maxLength={1500}
+                              rows={3}
+                              placeholder="Explain why you accept, reject or defer this claim…"
+                            />
+                          </label>
+                          <div className="entity-chat-owner-claim-actions">
+                            <button type="button" onClick={() => void saveOwnerClaimDisposition(candidate.candidateId, "supported_after_review")}
+                              disabled={busy || ownerClaimReviewSavingCandidateId !== null || (ownerClaimReviewRationales[candidate.candidateId] ?? "").trim().length < 20}>
+                              {saving ? "Saving…" : "Owner supports"}
+                            </button>
+                            <button type="button" onClick={() => void saveOwnerClaimDisposition(candidate.candidateId, "rejected_after_review")}
+                              disabled={busy || ownerClaimReviewSavingCandidateId !== null || (ownerClaimReviewRationales[candidate.candidateId] ?? "").trim().length < 20}>
+                              Owner rejects
+                            </button>
+                            <button type="button" onClick={() => void saveOwnerClaimDisposition(candidate.candidateId, "more_evidence_required")}
+                              disabled={busy || ownerClaimReviewSavingCandidateId !== null || (ownerClaimReviewRationales[candidate.candidateId] ?? "").trim().length < 20}>
+                              More evidence required
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    }) : <p>No source-linked claim candidate is eligible for owner disposition.</p>}
+                    {ownerClaimReviewNotice ? <small role="status">{ownerClaimReviewNotice}</small> : null}
+                  </section>
+                ) : null}
               </div>
             ))}
           </section>
