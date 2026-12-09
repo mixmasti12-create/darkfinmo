@@ -1317,6 +1317,8 @@ function sanitizeCapabilityCheckpointOutput(
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
         pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
           && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256) ? item.pageExcerptSha256 : null,
+        entityContextHint: typeof item.entityContextHint === "string" && item.entityContextHint.trim()
+          ? cleanText(item.entityContextHint, 120) : null,
         pageStatus,
       }].filter((source) => Boolean(source.title && source.retrievedAt));
     })
