@@ -314,7 +314,7 @@ async function executeLocalTool(
           verificationStatus: record.verificationStatus ?? "unverified_search_lead",
           captureStatus: page ? "retrieved_unverified_public_page" : "search_snippet_only",
           pageTitle: page?.title ?? null,
-          pageTextExcerpt: page?.text.slice(0, 1_000) ?? null,
+          pageTextExcerpt: page?.text.slice(0, 1_400) ?? null,
           pageTextCapturedCharacters: capturedPageText.length,
           pageTextTruncated: page ? capturedPageText.length < page.text.length : false,
           finalUrl: page?.finalUrl ?? null,
@@ -740,6 +740,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   const roleInstructions = typeof context.agent.operatingInstructions === "string"
     ? context.agent.operatingInstructions.slice(0, 1800)
     : "Follow the assigned finance-only specialist role.";
+  const localToolResultExcerptLimit = context.task.input?.requestType === "targeted_research_followup" ? 6_500 : 3_500;
   const system = [
     "You are " + AGENT_NAMES[agentId] + ", an independently operating finance-only specialist in DarkFinMo.",
     roleInstructions,
@@ -789,7 +790,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     })),
     inboxMessages: context.inboxMessages.slice(0, 8),
     delegatedChildren: context.delegatedChildren.slice(0, 3),
-    localTool: { toolId: tool.toolId, resultExcerpt: JSON.stringify(tool.result).slice(0, 3500),
+    localTool: { toolId: tool.toolId, resultExcerpt: JSON.stringify(tool.result).slice(0, localToolResultExcerptLimit),
       evidenceFactIds: tool.evidenceFactIds, calculationIds: tool.calculationIds },
     requiredOutput: {
       summary: "string",
