@@ -65,6 +65,13 @@ async function requestJson(fetcher, url, body, timeoutMs) {
 function numberOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
+function normalizeModelSha256Digest(value) {
+  if (typeof value !== "string") return null;
+  const digest = value.trim().toLowerCase();
+  if (/^[a-f0-9]{64}$/.test(digest)) return "sha256:" + digest;
+  if (/^sha256:[a-f0-9]{64}$/.test(digest)) return digest;
+  return null;
+}
 export function detectHostHardware() {
   const cpus = os.cpus();
   return {
@@ -560,8 +567,9 @@ export function createModelCentre(options = {}) {
     if (!modelName || !model) {
       throw fail("model_not_installed", "Inspect the local model runtime and choose an installed model before running a task benchmark.", 409);
     }
-    if (typeof model.digest !== "string" || !/^sha256:[a-f0-9]{64}$/i.test(model.digest)) {
-      throw fail("model_digest_required", "A version-bound task benchmark requires the installed model's SHA-256 digest.", 409);
+    const modelDigest = normalizeModelSha256Digest(model.digest);
+    if (!modelDigest) {
+      throw fail("model_digest_required", "This benchmark requires an inspected Ollama model with a 64-character SHA-256 digest; runtimes that do not expose a model digest are not eligible.", 409);
     }
     if (core.getModelCentreStatus().connected !== true) {
       throw fail("runtime_not_connected", "Inspect and connect the on-device model runtime before benchmarking.", 409);
@@ -578,7 +586,7 @@ export function createModelCentre(options = {}) {
 
     return withModelLock(modelName, async () => {
       const currentModel = core.listLocalModels().find(item => item.modelName === modelName && item.installed === true);
-      if (!currentModel || currentModel.digest !== model.digest) {
+      if (!currentModel || normalizeModelSha256Digest(currentModel.digest) !== modelDigest) {
         throw fail("model_inventory_changed", "The installed model identity changed while the benchmark was queued; no benchmark was started.", 409);
       }
 
@@ -598,7 +606,7 @@ export function createModelCentre(options = {}) {
           benchmarkSuiteId: suite.suiteId,
           benchmarkSuiteVersion: suite.version,
           modelName,
-          modelDigest: model.digest,
+          modelDigest,
           syntheticDataOnly: true,
           toolExecutionPerformed: false,
           liveSourcesRetrieved: false,
@@ -685,7 +693,7 @@ export function createModelCentre(options = {}) {
         taskType: suite.taskType,
         complexity: suite.complexity,
         modelName,
-        modelDigest: model.digest,
+        modelDigest,
         providerId,
         providerKind,
         syntheticDataOnly: true,
@@ -729,11 +737,11 @@ export function createModelCentre(options = {}) {
           && dataScoutCompleted.complexity === suite.complexity
           && persistedTask?.input?.taskPurpose === "model_task_benchmark"
           && persistedTask?.input?.benchmarkSuiteId === suite.suiteId
-          && persistedTask?.input?.modelDigest === model.digest
+          && persistedTask?.input?.modelDigest === modelDigest
           && persistedTask?.input?.toolExecutionPerformed === false
           && persistedTask?.input?.liveSourcesRetrieved === false,
         modelIdentityMatchesPostRunInspection: postRunInspection?.connected === true
-          && postRunModel?.digest === model.digest,
+          && normalizeModelSha256Digest(postRunModel?.digest) === modelDigest,
         targetArtifactHashMatchesCompletedTask: persistedArtifact.contentHash === dataScoutCompleted.outputHash
           && /^sha256:[a-f0-9]{64}$/i.test(persistedArtifact.contentHash),
         targetArtifactRunIdentityMatches: persistedArtifact.content?.runId === dataScoutClaim.runId,
@@ -854,7 +862,7 @@ export function createModelCentre(options = {}) {
             complexity: suite.complexity,
             taskPurpose: "model_task_benchmark",
             modelName,
-            modelDigest: model.digest,
+            modelDigest,
             providerId,
             providerKind,
             taskId: dataScoutTask.taskId,
