@@ -109,6 +109,7 @@ jobs:
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/entity-core-execution-lock-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-indexeddb-browser.mjs
+          DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-six-role-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/browser-agent-auto-lifecycle-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/browser-agent-quant-sensitivity-reload-browser.mjs
           DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/browser-agent-workspace-reload-browser.mjs
