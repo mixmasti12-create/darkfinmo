@@ -374,7 +374,7 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
     calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
     if (url === "http://127.0.0.1:11434/api/tags") return {
       ok: true, status: 200, json: async () => ({ models: [{
-        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:" + "b".repeat(64),
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "b".repeat(64),
         modified_at: "2026-11-30T10:00:00.000Z",
         details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
       }] }),
