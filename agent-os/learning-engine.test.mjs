@@ -172,6 +172,22 @@ test("Evolution Agent cannot cite queued or running tasks, active runs or their 
   assert.equal(activeRun.status, "running");
   assert.ok(activeTrace);
 
+  const completedButUnreviewed = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "A completed deliverable whose Risk disposition is still pending.",
+  });
+  assert.ok(core.claimTask("data-scout", completedButUnreviewed.taskId));
+  core.completeTask({
+    agentId: "data-scout", taskId: completedButUnreviewed.taskId,
+    output: { summary: "Synthetic completed output with no independent Risk result." },
+  });
+  const unreviewedRun = core.listRuns({ taskId: completedButUnreviewed.taskId, limit: 1 })[0];
+  const unreviewedTrace = core.listTrace({ missionId: mission.missionId, limit: 20 })
+    .find(event => event.taskId === completedButUnreviewed.taskId && event.eventType === "task.completed");
+  assert.equal(core.getTask(completedButUnreviewed.taskId).verificationStatus, "pending");
+  assert.equal(unreviewedRun.status, "completed");
+  assert.ok(unreviewedTrace);
+
   const { modelCentre, calls } = fakeModels({
     factId: fact.factId,
     taskId: queuedTask.taskId,
@@ -212,6 +228,30 @@ test("Evolution Agent cannot cite queued or running tasks, active runs or their 
   );
   assert.throws(
     () => recordReview({ type: "trace", id: activeTrace.traceId }),
+    error => error.code === "learning_trace_not_terminal",
+  );
+  const unreviewedModels = fakeModels({
+    factId: fact.factId,
+    taskId: completedButUnreviewed.taskId,
+  });
+  const unreviewedEngine = createLearningEngine({ core, modelCentre: unreviewedModels.modelCentre });
+  const unreviewedResult = await unreviewedEngine.runReview({ force: true });
+  assert.equal(unreviewedResult.candidateCount, 0);
+  assert.equal(unreviewedResult.rejectedByValidation.length, 1,
+    "a completed deliverable with pending Risk status must not be indexed as a learning source");
+  assert.deepEqual(unreviewedModels.calls, ["evolution-agent"],
+    "Risk Auditor must not review a proposal built from an unverified deliverable");
+
+  assert.throws(
+    () => recordReview({ type: "task", id: completedButUnreviewed.taskId }),
+    error => error.code === "learning_task_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "run", id: unreviewedRun.runId }),
+    error => error.code === "learning_run_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "trace", id: unreviewedTrace.traceId }),
     error => error.code === "learning_trace_not_terminal",
   );
 });
