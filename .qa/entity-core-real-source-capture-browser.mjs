@@ -170,7 +170,7 @@ try {
   assert.equal(calls.fixedSearchLead, 1);
   assert.equal(calls.actualPageReader.length, 2,
     "The app must call its real same-origin page reader for the issuer lead and SEC reference.");
-  assert.equal(result.dataScoutOutput?.status, "completed");
+  assert.equal(result.checkpoints.find((item) => item.stageId === "data-scout-agent-output")?.status, "completed");
   assert.ok(Array.isArray(result.dataScoutOutput.sources));
   assert.equal(result.sources.length, 2);
 
