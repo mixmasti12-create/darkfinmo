@@ -330,6 +330,14 @@ export function createLearningEngine(options = {}) {
           refs.push(sourceIndex.get(sourceKey(type, id)));
         }
       }
+      const rawInvocationRefs = rawRefs.filter(ref => ref && typeof ref === "object" && ref.type === "invocation");
+      if (rawInvocationRefs.some(ref => !sourceIndex.has(sourceKey("invocation", String(ref.id ?? ""))))) {
+        rejectedByValidation.push({
+          title: typeof candidate.title === "string" ? candidate.title.slice(0, 160) : "Invalid candidate",
+          reason: "Tool-failure evidence is not an eligible repeated pattern across at least two distinct terminal tasks.",
+        });
+        continue;
+      }
       const invocationRefs = refs.filter(ref => ref.type === "invocation");
       if (invocationRefs.length) {
         const taskIds = new Set(invocationRefs.map(ref => ref.taskId));
