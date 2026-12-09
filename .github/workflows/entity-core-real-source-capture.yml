@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   real-source-capture:
-    name: Real issuer page capture, Data Scout evidence and Risk receipt
+    name: Real SEC page capture, contextual Quant candidate and independent Risk recalculation
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.62.0-noble
@@ -61,7 +61,7 @@ jobs:
       - name: Syntax-check real-source acceptance
         run: node --check .qa/entity-core-real-source-capture-browser.mjs
 
-      - name: Start built app and run real-source Data Scout acceptance
+      - name: Start built app and run real-source contextual Quant and independent Risk acceptance
         run: |
           set -euo pipefail
           PORT=4173 node server.mjs > /tmp/darkfinmo-real-source-server.log 2>&1 &
