@@ -272,6 +272,12 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
   assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
     "The canonical Data Scout Risk step output must expose its passed provenance result.");
+  assert.ok(chat.includes('taskDisposition: "completed"')
+    && chat.includes("evidenceRefs: researchAuditResult.evidenceMemoryIds"),
+  "The Data Scout Risk result must satisfy the dispatcher verification contract with saved evidence-memory IDs.");
+  assert.ok(chat.includes('"data-scout-agent-output"')
+    && chat.includes("sources: savedOutput.sources"),
+  "The exact Data Scout source manifest must be persisted and returned for Risk and owner-review reconstruction.");
 
   for (const item of [
     "reviewEntityCoreQuantitativeOutput(",
