@@ -6993,10 +6993,12 @@ export function EntityCoreChat() {
                 && input.step.stepId === "audit-finance-evidence" && researchAuditResult && financeResearchResult) {
                 return {
                   status: "completed",
+                  taskDisposition: "completed",
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
                   quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  evidenceRefs: researchAuditResult.evidenceMemoryIds,
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
