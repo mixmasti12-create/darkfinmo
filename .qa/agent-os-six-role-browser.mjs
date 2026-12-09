@@ -450,7 +450,7 @@ try {
         && typeof receipt.reviewerInputHash === "string" && typeof receipt.reviewerOutputHash === "string"
         && invocation.toolId === "evidence-validator" && invocation.status === "succeeded"
         && invocation.agentId === "risk-auditor" && invocation.taskId === reviewerTask.taskId
-        && invocation.runId === reviewerTask.runId && invocation.missionId === mission.missionId
+        && invocation.runId === reviewerRun.runId && invocation.missionId === mission.missionId
         && invocation.inputHash === receipt.reviewerInputHash
         && invocation.outputHash === receipt.reviewerOutputHash
         && receipt.reviewerRunId === reviewerRun.runId);
