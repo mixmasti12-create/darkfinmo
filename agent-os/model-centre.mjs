@@ -538,6 +538,9 @@ export function createModelCentre(options = {}) {
   }
 
   async function runTaskBenchmark(input = {}) {
+    if (!objectValue(input)) {
+      throw fail("invalid_task_benchmark_input", "Task benchmark request must be a JSON object.");
+    }
     const allowedKeys = new Set(["modelName", "suiteId", "requestedByAgentId", "timeoutMs"]);
     if (Object.keys(input).some(key => !allowedKeys.has(key))) {
       throw fail("invalid_task_benchmark_input", "Task benchmark accepts modelName, suiteId and a bounded timeout only.");
@@ -563,9 +566,12 @@ export function createModelCentre(options = {}) {
     if (core.getModelCentreStatus().connected !== true) {
       throw fail("runtime_not_connected", "Inspect and connect the on-device model runtime before benchmarking.", 409);
     }
-    const timeout = input.timeoutMs ?? timeoutMs;
-    if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 180_000) {
-      throw fail("invalid_task_benchmark_timeout", "Task benchmark timeout must be between 1,000 and 180,000 milliseconds.");
+    // The Node Agent OS default execution lease is 120 seconds. Five sequential
+    // benchmark calls must fit comfortably inside that lease because this
+    // benchmark is foreground/manual and does not run a background heartbeat.
+    const timeout = input.timeoutMs ?? Math.min(timeoutMs, 15_000);
+    if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 15_000) {
+      throw fail("invalid_task_benchmark_timeout", "Each task benchmark case timeout must be between 1,000 and 15,000 milliseconds.");
     }
     const providerId = "node-agent-os.local-model-centre";
     const providerKind = provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
