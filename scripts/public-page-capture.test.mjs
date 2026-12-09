@@ -52,6 +52,7 @@ test("never sends insecure, credentialed, IP-literal, local or nonstandard-port 
     "https://127.0.0.1/private",
     "https://localhost/admin",
     "https://service.internal/secret",
+    "https://service.localhost/secret",
     "https://issuer.example:8443/filing",
   ]) {
     const result = await capturePublicResearchPage(url, async () => {
