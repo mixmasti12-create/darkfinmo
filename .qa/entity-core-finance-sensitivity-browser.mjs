@@ -299,6 +299,25 @@ try {
   assert.equal(sourceRisk?.verificationStatus, "passed");
   assert.equal(quantRisk?.verificationStatus, "passed");
   assert.equal(commanderRisk?.verificationStatus, "passed");
+
+  // Source Risk must verify the exact successful Data Scout output and its own
+  // separate Risk tool invocation, not merely report a passing status.
+  const dataScoutInvocation = invocationFor("collect-finance-evidence", "data-scout");
+  const sourceRiskInvocation = invocationFor("audit-finance-evidence", "risk-auditor");
+  assert.ok(dataScoutInvocation, "The source review needs the exact Data Scout tool invocation.");
+  assert.ok(sourceRiskInvocation, "The source review needs its separate Risk Auditor tool invocation.");
+  assert.equal(sourceRisk?.reviewedAgentId, "data-scout");
+  assert.equal(sourceRisk?.reviewedStepId, "collect-finance-evidence");
+  assert.equal(sourceRisk?.reviewerAgentId, "risk-auditor");
+  assert.equal(sourceRisk?.reviewerStepId, "audit-finance-evidence");
+  assert.equal(sourceRisk?.reviewedToolInvocationId, dataScoutInvocation.invocationId);
+  assert.equal(sourceRisk?.reviewedToolOutputHash, dataScoutInvocation.outputHash);
+  assert.equal(sourceRisk?.reviewerToolInvocationId, sourceRiskInvocation.invocationId);
+  assert.equal(sourceRisk?.reviewerToolOutputHash, sourceRiskInvocation.outputHash);
+  assert.equal(sourceRisk?.claimsIndependentlyVerified, false);
+  assert.match(sourceRisk?.reviewedOutputHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.match(sourceRisk?.reviewOutputHash ?? "", /^sha256:[a-f0-9]{64}$/);
+
   const quantInvocation = invocationFor("analyze-finance-instrument", "quant-strategist");
   const quantRiskInvocation = invocationFor("audit-finance-quantitative-output", "risk-auditor");
   assert.equal(quantRisk.reviewedToolInvocationId, quantInvocation.invocationId);
@@ -326,6 +345,11 @@ try {
   assert.equal(afterReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.sensitivity?.resultHash, beforeReload.sensitivity.resultHash);
   assert.equal(afterReload.riskReview?.verificationStatus, "passed");
+  const restoredSourceRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
+  assert.equal(restoredSourceRisk?.reviewedToolInvocationId, dataScoutInvocation.invocationId);
+  assert.equal(restoredSourceRisk?.reviewedToolOutputHash, dataScoutInvocation.outputHash);
+  assert.equal(restoredSourceRisk?.reviewerToolInvocationId, sourceRiskInvocation.invocationId);
+  assert.equal(restoredSourceRisk?.reviewerToolOutputHash, sourceRiskInvocation.outputHash);
   assert.equal(afterReload.verifications.find((item) => item.verificationId === quantRisk.verificationId)?.reviewOutputHash,
     quantRisk.reviewOutputHash);
   assert.deepEqual(calls, callCountsBeforeReload,
