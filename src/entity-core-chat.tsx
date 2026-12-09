@@ -6714,6 +6714,15 @@ export function EntityCoreChat() {
         capabilityExecutors,
         loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
         listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+        getCurrentAccountId: async () => {
+          if (!authConfigured || !neonClient) return null;
+          try {
+            const session = await neonClient.auth.getSession();
+            return !session.error && typeof session.data?.user?.id === "string" ? session.data.user.id : null;
+          } catch {
+            return null;
+          }
+        },
         saveState: async (nextState: EntityState) => {
           // Agent memory/checkpoint writes share the same canonical browser
           // Entity Core state as task progress; keep every local snapshot aligned.

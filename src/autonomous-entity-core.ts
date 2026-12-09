@@ -504,6 +504,50 @@ export interface EntityCoreExecutionVerification {
   recordedAtUtc: string;
 }
 
+export interface EntityCoreExecutionClaimDisposition {
+  dispositionId: string;
+  accountId: string;
+  taskId: string;
+  traceId: string;
+  executionRunId: string;
+  verificationId: string;
+  reviewerAgentId: "risk-auditor";
+  reviewedAgentId: "data-scout";
+  reviewedStepId: string;
+  reviewerStepId: string;
+  reviewedToolInvocationId: string;
+  reviewedToolOutputHash: string;
+  reviewerToolInvocationId: string;
+  reviewerToolOutputHash: string;
+  reviewedOutputHash: string;
+  candidateId: string;
+  candidateHash: string;
+  claimText: string;
+  sourceRefs: string[];
+  sources: Array<{
+    sourceRef: string;
+    title: string;
+    url: string;
+    publishedAt: string | null;
+    retrievedAt: string;
+    pageStatus: "retrieved-unverified" | "search-snippet-only" | "unknown";
+    pageExcerptSha256: string | null;
+  }>;
+  disposition: "supported_after_review" | "rejected_after_review" | "more_evidence_required";
+  rationale: string;
+  reviewerType: "signed_in_account_owner";
+  reviewAuthority: "signed_in_account_local_action";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  automatedVerification: "not_performed";
+  quantitativeApproval: "not_approved";
+  requestId: string;
+  expectedPreviousDispositionId: string | null;
+  supersedesDispositionId: string | null;
+  revision: number;
+  createdAtUtc: string;
+}
+
 export interface EntityAgentWorkspaceArtifact {
   id: string;
   stepId: string;
@@ -631,6 +675,8 @@ export interface EntityState {
   executionToolInvocations?: EntityCoreToolInvocation[];
   /** Independent Risk Auditor decisions linked to a different worker's exact step output, including bounded experience-report integrity. */
   executionVerifications?: EntityCoreExecutionVerification[];
+  /** Append-only, account-bound human dispositions; these do not establish claim truth or investment approval. */
+  executionClaimDispositions?: EntityCoreExecutionClaimDisposition[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
   hypotheses?: EntityHypothesis[];
@@ -936,6 +982,7 @@ export function createInitialEntityState(): EntityState {
     agentCheckpoints: [],
     executionToolInvocations: [],
     executionVerifications: [],
+    executionClaimDispositions: [],
     agentWorkspaces: [],
     hypotheses: [],
     learningRecords: [],

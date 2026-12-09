@@ -99,6 +99,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
     loadState: options.loadState,
     saveState: options.saveState,
     ...(typeof options.listModelInvocations === "function" ? { listModelInvocations: options.listModelInvocations } : {}),
+    ...(typeof options.getCurrentAccountId === "function" ? { getCurrentAccountId: options.getCurrentAccountId } : {}),
     ...(typeof options.now === "function" ? { now: options.now } : {}),
   });
 
@@ -739,6 +740,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
 
   return Object.freeze({
     executors: Object.freeze(executors),
+    claimDispositions: stateAdapters.claimDispositions,
     runtime,
     getAgentIds: () => [...activeAgentIds],
     getExecutorIds: () => Object.keys(executors).sort(),

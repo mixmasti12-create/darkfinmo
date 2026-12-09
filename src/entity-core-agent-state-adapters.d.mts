@@ -4,6 +4,7 @@ import type {
   EntityAgentWorkspaceArtifactDraft,
   EntityCoreAgentId,
   EntityCoreToolInvocation,
+  EntityCoreExecutionClaimDisposition,
   EntityState,
 } from "./autonomous-entity-core.ts";
 
@@ -12,6 +13,7 @@ export function createEntityCoreAgentStateAdapters(options: {
   saveState: (state: EntityState) => Promise<{ supported?: boolean; message?: string } | void>;
   now?: () => Date;
   makeId?: (prefix: string) => string;
+  getCurrentAccountId?: () => string | null | PromiseLike<string | null>;
 }): {
   memory: {
     read(input: {
@@ -84,6 +86,30 @@ export function createEntityCoreAgentStateAdapters(options: {
       evidenceRefs: string[];
       verificationStatus?: "passed" | "failed";
     }): Promise<EntityState>;
+  };
+  claimDispositions: {
+    project(input: {
+      accountId: string;
+      taskId: string;
+      traceId: string;
+      executionRunId: string;
+      verificationId: string;
+      reviewedOutput: Record<string, unknown>;
+    }): Promise<Record<string, unknown>>;
+    list(input: { accountId: string; taskId?: string; verificationId?: string; candidateId?: string; limit?: number }): Promise<EntityCoreExecutionClaimDisposition[]>;
+    record(input: {
+      accountId: string;
+      taskId: string;
+      traceId: string;
+      executionRunId: string;
+      verificationId: string;
+      reviewedOutput: Record<string, unknown>;
+      candidateId: string;
+      disposition: "supported_after_review" | "rejected_after_review" | "more_evidence_required";
+      rationale: string;
+      requestId: string;
+      expectedPreviousDispositionId: string | null;
+    }): Promise<EntityCoreExecutionClaimDisposition & { replayed?: boolean }>;
   };
   workspaces: {
     load(input: {
