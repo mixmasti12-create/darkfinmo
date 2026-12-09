@@ -522,11 +522,13 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
           : null;
         if (!sentenceHash || (contextSentence && !contextSentenceHash)
           || (contextMode === "previous_sentence_same_paragraph" && !contextSentenceHash)) continue;
-        const candidateDigest = await sha256EntityCoreSourceText(
-          url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
-          + "\n" + capturedHash + "\n" + sentenceHash + "\n" + contextMode
-          + "\n" + (contextSentenceHash ?? "") + "\n" + (entityHintHash ?? ""),
-        );
+        const candidateDigestMaterial = contextMode === "same_sentence"
+          ? url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
+            + "\n" + capturedHash + "\n" + sentenceHash
+          : url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
+            + "\n" + capturedHash + "\n" + sentenceHash + "\n" + contextMode
+            + "\n" + (contextSentenceHash ?? "") + "\n" + (entityHintHash ?? "");
+        const candidateDigest = await sha256EntityCoreSourceText(candidateDigestMaterial);
         if (!candidateDigest) continue;
         candidates.push({
           candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
@@ -874,6 +876,11 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     }).valid
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
+    || (candidate.contextMode !== undefined
+      && candidate.contextMode !== "previous_sentence_same_paragraph")
+    || (candidate.contextMode === "previous_sentence_same_paragraph"
+      && (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
+        || !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash ?? "")))
     || !isFreshSourceCapture(candidate.sourcePageRetrievedAt)
     || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
     || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
@@ -914,6 +921,11 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
     sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
     sentenceHash: candidate.sentenceHash,
+    ...(candidate.contextMode === "previous_sentence_same_paragraph" ? {
+      contextMode: candidate.contextMode,
+      contextSentenceHash: candidate.contextSentenceHash,
+      entityHintHash: candidate.entityHintHash,
+    } : {}),
     entityKey: candidate.entityKey,
     entityLabel: candidate.entityLabel,
     metricKey: candidate.metricKey,
@@ -1014,6 +1026,9 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
           && sensitivity.sourcePageCanonicalUrl === expected.sourcePageCanonicalUrl
           && sensitivity.sourcePageCanonicalUrlStatus === expected.sourcePageCanonicalUrlStatus
           && sensitivity.sentenceHash === expected.sentenceHash
+          && (sensitivity.contextMode ?? "same_sentence") === (expected.contextMode ?? "same_sentence")
+          && (sensitivity.contextSentenceHash ?? null) === (expected.contextSentenceHash ?? null)
+          && (sensitivity.entityHintHash ?? null) === (expected.entityHintHash ?? null)
           && sensitivity.entityKey === expected.entityKey
           && sensitivity.entityLabel === expected.entityLabel
           && sensitivity.metricKey === expected.metricKey
@@ -1096,6 +1111,21 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
   const candidate = value.status === "passed" && isRecord(value.candidate) ? value.candidate : null;
   if (value.status === "passed" && (!candidate || value.candidateCount !== 1)) return null;
   if (value.status !== "passed" && value.candidate != null) return null;
+  let candidateContext = null;
+  if (candidate) {
+    const contextMode = candidate.contextMode ?? "same_sentence";
+    if (contextMode === "previous_sentence_same_paragraph") {
+      if (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
+        || !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash ?? "")) return null;
+      candidateContext = {
+        contextMode,
+        contextSentenceHash: candidate.contextSentenceHash,
+        entityHintHash: candidate.entityHintHash,
+      };
+    } else if (contextMode !== "same_sentence"
+      || (candidate.contextSentenceHash != null && candidate.contextSentenceHash !== "")
+      || (candidate.entityHintHash != null && candidate.entityHintHash !== "")) return null;
+  }
   const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(value, "sourceDateLineage")
     || Object.prototype.hasOwnProperty.call(value, "sourceDateLineageHash");
   const sourceDateLineage = dateLineageFieldsPresent
@@ -1164,6 +1194,7 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
       sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
       sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
       sentenceHash: candidate.sentenceHash,
+      ...(candidateContext ? candidateContext : {}),
       entityKey: candidate.entityKey,
       entityLabel: candidate.entityLabel,
       metricKey: candidate.metricKey,
@@ -1188,6 +1219,10 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || !safeHttpsUrl(value.sourceUrl)
     || typeof value.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sourcePageHash)
     || typeof value.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sentenceHash)
+    || (value.contextMode !== undefined && value.contextMode !== "previous_sentence_same_paragraph")
+    || (value.contextMode === "previous_sentence_same_paragraph"
+      && (!/^sha256:[a-f0-9]{64}$/.test(value.contextSentenceHash ?? "")
+        || !/^sha256:[a-f0-9]{64}$/.test(value.entityHintHash ?? "")))
     || !Number.isFinite(Date.parse(value.sourcePageRetrievedAt ?? ""))
     || !normalizeSourcePageUrlMetadata({
       pageFinalUrl: value.sourcePageFinalUrl,
@@ -1240,6 +1275,11 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     sourcePageCanonicalUrl: value.sourcePageCanonicalUrl,
     sourcePageCanonicalUrlStatus: value.sourcePageCanonicalUrlStatus,
     sentenceHash: value.sentenceHash,
+    ...(value.contextMode === "previous_sentence_same_paragraph" ? {
+      contextMode: value.contextMode,
+      contextSentenceHash: value.contextSentenceHash,
+      entityHintHash: value.entityHintHash,
+    } : {}),
     entityKey: value.entityKey,
     entityLabel: value.entityLabel,
     metricKey: value.metricKey,
