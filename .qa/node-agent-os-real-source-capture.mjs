@@ -8,9 +8,9 @@ import { createAgentOS } from "../agent-os/core.mjs";
 import { createAgentRuntime } from "../agent-os/runtime.mjs";
 import { createTrustedToolExecutors } from "../agent-os/tool-adapters.mjs";
 
-const SEC_FILING_INDEX_URL = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html";
-const RESEARCH_QUERY = "Apple Inc FY2026 Form 10-K filing metadata SEC EDGAR index";
-const MISSION_OBJECTIVE = "Complete a finance research task using the official SEC EDGAR filing index. Preserve filing identity, filing date, reporting period and retrieval time as separate metadata. Do not infer financial performance, claim truth or investment implications.";
+const RBI_PRESS_RELEASE_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
+const RESEARCH_QUERY = "RBI Second Meeting of Payments Regulatory Board press release December 9 2026";
+const MISSION_OBJECTIVE = "Complete a finance research task using the official RBI press release about the Payments Regulatory Board. Preserve the event date and retrieval time as separate metadata. Do not infer policy impact or investment implications.";
 
 function action(decision, values = {}) {
   return {
@@ -56,15 +56,15 @@ const deterministicAcceptanceModel = {
       }
       if (step === 2) {
         return { output: action("call_tool", {
-          actionSummary: "Retrieve the original SEC EDGAR filing-index page through the guarded Node finance-source adapter.",
+          actionSummary: "Retrieve the original RBI press-release page through the guarded Node finance-source adapter.",
           toolId: "finance.source_fetch",
-          toolInput: { url: SEC_FILING_INDEX_URL },
+          toolInput: { url: RBI_PRESS_RELEASE_URL },
         }) };
       }
       const evidenceFactIds = [...new Set((payload.completedSteps ?? []).flatMap((item) => item.evidenceFactIds ?? []))];
       return { output: action("complete", {
-        actionSummary: "Completed the SEC filing-metadata retrieval and retained the source evidence IDs.",
-        resultSummary: "The real SEC filing-index page was retrieved and persisted. Filing identity and page timestamps are source metadata only; no financial performance or investment conclusion was made.",
+        actionSummary: "Completed the RBI press-release retrieval and retained the source evidence IDs.",
+        resultSummary: "The real RBI press-release page was retrieved and persisted. Its event date and retrieval time are preserved separately; no policy-impact or investment conclusion was made.",
         evidenceFactIds,
       }) };
     }
@@ -105,9 +105,9 @@ const webSearch = {
         resultCount: 1,
       }],
       results: [{
-        title: "SEC EDGAR — Apple Inc. FY2026 Form 10-K filing index",
-        url: SEC_FILING_INDEX_URL,
-        snippet: "Fixed test lead only. The page itself must be retrieved before filing metadata is used.",
+        title: "Reserve Bank of India — Second Meeting of Payments Regulatory Board",
+        url: RBI_PRESS_RELEASE_URL,
+        snippet: "Fixed test lead only. The page itself must be retrieved before the release text is used.",
         engine: "fixed_acceptance_input",
         publishedDate: null,
         publicationDateStatus: "not_provided",
@@ -121,7 +121,7 @@ const actualPageFetches = [];
 async function fetchOfficialPage(url, options = {}) {
   const parsed = new URL(url);
   assert.equal(parsed.protocol, "https:");
-  assert.equal(parsed.hostname, "www.sec.gov");
+  assert.equal(parsed.hostname, "rbi.org.in");
   actualPageFetches.push({ url: parsed.toString(), method: options.method ?? "GET" });
 
   // The adapter retains its host allowlist, manual redirect policy, timeout and
@@ -177,24 +177,24 @@ try {
     "Search discovery is a fixed acceptance lead, not a live search-provider claim.");
   assert.equal(actualPageFetches.length, 1,
     "The actual allowlisted finance-source adapter must make one public HTTPS page request.");
-  assert.equal(actualPageFetches[0].url, SEC_FILING_INDEX_URL);
+  assert.equal(actualPageFetches[0].url, RBI_PRESS_RELEASE_URL);
 
   const evidenceBeforeRisk = core.listEvidence(mission.missionId, 100);
   const filingFact = evidenceBeforeRisk.find((item) =>
-    item.sourceLocation === SEC_FILING_INDEX_URL
+    item.sourceLocation === RBI_PRESS_RELEASE_URL
     && item.claim.startsWith("Official-source page retrieved:"));
-  assert.ok(filingFact, "The exact SEC page retrieval must be persisted as a distinct evidence fact.");
+  assert.ok(filingFact, "The exact RBI page retrieval must be persisted as a distinct evidence fact.");
   assert.match(filingFact.contentSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
   assert.ok(Number.isFinite(Date.parse(filingFact.retrievedAtUtc)));
   const filingPayload = JSON.parse(filingFact.content);
   assert.equal(filingPayload.evidenceStatus, "official_domain_source_retrieved_but_claims_not_independently_verified");
-  assert.equal(filingPayload.sourceUrl, SEC_FILING_INDEX_URL);
+  assert.equal(filingPayload.sourceUrl, RBI_PRESS_RELEASE_URL);
   assert.equal(filingPayload.retrievedAtUtc, filingFact.retrievedAtUtc);
   assert.match(filingPayload.contentType, /text\/html/i);
-  assert.match(filingPayload.excerpt, /Form 10-K/i);
-  assert.match(filingPayload.excerpt, /0000320193-26-000026/i);
-  assert.match(filingPayload.excerpt, /2026-11-03/i, "The filing date must remain visible in the retrieved page text.");
-  assert.match(filingPayload.excerpt, /2026-09-26/i, "The reporting-period date must remain distinguishable from the filing date.");
+  assert.match(filingPayload.excerpt, /Second Meeting of Payments Regulatory Board/i);
+  assert.match(filingPayload.excerpt, /Payments Regulatory Board/i);
+  assert.match(filingPayload.excerpt, /Dec 09, 2026/i, "The release event date must remain visible in the retrieved page text.");
+  assert.match(filingPayload.excerpt, /digital payments/i, "The release's finance-domain topic must be present in the retrieved text.");
   const expectedFactHash = "sha256:" + createHash("sha256").update(filingFact.content, "utf8").digest("hex");
   assert.equal(filingFact.contentSha256, expectedFactHash,
     "The evidence ledger hash must bind the exact persisted source payload.");
@@ -210,7 +210,7 @@ try {
     agentId: "risk-auditor",
     requestedByAgentId: "commander",
     taskType: "risk_review",
-    objective: "Independently verify the exact Data Scout SEC filing-index capture, evidence hashes, source identity mapping, freshness and invocation lineage.",
+    objective: "Independently verify the exact Data Scout RBI press-release capture, evidence hashes, source identity mapping, freshness and invocation lineage.",
     input: { targetTaskId: dataScoutTask.taskId },
   });
   const riskResult = await agentRuntime.runNext("risk-auditor");
@@ -282,7 +282,7 @@ try {
   assert.equal(recoveredReceipt.reviewerInvocationId, riskInvocation.invocationId);
   assert.equal(recoveredReceipt.reviewerOutputHash, riskInvocation.outputHash);
 
-  console.log("PASS: Node Agent OS executed Data Scout against the real SEC EDGAR filing-index page, persisted exact source content and hashes, completed an invocation-bound independent Risk review, and recovered the evidence and receipt after reopening its own SQLite ledger. Search discovery was a fixed lead; the test model was a deterministic action adapter; claim truth, publisher authenticity, source independence, reuse rights, model quality and investment conclusions remain unassessed.");
+  console.log("PASS: Node Agent OS executed Data Scout against the real RBI press-release page, persisted exact source content and hashes, completed an invocation-bound independent Risk review, and recovered the evidence and receipt after reopening its own SQLite ledger. Search discovery was a fixed lead; the test model was a deterministic action adapter; claim truth, publisher authenticity, source independence, reuse rights, model quality and investment conclusions remain unassessed.");
 } finally {
   try { core?.close(); } catch {}
   rmSync(tempDir, { recursive: true, force: true });
