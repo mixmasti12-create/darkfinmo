@@ -264,6 +264,62 @@ interface LearningReview {
   createdAt: string;
   completedAt: string;
 }
+interface LearningImpactWindow {
+  taskCount: number;
+  excludedTaskCount: number;
+  completedCount: number;
+  failedCount: number;
+  blockedCount: number;
+  needsReviewCount: number;
+  cancelledOrExpiredCount: number;
+  recordedVerificationCount: number;
+  recordedPassedVerificationCount: number;
+  recordedFailedVerificationCount: number;
+  completionRate: number | null;
+  recordedVerificationCoverageRate: number | null;
+  recordedVerificationPassRate: number | null;
+}
+interface LearningImpactCohort {
+  agentId: string;
+  taskType: string;
+  complexity: string;
+  status: string;
+  before: LearningImpactWindow;
+  after: LearningImpactWindow & { provisional: boolean };
+  deltas: {
+    completionRatePercentagePoints: number | null;
+    recordedVerificationCoveragePercentagePoints: number | null;
+    recordedVerificationPassPercentagePoints: number | null;
+  } | null;
+}
+interface LearningImpactEvaluation {
+  ruleId: string;
+  scope: string;
+  status: string;
+  approvedAt: string;
+  windowDays: number;
+  minimumTasksPerWindow: number;
+  sourceTaskCohortCount: number;
+  cohorts: LearningImpactCohort[];
+}
+interface BrowserLearningImpactReport {
+  schemaVersion: number;
+  runtime: "browser-agent-os";
+  scope: "finance_only";
+  method: string;
+  generatedAt: string;
+  evaluations: LearningImpactEvaluation[];
+  sampling: {
+    approvedRuleLimit: number;
+    taskLimitPerAgent: number;
+    approvedRuleCount: number;
+    rulesMayBeTruncated: boolean;
+    truncatedAgentCount: number;
+    sampleMayBeTruncated: boolean;
+  };
+  interpretation: string;
+}
+
 interface DoctrineRule {
   ruleId: string;
   reviewId: string;
@@ -425,6 +481,7 @@ export function MissionControl() {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [debates, setDebates] = useState<Debate[]>([]);
   const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
+  const [learningImpact, setLearningImpact] = useState<BrowserLearningImpactReport | null>(null);
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [researchFollowups, setResearchFollowups] = useState<ResearchFollowup[]>([]);
@@ -659,7 +716,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, learningImpactData, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -668,6 +725,7 @@ export function MissionControl() {
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
         api<{ messages: AgentMessage[] }>("/messages?limit=100"),
         api<LearningStatus>("/learning/status"),
+        api<BrowserLearningImpactReport>("/learning/impact"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
         api<{ proposals: ResearchFollowup[] }>("/learning/research-followups?limit=80"),
@@ -688,6 +746,7 @@ export function MissionControl() {
       setTrace(asArray<TraceEvent>(traceData.trace));
       setMessages(asArray<AgentMessage>(messageData.messages));
       setLearningStatus(learningState);
+      setLearningImpact(learningImpactData);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setResearchFollowups(asArray<ResearchFollowup>(researchData.proposals));
@@ -1991,6 +2050,42 @@ export function MissionControl() {
                       {Array.isArray(memory.evidenceIds) && memory.evidenceIds.length > 0 && <small>Evidence: {(memory.evidenceIds as string[]).map(shortId).join(", ")}</small>}
                     </div>)}
                   </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Evolution Agent · Browser outcome evaluation</h2>
+                    <p className="tiny muted">Read-only before/after indicators for Risk-passed, Commander-approved doctrine from this Browser Agent OS ledger only. Five eligible terminal tasks are required on each side of a complete 30-day window.</p>
+                  </div>
+                  <span className="mc-pill is-neutral">Browser ledger only</span>
+                </div>
+                {!learningImpact || learningImpact.evaluations.length === 0
+                  ? <Empty text="No Risk-passed, Commander-approved doctrine with a task-linked source cohort is available for outcome evaluation."/>
+                  : <div className="mc-doctrine-list">
+                    {learningImpact.evaluations.slice(0, 12).map((evaluation) => {
+                      const rule = doctrineRules.find((item) => item.ruleId === evaluation.ruleId);
+                      return <div className="mc-doctrine-item" key={evaluation.ruleId}>
+                        <div className="mc-doctrine-heading">
+                          <div>
+                            <strong>{rule?.title ?? shortId(evaluation.ruleId)}</strong>
+                            <small>{shortId(evaluation.ruleId)} · {evaluation.scope.replace(/_/g, " ")} · approved {formatDate(evaluation.approvedAt)}</small>
+                          </div>
+                          <span className={"mc-pill " + statusClass(evaluation.status)}>{evaluation.status.replace(/_/g, " ")}</span>
+                        </div>
+                        {evaluation.cohorts.length === 0
+                          ? <small>No eligible task cohort could be derived from the doctrine's exact source references.</small>
+                          : evaluation.cohorts.map((cohort) => <div key={cohort.agentId + ":" + cohort.taskType + ":" + cohort.complexity}>
+                            <strong>{cohort.agentId} · {cohort.taskType} · {cohort.complexity}</strong>
+                            <small>Before: {cohort.before.taskCount} eligible task(s), {cohort.before.excludedTaskCount} excluded · completion {cohort.before.completionRate === null ? "n/a" : (cohort.before.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.before.recordedVerificationCoverageRate === null ? "n/a" : (cohort.before.recordedVerificationCoverageRate * 100).toFixed(1) + "%"}</small>
+                            <small>After: {cohort.after.taskCount} eligible task(s), {cohort.after.excludedTaskCount} excluded{cohort.after.provisional ? " · provisional window" : ""} · completion {cohort.after.completionRate === null ? "n/a" : (cohort.after.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.after.recordedVerificationCoverageRate === null ? "n/a" : (cohort.after.recordedVerificationCoverageRate * 100).toFixed(1) + "%"}</small>
+                            {cohort.deltas && <small>Before/after change: completion {cohort.deltas.completionRatePercentagePoints === null ? "n/a" : (cohort.deltas.completionRatePercentagePoints > 0 ? "+" : "") + cohort.deltas.completionRatePercentagePoints.toFixed(2) + " pp"} · verification coverage {cohort.deltas.recordedVerificationCoveragePercentagePoints === null ? "n/a" : (cohort.deltas.recordedVerificationCoveragePercentagePoints > 0 ? "+" : "") + cohort.deltas.recordedVerificationCoveragePercentagePoints.toFixed(2) + " pp"} · disposition pass {cohort.deltas.recordedVerificationPassPercentagePoints === null ? "n/a" : (cohort.deltas.recordedVerificationPassPercentagePoints > 0 ? "+" : "") + cohort.deltas.recordedVerificationPassPercentagePoints.toFixed(2) + " pp"}</small>}
+                          </div>)}
+                      </div>;
+                    })}
+                  </div>}
+                <small className="tiny muted">{learningImpact.interpretation}</small>
+                {(learningImpact.sampling.rulesMayBeTruncated || learningImpact.sampling.sampleMayBeTruncated) && <small className="tiny muted">The bounded Browser ledger sample is truncated; affected comparisons are withheld or the report may omit older approved rules.</small>}
               </section>
 
               <section className="card">
