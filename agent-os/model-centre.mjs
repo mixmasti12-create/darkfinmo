@@ -6,10 +6,11 @@ import {
 } from "../shared/agent-model-routing-contract.mjs";
 import { recommendLocalModels } from "./model-selection-policy.mjs";
 import { recommendTaskModelsV4 } from "./model-selection-policy-v4.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { validateToolInput } from "./tool-contracts.mjs";
 import {
   DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
   evaluateDataScoutStandardBenchmarkCase,
-  reviewDataScoutStandardBenchmarkArtifact,
 } from "./task-benchmark-suite.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
@@ -361,6 +362,7 @@ export function createModelCentre(options = {}) {
   const fetcher = options.fetcher ?? globalThis.fetch;
   const now = options.now ?? (() => new Date());
   const timeoutMs = Number.isInteger(options.timeoutMs) ? Math.min(120_000, Math.max(1_000, options.timeoutMs)) : 20_000;
+  const trustedToolExecutors = options.toolExecutors ?? createTrustedToolExecutors({ core, now });
   const locks = new Map();
 
   async function withModelLock(modelName, fn) {
@@ -722,31 +724,12 @@ export function createModelCentre(options = {}) {
       if (!persistedArtifact || persistedArtifact.contentHash !== dataScoutCompleted.outputHash) {
         throw fail("task_benchmark_artifact_missing", "The completed Data Scout benchmark artifact could not be reloaded from the Node-owned store.", 409);
       }
-      const independentlyReviewedArtifact = core.listArtifacts(mission.missionId)
-        .find(item => item.artifactId === persistedArtifact.artifactId);
       const persistedTask = core.getTask(dataScoutTask.taskId);
       let postRunInspection = null;
-      try { postRunInspection = await inspect(); } catch { /* a failed reinspection invalidates this benchmark receipt */ }
+      try { postRunInspection = await inspect(); } catch { /* a failed reinspection invalidates this benchmark result */ }
       const postRunModel = postRunInspection?.models?.find(item => item.modelName === modelName && item.installed === true);
-      const deterministicReview = reviewDataScoutStandardBenchmarkArtifact(independentlyReviewedArtifact?.content);
-      const riskChecks = {
-        ...deterministicReview.checks,
-        targetTaskIdentityMatches: dataScoutCompleted.taskId === dataScoutTask.taskId
-          && dataScoutCompleted.agentId === "data-scout"
-          && dataScoutCompleted.taskType === suite.taskType
-          && dataScoutCompleted.complexity === suite.complexity
-          && persistedTask?.input?.taskPurpose === "model_task_benchmark"
-          && persistedTask?.input?.benchmarkSuiteId === suite.suiteId
-          && persistedTask?.input?.modelDigest === modelDigest
-          && persistedTask?.input?.toolExecutionPerformed === false
-          && persistedTask?.input?.liveSourcesRetrieved === false,
-        modelIdentityMatchesPostRunInspection: postRunInspection?.connected === true
-          && normalizeModelSha256Digest(postRunModel?.digest) === modelDigest,
-        targetArtifactHashMatchesCompletedTask: persistedArtifact.contentHash === dataScoutCompleted.outputHash
-          && /^sha256:[a-f0-9]{64}$/i.test(persistedArtifact.contentHash),
-        targetArtifactRunIdentityMatches: persistedArtifact.content?.runId === dataScoutClaim.runId,
-      };
-      const riskPassed = Object.values(riskChecks).every(Boolean);
+      const modelIdentityMatchesPostRunInspection = postRunInspection?.connected === true
+        && normalizeModelSha256Digest(postRunModel?.digest) === modelDigest;
       const reviewerTask = core.enqueueTask({
         requestedByAgentId: "commander",
         missionId: mission.missionId,
@@ -765,18 +748,13 @@ export function createModelCentre(options = {}) {
       if (!reviewerClaim || reviewerClaim.taskId !== reviewerTask.taskId) {
         throw fail("task_benchmark_risk_claim_failed", "Risk Auditor could not claim the exact benchmark verification task.", 409);
       }
-      const riskToolOutput = {
-        summary: riskPassed
-          ? "Risk Auditor independently replayed the bounded synthetic benchmark cases and verified the persisted Data Scout artifact, model identity and deterministic scores."
-          : "Risk Auditor rejected the benchmark artifact because its identity, bounded schema, case results or deterministic scores did not match the registered suite.",
-        result: {
-          targetTaskId: dataScoutTask.taskId,
-          checks: riskChecks,
-          verificationPassed: riskPassed,
-        },
-        evidenceFactIds: [],
-        calculationIds: [],
-      };
+      const riskToolInput = { targetTaskId: dataScoutTask.taskId };
+      const riskTool = core.authorizeToolInvocation("risk-auditor", "risk.artifact.verify");
+      validateToolInput(riskTool.inputSchema, riskToolInput);
+      const riskExecutor = trustedToolExecutors["risk.artifact.verify"];
+      if (typeof riskExecutor !== "function") {
+        throw fail("task_benchmark_risk_executor_unavailable", "The registered Risk Auditor artifact verifier is unavailable.", 503);
+      }
       const riskInvocation = core.startToolInvocation({
         agentId: "risk-auditor",
         taskId: reviewerTask.taskId,
@@ -784,49 +762,112 @@ export function createModelCentre(options = {}) {
         runId: reviewerClaim.runId,
         toolId: "risk.artifact.verify",
         stepNumber: 1,
-        input: {
-          targetTaskId: dataScoutTask.taskId,
-          targetArtifactId: persistedArtifact.artifactId,
-          targetArtifactHash: persistedArtifact.contentHash,
-          benchmarkSuiteId: suite.suiteId,
-        },
+        input: riskToolInput,
       });
-      const completedRiskInvocation = core.completeToolInvocation({
-        invocationId: riskInvocation.invocationId,
-        agentId: "risk-auditor",
-        output: riskToolOutput,
-      });
-      const verification = core.verifyTask({
-        reviewerAgentId: "risk-auditor",
-        taskId: dataScoutTask.taskId,
-        passed: riskPassed,
-        reason: riskPassed
-          ? "Risk Auditor passed the invocation-bound synthetic Data Scout standard benchmark artifact integrity and deterministic scoring review. This does not qualify a model for routine assignment or establish real-world accuracy."
-          : "Risk Auditor rejected the synthetic Data Scout standard benchmark artifact; it cannot be used as a qualifying workload receipt.",
-        receipt: {
-          reviewerTaskId: reviewerTask.taskId,
-          reviewerRunId: reviewerClaim.runId,
-          reviewerInvocationId: riskInvocation.invocationId,
-          reviewerOutputHash: completedRiskInvocation.outputHash,
-          reviewerOutput: riskToolOutput,
-          targetRunId: dataScoutClaim.runId,
-          targetArtifactId: persistedArtifact.artifactId,
-          targetArtifactHash: persistedArtifact.contentHash,
-          checks: riskChecks,
-        },
-      });
+      let verification = null;
+      let completedRiskInvocation = null;
+      let riskToolOutput = null;
+      let normalizedRiskResult = null;
+      try {
+        const execution = await riskExecutor(riskToolInput, {
+          agentId: "risk-auditor",
+          taskId: reviewerTask.taskId,
+          missionId: mission.missionId,
+          runId: reviewerClaim.runId,
+          toolId: "risk.artifact.verify",
+          tool: riskTool,
+          evidence: core.listEvidence(mission.missionId),
+          memory: core.listMemory("risk-auditor", 4),
+          taskType: reviewerTask.taskType,
+          taskInput: reviewerTask.input,
+          completedSteps: [],
+          missionObjective: mission.objective,
+        });
+        if (!execution || typeof execution !== "object" || !execution.result || typeof execution.result !== "object") {
+          throw fail("task_benchmark_risk_result_invalid", "The registered Risk Auditor verifier returned an invalid result.", 502);
+        }
+        const result = execution.result;
+        riskToolOutput = {
+          summary: typeof execution.summary === "string" ? execution.summary : "Risk Auditor artifact verification completed.",
+          result,
+          evidenceFactIds: Array.isArray(execution.evidenceFactIds) ? execution.evidenceFactIds : [],
+          calculationIds: Array.isArray(execution.calcIds) ? execution.calcIds : [],
+        };
+        completedRiskInvocation = core.completeToolInvocation({
+          invocationId: riskInvocation.invocationId,
+          agentId: "risk-auditor",
+          output: riskToolOutput,
+        });
+        if (result.shouldRecordVerification !== true || typeof result.verificationPassed !== "boolean"
+          || !result.checks || typeof result.checks !== "object" || Array.isArray(result.checks)) {
+          throw fail("task_benchmark_risk_receipt_invalid", "Risk Auditor did not return a complete invocation-bound verification result.", 409);
+        }
+        verification = core.verifyTask({
+          reviewerAgentId: "risk-auditor",
+          taskId: result.targetTaskId,
+          passed: result.verificationPassed,
+          critical: result.verificationPassed !== true,
+          reason: result.verificationReason,
+          receipt: {
+            reviewerTaskId: reviewerTask.taskId,
+            reviewerRunId: reviewerClaim.runId,
+            reviewerInvocationId: riskInvocation.invocationId,
+            reviewerOutputHash: completedRiskInvocation.outputHash,
+            reviewerOutput: riskToolOutput,
+            targetRunId: result.targetRunId,
+            targetArtifactId: result.targetArtifactId,
+            targetArtifactHash: result.targetArtifactHash,
+            checks: result.checks,
+          },
+        });
+        normalizedRiskResult = {
+          ...result,
+          shouldRecordVerification: false,
+          verificationStatus: verification.task.verificationStatus,
+          verificationId: verification.verificationReceipt?.verificationId ?? null,
+          vetoId: verification.vetoId ?? null,
+        };
+      } catch (error) {
+        try {
+          if (!completedRiskInvocation) core.failToolInvocation({
+            invocationId: riskInvocation.invocationId,
+            agentId: "risk-auditor",
+            errorCode: error?.code ?? "risk_tool_execution_failed",
+          });
+        } catch { /* preserve the verifier failure */ }
+        try { core.failTask({ agentId: "risk-auditor", taskId: reviewerTask.taskId, reason: "Risk benchmark verification failed (" + (error?.code ?? "verification_failed") + ")." }); }
+        catch { /* preserve the verifier failure */ }
+        throw error;
+      }
+      const riskVerificationPassed = verification?.verificationReceipt?.passed === true;
       core.completeTask({
         agentId: "risk-auditor",
         taskId: reviewerTask.taskId,
         output: {
-          summary: riskToolOutput.summary,
+          schemaVersion: 1,
+          taskId: reviewerTask.taskId,
           runId: reviewerClaim.runId,
-          verificationId: verification.verificationReceipt?.verificationId ?? null,
+          agentId: "risk-auditor",
+          summary: riskToolOutput.summary,
+          status: "COMPLETED",
+          toolResults: [{
+            stepNumber: 1,
+            toolId: "risk.artifact.verify",
+            toolInvocationId: riskInvocation.invocationId,
+            actionSummary: "Independently replay the registered Data Scout benchmark artifact and verify its exact persisted lineage.",
+            resultSummary: riskToolOutput.summary,
+            result: normalizedRiskResult,
+            evidenceFactIds: riskToolOutput.evidenceFactIds,
+            calculationIds: riskToolOutput.calculationIds,
+            completedAt: now().toISOString(),
+          }],
+          evidenceFactIds: riskToolOutput.evidenceFactIds,
+          calculationIds: riskToolOutput.calculationIds,
+          completedAt: now().toISOString(),
         },
       });
-
-      const riskVerificationPassed = verification.verificationReceipt?.passed === true;
-      const benchmarkStatus = modelPassed && riskPassed && riskVerificationPassed ? "passed" : "failed";
+      const riskChecks = normalizedRiskResult.checks;
+      const benchmarkStatus = modelPassed && riskVerificationPassed && modelIdentityMatchesPostRunInspection ? "passed" : "failed";
       // Task-specific results stay in the Data Scout artifact and its Risk
       // verification receipt. They must not overwrite role-wide readiness data.
       const recorded = {
@@ -878,6 +919,7 @@ export function createModelCentre(options = {}) {
               verificationId: verification.verificationReceipt?.verificationId ?? null,
               passed: verification.verificationReceipt?.passed === true,
               checks: riskChecks,
+              modelIdentityMatchesPostRunInspection,
             },
             checksPassed,
             checksTotal,
@@ -895,7 +937,8 @@ export function createModelCentre(options = {}) {
         taskId: dataScoutTask.taskId,
         taskRunId: dataScoutClaim.runId,
         riskVerificationId: verification.verificationReceipt?.verificationId ?? null,
-        riskVerificationPassed: verification.verificationReceipt?.passed === true,
+        riskVerificationPassed,
+        modelIdentityMatchesPostRunInspection,
         modelPassed,
         autoAssignmentPerformed: false,
         inferencePurpose: "manual_task_benchmark_not_agent_task",
