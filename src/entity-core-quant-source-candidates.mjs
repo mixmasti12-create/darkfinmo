@@ -396,7 +396,7 @@ function getEntityFromHint(hint, contextSentence) {
   if (typeof hint !== "string" || hint.length > 120) return null;
   const normalizedHint = hint.replace(/\s+/g, " ").trim();
   const corporate = normalizedHint.match(ENTITY_PATTERN);
-  if (!corporate || corporate[0] !== normalizedHint) return null;
+  if (!corporate || corporate[0].replace(/\.$/, "") !== normalizedHint.replace(/\.$/, "")) return null;
   const entity = getEntity(normalizedHint);
   if (!entity) return null;
   const alias = normalizedHint.replace(/\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC)$/i, "").trim();
