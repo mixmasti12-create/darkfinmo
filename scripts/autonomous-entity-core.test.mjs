@@ -1174,6 +1174,8 @@ test("linked Finance mission progress is mirrored without completing the Entity 
     },
   );
   assert.deepEqual(withFailureDiagnostics.tasks[0].linkedMissionProgress.failureDiagnostics, failureDiagnostics);
+  assert.match(withFailureDiagnostics.taskTrace.at(-1).summary, /1 terminal failures/);
+  assert.match(withFailureDiagnostics.taskTrace.at(-1).summary, /1 Risk-rejected deliverables/);
   assert.throws(() => updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", {
     ...progress, failedTasks: 1, activeTasks: 1,
     failureDiagnostics: { ...failureDiagnostics, missionId: "other-mission" },

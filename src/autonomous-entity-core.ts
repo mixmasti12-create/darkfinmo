@@ -2208,7 +2208,9 @@ export function updateEntityTaskMissionProgress(
   if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;
   tasks[index] = { ...current, linkedMissionProgress: progress };
   const eventSummary = "Linked Finance & News mission " + progress.missionStatus + " · "
-    + completedTasks + "/" + totalTasks + " completed · " + failedTasks + " failed/blocked · " + activeTasks + " pending/active.";
+    + completedTasks + "/" + totalTasks + " completed · " + failedTasks + " terminal failures · "
+    + (failureDiagnostics?.riskRejectedDeliverableCount ?? 0) + " Risk-rejected deliverables · "
+    + activeTasks + " pending/active.";
   const taskTrace = [
     ...(state.taskTrace ?? []),
     {
