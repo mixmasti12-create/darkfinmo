@@ -282,7 +282,9 @@ async function executeLocalTool(
         const content = page
           ? (contentPrefix + "\n" + pageTextLabel + capturedPageText).slice(0, 7_800)
           : contentMetadata.slice(0, 7_800);
-        const evidenceSourceUrl = page?.finalUrl ?? result.url;
+        // Keep the allowlisted search-result URL as the evidence ledger source.
+        // The final URL reached after any server-side redirect remains separately recorded below.
+        const evidenceSourceUrl = result.url;
         const evidenceRetrievedAt = page?.retrievedAt ?? result.retrievedAt;
         const evidenceSourceName = page ? "Public page capture (" + result.engine + ")" : result.engine;
         const record = await api<JsonObject>("/runtime/evidence", "POST", {
