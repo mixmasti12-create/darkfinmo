@@ -36,7 +36,8 @@ async function readFinanceTask() {
       });
       const task = [...(state?.tasks ?? [])].reverse().find((item) =>
         item.capabilityId === "finance-news.direct-research"
-        && item.query === targetQuery);
+        && typeof item.query === "string"
+        && item.query.startsWith(targetQuery.slice(0, 180)));
       if (!task) return null;
       const checkpoints = task.capabilityCheckpoints ?? [];
       const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
@@ -46,6 +47,7 @@ async function readFinanceTask() {
         .filter((item) => item.taskId === task.taskId)
         .sort((left, right) => Date.parse(left.startedAtUtc) - Date.parse(right.startedAtUtc));
       const dataScoutOutput = checkpoint("data-scout-agent-output");
+      const publicSearchCheckpoint = checkpoint("public-search");
       const sourceRiskCheckpoint = checkpoint("risk-review");
       const evidenceCheckpoint = checkpoint("evidence-ledger");
       const sources = Array.isArray(dataScoutOutput?.output?.sources) ? dataScoutOutput.output.sources : [];
@@ -64,6 +66,7 @@ async function readFinanceTask() {
           status: task.status,
           domain: task.domain,
           capabilityId: task.capabilityId,
+          query: task.query,
           summary: task.summary,
           evidenceMemoryIds: task.evidenceMemoryIds ?? [],
         },
@@ -74,10 +77,22 @@ async function readFinanceTask() {
           executorId: item.executorId,
           evidenceMemoryIds: item.evidenceMemoryIds ?? [],
         })),
+        publicSearchOutput: publicSearchCheckpoint?.output ?? null,
+        publicSearchEvidenceMemoryIds: publicSearchCheckpoint?.evidenceMemoryIds ?? [],
         dataScoutOutput: dataScoutOutput?.output ?? null,
-        sources,
+        sources: sources.map((source) => ({
+          title: source.title,
+          url: source.url,
+          pageStatus: source.pageStatus,
+          pageRetrievedAt: source.pageRetrievedAt ?? null,
+          pageFinalUrl: source.pageFinalUrl ?? null,
+          pageExcerptLength: typeof source.pageExcerpt === "string" ? source.pageExcerpt.length : 0,
+          pageExcerptSha256: source.pageExcerptSha256 ?? null,
+        })),
         sourceRiskCheckpoint: sourceRiskCheckpoint?.output ?? null,
+        sourceRiskEvidenceMemoryIds: sourceRiskCheckpoint?.evidenceMemoryIds ?? [],
         evidenceCheckpoint: evidenceCheckpoint?.output ?? null,
+        evidenceLedgerMemoryIds: evidenceCheckpoint?.evidenceMemoryIds ?? [],
         memoryIds,
         memories,
         verifications,
