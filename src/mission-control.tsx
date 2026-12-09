@@ -2084,8 +2084,9 @@ export function MissionControl() {
                       </div>;
                     })}
                   </div>}
-                <small className="tiny muted">{learningImpact.interpretation}</small>
-                {(learningImpact.sampling.rulesMayBeTruncated || learningImpact.sampling.sampleMayBeTruncated) && <small className="tiny muted">The bounded Browser ledger sample is truncated; affected comparisons are withheld or the report may omit older approved rules.</small>}
+                {learningImpact && <small className="tiny muted">{learningImpact.interpretation}</small>}
+                {learningImpact && (learningImpact.sampling.rulesMayBeTruncated || learningImpact.sampling.sampleMayBeTruncated)
+                  && <small className="tiny muted">The bounded Browser ledger sample is truncated; affected comparisons are withheld or the report may omit older approved rules.</small>}
               </section>
 
               <section className="card">
