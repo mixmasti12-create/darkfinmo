@@ -102,6 +102,7 @@ async function readFinanceTask() {
         sources: sources.map((source) => ({
           title: source.title,
           url: source.url,
+          entityContextHint: source.entityContextHint ?? null,
           publishedAt: source.publishedAt ?? null,
           retrievedAt: source.retrievedAt ?? null,
           pageStatus: source.pageStatus,
@@ -280,6 +281,8 @@ try {
   assert.ok(secRelease, "The SEC Form 8-K exhibit must remain bound to the instrument research source manifest.");
   assert.equal(secRelease.pageStatus, "retrieved-unverified",
     "The SEC exhibit must be retrieved by the production server-side reader, not accepted as a search snippet.");
+  assert.equal(secRelease.entityContextHint, "Apple Inc.",
+    "The structured instrument-resolution entity hint must survive inside the captured source manifest.");
   assert.equal(typeof secRelease.pageExcerpt, "string");
   assert.ok(secRelease.pageExcerpt.length >= 120);
   assert.match(secRelease.pageExcerpt, /Apple/i);
@@ -354,8 +357,20 @@ try {
   const candidateReview = result.quantSourceCandidateReview;
   assert.ok(candidateReview && candidateReview.version === 1,
     "Risk must persist a versioned source-candidate review from the captured SEC page.");
-  assert.ok(["passed", "not_available", "ambiguous"].includes(candidateReview.status),
-    "A completed report cannot conceal an invalid page capture or failed source-candidate review.");
+  assert.equal(candidateReview.status, "passed",
+    "The SEC revenue sentence must bind only to its immediately preceding same-paragraph issuer/period context.");
+  assert.equal(candidateReview.candidateCount, 1,
+    "The same captured page must yield exactly one unambiguous source-bound revenue candidate.");
+  assert.equal(candidateReview.candidate?.entityKey, "apple_inc");
+  assert.equal(candidateReview.candidate?.entityLabel, "Apple Inc");
+  assert.equal(candidateReview.candidate?.metricKey, "revenue");
+  assert.equal(candidateReview.candidate?.reportingPeriodKey, "Q4:2026");
+  assert.equal(candidateReview.candidate?.normalizedValue, 114_500_000_000);
+  assert.equal(candidateReview.candidate?.unitKey, "currency:USD");
+  assert.equal(candidateReview.candidate?.sourcePageHash, secRelease.pageExcerptSha256);
+  assert.equal(candidateReview.candidate?.contextMode, "previous_sentence_same_paragraph");
+  assert.match(candidateReview.candidate?.contextSentenceHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.match(candidateReview.candidate?.entityHintHash ?? "", /^sha256:[a-f0-9]{64}$/);
   assert.ok(Array.isArray(candidateReview.checks));
   assert.ok(candidateReview.checks.some((item) =>
     item.checkId === "captured_page_excerpt_hash_matches" && item.status === "passed"));
@@ -379,6 +394,10 @@ try {
       "One Risk-approved exact numeric candidate must produce its bounded source-derived sensitivity.");
     assert.equal(result.quantitativeSensitivity.candidateId, candidateReview.candidate.candidateId);
     assert.equal(result.quantitativeSensitivity.sourcePageHash, secRelease.pageExcerptSha256);
+    assert.equal(result.quantitativeSensitivity.baseValue, 114_500_000_000);
+    assert.equal(result.quantitativeSensitivity.contextMode, "previous_sentence_same_paragraph");
+    assert.equal(result.quantitativeSensitivity.contextSentenceHash, candidateReview.candidate.contextSentenceHash);
+    assert.equal(result.quantitativeSensitivity.entityHintHash, candidateReview.candidate.entityHintHash);
     assert.equal(result.quantitativeSensitivity.claimTruthStatus, "not_assessed");
     assert.equal(result.quantitativeSensitivity.sourceIndependenceStatus, "not_assessed");
     assert.equal(result.quantitativeSensitivity.interpretation, "illustrative_sensitivity_not_forecast");
@@ -415,7 +434,8 @@ try {
   assert.equal(afterReload.task.executionRunId, beforeReload.task.executionRunId);
   assert.equal(afterReload.task.status, "completed");
   assert.deepEqual(afterReload.sources, beforeReload.sources,
-    "The exact real SEC page capture, hash and retrieval metadata must reconstruct from Entity Core's own IndexedDB store.");
+    "The exact real SEC page capture, issuer hint, hash and retrieval metadata must reconstruct from Entity Core's own IndexedDB store.");
+  assert.equal(afterReload.sources[0].entityContextHint, "Apple Inc.");
   const restoredQuantRisk = afterReload.verifications.find((item) => item.verificationId === quantRisk.verificationId);
   assert.equal(restoredQuantRisk?.reviewOutputHash, quantRisk.reviewOutputHash);
   assert.equal(afterReload.quantitativeReviewMaterial?.forecast?.status, "abstain");
@@ -434,7 +454,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "The real-source browser run must not emit uncaught application errors.");
 
-  console.log("PASS: Entity Core executed the real SEC EDGAR Form 8-K page capture, persisted Data Scout and source Risk lineage, and exercised Risk-reviewed numeric candidate extraction. Quant either produced an exact candidate-bound illustrative sensitivity that a separate Risk review independently recomputed, or withheld sensitivity and received an explicit no-fabrication check. Forecast generation remained abstained because live market data/validated forecast inputs were unavailable. Candidate and Risk decisions survived same-profile reload. Search discovery was fixed test input; claim truth, publisher authenticity, source independence, forecast quality and reuse rights remain unassessed.");
+  console.log("PASS: Entity Core retrieved the real SEC EDGAR Form 8-K exhibit, resolved one adjacent same-paragraph issuer/period context against the exact structured Apple Inc. hint, extracted one hash-bound quarterly revenue candidate, calculated a non-forecast illustrative sensitivity, and passed independent Risk re-extraction/arithmetic checks. Forecast generation remained abstained because market prices and validated forecast inputs were unavailable. The captured page, entity hint, candidate context hashes, sensitivity and Risk receipt survived same-profile reload. Search discovery was fixed test input; claim truth, publisher authenticity, source independence, forecast quality and reuse rights remain unassessed.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
     sourceUrl: secRelease.url,
     sourcePageHash: secRelease.pageExcerptSha256,

@@ -35,6 +35,9 @@ export interface EntityCoreQuantSourceCandidate {
   sourcePageCanonicalUrl: string | null;
   sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
+  contextMode?: "previous_sentence_same_paragraph";
+  contextSentenceHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;
@@ -119,6 +122,9 @@ export interface EntityCoreQuantSourceSensitivity {
   sourcePageCanonicalUrl: string | null;
   sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
+  contextMode?: "previous_sentence_same_paragraph";
+  contextSentenceHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;

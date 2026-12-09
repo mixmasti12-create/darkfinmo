@@ -279,7 +279,25 @@ function normalizePeriod(value) {
     return "FY:" + fiscal[1] + "-" + String(endYear);
   }
   const quarter = normalized.match(/^Q([1-4])\s+(?:FY\s?)?(\d{4})$/i);
-  return quarter ? "Q" + quarter[1] + ":" + quarter[2] : null;
+  if (quarter) return "Q" + quarter[1] + ":" + quarter[2];
+  const fiscalQuarter = normalized.match(/^(?:fiscal\s+(?:year\s+)?)?(\d{4})\s+(first|second|third|fourth|1st|2nd|3rd|4th|Q[1-4])\s+quarter$/i);
+  if (fiscalQuarter) {
+    const ordinal = fiscalQuarter[2].toLowerCase();
+    const quarterNumber = ordinal.startsWith("q")
+      ? Number(ordinal.slice(1))
+      : ({ first: 1, second: 2, third: 3, fourth: 4, "1st": 1, "2nd": 2, "3rd": 3, "4th": 4 })[ordinal];
+    return Number.isInteger(quarterNumber) ? "Q" + quarterNumber + ":" + fiscalQuarter[1] : null;
+  }
+  return null;
+}
+
+function findReportingPeriod(sentence) {
+  const pattern = /\b(?:FY\s?\d{4}(?:[-/ ]\d{2,4})?|Q[1-4]\s+(?:FY\s?)?\d{4}|(?:fiscal\s+(?:year\s+)?)?\d{4}\s+(?:first|second|third|fourth|1st|2nd|3rd|4th|Q[1-4])\s+quarter)\b/gi;
+  const matches = [...String(sentence ?? "").matchAll(pattern)];
+  if (matches.length !== 1) return null;
+  const label = matches[0][0].replace(/\s+/g, " ").trim();
+  const key = normalizePeriod(label);
+  return key ? { label, key } : null;
 }
 
 function getEntity(sentence) {
@@ -298,6 +316,17 @@ function getEntity(sentence) {
   return { key: authorities[0][0], label: authorities[0][0].replace(/_/g, " ") };
 }
 
+function hasAmbiguousEntityMentions(sentence) {
+  const corporateMatches = [...String(sentence ?? "").matchAll(new RegExp(ENTITY_PATTERN.source, "gi"))];
+  const authorityMatches = AUTHORITY_ENTITIES.filter(([, pattern]) => {
+    pattern.lastIndex = 0;
+    const matched = pattern.test(String(sentence ?? ""));
+    pattern.lastIndex = 0;
+    return matched;
+  });
+  return corporateMatches.length + authorityMatches.length > 1;
+}
+
 function getMetric(sentence) {
   const matches = [];
   for (const [key, pattern] of FINANCIAL_METRICS) {
@@ -308,41 +337,25 @@ function getMetric(sentence) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-function parseNumericValue(sentence, periodLabel) {
-  const withoutPeriod = sentence.replace(periodLabel, " ");
-  const pattern = /(?:(₹|INR\b|Rs\.?|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|percent\b|bps\b|basis points\b|lakh\b|crore\b|million\b|billion\b|trillion\b)?/gi;
-  const matches = [...withoutPeriod.matchAll(pattern)].filter((match) => /\d/.test(match[2] ?? ""));
-  if (matches.length !== 1) return null;
-
-  const [, rawCurrency, rawNumber, rawUnit] = matches[0];
-  const displayValue = Number(rawNumber.replace(/,/g, ""));
-  if (!Number.isFinite(displayValue)) return null;
-  const currencyToken = (rawCurrency ?? "").toUpperCase();
-  const currency = currencyToken === "₹" || currencyToken === "RS" || currencyToken === "RS." || currencyToken === "INR"
+function currencyCode(rawCurrency) {
+  const token = String(rawCurrency ?? "").toUpperCase();
+  return token === "₹" || token === "RS" || token === "RS." || token === "INR"
     ? "INR"
-    : currencyToken === "USD" || currencyToken === "$" ? "USD"
-      : currencyToken === "EUR" || currencyToken === "€" ? "EUR"
-        : currencyToken === "GBP" || currencyToken === "£" ? "GBP" : null;
-  const unit = (rawUnit ?? "").toLowerCase();
+    : token === "USD" || token === "$" ? "USD"
+      : token === "EUR" || token === "€" ? "EUR"
+        : token === "GBP" || token === "£" ? "GBP" : null;
+}
 
-  if (unit === "%" || unit === "percent" || unit === "bps" || unit === "basis points") {
-    if (currency || displayValue <= 0 || displayValue > 100_000) return null;
-    return {
-      displayValue,
-      normalizedValue: Number((unit === "bps" || unit === "basis points" ? displayValue / 100 : displayValue).toFixed(8)),
-      unitKey: "percent",
-      displayUnit: unit === "bps" || unit === "basis points" ? "bps" : "%",
-    };
-  }
-
-  if (!currency) return null;
+function scaledCurrencyValue(displayValue, currency, rawUnit) {
+  if (!currency || !Number.isFinite(displayValue) || displayValue <= 0) return null;
+  const unit = String(rawUnit ?? "").toLowerCase();
   const scale = unit === "lakh" ? 100_000
     : unit === "crore" ? 10_000_000
       : unit === "million" ? 1_000_000
         : unit === "billion" ? 1_000_000_000
           : unit === "trillion" ? 1_000_000_000_000 : 1;
   const normalizedValue = displayValue * scale;
-  if (!Number.isFinite(normalizedValue) || normalizedValue <= 0 || normalizedValue > 1e15) return null;
+  if (!Number.isFinite(normalizedValue) || normalizedValue > 1e15) return null;
   return {
     displayValue,
     normalizedValue: Number(normalizedValue.toFixed(8)),
@@ -351,15 +364,71 @@ function parseNumericValue(sentence, periodLabel) {
   };
 }
 
+function parseNumericValue(sentence, periodLabel = null) {
+  const withoutPeriod = periodLabel ? sentence.replace(periodLabel, " ") : sentence;
+  const currencyPattern = /(?:(₹|INR\b|Rs\.?|USD\b|EUR\b|GBP\b|\$|€|£)\s*)(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(lakh\b|crore\b|million\b|billion\b|trillion\b)?/gi;
+  const currencyMatches = [...withoutPeriod.matchAll(currencyPattern)];
+  // A separate growth percentage is not a second currency value. More than one
+  // explicit currency amount remains ambiguous and is never auto-selected.
+  if (currencyMatches.length > 1) return null;
+  if (currencyMatches.length === 1) {
+    const [, rawCurrency, rawNumber, rawUnit] = currencyMatches[0];
+    return scaledCurrencyValue(Number(rawNumber.replace(/,/g, "")), currencyCode(rawCurrency), rawUnit);
+  }
+
+  const percentPattern = /(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(%|percent\b|bps\b|basis points\b)/gi;
+  const percentMatches = [...withoutPeriod.matchAll(percentPattern)];
+  if (percentMatches.length !== 1) return null;
+  const displayValue = Number(percentMatches[0][1].replace(/,/g, ""));
+  const unit = percentMatches[0][2].toLowerCase();
+  if (!Number.isFinite(displayValue) || displayValue <= 0 || displayValue > 100_000) return null;
+  return {
+    displayValue,
+    normalizedValue: Number((unit === "bps" || unit === "basis points" ? displayValue / 100 : displayValue).toFixed(8)),
+    unitKey: "percent",
+    displayUnit: unit === "bps" || unit === "basis points" ? "bps" : "%",
+  };
+}
+
 function sentencesFrom(text) {
   const protectedText = text.replace(/\b(Inc|Ltd|Corp|Co)\.\s/gi, "$1§ ");
-  return protectedText.replace(/\r/g, "\n").split(/(?<=[.!?])\s+|\n+/u)
+  return protectedText.split(/(?<=[.!?])\s+/u)
     .map((item) => item.replace(/§ /g, ". ").replace(/\s+/g, " ").trim())
     .filter((item) => item.length >= 30 && item.length <= 500);
 }
 
+function paragraphSentenceGroups(text) {
+  return String(text ?? "").replace(/\r/g, "\n").split(/\n+/u)
+    .map((paragraph) => sentencesFrom(paragraph))
+    .filter((sentences) => sentences.length > 0);
+}
+
+function getEntityFromHint(hint, contextSentence) {
+  if (typeof hint !== "string" || hint.length > 120) return null;
+  const normalizedHint = hint.replace(/\s+/g, " ").trim();
+  const corporate = normalizedHint.match(ENTITY_PATTERN);
+  if (!corporate || corporate[0].replace(/\.$/, "") !== normalizedHint.replace(/\.$/, "")) return null;
+  const entity = getEntity(normalizedHint);
+  if (!entity) return null;
+  const alias = normalizedHint.replace(/\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC)$/i, "").trim();
+  if (alias.length < 2) return null;
+  const normalizedContext = String(contextSentence ?? "").replace(/[®™]/g, " ").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalizedAlias = alias.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!normalizedAlias) return null;
+  const aliasPattern = new RegExp("(?:^| )" + normalizedAlias.split(" ").join("\\s+") + "(?: |$)", "g");
+  const occurrences = [...normalizedContext.matchAll(aliasPattern)];
+  if (occurrences.length !== 1) return null;
+  const corporateMatches = [...String(contextSentence ?? "").matchAll(new RegExp(ENTITY_PATTERN.source, "gi"))];
+  if (corporateMatches.length > 1) return null;
+  if (corporateMatches.length === 1 && getEntity(corporateMatches[0][0])?.key !== entity.key) return null;
+  return entity;
+}
+
 function sameCandidate(left, right) {
   return isRecord(left) && isRecord(right)
+    && (left.contextMode ?? "same_sentence") === (right.contextMode ?? "same_sentence")
+    && (left.contextSentenceHash ?? null) === (right.contextSentenceHash ?? null)
+    && (left.entityHintHash ?? null) === (right.entityHintHash ?? null)
     && left.candidateId === right.candidateId
     && left.sourceIndex === right.sourceIndex
     && left.sourceUrl === right.sourceUrl
@@ -409,58 +478,116 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
     const capturedHash = await sha256EntityCoreSourceText(excerpt);
     if (capturedHash !== source.pageExcerptSha256) continue;
     const seen = new Set();
-    for (const sentence of sentencesFrom(excerpt)) {
-      const normalizedSentence = sentence.toLowerCase().replace(/[^a-z0-9%₹$€£]+/g, " ").trim();
-      if (seen.has(normalizedSentence)) continue;
-      seen.add(normalizedSentence);
-      const periodMatch = sentence.match(/\b(?:FY\s?\d{4}(?:[-/ ]\d{2,4})?|Q[1-4]\s+(?:FY\s?)?\d{4})\b/i);
-      if (!periodMatch) continue;
-      const reportingPeriodKey = normalizePeriod(periodMatch[0]);
-      const entity = getEntity(sentence);
-      const metricKey = getMetric(sentence);
-      const numeric = parseNumericValue(sentence, periodMatch[0]);
-      if (!reportingPeriodKey || !entity || !metricKey || !numeric) continue;
-      const sentenceHash = await sha256EntityCoreSourceText(sentence);
-      if (!sentenceHash) continue;
-      const pageUrls = normalizeSourcePageUrlMetadata(source);
-      const candidateDigest = await sha256EntityCoreSourceText(
-        url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
-        + "\n" + capturedHash + "\n" + sentenceHash,
-      );
-      if (!candidateDigest) continue;
-      candidates.push({
-        candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
-        sourceIndex,
-        sourceUrl: url,
-        sourceTitle: typeof source.pageTitle === "string" && source.pageTitle.trim()
-          ? source.pageTitle.trim().slice(0, 220)
-          : (typeof source.title === "string" ? source.title.slice(0, 220) : "Captured public page"),
-        sourcePageHash: capturedHash,
-        sourcePageRetrievedAt: new Date(source.pageRetrievedAt).toISOString(),
-        sourcePageFinalUrl: pageUrls.finalUrl,
-        sourcePageFinalUrlStatus: pageUrls.finalUrlStatus,
-        sourcePageCanonicalUrl: pageUrls.canonicalUrl,
-        sourcePageCanonicalUrlStatus: pageUrls.canonicalUrlStatus,
-        sentenceHash,
-        entityKey: entity.key,
-        entityLabel: entity.label,
-        metricKey,
-        reportingPeriod: periodMatch[0].replace(/\s+/g, " ").trim(),
-        reportingPeriodKey,
-        displayValue: numeric.displayValue,
-        normalizedValue: numeric.normalizedValue,
-        unitKey: numeric.unitKey,
-        displayUnit: numeric.displayUnit,
-        claimTruthStatus: "not_assessed",
-        sourceIndependenceStatus: "not_assessed",
-        interpretation: "illustrative_sensitivity_not_forecast",
-      });
-      if (candidates.length >= MAX_CANDIDATES) return candidates;
+    const pageUrls = normalizeSourcePageUrlMetadata(source);
+    const entityHint = typeof source.entityContextHint === "string"
+      ? source.entityContextHint.replace(/\s+/g, " ").trim().slice(0, 120)
+      : "";
+    for (const sentences of paragraphSentenceGroups(excerpt)) {
+      for (let sentenceIndex = 0; sentenceIndex < sentences.length; sentenceIndex += 1) {
+        const sentence = sentences[sentenceIndex];
+        const normalizedSentence = sentence.toLowerCase().replace(/[^a-z0-9%₹$€£]+/g, " ").trim();
+        if (seen.has(normalizedSentence)) continue;
+        seen.add(normalizedSentence);
+
+        const directPeriod = findReportingPeriod(sentence);
+        const directEntity = getEntity(sentence);
+        const directMetric = getMetric(sentence);
+        const directNumeric = parseNumericValue(sentence, directPeriod?.label ?? null);
+        let contextMode = "same_sentence";
+        let contextSentence = null;
+        let entityHintHash = null;
+        let period = directPeriod;
+        let entity = directEntity;
+        let metricKey = directMetric;
+        let numeric = directNumeric;
+
+        if (!period || !entity || !metricKey || !numeric) {
+          const previous = sentenceIndex > 0 ? sentences[sentenceIndex - 1] : null;
+          if (previous
+            && !hasAmbiguousEntityMentions(sentence)
+            && !hasAmbiguousEntityMentions(previous)) {
+            const previousPeriod = findReportingPeriod(previous);
+            const directPeriodKey = period?.key ?? null;
+            const previousPeriodKey = previousPeriod?.key ?? null;
+            if (directPeriodKey && previousPeriodKey && directPeriodKey !== previousPeriodKey) continue;
+
+            const previousEntity = getEntity(previous);
+            const hintedEntity = !previousEntity ? getEntityFromHint(entityHint, previous) : null;
+            const previousContextEntity = previousEntity ?? hintedEntity;
+            // A previous sentence may supply a reporting period only when its
+            // issuer context is present and agrees with any issuer named by
+            // the target sentence. Never move a period across company identity.
+            if (directEntity && previousContextEntity && directEntity.key !== previousContextEntity.key) continue;
+            const canUsePreviousContext = Boolean(previousContextEntity);
+            const contextPeriod = period ?? (canUsePreviousContext ? previousPeriod : null);
+            const contextEntity = entity ?? previousContextEntity;
+            const contextMetric = metricKey ?? getMetric(previous);
+            const contextNumeric = numeric ?? parseNumericValue(sentence, directPeriod?.label ?? null);
+            if (contextPeriod && contextEntity && contextMetric && contextNumeric) {
+              period = contextPeriod;
+              entity = contextEntity;
+              metricKey = contextMetric;
+              numeric = contextNumeric;
+              contextMode = "previous_sentence_same_paragraph";
+              contextSentence = previous;
+              if (hintedEntity) entityHintHash = await sha256EntityCoreSourceText(entityHint);
+            }
+          }
+        }
+
+        if (!period || !entity || !metricKey || !numeric) continue;
+        const sentenceHash = await sha256EntityCoreSourceText(sentence);
+        const contextSentenceHash = contextSentence
+          ? await sha256EntityCoreSourceText(contextSentence)
+          : null;
+        if (!sentenceHash || (contextSentence && !contextSentenceHash)
+          || (contextMode === "previous_sentence_same_paragraph" && !contextSentenceHash)) continue;
+        const candidateDigestMaterial = contextMode === "same_sentence"
+          ? url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
+            + "\n" + capturedHash + "\n" + sentenceHash
+          : url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
+            + "\n" + capturedHash + "\n" + sentenceHash + "\n" + contextMode
+            + "\n" + (contextSentenceHash ?? "") + "\n" + (entityHintHash ?? "");
+        const candidateDigest = await sha256EntityCoreSourceText(candidateDigestMaterial);
+        if (!candidateDigest) continue;
+        candidates.push({
+          candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
+          sourceIndex,
+          sourceUrl: url,
+          sourceTitle: typeof source.pageTitle === "string" && source.pageTitle.trim()
+            ? source.pageTitle.trim().slice(0, 220)
+            : (typeof source.title === "string" ? source.title.slice(0, 220) : "Captured public page"),
+          sourcePageHash: capturedHash,
+          sourcePageRetrievedAt: new Date(source.pageRetrievedAt).toISOString(),
+          sourcePageFinalUrl: pageUrls.finalUrl,
+          sourcePageFinalUrlStatus: pageUrls.finalUrlStatus,
+          sourcePageCanonicalUrl: pageUrls.canonicalUrl,
+          sourcePageCanonicalUrlStatus: pageUrls.canonicalUrlStatus,
+          sentenceHash,
+          ...(contextMode === "previous_sentence_same_paragraph" ? {
+            contextMode,
+            contextSentenceHash,
+            entityHintHash,
+          } : {}),
+          entityKey: entity.key,
+          entityLabel: entity.label,
+          metricKey,
+          reportingPeriod: period.label,
+          reportingPeriodKey: period.key,
+          displayValue: numeric.displayValue,
+          normalizedValue: numeric.normalizedValue,
+          unitKey: numeric.unitKey,
+          displayUnit: numeric.displayUnit,
+          claimTruthStatus: "not_assessed",
+          sourceIndependenceStatus: "not_assessed",
+          interpretation: "illustrative_sensitivity_not_forecast",
+        });
+        if (candidates.length >= MAX_CANDIDATES) return candidates;
+      }
     }
   }
   return candidates;
 }
-
 
 function createEntityCoreQuantSourceComparison(candidates) {
   const uniqueCandidates = [...new Map(candidates.slice(0, MAX_CANDIDATES)
@@ -769,6 +896,12 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     }).valid
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
+    || (candidate.contextMode !== undefined
+      && candidate.contextMode !== "previous_sentence_same_paragraph")
+    || (candidate.contextMode === "previous_sentence_same_paragraph"
+      && (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
+        || (candidate.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash))))
     || !isFreshSourceCapture(candidate.sourcePageRetrievedAt)
     || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
     || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
@@ -809,6 +942,11 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
     sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
     sentenceHash: candidate.sentenceHash,
+    ...(candidate.contextMode === "previous_sentence_same_paragraph" ? {
+      contextMode: candidate.contextMode,
+      contextSentenceHash: candidate.contextSentenceHash,
+      entityHintHash: candidate.entityHintHash,
+    } : {}),
     entityKey: candidate.entityKey,
     entityLabel: candidate.entityLabel,
     metricKey: candidate.metricKey,
@@ -909,6 +1047,9 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
           && sensitivity.sourcePageCanonicalUrl === expected.sourcePageCanonicalUrl
           && sensitivity.sourcePageCanonicalUrlStatus === expected.sourcePageCanonicalUrlStatus
           && sensitivity.sentenceHash === expected.sentenceHash
+          && (sensitivity.contextMode ?? "same_sentence") === (expected.contextMode ?? "same_sentence")
+          && (sensitivity.contextSentenceHash ?? null) === (expected.contextSentenceHash ?? null)
+          && (sensitivity.entityHintHash ?? null) === (expected.entityHintHash ?? null)
           && sensitivity.entityKey === expected.entityKey
           && sensitivity.entityLabel === expected.entityLabel
           && sensitivity.metricKey === expected.metricKey
@@ -991,6 +1132,22 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
   const candidate = value.status === "passed" && isRecord(value.candidate) ? value.candidate : null;
   if (value.status === "passed" && (!candidate || value.candidateCount !== 1)) return null;
   if (value.status !== "passed" && value.candidate != null) return null;
+  let candidateContext = null;
+  if (candidate) {
+    const contextMode = candidate.contextMode ?? "same_sentence";
+    if (contextMode === "previous_sentence_same_paragraph") {
+      if (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
+        || (candidate.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash))) return null;
+      candidateContext = {
+        contextMode,
+        contextSentenceHash: candidate.contextSentenceHash,
+        entityHintHash: candidate.entityHintHash ?? null,
+      };
+    } else if (contextMode !== "same_sentence"
+      || (candidate.contextSentenceHash != null && candidate.contextSentenceHash !== "")
+      || (candidate.entityHintHash != null && candidate.entityHintHash !== "")) return null;
+  }
   const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(value, "sourceDateLineage")
     || Object.prototype.hasOwnProperty.call(value, "sourceDateLineageHash");
   const sourceDateLineage = dateLineageFieldsPresent
@@ -1059,6 +1216,7 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
       sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
       sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
       sentenceHash: candidate.sentenceHash,
+      ...(candidateContext ? candidateContext : {}),
       entityKey: candidate.entityKey,
       entityLabel: candidate.entityLabel,
       metricKey: candidate.metricKey,
@@ -1083,6 +1241,11 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || !safeHttpsUrl(value.sourceUrl)
     || typeof value.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sourcePageHash)
     || typeof value.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sentenceHash)
+    || (value.contextMode !== undefined && value.contextMode !== "previous_sentence_same_paragraph")
+    || (value.contextMode === "previous_sentence_same_paragraph"
+      && (!/^sha256:[a-f0-9]{64}$/.test(value.contextSentenceHash ?? "")
+        || (value.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(value.entityHintHash))))
     || !Number.isFinite(Date.parse(value.sourcePageRetrievedAt ?? ""))
     || !normalizeSourcePageUrlMetadata({
       pageFinalUrl: value.sourcePageFinalUrl,
@@ -1135,6 +1298,11 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     sourcePageCanonicalUrl: value.sourcePageCanonicalUrl,
     sourcePageCanonicalUrlStatus: value.sourcePageCanonicalUrlStatus,
     sentenceHash: value.sentenceHash,
+    ...(value.contextMode === "previous_sentence_same_paragraph" ? {
+      contextMode: value.contextMode,
+      contextSentenceHash: value.contextSentenceHash,
+      entityHintHash: value.entityHintHash ?? null,
+    } : {}),
     entityKey: value.entityKey,
     entityLabel: value.entityLabel,
     metricKey: value.metricKey,
