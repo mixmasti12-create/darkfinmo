@@ -846,7 +846,7 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     && isRecord(candidateReview.candidate);
   const sensitivityPresent = isRecord(sensitivity);
 
-  const reviewStatusMatches = reviewShapeValid && candidateReview.status === rechecked.status
+  const reviewStatusShapeMatches = reviewShapeValid && candidateReview.status === rechecked.status
     && candidateReview.capturedPageCount === rechecked.capturedPageCount
     && candidateReview.candidateCount === rechecked.candidateCount;
   const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "sourceDateLineage")
@@ -879,6 +879,9 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     checkId: "cross_source_value_comparison_matches_independent_reextraction",
     status: !comparisonFieldsPresent ? "not_applicable" : crossSourceComparisonMatches ? "passed" : "failed",
   });
+  const reviewStatusMatches = reviewStatusShapeMatches
+    && (!dateLineageFieldsPresent || sourceDateLineageMatches === true)
+    && (!comparisonFieldsPresent || crossSourceComparisonMatches === true);
   checks.push({
     checkId: "risk_candidate_review_matches_independent_reextraction",
     status: reviewStatusMatches ? "passed" : "failed",
