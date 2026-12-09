@@ -248,7 +248,13 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   assert.ok(dataScoutContracts.contracts.every(item => item.ownerAgentIds.includes("data-scout")));
   const evolutionContractsResponse = await fetch(base + "/tool-contracts?agentId=evolution-agent", { headers });
   assert.equal(evolutionContractsResponse.status, 200);
-  assert.deepEqual((await evolutionContractsResponse.json()).contracts, []);
+  const evolutionContracts = (await evolutionContractsResponse.json()).contracts;
+  assert.deepEqual(evolutionContracts.map(item => item.toolId).sort(), [
+    "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
+  ]);
+  assert.ok(evolutionContracts.every(item => item.ownerAgentIds.includes("evolution-agent")));
+  assert.ok(!evolutionContracts.some(item => item.toolId.startsWith("agent.task.")),
+    "Evolution's workspace tools do not grant task-execution tools");
   const skill = await fetch(base + "/skills", { method: "POST", headers, body: JSON.stringify({
     agentId: "data-scout", name: "Policy evidence pack", description: "A source-verified policy research workflow.",
     toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
