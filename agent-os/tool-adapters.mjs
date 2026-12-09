@@ -748,7 +748,7 @@ function compactDataScoutFinancialClaimReview(review) {
     reviewStatus: review.reviewStatus,
     sourceFactIds: (Array.isArray(review.sourceFactIds) ? review.sourceFactIds : []).slice(0, 3),
     sourceDateProvenance: (Array.isArray(review.sourceDateProvenance) ? review.sourceDateProvenance : []).slice(0, 3),
-    eventDateInferencePolicy: "Date mentions remain unclassified; no event-date inference.",
+    eventDateInferencePolicy: "Date mentions remain unclassified; Risk Auditor does not infer event dates.",
     sourceSelectionTruncated: review.sourceSelectionTruncated === true,
     claimTruthStatus: "not_assessed",
     sourceIndependenceStatus: "not_assessed",
