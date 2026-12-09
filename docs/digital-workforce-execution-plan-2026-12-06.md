@@ -848,3 +848,49 @@ Preserve explicit owner approval, separate runtime ledgers/private memory, foreg
 - CircleCI passed on the code/test revision `3686cb10dd3479e9e809248a4729155c17b2a2a9`. PR #314 subsequently merged at `874bb9bf4effab25658189a0105502d37f59ee62`; its merged state is recorded in the acceptance matrix above.
 
 **Next after that historical slice:** PR #318 has since accepted the visible-page Browser Agent OS lifecycle. The active next gate is broader independent Risk coverage and real settled task evidence, as listed above; hosted worker commissioning and L3/L4 autonomy remain separate release gates.
+
+
+## Live Digital Workforce status checkpoint — 9 December 2026
+
+This addendum supersedes older repository-head and “current status” statements elsewhere in this historical execution record. It is a status snapshot, not a declaration that every roadmap phase is complete.
+
+**Verified `main`:** `b073d71322c78c37de2377b9d80f8de947486081` (PR #439, Data Scout canonical source-domain grouping). The post-merge GitHub CI for this exact main commit passed: [run 48272566289](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48272566289). PR #440, [private per-agent Node Agent OS workspaces](https://github.com/mixmasti12-create/darkfinmo/pull/440), is a separate, unmerged feature branch. Its updated head is `0660a55ce1f04924f7e990053cf2d29aacc7d3e0`; CI for that revision is pending. Do not treat PR #440 as part of main or as a production capability until its checks pass and it is merged.
+
+### Roadmap phase assessment
+
+| Phase | Current assessment | Evidence boundary / remaining gate |
+| --- | --- | --- |
+| 1. Six-role operating foundation | **Largely established** | Six persistent Node Agent OS identities, role permissions, Entity Core, Universal Agent Runtime, Model Centre and runtime-separated stores exist. Complete acceptance of every role and runtime remains open. |
+| 2. Independent tool execution | **Partial** | Node task execution, trusted adapters, tool-invocation hashes, checkpoints and distinct Risk verification work for defined task families. Browser Agent OS and Entity Core have separate accepted slices. This is not broad independent execution for every role. |
+| 3. Private memory, workspace and recovery | **Partial** | Per-agent private memory, durable task/run/checkpoint records and Node process-kill recovery exist. Browser and Entity Core keep separate stores. A first-class six-role Node private workspace is proposed in PR #440, not yet merged; workspace parity across runtimes is still unproven. |
+| 4. Department collaboration | **Partial** | Bounded child-task handoffs, verified-artifact consumption, Commander planning and Risk-gated closeout are accepted for narrow workloads. General department management and broad mixed-workload acceptance remain open. |
+| 5. Business workflow integrations | **Early / partial** | Finance research, source capture, deterministic quantitative analysis, UX observation, quality review and repository/operations integrations are available in bounded paths. A complete cross-department business capability layer, including customer operations, is not established. |
+| 6. Monitoring and recurring work | **Partial; not continuously autonomous** | Owner-enabled foreground/site-open execution and persisted schedule/task state exist. The free-tier hosted worker prototype is not deployed or active; recurring hosted workflows are not commissioned. |
+| 7. Evaluated learning and bounded improvement | **Partial** | Evolution has evidence-eligibility controls, repeat-failure analysis and descriptive Node/Browser outcome evaluators. It remains advisory; qualified real settled-task cohorts and demonstrated before/after improvement are not yet established. No self-modifying production code, permissions or deployment authority is granted. |
+| 8. Organization-level autonomy | **Not released** | No L4 organization autonomy, autonomous resource allocation or self-directed cross-department operation is commissioned. |
+
+### Eight employee capabilities — current evidence
+
+- **Intelligence:** task-specific research and reasoning exist; factual quality still depends on source validation and independent verification.
+- **Memory:** private per-agent memory is persisted in the Node Agent OS; runtime memories and ledgers are deliberately not merged. First-class workspace capability is still pending the outcome of PR #440 and cross-runtime parity.
+- **Execution:** registered, permission-checked tools execute in defined Node workflows; Browser and Entity Core provide separate bounded execution paths. Tool registration or model output alone does not prove execution.
+- **Communication:** structured messages, handoffs and task-linked progress exist in the bounded orchestration paths.
+- **Ownership:** mission/task ownership, explicit task state, run records, checkpoints and closeout gates exist; broad outcome ownership across all departments is not yet accepted.
+- **Collaboration:** nested specialist delegation and verified child deliverables are supported within limits; this is not general-purpose autonomous department management.
+- **Accountability:** source timestamps, evidence hashes, tool/model invocation lineage and independent Risk receipts are recorded where supported. Integrity of a receipt does not prove the underlying publisher or financial claim is true.
+- **Improvement:** Evolution can analyze eligible failures/outcomes and propose governed doctrine changes. It cannot directly rewrite production software, grant itself authority or deploy changes; measured real-world improvement remains unproven.
+
+### Autonomy level assessment
+
+| Level | Status |
+| --- | --- |
+| L1 — Assisted employee | **Available for defined workflows**, with role/runtime limitations. |
+| L2 — Bounded operational employee | **Partially accepted for narrow task families and synthetic acceptance paths.** Do not generalize this to all six roles, real-source accuracy or all three runtimes. |
+| L3 — Autonomous department | **Not released.** Needs real-work reliability, opt-in scheduling, restart-safe operations, budget/policy enforcement and routine-exception acceptance. |
+| L4 — Governed AI organization | **Not released.** Depends on proven L2 and L3 departments, measured resource controls and explicit owner governance. |
+
+### Release and evidence constraints
+
+DarkFinMo remains finance-first. The owner remains the authority. Autonomous real-money trading is prohibited; paper trading remains outside product scope. High-impact financial actions, external communications, credential/security changes, paid resource consumption and production deployment retain approval gates. Initial operation remains free-first. A successful synthetic integration test proves the tested orchestration and receipt contract only; it does not establish live-source truth, forecasting skill, physical-device behavior, a deployed worker or full organizational autonomy.
+
+**Immediate implementation sequence:** (1) complete CI and review for PR #440 before merging the Node private-workspace increment; (2) extend per-employee workspace/checkpoint acceptance to Browser Agent OS and Entity Core without merging their stores; (3) run all six role paths on permitted real finance work with exact Risk receipts and restart/failure cases; (4) qualify real settled-task Model Centre cohorts; (5) validate the isolated free-tier worker only as a separately approved release gate. L3/L4 remain blocked until those gates are met.
