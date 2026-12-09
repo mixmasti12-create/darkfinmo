@@ -245,30 +245,29 @@ async function executeLocalTool(
         const claim = page
           ? "Unverified public-page capture: " + page.title
           : "Unverified search lead: " + result.title;
-        const content = [
+        const contentMetadata = [
           "Targeted Data Scout re-research proposal: " + proposalId,
           "Proposal hash: " + proposalHash,
           "Research query: " + search.query,
           "Search provider: " + search.provider,
           "Search node: " + search.searchNode,
           "Search result title: " + result.title,
-          "Search result URL: " + result.url,
-          "Search excerpt (unverified): " + (result.snippet || "No snippet was supplied."),
+          "Search result URL: " + result.url.slice(0, 1_200),
+          "Search excerpt (unverified): " + (result.snippet || "No snippet was supplied.").slice(0, 500),
           "Search engine: " + result.engine,
           "Search-index publication date (unverified metadata): " + (result.publicationDate ?? "not provided or unverified"),
           "Search retrieval timestamp: " + result.retrievedAt,
           page ? "Page capture status: " + page.status : "Page capture status: snippet only; page reader returned " + capture.reason,
           ...(page ? [
             "Retrieved page title: " + page.title,
-            "Retrieved page description (publisher metadata, unverified): " + (page.description || "not provided"),
-            "Retrieved page final URL: " + page.finalUrl,
-            "Retrieved page canonical URL (publisher metadata): " + page.canonicalUrl,
+            "Retrieved page description (publisher metadata, unverified): " + (page.description || "not provided").slice(0, 400),
+            "Retrieved page final URL: " + page.finalUrl.slice(0, 1_000),
+            "Retrieved page canonical URL (publisher metadata): " + page.canonicalUrl.slice(0, 1_000),
             "Retrieved page publication date metadata: " + (page.publishedAt ?? "not reported"),
             "Page retrieval timestamp: " + page.retrievedAt,
             "Page content type: " + page.contentType,
             "Extracted page word count: " + page.wordCount,
-            "Page extraction limitation: " + page.limitation,
-            "Captured public page text (unverified): " + page.text.slice(0, 6_000),
+            "Page extraction limitation: " + page.limitation.slice(0, 250),
           ] : [
             "Page text was not captured. Do not infer the contents of the original page from its search result.",
           ]),
@@ -276,6 +275,13 @@ async function executeLocalTool(
           search.newsOnlyFallback ? "Provider limitation: news-only RSS fallback; this is not general web search." : "",
           "Search-service warning: " + search.warning,
         ].filter(Boolean).join("\n");
+        const contentPrefix = contentMetadata.slice(0, 5_800);
+        const pageTextLabel = "Captured public page text (unverified): ";
+        const pageTextBudget = Math.max(0, 7_800 - contentPrefix.length - pageTextLabel.length - 1);
+        const capturedPageText = page ? page.text.slice(0, pageTextBudget) : "";
+        const content = page
+          ? (contentPrefix + "\n" + pageTextLabel + capturedPageText).slice(0, 7_800)
+          : contentMetadata.slice(0, 7_800);
         const evidenceSourceUrl = page?.finalUrl ?? result.url;
         const evidenceRetrievedAt = page?.retrievedAt ?? result.retrievedAt;
         const evidenceSourceName = page ? "Public page capture (" + result.engine + ")" : result.engine;
@@ -307,6 +313,8 @@ async function executeLocalTool(
           captureStatus: page ? "retrieved_unverified_public_page" : "search_snippet_only",
           pageTitle: page?.title ?? null,
           pageTextExcerpt: page?.text.slice(0, 1_000) ?? null,
+          pageTextCapturedCharacters: capturedPageText.length,
+          pageTextTruncated: page ? capturedPageText.length < page.text.length : false,
           finalUrl: page?.finalUrl ?? null,
           canonicalUrl: page?.canonicalUrl ?? null,
           pageCaptureFailureReason: page ? null : capture.reason,
