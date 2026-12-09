@@ -49,7 +49,7 @@ const deterministicAcceptanceModel = {
     if (agentId === "data-scout") {
       if (step === 1) {
         return { output: action("call_tool", {
-          actionSummary: "Record a fixed SEC source lead, then require the real official-page fetch before using its contents.",
+          actionSummary: "Record a fixed RBI source lead, then require the real official-page fetch before using its contents.",
           toolId: "finance.public_search",
           toolInput: { query: RESEARCH_QUERY, limit: 1 },
         }) };
@@ -99,7 +99,7 @@ const webSearch = {
       retrievedAt,
       searchSourceCount: 1,
       searchSources: [{
-        name: "Fixed SEC filing-index lead",
+        name: "Fixed RBI press-release lead",
         type: "acceptance_fixture",
         status: "ok",
         resultCount: 1,
@@ -125,8 +125,7 @@ async function fetchOfficialPage(url, options = {}) {
   actualPageFetches.push({ url: parsed.toString(), method: options.method ?? "GET" });
 
   // The adapter retains its host allowlist, manual redirect policy, timeout and
-  // 1 MB response ceiling. Supply a descriptive test User-Agent for SEC fair-use
-  // identification; no account data, API key or paid provider is involved.
+  // 1 MB response ceiling. Supply a descriptive test User-Agent; no account data, API key or paid provider is involved.
   const headers = new Headers(options.headers ?? {});
   headers.set("user-agent", "DarkFinMo real-source acceptance test (https://github.com/mixmasti12-create/darkfinmo)");
   return fetch(url, { ...options, headers });
@@ -162,7 +161,7 @@ try {
     agentId: "data-scout",
     requestedByAgentId: "commander",
     taskType: "finance_research",
-    objective: "Retrieve Apple's FY2026 Form 10-K filing-index metadata from the SEC and persist the original public-source evidence.",
+    objective: "Retrieve the RBI Payments Regulatory Board press release and persist its original public-source evidence.",
     input: { query: RESEARCH_QUERY },
   });
 
@@ -180,23 +179,23 @@ try {
   assert.equal(actualPageFetches[0].url, RBI_PRESS_RELEASE_URL);
 
   const evidenceBeforeRisk = core.listEvidence(mission.missionId, 100);
-  const filingFact = evidenceBeforeRisk.find((item) =>
+  const sourceFact = evidenceBeforeRisk.find((item) =>
     item.sourceLocation === RBI_PRESS_RELEASE_URL
     && item.claim.startsWith("Official-source page retrieved:"));
-  assert.ok(filingFact, "The exact RBI page retrieval must be persisted as a distinct evidence fact.");
-  assert.match(filingFact.contentSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
-  assert.ok(Number.isFinite(Date.parse(filingFact.retrievedAtUtc)));
-  const filingPayload = JSON.parse(filingFact.content);
-  assert.equal(filingPayload.evidenceStatus, "official_domain_source_retrieved_but_claims_not_independently_verified");
-  assert.equal(filingPayload.sourceUrl, RBI_PRESS_RELEASE_URL);
-  assert.equal(filingPayload.retrievedAtUtc, filingFact.retrievedAtUtc);
-  assert.match(filingPayload.contentType, /text\/html/i);
-  assert.match(filingPayload.excerpt, /Second Meeting of Payments Regulatory Board/i);
-  assert.match(filingPayload.excerpt, /Payments Regulatory Board/i);
-  assert.match(filingPayload.excerpt, /Dec 09, 2026/i, "The release event date must remain visible in the retrieved page text.");
-  assert.match(filingPayload.excerpt, /digital payments/i, "The release's finance-domain topic must be present in the retrieved text.");
-  const expectedFactHash = "sha256:" + createHash("sha256").update(filingFact.content, "utf8").digest("hex");
-  assert.equal(filingFact.contentSha256, expectedFactHash,
+  assert.ok(sourceFact, "The exact RBI page retrieval must be persisted as a distinct evidence fact.");
+  assert.match(sourceFact.contentSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.ok(Number.isFinite(Date.parse(sourceFact.retrievedAtUtc)));
+  const sourcePayload = JSON.parse(sourceFact.content);
+  assert.equal(sourcePayload.evidenceStatus, "official_domain_source_retrieved_but_claims_not_independently_verified");
+  assert.equal(sourcePayload.sourceUrl, RBI_PRESS_RELEASE_URL);
+  assert.equal(sourcePayload.retrievedAtUtc, sourceFact.retrievedAtUtc);
+  assert.match(sourcePayload.contentType, /text\/html/i);
+  assert.match(sourcePayload.excerpt, /Second Meeting of Payments Regulatory Board/i);
+  assert.match(sourcePayload.excerpt, /Payments Regulatory Board/i);
+  assert.match(sourcePayload.excerpt, /Dec 09, 2026/i, "The release event date must remain visible in the retrieved page text.");
+  assert.match(sourcePayload.excerpt, /digital payments/i, "The release's finance-domain topic must be present in the retrieved text.");
+  const expectedSourceHash = "sha256:" + createHash("sha256").update(sourceFact.content, "utf8").digest("hex");
+  assert.equal(sourceFact.contentSha256, expectedSourceHash,
     "The evidence ledger hash must bind the exact persisted source payload.");
 
   const dataScoutInvocations = core.listToolInvocations({ taskId: dataScoutTask.taskId, limit: 20 });
@@ -253,12 +252,12 @@ try {
     ["data-scout:1", "data-scout:2", "data-scout:3", "risk-auditor:1", "risk-auditor:2"],
   );
   assert.ok(modelCalls.every((item) => item.promptTemplateId === "node-agent-os.specialist-action.v1"));
-  assert.ok(!core.listToolInvocations({ missionId: mission.missionId, limit: 100 })
+  assert.ok(!core.listToolInvocations({ limit: 100 })
     .some((item) => /trade|order|broker|external.write/i.test(item.toolId)),
   "This acceptance must not create any financial transaction or external-write invocation.");
 
-  const acceptedFactId = filingFact.factId;
-  const acceptedFactHash = filingFact.contentSha256;
+  const acceptedSourceFactId = sourceFact.factId;
+  const acceptedSourceHash = sourceFact.contentSha256;
   const acceptedReceiptId = receipt.verificationId;
   core.close();
   core = null;
@@ -269,10 +268,10 @@ try {
   const recoveredMission = core.getMission(mission.missionId);
   assert.equal(recoveredMission.tasks.find((item) => item.taskId === dataScoutTask.taskId).verificationStatus, "passed");
   assert.equal(recoveredMission.tasks.find((item) => item.taskId === riskTask.taskId).status, "completed");
-  const recoveredFact = core.listEvidence(mission.missionId, 100).find((item) => item.factId === acceptedFactId);
-  assert.ok(recoveredFact);
-  assert.equal(recoveredFact.contentSha256, acceptedFactHash);
-  assert.deepEqual(JSON.parse(recoveredFact.content), filingPayload);
+  const recoveredSourceFact = core.listEvidence(mission.missionId, 100).find((item) => item.factId === acceptedSourceFactId);
+  assert.ok(recoveredSourceFact);
+  assert.equal(recoveredSourceFact.contentSha256, acceptedSourceHash);
+  assert.deepEqual(JSON.parse(recoveredSourceFact.content), sourcePayload);
   const recoveredReceipt = core.listTaskVerificationReceipts({
     missionId: mission.missionId,
     taskId: dataScoutTask.taskId,
