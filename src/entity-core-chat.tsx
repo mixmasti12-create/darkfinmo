@@ -937,7 +937,7 @@ async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
 }
 
 function normalizeEntityResearchMemoryText(value: string, maxCharacters: number): string {
-  return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ").trim().slice(0, maxCharacters);
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim().slice(0, maxCharacters);
 }
 
 function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
@@ -954,7 +954,7 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
     // This keeps each retrieved page's evidence identity inside that boundary.
     const identity = pageHash
       ? "Page excerpt SHA-256: " + pageHash
-      : "Source URL: " + sourceUrl + "\\nSearch retrieved: " + source.retrievedAt;
+      : "Source URL: " + sourceUrl + "\nSearch retrieved: " + source.retrievedAt;
     const content = normalizeEntityResearchMemoryText([
       identity,
       "Source URL: " + sourceUrl,
@@ -968,7 +968,7 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
       source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : source.pageCanonicalUrlStatus === "invalid" ? "Publisher-declared canonical URL metadata: invalid" : "",
       source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
       "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
-    ].filter(Boolean).join("\\n"), 1800);
+    ].filter(Boolean).join("\n"), 1800);
     return { title, content, source: sourceName, sourceUrl, identity };
   });
   const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
