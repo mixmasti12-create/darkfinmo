@@ -249,6 +249,56 @@ test("extracts a single currency amount with adjacent same-paragraph issuer and 
     candidate.contextSentenceHash);
 });
 
+test("contextual extraction preserves legal issuer evidence without inventing an external entity hint", async () => {
+  const paragraph = "Apple Inc. announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion, up 12 percent year over year.";
+  const source = await capturedSource(paragraph);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  assert.equal(review.candidate.entityKey, "apple_inc");
+  assert.equal(review.candidate.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(review.candidate.entityHintHash, undefined);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(sensitivity.entityHintHash, undefined);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
+});
+
+test("Risk rejects altered contextual sentence and issuer-hint hashes", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of USD 114.5 billion.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const tamperedReview = {
+    ...review,
+    candidate: { ...review.candidate, contextSentenceHash: "sha256:" + "0".repeat(64) },
+  };
+  const failedReview = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: tamperedReview,
+    sensitivity,
+  });
+  assert.equal(failedReview.verificationStatus, "failed");
+
+  const tamperedSensitivity = {
+    ...sensitivity,
+    entityHintHash: "sha256:" + "0".repeat(64),
+  };
+  const failedSensitivity = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity: tamperedSensitivity,
+  });
+  assert.equal(failedSensitivity.verificationStatus, "failed");
+  assert.ok(failedSensitivity.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "failed"));
+});
+
 test("contextual extraction requires the hinted issuer alias in the previous sentence of the same paragraph", async () => {
   const claim = "The Company posted quarterly revenue of $114.5 billion, up 12 percent year over year.";
   const issuerContext = "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026.";
