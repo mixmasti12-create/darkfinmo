@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
-import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors, matchFinanceSourceLabelToHostname } from "./tool-adapters.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -1426,6 +1426,8 @@ test("Risk Auditor independently checks UX news source provenance and binds the 
   assert.equal(riskResult.result.checks.uxNewsSourceEvidenceIntegrity, true);
   assert.equal(riskResult.result.checks.uxNewsToolInvocationBound, true);
   assert.equal(riskResult.result.uxNewsSourceAssessment.sourceCount, 2);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.publisherIdentityMatchesHost, true);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.publisherAuthenticityStatus, "not_authenticated");
   assert.equal(riskResult.result.uxNewsSourceAssessment.remoteFetchPerformed, false);
   assert.equal(riskResult.result.uxNewsSourceAssessment.claimTruthStatus, "not_assessed");
   assert.equal(riskResult.result.uxNewsSourceAssessment.sourceIndependenceStatus, "not_assessed");
@@ -1502,3 +1504,30 @@ test("Risk Auditor rejects UX news evidence when the Risk-visible publication da
   assert.equal(risk.result.uxNewsSourceAssessment.publicationEventRetrievalFieldsPreserved, false);
 });
 
+
+test("UX news publisher label must match the allowlisted hostname", () => {
+  assert.deepEqual(
+    matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reuters", "publisher"),
+    { matches: true, canonicalName: "Reuters", domain: "reuters.com" },
+  );
+  assert.deepEqual(
+    matchFinanceSourceLabelToHostname("https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx", "Reserve Bank of India", "official"),
+    { matches: true, canonicalName: "Reserve Bank of India", domain: "rbi.org.in" },
+  );
+  assert.equal(
+    matchFinanceSourceLabelToHostname("https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx", "Reuters", "official").matches,
+    false,
+  );
+  assert.equal(
+    matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reserve Bank of India", "publisher").matches,
+    false,
+  );
+  assert.equal(
+    matchFinanceSourceLabelToHostname("https://example.com/", "Reuters", "publisher").matches,
+    false,
+  );
+  assert.equal(
+    matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reuters", "official").matches,
+    false,
+  );
+});
