@@ -403,6 +403,25 @@ test("Commander exposes bounded failed-task diagnostics and critical-veto preced
     "The bounded detail list may omit later failures, but its count and truncation flag must remain accurate.");
   assert.equal(readiness.missionCompletionChanged, false);
 
+  const rejectedOnly = buildCommanderMissionReadiness({
+    ...mission,
+    tasks: [{
+      taskId: "risk-rejected-deliverable",
+      agentId: "data-scout",
+      taskType: "finance_research",
+      status: "completed",
+      verificationStatus: "failed",
+    }],
+  });
+  assert.deepEqual(rejectedOnly.failedTasks, [{
+    taskId: "risk-rejected-deliverable",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "failed",
+  }]);
+  assert.equal(rejectedOnly.failedTasksTruncated, false);
+
   const vetoedReadiness = buildCommanderMissionReadiness(mission, { criticalVetoOpen: true });
   assert.equal(vetoedReadiness.status, "blocked_critical_veto",
     "An open critical Risk veto takes precedence over task-failure diagnostics.");
