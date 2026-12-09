@@ -217,7 +217,7 @@ async function runController() {
 
     const checkpointBeforeRecovery = core.listCheckpoints({ taskId: task.taskId, limit: 20 });
     assert.equal(checkpointBeforeRecovery.length, 1);
-    assert.equal(checkpointBeforeRecovery[0].phase, "completed");
+    assert.equal(checkpointBeforeRecovery[0].checkpointName, "after-step-1");
     assert.equal(checkpointBeforeRecovery[0].state.stepCount, 1);
     assert.equal(checkpointBeforeRecovery[0].state.toolResults.length, 1);
     const persistedFactIds = checkpointBeforeRecovery[0].state.toolResults[0].evidenceFactIds;
