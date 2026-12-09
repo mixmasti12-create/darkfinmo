@@ -777,7 +777,7 @@ export function createTrustedToolExecutors(options = {}) {
       if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can inspect organisation-level mission state.", 403);
       const missionId = typeof input.missionId === "string" && input.missionId.trim() ? record(input.missionId, "mission_id", 100) : context.missionId;
       const mission = core.getMission(missionId);
-      const evidence = core.listEvidence(missionId, 100);
+      const evidence = core.listEvidence(missionId, 200);
       const artifacts = core.listArtifacts(missionId);
       const verificationReceipts = core.listTaskVerificationReceipts({ missionId, limit: 200 });
       const toolInvocations = mission.tasks
