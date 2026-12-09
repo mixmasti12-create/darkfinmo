@@ -49,7 +49,10 @@ Progress through this roadmap is evidence-based, not percentage-based. Each phas
 
 ## Latest validated repository checkpoint — 9 December 2026
 
-**Verified main:** `2af0e040b991d71e0fa8bceeef8ad9eea70a44f3` (PR #404 merged). Post-merge repository CI [48184716698](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48184716698), browser smoke [48184716789](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48184716789) and CircleCI passed on this exact merge commit.
+**Verified main:** `72410f897a22b22b6ccbd5fb41f8c6b0d13a568d` (PR #409 merged). Post-merge repository CI [48192257961](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192257961) and browser smoke [48192257944](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192257944) passed on this exact merge commit; CircleCI remained pending at the time of this record.
+
+- **PR #409 — source chronology and rights boundary:** separate search-provider/page publication metadata and retrieval timestamps; reporting period distinct from event date; event dates and source reuse rights explicitly unassessed; chronology hash bound and independently re-extracted by Risk.
+- **PR #410 — bounded source-value comparison [OPEN]:** exact-scope captured candidate comparison for agreement/conflict, with candidate ambiguity preserved and no automatic Quant selection. Truth and source independence remain unassessed. Exact-head CI/browser/CircleCI are still running.
 
 - **Entity Core Data Scout/source Risk:** captures a bounded HTTPS publisher-page excerpt with retrieval timestamp and SHA-256; candidate extraction excludes search snippets, rejects stale/invalid/tampered captures, and allows only one unambiguous entity/metric/period/unit candidate. The candidate remains unverified.
 - **Entity Core Quant:** the trusted executor derives the sensitivity base from the exact Risk-passed candidate rather than accepting client/model input. Bull/base/stress values use deterministic arithmetic and are hypothetical, not forecasts, probabilities, price targets or recommendations.
