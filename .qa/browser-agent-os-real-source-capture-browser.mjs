@@ -347,7 +347,7 @@ try {
     const storedEvidence = (await api("/evidence?missionId=" + encodeURIComponent(mission.missionId))).evidence;
     const officialEvidence = storedEvidence.find((item) => item.factId === dataScoutEvidenceFactIds[0]);
     if (!officialEvidence) throw new Error("The live SEC filing-index capture was not persisted in Browser Agent OS IndexedDB.");
-    if (officialEvidence.sourceLocation !== "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162") {
+    if (officialEvidence.sourceLocation !== SEC_INDEX_URL) {
       throw new Error("Data Scout persisted a source URL other than the fixed SEC qualification lead.");
     }
     if (officialEvidence.freshness?.status !== "fresh") throw new Error("The retrieved page evidence is not fresh.");
