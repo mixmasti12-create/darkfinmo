@@ -936,39 +936,53 @@ async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
   };
 }
 
+function normalizeEntityResearchMemoryText(value: string, maxCharacters: number): string {
+  return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ").trim().slice(0, maxCharacters);
+}
+
 function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
   if (!sources.length) return { state, memoryIds: [] };
-  const drafts = sources.map((source) => ({
-    title: source.title.slice(0, 120),
-    content: [
+  const drafts = sources.map((source) => {
+    const sourceUrl = new URL(source.url).toString().slice(0, 500);
+    const sourceName = new URL(sourceUrl).hostname.slice(0, 120);
+    const title = normalizeEntityResearchMemoryText(source.title, 120);
+    const pageHash = typeof source.pageExcerptSha256 === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256)
+      ? source.pageExcerptSha256 : null;
+    // The hash is deliberately first: addUniqueMemories deduplicates by the
+    // first 160 content characters, while memory storage caps content at 1,800.
+    // This keeps each retrieved page's evidence identity inside that boundary.
+    const identity = pageHash
+      ? "Page excerpt SHA-256: " + pageHash
+      : "Source URL: " + sourceUrl + "\\nSearch retrieved: " + source.retrievedAt;
+    const content = normalizeEntityResearchMemoryText([
+      identity,
+      "Source URL: " + sourceUrl,
       source.snippet || "No excerpt was returned by the search adapter.",
       "Search publication: " + (source.publishedAt ?? "not reported"),
       "Search retrieved: " + source.retrievedAt,
       source.pageStatus === "retrieved-unverified" ? "Page title: " + (source.pageTitle ?? source.title) : "",
       source.pageStatus === "retrieved-unverified" ? "Page publication: " + (source.pagePublishedAt ?? "not reported") : "",
       source.pageStatus === "retrieved-unverified" ? "Page retrieved: " + (source.pageRetrievedAt ?? "not reported") : "",
-      source.pageStatus === "retrieved-unverified" ? "Page excerpt SHA-256: " + (source.pageExcerptSha256 ?? "not available") : "",
       source.pageFinalUrl ? "Page final URL (unverified): " + source.pageFinalUrl : source.pageFinalUrlStatus === "invalid" ? "Page final URL metadata: invalid" : "Page final URL: not reported",
       source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : source.pageCanonicalUrlStatus === "invalid" ? "Publisher-declared canonical URL metadata: invalid" : "",
       source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
       "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
-    ].filter(Boolean).join("\n"),
-    source: new URL(source.url).hostname,
-    sourceUrl: source.url,
-  }));
+    ].filter(Boolean).join("\\n"), 1800);
+    return { title, content, source: sourceName, sourceUrl, identity };
+  });
   const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
-  // Reused/deduplicated evidence memories must still be linked to this task.
+  // Match the exact persisted representation, including its bounded content
+  // and source URL. If deduplication reuses an identical capture, its hash
+  // identity remains sufficient; a changed page cannot inherit a stale ID.
   const memoryIds = [...new Set(drafts.flatMap((draft) => {
-    // Entity memory records intentionally cap content at 1,800 characters.
-    // Match the persisted, sanitized projection rather than the uncapped draft;
-    // otherwise a successfully saved captured page can be detached from its task.
-    const persistedContent = draft.content
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
-      .trim()
-      .slice(0, 1_800);
     const match = next.memories.find((item) =>
-      item.kind === "research" && item.title === draft.title.slice(0, 120)
-      && item.content === persistedContent && item.source === draft.source.slice(0, 120),
+      item.kind === "research"
+      && item.title === draft.title
+      && item.source === draft.source
+      && item.sourceUrl === draft.sourceUrl
+      && item.verification === "unverified-source"
+      && item.content.startsWith(draft.identity),
     );
     return match ? [match.id] : [];
   }))].slice(0, 8);
