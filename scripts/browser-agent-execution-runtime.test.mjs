@@ -1236,7 +1236,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
           title: "RBI circular update",
           description: "Official public page metadata.",
           publishedAt: "2026-12-07",
-          text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(8),
+          text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(100),
           wordCount: 96,
           contentType: "text/html",
           retrievedAt: "2026-12-08T10:31:00.000Z",
@@ -1319,6 +1319,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.match(evidenceWrites[0].claim, /^Unverified public-page capture:/);
     assert.match(evidenceWrites[0].content, /Captured public page text \(unverified\)/);
     assert.match(evidenceWrites[0].content, /Search retrieval timestamp: 2026-12-08T10:30:00.000Z/);
+    assert.ok(evidenceWrites[0].content.length <= 8_000, "stored page evidence must respect the core ledger content limit");
     assert.equal(evidenceWrites[1].sourceLocation, "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx");
     assert.match(evidenceWrites[1].claim, /^Unverified search lead:/,
       "a failed page capture must preserve the original lead without inventing page text");
@@ -1333,6 +1334,8 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(invocation.body.output.publicPagesCaptured, 1);
     assert.equal(invocation.body.output.pageCaptureFailureReasons[0], "page_text_unavailable");
     assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
+    assert.equal(invocation.body.output.evidence[0].pageTextTruncated, true);
+    assert.ok(invocation.body.output.evidence[0].pageTextCapturedCharacters < 8_600);
     assert.equal(invocation.body.output.evidence[1].captureStatus, "search_snippet_only");
     assert.equal(invocation.body.output.evidence[1].pageCaptureFailureReason, "page_text_unavailable");
     const claim = apiCalls.find((call) => call.path === "/runtime/claim-next");
