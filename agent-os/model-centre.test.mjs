@@ -547,6 +547,19 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   assert.equal(result.modelPassed, true);
   assert.equal(result.riskVerificationPassed, true);
   assert.match(result.riskVerificationId, /^vfy_/);
+  assert.equal(result.benchmark.results.taskBenchmark.riskReview.checks.dataScoutBenchmarkArtifactIntegrity, true);
+  assert.equal(result.benchmark.results.taskBenchmark.riskReview.checks.benchmarkTaskIdentityMatches, true);
+  const riskTask = core.getMission(core.getTask(result.taskId).missionId).tasks.find(item => item.agentId === "risk-auditor");
+  assert.ok(riskTask, "benchmark must create a separate Risk Auditor task");
+  assert.equal(riskTask.status, "completed");
+  const riskArtifact = core.listArtifacts(core.getTask(result.taskId).missionId).find(item => item.taskId === riskTask.taskId);
+  assert.ok(riskArtifact?.content?.toolResults?.some(item => item.toolId === "risk.artifact.verify"),
+    "Risk task artifact must contain the result produced by the registered verifier");
+  const riskInvocations = core.listToolInvocations({ taskId: riskTask.taskId, limit: 10 });
+  assert.equal(riskInvocations.length, 1);
+  assert.equal(riskInvocations[0].toolId, "risk.artifact.verify");
+  assert.equal(riskInvocations[0].status, "succeeded");
+  assert.equal(riskArtifact.content.toolResults[0].toolInvocationId, riskInvocations[0].invocationId);
   assert.equal(result.autoAssignmentPerformed, false);
   assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
   assert.equal(result.routineCohortEligible, false);
