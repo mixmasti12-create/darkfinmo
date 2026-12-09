@@ -1,5 +1,6 @@
 import { BrowserAgentOSClient } from "../src/browser-agent-os/client";
-import { runBrowserAgentTask } from "../src/browser-agent-os/execution-runtime";
+import { planMissionWithCommander, runBrowserAgentTask } from "../src/browser-agent-os/execution-runtime";
+import { runBrowserLearningReview } from "../src/browser-agent-os/learning-runtime";
 import { createBrowserAgentOSHandoffProjection } from "../src/browser-agent-os/handoff-projections.mjs";
 import { reconcileEntityCoreMissionTerminalReceipt } from "../src/entity-core-mission-terminal-reconciliation.mjs";
 import {
@@ -19,6 +20,8 @@ declare global {
     __darkfinmoAcceptanceRuntime?: {
       BrowserAgentOSClient: typeof BrowserAgentOSClient;
       runBrowserAgentTask: typeof runBrowserAgentTask;
+      planMissionWithCommander: typeof planMissionWithCommander;
+      runBrowserLearningReview: typeof runBrowserLearningReview;
       createBrowserAgentOSHandoffProjection: typeof createBrowserAgentOSHandoffProjection;
       reconcileEntityCoreMissionTerminalReceipt: typeof reconcileEntityCoreMissionTerminalReceipt;
       createInitialEntityState: typeof createInitialEntityState;
@@ -35,6 +38,8 @@ declare global {
 window.__darkfinmoAcceptanceRuntime = {
   BrowserAgentOSClient,
   runBrowserAgentTask,
+  planMissionWithCommander,
+  runBrowserLearningReview,
   createBrowserAgentOSHandoffProjection,
   reconcileEntityCoreMissionTerminalReceipt,
   createInitialEntityState,
