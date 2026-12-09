@@ -9,6 +9,7 @@ import { createLocalAgentOsServer } from "./server.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 import { hashFirstPartyExperienceObservation } from "./ux-first-party-observation.mjs";
+import { buildEvidenceReview } from "./evidence-review.mjs";
 
 test("loopback companion requires a bearer token for operational endpoints", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-"));
@@ -2149,3 +2150,328 @@ test("Node source-message mission lookup is bearer-authenticated and returns onl
   assert.equal(Object.hasOwn(payload.mission, "tasks"), false);
   assert.equal(JSON.stringify(payload).includes("Private"), false);
 });
+
+function createVerifiedOwnerDispositionFixture(core) {
+  const mission = core.createMission({
+    objective: "Review a bounded official central-bank source claim.",
+  });
+  const sourceTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "finance_research",
+    objective: "Capture one permitted official financial source and extract unverified numeric claim candidates.",
+    input: { query: "RBI policy rate official source" },
+  });
+  const sourceClaim = core.claimNextTask("data-scout", sourceTask.taskId);
+  const sourceUrl = "https://www.rbi.org.in/Scripts/PolicyReview.aspx";
+  const sourceText = "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.";
+  const retrievedAtUtc = "2026-12-09T10:00:00.000Z";
+  const sourceFact = core.recordEvidence({
+    agentId: "data-scout",
+    missionId: mission.missionId,
+    domain: "financial_research",
+    claim: "Official page capture retained for manual claim review.",
+    sourceLocation: sourceUrl,
+    retrievedAtUtc,
+    ttlSeconds: 86_400,
+    content: JSON.stringify({
+      sourceUrl,
+      title: "RBI monetary policy review",
+      excerpt: sourceText,
+      retrievedAtUtc,
+      publicationDate: "2026-12-08",
+    }),
+  });
+  core.completeTask({
+    agentId: "data-scout",
+    taskId: sourceTask.taskId,
+    artifactType: "agent_runtime_result",
+    output: {
+      schemaVersion: 1,
+      missionId: mission.missionId,
+      taskId: sourceTask.taskId,
+      runId: sourceClaim.runId,
+      agentId: "data-scout",
+      status: "COMPLETED",
+      summary: "One official source capture was persisted for review.",
+      toolResults: [],
+      evidenceFactIds: [sourceFact.factId],
+      calculationIds: [],
+    },
+  });
+  const sourceArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === sourceTask.taskId);
+  const extracted = buildEvidenceReview([{
+    url: sourceUrl,
+    title: "RBI monetary policy review",
+    text: sourceText,
+    retrievedAt: retrievedAtUtc,
+    publicationDate: "2026-12-08",
+  }]);
+  const dataScoutFinancialClaimReview = {
+    ...extracted,
+    sourceFactIds: [sourceFact.factId],
+    sourceDateProvenance: [{
+      sourceIndex: 0,
+      sourceFactId: sourceFact.factId,
+      publicationDate: "2026-12-08",
+      publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: "meta:datepublished",
+      retrievedAtUtc,
+      eventDateStatus: "not_classified",
+    }],
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    crossSourceConflicts: "not_assessed",
+  };
+  const riskTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently check the exact Data Scout source artifact and preserve the bounded claim-review docket.",
+    input: { targetTaskId: sourceTask.taskId },
+  });
+  const riskClaim = core.claimNextTask("risk-auditor", riskTask.taskId);
+  const invocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    taskId: riskTask.taskId,
+    missionId: mission.missionId,
+    runId: riskClaim.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId: sourceTask.taskId },
+  });
+  const checks = {
+    taskCompleted: true,
+    artifactHashMatchesTask: true,
+    evidenceLinksExist: true,
+    dataScoutSourceEvidenceIntegrity: true,
+    dataScoutClaimCandidateReviewBound: true,
+  };
+  const reviewerOutput = {
+    summary: "Risk Auditor completed bounded artifact-integrity checks.",
+    result: {
+      targetTaskId: sourceTask.taskId,
+      targetRunId: sourceClaim.runId,
+      targetArtifactId: sourceArtifact.artifactId,
+      targetArtifactHash: sourceArtifact.contentHash,
+      checks,
+      dataScoutFinancialClaimReview,
+      verificationPassed: true,
+      shouldRecordVerification: true,
+      verificationReason: "Exact source artifact, source lineage and unverified candidate docket passed integrity checks.",
+      verificationStatus: "pending",
+    },
+    evidenceFactIds: [sourceFact.factId],
+    calculationIds: [],
+  };
+  const completedInvocation = core.completeToolInvocation({
+    invocationId: invocation.invocationId,
+    agentId: "risk-auditor",
+    output: reviewerOutput,
+  });
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: sourceTask.taskId,
+    passed: true,
+    reason: "Invocation-bound Risk artifact-integrity checks passed; the underlying claim remains unverified.",
+    receipt: {
+      reviewerTaskId: riskTask.taskId,
+      reviewerRunId: riskClaim.runId,
+      reviewerInvocationId: invocation.invocationId,
+      reviewerOutputHash: completedInvocation.outputHash,
+      reviewerOutput,
+      targetRunId: sourceClaim.runId,
+      targetArtifactId: sourceArtifact.artifactId,
+      targetArtifactHash: sourceArtifact.contentHash,
+      checks,
+    },
+  });
+  const reviewerArtifactOutput = {
+    schemaVersion: 1,
+    missionId: mission.missionId,
+    taskId: riskTask.taskId,
+    runId: riskClaim.runId,
+    agentId: "risk-auditor",
+    status: "COMPLETED",
+    summary: "Risk source-integrity review completed.",
+    toolResults: [{
+      stepNumber: 1,
+      toolId: "risk.artifact.verify",
+      toolInvocationId: invocation.invocationId,
+      actionSummary: "Verify the exact Data Scout artifact.",
+      resultSummary: "Source capture integrity and docket lineage passed.",
+      result: {
+        ...reviewerOutput.result,
+        shouldRecordVerification: false,
+        verificationStatus: "passed",
+        verificationId: verification.verificationReceipt.verificationId,
+        vetoId: null,
+      },
+      evidenceFactIds: [sourceFact.factId],
+      calculationIds: [],
+      completedAt: "2026-12-09T10:01:00.000Z",
+    }],
+    evidenceFactIds: [sourceFact.factId],
+    calculationIds: [],
+  };
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: riskTask.taskId,
+    artifactType: "agent_runtime_result",
+    output: reviewerArtifactOutput,
+  });
+  return {
+    mission,
+    sourceTask,
+    sourceFact,
+    candidate: dataScoutFinancialClaimReview.candidates[0],
+    riskTask,
+    verification,
+  };
+}
+
+test("authenticated owner claim dispositions are append-only, source-bound and do not certify claim truth", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-claim-dispositions-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const companion = createLocalAgentOsServer({
+    dbPath,
+    token: "test-agent-os-claim-review-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  let companionClosed = false;
+  t.after(async () => {
+    if (!companionClosed) await companion.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const fixture = createVerifiedOwnerDispositionFixture(companion.core);
+  assert.ok(fixture.candidate?.candidateId, "fixture must create one canonical numeric claim candidate");
+
+  const deniedRead = await fetch(base + "/evidence/claim-dispositions?missionId=" + fixture.mission.missionId);
+  assert.equal(deniedRead.status, 401);
+  const deniedWrite = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  assert.equal(deniedWrite.status, 401);
+
+  const before = await fetch(base + "/evidence/claim-dispositions?missionId=" + fixture.mission.missionId, { headers });
+  assert.equal(before.status, 200);
+  assert.deepEqual((await before.json()).dispositions, []);
+
+  const firstRequest = {
+    missionId: fixture.mission.missionId,
+    sourceTaskId: fixture.sourceTask.taskId,
+    candidateId: fixture.candidate.candidateId,
+    disposition: "supported_after_review",
+    rationale: "The official page and reporting context were manually re-read for this test fixture.",
+    requestId: "claim-review-request-0001",
+    expectedPreviousDispositionId: null,
+  };
+  const firstResponse = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST", headers, body: JSON.stringify(firstRequest),
+  });
+  assert.equal(firstResponse.status, 201);
+  const first = await firstResponse.json();
+  assert.equal(first.reviewerType, "authenticated_local_reviewer");
+  assert.equal(first.reviewAuthority, "local_owner_bearer_token");
+  assert.equal(first.sourceFactId, fixture.sourceFact.factId);
+  assert.equal(first.verificationId, fixture.verification.verificationReceipt.verificationId);
+  assert.equal(first.disposition, "supported_after_review");
+  assert.equal(first.claimTruthStatus, "not_assessed");
+  assert.equal(first.sourceIndependenceStatus, "not_assessed");
+  assert.equal(first.automatedVerification, "not_performed");
+  assert.equal(first.quantitativeApproval, "not_approved");
+  assert.equal(first.supersedesDispositionId, null);
+  assert.equal(first.interpretation, "authenticated_local_reviewer_disposition_only");
+
+  const replay = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST", headers, body: JSON.stringify(firstRequest),
+  });
+  assert.equal(replay.status, 201);
+  const replayed = await replay.json();
+  assert.equal(replayed.dispositionId, first.dispositionId);
+  assert.equal(replayed.replayed, true, "retrying a request ID must not create a duplicate decision");
+
+  const reusedIdConflict = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST", headers,
+    body: JSON.stringify({ ...firstRequest, disposition: "rejected_after_review" }),
+  });
+  assert.equal(reusedIdConflict.status, 409);
+  assert.equal((await reusedIdConflict.json()).error, "idempotency_key_conflict");
+
+  const staleRevision = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      ...firstRequest,
+      requestId: "claim-review-request-stale",
+      disposition: "more_evidence_required",
+    }),
+  });
+  assert.equal(staleRevision.status, 409);
+  assert.equal((await staleRevision.json()).error, "evidence_claim_disposition_conflict");
+
+  const secondResponse = await fetch(base + "/evidence/claim-dispositions", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      ...firstRequest,
+      requestId: "claim-review-request-revision",
+      expectedPreviousDispositionId: first.dispositionId,
+      disposition: "more_evidence_required",
+      rationale: "A later owner review found that independent corroboration is still required.",
+    }),
+  });
+  assert.equal(secondResponse.status, 201);
+  const second = await secondResponse.json();
+  assert.equal(second.supersedesDispositionId, first.dispositionId);
+  assert.equal(second.expectedPreviousDispositionId, first.dispositionId);
+  assert.equal(second.claimTruthStatus, "not_assessed");
+
+  const historyResponse = await fetch(base + "/evidence/claim-dispositions?missionId=" + fixture.mission.missionId
+    + "&sourceTaskId=" + fixture.sourceTask.taskId + "&candidateId=" + fixture.candidate.candidateId, { headers });
+  assert.equal(historyResponse.status, 200);
+  const history = await historyResponse.json();
+  assert.equal(history.dispositions.length, 2);
+  assert.deepEqual(history.dispositions.map(item => item.disposition), [
+    "supported_after_review",
+    "more_evidence_required",
+  ]);
+
+  assert.throws(() => companion.core.db.prepare(
+    "UPDATE evidence_claim_dispositions SET disposition='rejected_after_review' WHERE disposition_id=?",
+  ).run(first.dispositionId), /append-only/);
+  assert.throws(() => companion.core.db.prepare(
+    "DELETE FROM evidence_claim_dispositions WHERE disposition_id=?",
+  ).run(first.dispositionId), /append-only/);
+
+  await companion.close();
+  companionClosed = true;
+  const reopened = createAgentOS({ dbPath });
+  assert.equal(reopened.listEvidenceClaimDispositions({ missionId: fixture.mission.missionId }).length, 2);
+  reopened.close();
+});
+
+test("claim disposition rejects candidates outside the exact Risk-reviewed source artifact", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-claim-disposition-binding-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const fixture = createVerifiedOwnerDispositionFixture(core);
+  assert.throws(
+    () => core.recordEvidenceClaimDisposition({
+      missionId: fixture.mission.missionId,
+      sourceTaskId: fixture.sourceTask.taskId,
+      candidateId: "claim_00000000000000000000",
+      disposition: "supported_after_review",
+      rationale: "This candidate is not present in the persisted Risk-reviewed docket.",
+      requestId: "claim-review-request-notfound",
+      expectedPreviousDispositionId: null,
+    }),
+    error => error?.code === "evidence_claim_risk_review_missing" && error?.statusCode === 409,
+  );
+});
+
