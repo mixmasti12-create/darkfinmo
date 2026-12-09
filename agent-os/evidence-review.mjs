@@ -542,12 +542,12 @@ export function buildEvidenceReviewDocket(candidates) {
     reviewerDispatch: "not_requested",
     dispositionAuthority: "human_review_only",
     checkDefinitions: [
-      { checkId: "source_and_publication", instruction: "Confirm the canonical page; compare publication and modification dates." },
-      { checkId: "entity_identity", instruction: "Confirm issuer/legal identity and resolve abbreviations or aliases." },
-      { checkId: "metric_definition", instruction: "Confirm metric definition and reporting basis (e.g. gross/net)." },
-      { checkId: "reporting_period", instruction: "Confirm fiscal/calendar period and point-in-time vs flow basis." },
-      { checkId: "numeric_value_and_units", instruction: "Re-read number, sign, currency, scale and unit in the source." },
-      { checkId: "source_independence", instruction: "Check whether this source reports independently or repeats another source." },
+      { checkId: "source_and_publication", instruction: "Verify page and publication date." },
+      { checkId: "entity_identity", instruction: "Verify entity/regulator and aliases." },
+      { checkId: "metric_definition", instruction: "Verify metric definition and basis." },
+      { checkId: "reporting_period", instruction: "Verify period, dates and stock/flow basis." },
+      { checkId: "numeric_value_and_units", instruction: "Verify value and units." },
+      { checkId: "source_independence", instruction: "Check independence vs syndication." },
     ],
     checkStatusLegend: [
       "pending_manual_confirmation",
