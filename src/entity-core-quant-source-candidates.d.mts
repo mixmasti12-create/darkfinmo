@@ -37,7 +37,7 @@ export interface EntityCoreQuantSourceCandidate {
   sentenceHash: string;
   contextMode?: "previous_sentence_same_paragraph";
   contextSentenceHash?: string;
-  entityHintHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;
@@ -124,7 +124,7 @@ export interface EntityCoreQuantSourceSensitivity {
   sentenceHash: string;
   contextMode?: "previous_sentence_same_paragraph";
   contextSentenceHash?: string;
-  entityHintHash?: string;
+  entityHintHash?: string | null;
   entityKey: string;
   entityLabel: string;
   metricKey: string;
