@@ -542,12 +542,12 @@ export function buildEvidenceReviewDocket(candidates) {
     reviewerDispatch: "not_requested",
     dispositionAuthority: "human_review_only",
     checkDefinitions: [
-      { checkId: "source_and_publication", instruction: "Confirm the canonical page and independently check publication date versus modification date." },
-      { checkId: "entity_identity", instruction: "Confirm the exact legal entity, regulator or institution and verify any abbreviation or alias against the source." },
-      { checkId: "metric_definition", instruction: "Confirm the exact metric definition and reporting basis, including gross/net or nominal/real qualifications." },
-      { checkId: "reporting_period", instruction: "Confirm the fiscal/calendar convention, exact dates and point-in-time versus period-flow basis." },
-      { checkId: "numeric_value_and_units", instruction: "Re-read the source and independently confirm the number, sign, currency, scale and unit." },
-      { checkId: "source_independence", instruction: "Determine whether the source reports independently or repeats, syndicates or derives from another publication." },
+      { checkId: "source_and_publication", instruction: "Verify canonical page; separate publication and modification dates." },
+      { checkId: "entity_identity", instruction: "Verify entity/regulator identity and source-backed aliases." },
+      { checkId: "metric_definition", instruction: "Verify metric definition and gross/net or nominal/real basis." },
+      { checkId: "reporting_period", instruction: "Verify period convention, exact dates and stock/flow basis." },
+      { checkId: "numeric_value_and_units", instruction: "Independently verify value, sign, currency, scale and unit." },
+      { checkId: "source_independence", instruction: "Check independence, syndication or derivation." },
     ],
     checkStatusLegend: [
       "pending_manual_confirmation",
