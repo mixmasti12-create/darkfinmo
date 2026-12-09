@@ -1022,3 +1022,39 @@ The existing local Ollama-compatible end-to-end finance workflow now exercises a
 The acceptance checks the incomplete state first: after Data Scout and Quant have passing receipts, Commander readiness remains `awaiting_independent_risk_review` because the two completed UX deliverables are not yet reviewed. After both UX Risk tasks pass, the read-only readiness projection returns `ready_for_commander_review`, with four verified deliverables and four completed Risk review tasks. Every receipt is checked against its exact target task, reviewer task, invocation ID and reviewer output hash. The mission remains `running`; no automatic closeout or external action is authorized. Evolution's governed doctrine proposal and Risk review, followed by Commander's staging-only decision and explicit approval, remain part of the same workflow.
 
 **Evidence boundary:** the Ollama-compatible model endpoint, official-domain page, search response, numeric input and UX observation are scripted synthetic fixtures. The test proves registered tool execution paths, task ownership, receipt lineage and the Commander readiness gate—not live-source accuracy, actual LLM reasoning quality, real-market forecasting skill or all-six-role L2 on real work. The acceptance is Node Agent OS only; Browser Agent OS and Entity Core keep separate execution and evidence models. Exact PR head `711abb2e853d3e87bc01a9d8d800fef8fe23ada2` passed repository tests, TypeScript, production build, built-server/API smoke, full browser regression, CircleCI and isolated Agent OS Function bundling/standalone-entry/artifact publication before merge.
+
+## Live Digital Workforce status checkpoint — 9 December 2026 (post PR #454)
+
+**Verified `main`:** `e66893259b7d64fde78276c18bfef1b43b8b5ff2`. PR #146 merged as `ec07581fff21b9b09d62ac4c6d846a83bfd2746d`; PR #454 merged as `e66893259b7d64fde78276c18bfef1b43b8b5ff2`. The permanent Digital Workforce principle remains unchanged: employees are accepted by executed, verified and evidenced work—not by persona or generated plans. Entity Core, Universal Agent Runtime, all six roles and Model Centre remain foundational; Node Agent OS, Browser Agent OS and Entity Core retain separate authoritative stores.
+
+### New claim-review capability
+
+- **PR #146 — manual financial claim-review docket [MERGED]:** Risk's bounded source-review artifact now includes a compact docket for up to six extracted numeric claims. It carries six explicit review checks, status codes, source indexes and null dispositions. It is a manual handoff only: no automatic Risk dispatch, no automated claim verification and no implied human decision.
+- **PR #454 — Node Agent OS owner-disposition ledger [MERGED]:** persists three owner-review outcomes—`supported_after_review`, `rejected_after_review` and `more_evidence_required`—in an append-only SQLite ledger. Each record is bound to the exact completed Data Scout finance-research task, source artifact/hash, official-page evidence fact/hash, Risk Auditor task/run/invocation, reviewer output/artifact and invocation-bound verification receipt. The selected source must have an exact passing official-page source-integrity check for allowlist, content hash, Data Scout ownership, source URL, retrieval timestamp, freshness and canonical source mapping. Search leads and unmatched facts are not eligible.
+- The write/list API is bearer-authenticated and local to the Node Agent OS companion. Idempotency keys prevent duplicate writes; expected-previous-disposition checks prevent silent stale revisions; SQLite triggers enforce append-only history and the ledger survives database close/reopen.
+- A disposition is a record of the authenticated local owner's review position only. It leaves `claimTruthStatus`, `sourceIndependenceStatus`, automated verification and quantitative approval unassessed/not approved. It does not automatically dispatch another agent, certify a factual claim, authorize an investment recommendation or place a trade.
+- PR #454 exact-head GitHub Actions passed repository typecheck/tests, production build, built-server/API smoke, full browser regression and isolated Agent OS Function bundle/entry-point checks; CircleCI passed before merge ([run 48295093902](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48295093902)). Post-merge checks on `e668932` are tracked separately ([run 48295902163](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48295902163)). The Function package was published only to its dedicated build-artifact branch; no worker was activated and no production deployment occurred.
+
+### Updated acceptance assessment
+
+| Capability / phase | Current assessment | Remaining acceptance |
+| --- | --- | --- |
+| Six-role foundation | **Largely established** | Complete all-role, all-runtime operational acceptance remains open. |
+| Independent tool execution | **Selected L2 workflows accepted; broad L2 partial** | Validate permitted real jobs and measured outcome quality across all six roles and all three runtimes. |
+| Memory, workspaces and recovery | **Strong bounded acceptance** | Host power-loss, cross-device and commissioned hosted-worker recovery remain unproven. |
+| Department collaboration | **One bounded six-role Node mission accepted on synthetic fixtures** | Real mixed-workload department, recurring operations and exception handling remain open. |
+| Financial claim review | **Manual docket + durable Node owner dispositions accepted** | Mission Control UI, Browser Agent OS and Entity Core equivalents, independent claim corroboration and demonstrated real-source review outcomes remain open. |
+| Monitoring and recurring work | **Partial / owner-controlled** | Free-tier worker, quotas, leases, restart/resume and recurring schedules need separate acceptance and approval. |
+| Evaluated learning | **Advisory / partial** | Real settled cohorts and measured before/after improvement remain open. |
+| Autonomous departments / organization | **L3/L4 not released** | Requires proven real-work L2, bounded department reliability, resource controls, monitoring and owner governance. |
+
+### Immediate implementation sequence
+
+1. Add an owner-facing review experience that consumes the Node ledger through its local authenticated boundary; do not imply the current Browser Agent OS Mission Control already reads this Node store.
+2. Implement equivalent claim-disposition contracts independently inside Browser Agent OS and Entity Core, preserving each runtime's own owner-authority model, evidence lineage, append-only history and storage.
+3. Add a read-only cross-runtime owner view only after the three source-owned projections exist; never create a shared mutable database or merge private memory.
+4. Validate the full source-review path on permitted real financial sources, including publication/event/retrieval date distinction, source rights, identity, source independence, changed/stale pages and independent corroboration. Human dispositions remain distinct from factual truth.
+5. Qualify real settled-task Model Centre cohorts and measured learning outcomes.
+6. Keep free-tier worker commissioning, recurring schedules, L3/L4 autonomy and any production deployment behind separate explicit approval gates.
+
+**Boundaries:** DarkFinMo remains finance-first. The human owner remains the final authority. Autonomous real-money trading is prohibited. No paid always-on worker, worker activation, production deployment, permission expansion or external action is authorized by these merges.
