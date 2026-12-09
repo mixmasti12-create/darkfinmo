@@ -1426,6 +1426,8 @@ test("Risk Auditor independently checks UX news source provenance and binds the 
   assert.equal(riskResult.result.checks.uxNewsSourceEvidenceIntegrity, true);
   assert.equal(riskResult.result.checks.uxNewsToolInvocationBound, true);
   assert.equal(riskResult.result.uxNewsSourceAssessment.sourceCount, 2);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.publisherIdentityMatchesHost, true);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.publisherAuthenticityStatus, "not_authenticated");
   assert.equal(riskResult.result.uxNewsSourceAssessment.remoteFetchPerformed, false);
   assert.equal(riskResult.result.uxNewsSourceAssessment.claimTruthStatus, "not_assessed");
   assert.equal(riskResult.result.uxNewsSourceAssessment.sourceIndependenceStatus, "not_assessed");
