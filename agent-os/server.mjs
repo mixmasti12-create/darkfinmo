@@ -977,6 +977,27 @@ export function createLocalAgentOsServer(options = {}) {
         send(res, 200, core.verifyTask({ ...body, taskId }));
         return;
       }
+      if (req.method === "GET" && path === "/evidence/claim-dispositions") {
+        const missionId = url.searchParams.get("missionId");
+        if (!missionId) {
+          send(res, 400, { error: "mission_id_required", message: "missionId is required to inspect claim-level owner review history." });
+          return;
+        }
+        send(res, 200, {
+          dispositions: core.listEvidenceClaimDispositions({
+            missionId,
+            sourceTaskId: url.searchParams.get("sourceTaskId") ?? undefined,
+            candidateId: url.searchParams.get("candidateId") ?? undefined,
+            limit: Number(url.searchParams.get("limit") ?? 200),
+          }),
+          interpretation: "Human review dispositions are append-only owner records; they do not change claimTruthStatus or approve a quantitative recommendation.",
+        });
+        return;
+      }
+      if (req.method === "POST" && path === "/evidence/claim-dispositions") {
+        send(res, 201, core.recordEvidenceClaimDisposition(await readBody(req)));
+        return;
+      }
       if (req.method === "GET" && path === "/evidence") { send(res, 200, { evidence: core.listEvidence(url.searchParams.get("missionId") ?? null, Number(url.searchParams.get("limit") ?? 100)) }); return; }
       if (req.method === "GET" && path === "/calculations") {
         send(res, 200, { calculations: core.listQuantCalculations(url.searchParams.get("missionId") ?? undefined, Number(url.searchParams.get("limit") ?? 100)) });
