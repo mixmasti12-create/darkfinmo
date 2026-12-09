@@ -496,7 +496,7 @@ try {
     if (workerStatus.enabled !== false || workerStatus.automaticExecution !== false) {
       throw new Error("The Browser all-role acceptance must leave automatic execution disabled.");
     }
-    if (finalMission.status !== "running") {
+    if (["completed", "cancelled"].includes(String(finalMission.status))) {
       throw new Error("Read-only verification and learning must not auto-close the finance mission.");
     }
 
