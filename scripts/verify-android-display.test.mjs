@@ -28,7 +28,7 @@ test("AS adaptive launcher mark is high-contrast and stays within the central ic
   assert.match(launcher, /android:viewportWidth="108"/);
   assert.match(launcher, /android:viewportHeight="108"/);
   assert.match(launcher, /android:fillColor="#FFFFFF"/);
-  assert.match(launcher, /android:fillColor="#B84CFF"/);
+  assert.match(launcher, /android:fillColor="#B34CFF"/);
   assert.match(launcher, /M54,19 A35,35 0,1 0,54 89/);
   assert.match(launcher, /H64 C68,81 70,80 70,78/);
   assert.match(launcher, /M68,34 L82,22/);
