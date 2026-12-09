@@ -1102,6 +1102,19 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
   assert.equal(review.claimTruthStatus, "not_assessed");
   assert.equal(review.sourceIndependenceStatus, "not_assessed");
   assert.equal(review.humanReviewRequired, true);
+  assert.equal(review.reviewDocket.assignmentStatus, "not_dispatched");
+  assert.equal(review.reviewDocket.automatedVerification, "not_performed");
+  assert.equal(review.reviewDocket.dispositionAuthority, "human_review_only");
+  assert.deepEqual(review.reviewDocket.checkIds, [
+    "source_and_publication",
+    "entity_identity",
+    "metric_definition",
+    "reporting_period",
+    "numeric_value_and_units",
+    "source_independence",
+  ]);
+  assert.ok(Buffer.byteLength(JSON.stringify(result.result), "utf8") < 8_000,
+    "Risk verification tool result must stay below the 8 KiB worker limit.");
   assert.equal(review.sourceFactIds.includes(searchFact.factId), false);
   assert.equal(result.result.verificationPassed, true);
   assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
