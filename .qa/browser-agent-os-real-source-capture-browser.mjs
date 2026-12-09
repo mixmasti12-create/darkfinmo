@@ -471,12 +471,12 @@ try {
       riskInputHash: receipt.reviewerInputHash,
       riskOutputHash: receipt.reviewerOutputHash,
       riskChecks: receipt.checks,
-      pageReaderRequestCount: null,
       searchRequestCount: searchCalls.length,
       approvedOwnerGateTested: approvalWithoutOwnerRejected && queueWithoutOwnerRejected,
       evidenceRemainsUnverified: officialEvidence.verificationStatus === "unverified_search_lead",
     };
   }, { modelId, researchQuery: RESEARCH_QUERY, secIndexUrl: SEC_INDEX_URL });
+  firstPass.pageReaderRequestCount = pageReaderCalls.length;
 
   assert.deepEqual(searchCalls, [RESEARCH_QUERY], "The fixed search lead must be used once and only for discovery.");
   assert.equal(pageReaderCalls.length, 1, "The same-origin production page-reader endpoint must be called exactly once.");
