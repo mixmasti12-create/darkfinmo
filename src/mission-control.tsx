@@ -188,6 +188,55 @@ interface BrowserQuantSourceCandidate {
   sourceIndependenceStatus: "not_assessed";
   interpretation: "illustrative_sensitivity_not_forecast";
 }
+interface BrowserEvidenceClaimCandidate {
+  candidateId: string;
+  candidateHash: string;
+  missionId: string;
+  sourceTaskId: string;
+  sourceFactId: string;
+  claimText: string;
+  sourceName: string | null;
+  publicationDate: string | null;
+  eventDate: string | null;
+  sourceUrl: string;
+  retrievedAtUtc: string | null;
+  sourceFactHash: string;
+  sourceArtifactId: string;
+  sourceArtifactHash: string;
+  verificationId: string;
+  targetRunId: string;
+  reviewerTaskId: string;
+  reviewerRunId: string;
+  reviewerInvocationId: string;
+  reviewerToolId: string;
+  reviewerOutputHash: string;
+  reviewerArtifactId: string;
+  reviewerArtifactHash: string;
+  reviewStatus: "risk_passed_integrity_only";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+}
+type BrowserOwnerDispositionValue = "supported_after_review" | "rejected_after_review" | "more_evidence_required";
+interface BrowserEvidenceClaimDisposition {
+  dispositionId: string;
+  missionId: string;
+  sourceTaskId: string;
+  candidateId: string;
+  disposition: BrowserOwnerDispositionValue;
+  rationale: string;
+  reviewerType: "local_browser_owner";
+  reviewAuthority: "browser_local_owner_action";
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  automatedVerification: "not_performed";
+  quantitativeApproval: "not_approved";
+  requestId: string;
+  expectedPreviousDispositionId: string | null;
+  supersedesDispositionId: string | null;
+  revision: number;
+  createdAt: string;
+}
+
 interface QuantCalculation {
   calcId: string;
   operation: string;
@@ -497,6 +546,12 @@ export function MissionControl() {
   const [taskInputJson, setTaskInputJson] = useState("{}");
   const [riskTargetTaskId, setRiskTargetTaskId] = useState("");
   const [quantSourceCandidates, setQuantSourceCandidates] = useState<BrowserQuantSourceCandidate[]>([]);
+  const [claimCandidates, setClaimCandidates] = useState<BrowserEvidenceClaimCandidate[]>([]);
+  const [claimDispositions, setClaimDispositions] = useState<BrowserEvidenceClaimDisposition[]>([]);
+  const [selectedClaimCandidateId, setSelectedClaimCandidateId] = useState("");
+  const [claimDispositionValue, setClaimDispositionValue] = useState<BrowserOwnerDispositionValue>("more_evidence_required");
+  const [claimRationale, setClaimRationale] = useState("");
+  const [claimDispositionBusy, setClaimDispositionBusy] = useState(false);
   const [selectedQuantSourceCandidateId, setSelectedQuantSourceCandidateId] = useState("");
   const [quantBullChange, setQuantBullChange] = useState("20");
   const [quantBaseChange, setQuantBaseChange] = useState("0");
@@ -542,6 +597,10 @@ export function MissionControl() {
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
   const selectedQuantSourceCandidate = quantSourceCandidates.find(item => item.candidateId === selectedQuantSourceCandidateId) ?? null;
+  const selectedClaimCandidate = claimCandidates.find(item => item.candidateId === selectedClaimCandidateId) ?? null;
+  const selectedClaimHistory = useMemo(() => claimDispositions
+    .filter(item => item.candidateId === selectedClaimCandidateId)
+    .sort((a, b) => a.revision - b.revision), [claimDispositions, selectedClaimCandidateId]);
   const allModelAssignmentsReady = AGENTS.every(agent => {
     const item = assignmentsByAgent.get(agent.id);
     return Boolean(item?.modelName && item.modelAvailable);
@@ -693,15 +752,19 @@ export function MissionControl() {
     if (!missionId) {
       setEvidence([]); setCalculations([]); setArtifacts([]); setDebates([]);
       setQuantSourceCandidates([]); setSelectedQuantSourceCandidateId("");
+      setClaimCandidates([]); setClaimDispositions([]); setSelectedClaimCandidateId("");
+      setClaimRationale("");
       return;
     }
     const encoded = encodeURIComponent(missionId);
-    const [ev, calc, artifactData, debateData, candidateData] = await Promise.all([
+    const [ev, calc, artifactData, debateData, candidateData, claimCandidateData, claimDispositionData] = await Promise.all([
       api<{ evidence: EvidenceFact[] }>("/evidence?missionId=" + encoded + "&limit=100"),
       api<{ calculations: QuantCalculation[] }>("/calculations?missionId=" + encoded + "&limit=100"),
       api<{ artifacts: Artifact[] }>("/artifacts?missionId=" + encoded),
       api<{ debates: Debate[] }>("/round-table?missionId=" + encoded),
       api<{ candidates?: BrowserQuantSourceCandidate[] }>("/quant-source-candidates?missionId=" + encoded),
+      api<{ candidates?: BrowserEvidenceClaimCandidate[] }>("/evidence/claim-candidates?missionId=" + encoded),
+      api<{ dispositions?: BrowserEvidenceClaimDisposition[] }>("/evidence/claim-dispositions?missionId=" + encoded),
     ]);
     const candidates = asArray<BrowserQuantSourceCandidate>(candidateData.candidates);
     setEvidence(asArray<EvidenceFact>(ev.evidence));
@@ -710,6 +773,10 @@ export function MissionControl() {
     setDebates(asArray<Debate>(debateData.debates));
     setQuantSourceCandidates(candidates);
     setSelectedQuantSourceCandidateId(current => candidates.some(item => item.candidateId === current) ? current : "");
+    const reviewedClaims = asArray<BrowserEvidenceClaimCandidate>(claimCandidateData.candidates);
+    setClaimCandidates(reviewedClaims);
+    setSelectedClaimCandidateId(current => reviewedClaims.some(item => item.candidateId === current) ? current : reviewedClaims[0]?.candidateId ?? "");
+    setClaimDispositions(asArray<BrowserEvidenceClaimDisposition>(claimDispositionData.dispositions));
   }, [api]);
 
   const refresh = useCallback(async (preferredMissionId?: string) => {
@@ -1272,6 +1339,42 @@ export function MissionControl() {
     finally { setResearchFollowupBusyId(null); }
   }, [api, refresh, researchFollowupBusyId, selectedMissionId]);
 
+  const saveClaimDisposition = useCallback(async () => {
+    if (!selectedMissionId || !selectedClaimCandidate || claimDispositionBusy) return;
+    const rationale = claimRationale.trim();
+    if (rationale.length < 20) {
+      setError("Add a review rationale of at least 20 characters before saving the owner disposition.");
+      return;
+    }
+    setClaimDispositionBusy(true);
+    setError("");
+    try {
+      const latest = selectedClaimHistory[selectedClaimHistory.length - 1] ?? null;
+      const requestId = "browser-owner-" + crypto.randomUUID();
+      const saved = await api<BrowserEvidenceClaimDisposition & { replayed?: boolean }>(
+        "/evidence/claim-dispositions",
+        "POST",
+        {
+          missionId: selectedMissionId,
+          sourceTaskId: selectedClaimCandidate.sourceTaskId,
+          candidateId: selectedClaimCandidate.candidateId,
+          disposition: claimDispositionValue,
+          rationale,
+          requestId,
+          expectedPreviousDispositionId: latest?.dispositionId ?? null,
+        },
+      );
+      await loadMissionDetails(selectedMissionId);
+      setClaimRationale("");
+      setNotice((saved.replayed ? "Existing owner disposition was recovered." : "Local browser owner disposition saved.")
+        + " Claim truth and source independence remain not assessed; quantitative approval was not granted.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setClaimDispositionBusy(false);
+    }
+  }, [api, claimDispositionBusy, claimDispositionValue, claimRationale, loadMissionDetails, selectedClaimCandidate, selectedClaimHistory, selectedMissionId]);
+
   const runModelCommissioning = useCallback(async () => {
     if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
     setModelCommissioningBusy(true);
@@ -1567,6 +1670,76 @@ export function MissionControl() {
                     <p className="tiny muted">{commanderPlan.note}</p>
                   </div>
                 ) : <p className="tiny muted">Select a mission and assign the loaded browser model to Commander to request a plan.</p>}
+              </section>
+              <section className="card mc-owner-review">
+                <div className="cardhead">
+                  <div><h2>Owner review · Data Scout claims</h2><p className="tiny muted">Local browser-profile action · only claims linked to a completed Data Scout task and an exact passing Risk integrity receipt are shown.</p></div>
+                  <span className="mc-pill is-neutral">{claimCandidates.length} claim(s)</span>
+                </div>
+                <p className="mc-owner-review-boundary">Risk pass confirms task, artifact, source and reviewer-receipt integrity. It does not establish that a claim is true or that publishers are independent. This decision is stored in this browser profile, not as an account-authenticated decision.</p>
+                {claimCandidates.length === 0 ? (
+                  <Empty text="No eligible claims are available. Complete a Data Scout local-import task, then a separate passing Risk review; the source excerpt must remain fresh and hash-consistent."/>
+                ) : (
+                  <>
+                    <div className="mc-owner-claim-list">
+                      {claimCandidates.map(candidate => (
+                        <button key={candidate.candidateId} type="button"
+                          className={"mc-owner-claim-option " + (selectedClaimCandidateId === candidate.candidateId ? "selected" : "")}
+                          onClick={() => setSelectedClaimCandidateId(candidate.candidateId)}>
+                          <strong>{candidate.claimText}</strong>
+                          <small>{candidate.sourceName ?? "Source name not supplied"} · {candidate.publicationDate ?? "Publication date unavailable"} · {shortId(candidate.sourceTaskId)}</small>
+                          <span className="mc-owner-claim-flags">
+                            <span>Risk: integrity pass</span><span>Claim truth: not assessed</span><span>Independence: not assessed</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    {selectedClaimCandidate ? (
+                      <div className="mc-owner-review-detail">
+                        <div className="mc-owner-source">
+                          <strong>{selectedClaimCandidate.sourceName ?? "Source capture"}</strong>
+                          <a href={selectedClaimCandidate.sourceUrl} target="_blank" rel="noopener noreferrer">Open supplied source</a>
+                          <small>Published {selectedClaimCandidate.publicationDate ?? "not supplied"} · event {selectedClaimCandidate.eventDate ?? "not supplied"} · retrieved {formatDate(selectedClaimCandidate.retrievedAtUtc)}</small>
+                          <small>Source fact {shortId(selectedClaimCandidate.sourceFactId)} · hash {shortId(selectedClaimCandidate.sourceFactHash)}</small>
+                          <small>Data Scout artifact {shortId(selectedClaimCandidate.sourceArtifactId)} · Risk verification {shortId(selectedClaimCandidate.verificationId)}</small>
+                          <small>Risk reviewer invocation {shortId(selectedClaimCandidate.reviewerInvocationId)} · output {shortId(selectedClaimCandidate.reviewerOutputHash)}</small>
+                        </div>
+                        <div className="mc-owner-history">
+                          <strong>Owner decision history · {selectedClaimHistory.length} revision(s)</strong>
+                          {selectedClaimHistory.length === 0 ? <small>No local owner disposition has been saved for this claim.</small> : (
+                            <div className="mc-ledger">
+                              {selectedClaimHistory.map(item => (
+                                <div key={item.dispositionId}>
+                                  <span className="mc-pill is-neutral">Revision {item.revision} · {item.disposition.replaceAll("_", " ")}</span>
+                                  <strong>{item.rationale}</strong>
+                                  <small>{formatDate(item.createdAt)} · {shortId(item.dispositionId)}{item.supersedesDispositionId ? " · supersedes " + shortId(item.supersedesDispositionId) : ""}</small>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="mc-form">
+                          <label>Owner disposition
+                            <select value={claimDispositionValue} onChange={event => setClaimDispositionValue(event.target.value as BrowserOwnerDispositionValue)}>
+                              <option value="more_evidence_required">More evidence required</option>
+                              <option value="supported_after_review">Supported after review</option>
+                              <option value="rejected_after_review">Rejected after review</option>
+                            </select>
+                          </label>
+                          <label>Review rationale
+                            <textarea value={claimRationale} onChange={event => setClaimRationale(event.target.value)} rows={3} maxLength={1500} minLength={20} placeholder="Explain what you reviewed and what evidence is still missing. At least 20 characters."/>
+                          </label>
+                          <div className="mc-actions">
+                            <button className="btn primary" type="button" disabled={claimDispositionBusy || claimRationale.trim().length < 20} onClick={() => void saveClaimDisposition()}>
+                              {claimDispositionBusy ? "Saving local decision…" : "Record owner disposition"}
+                            </button>
+                            <span className="tiny muted">The decision is append-only. A later change creates a new revision and cannot overwrite this record.</span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : <Empty text="Select one of the Risk-reviewed claims to inspect its source lineage and review history."/>}
+                  </>
+                )}
               </section>
               <section className="card">
                 <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from browser IndexedDB</p></div><span className="badge">{missions.length} loaded</span></div>
