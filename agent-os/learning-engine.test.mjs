@@ -19,8 +19,14 @@ function fixture(t) {
     content: "Official source excerpt.",
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source publication freshness." });
+  const claimed = core.claimTask("data-scout", task.taskId);
+  assert.ok(claimed, "fixture task must be claimed before it can become learning evidence");
+  core.failTask({
+    agentId: "data-scout", taskId: task.taskId,
+    reason: "Synthetic fixture failure: source freshness review could not be completed.",
+  });
   const trace = core.listTrace({ missionId: mission.missionId })[0];
-  return { core, mission, fact, task, trace, dir };
+  return { core, mission, fact, task: core.getTask(task.taskId), trace, dir };
 }
 function fakeModels(options = {}) {
   const calls = [];
@@ -144,4 +150,108 @@ test("automatic learning review respects the 24-hour cadence after a completed r
   assert.equal((await engine.runIfDue()).status, "not_due");
   clock = new Date(clock.getTime() + 86_401_000);
   assert.equal((await engine.runIfDue()).status, "blocked");
+});
+
+
+test("Evolution Agent cannot cite queued or running tasks, active runs or their trace events", async (t) => {
+  const { core, mission, fact } = fixture(t);
+  const queuedTask = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "A queued task that has not produced an outcome.",
+  });
+  const runningTask = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "A running task that has not reached a terminal outcome.",
+  });
+  const runningClaim = core.claimTask("data-scout", runningTask.taskId);
+  assert.ok(runningClaim);
+  const activeRun = core.listRuns({ taskId: runningTask.taskId, limit: 1 })[0];
+  const activeTrace = core.listTrace({ missionId: mission.missionId, limit: 20 })
+    .find(event => event.taskId === runningTask.taskId && event.eventType === "task.claimed");
+  assert.ok(activeRun);
+  assert.equal(activeRun.status, "running");
+  assert.ok(activeTrace);
+
+  const completedButUnreviewed = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    objective: "A completed deliverable whose Risk disposition is still pending.",
+  });
+  assert.ok(core.claimTask("data-scout", completedButUnreviewed.taskId));
+  core.completeTask({
+    agentId: "data-scout", taskId: completedButUnreviewed.taskId,
+    output: { summary: "Synthetic completed output with no independent Risk result." },
+  });
+  const unreviewedRun = core.listRuns({ taskId: completedButUnreviewed.taskId, limit: 1 })[0];
+  const unreviewedTrace = core.listTrace({ missionId: mission.missionId, limit: 20 })
+    .find(event => event.taskId === completedButUnreviewed.taskId && event.eventType === "task.completed");
+  assert.equal(core.getTask(completedButUnreviewed.taskId).verificationStatus, "pending");
+  assert.equal(unreviewedRun.status, "completed");
+  assert.ok(unreviewedTrace);
+
+  const { modelCentre, calls } = fakeModels({
+    factId: fact.factId,
+    taskId: queuedTask.taskId,
+  });
+  const engine = createLearningEngine({ core, modelCentre });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidateCount, 0);
+  assert.equal(result.rejectedByValidation.length, 1);
+  assert.match(result.rejectedByValidation[0].reason, /missing|not present/i);
+  assert.deepEqual(calls, ["evolution-agent"], "Risk Auditor must not be asked to review an inadmissible proposal");
+
+  const candidate = reference => ({
+    title: "Require a completed operational outcome",
+    ruleText: "Use only terminal task outcomes as sources for organizational learning.",
+    scope: "data_scout",
+    agentIds: ["data-scout"],
+    sourceReferences: [reference],
+    riskStatus: "passed",
+    riskReview: { decision: "passed", explanation: "Synthetic test receipt." },
+  });
+  const recordReview = reference => core.recordLearningReview({
+    reviewedByAgentId: "evolution-agent",
+    status: "completed",
+    summary: "A bounded learning eligibility test.",
+    candidates: [candidate(reference)],
+  });
+  assert.throws(
+    () => recordReview({ type: "task", id: queuedTask.taskId }),
+    error => error.code === "learning_task_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "task", id: runningTask.taskId }),
+    error => error.code === "learning_task_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "run", id: activeRun.runId }),
+    error => error.code === "learning_run_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "trace", id: activeTrace.traceId }),
+    error => error.code === "learning_trace_not_terminal",
+  );
+  const unreviewedModels = fakeModels({
+    factId: fact.factId,
+    taskId: completedButUnreviewed.taskId,
+  });
+  const unreviewedEngine = createLearningEngine({ core, modelCentre: unreviewedModels.modelCentre });
+  const unreviewedResult = await unreviewedEngine.runReview({ force: true });
+  assert.equal(unreviewedResult.candidateCount, 0);
+  assert.equal(unreviewedResult.rejectedByValidation.length, 1,
+    "a completed deliverable with pending Risk status must not be indexed as a learning source");
+  assert.deepEqual(unreviewedModels.calls, ["evolution-agent"],
+    "Risk Auditor must not review a proposal built from an unverified deliverable");
+
+  assert.throws(
+    () => recordReview({ type: "task", id: completedButUnreviewed.taskId }),
+    error => error.code === "learning_task_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "run", id: unreviewedRun.runId }),
+    error => error.code === "learning_run_not_terminal",
+  );
+  assert.throws(
+    () => recordReview({ type: "trace", id: unreviewedTrace.traceId }),
+    error => error.code === "learning_trace_not_terminal",
+  );
 });

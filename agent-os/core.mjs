@@ -2301,6 +2301,7 @@ export function createAgentOS(options = {}) {
     if (!Array.isArray(inputReferences) || inputReferences.length < 1 || inputReferences.length > 8) {
       throw fail("invalid_learning_sources", "Each doctrine candidate must cite 1 to 8 source references.");
     }
+    const terminalTaskStatuses = new Set(["completed", "failed", "blocked", "cancelled", "expired"]);
     const refs = [];
     let fresh = true;
     for (const raw of inputReferences) {
@@ -2317,11 +2318,27 @@ export function createAgentOS(options = {}) {
         if (!row) throw fail("learning_calc_not_found", "A doctrine candidate references an unknown calculation.", 404);
         if (sha256(row.inputs_json) !== row.input_hash || sha256(row.result_json) !== row.result_hash) fresh = false;
       } else if (type === "task") {
-        if (!db.prepare("SELECT 1 AS found FROM agent_tasks WHERE task_id=?").get(refId)) throw fail("learning_task_not_found", "A doctrine candidate references an unknown task.", 404);
+        const row = db.prepare("SELECT status,verification_status FROM agent_tasks WHERE task_id=?").get(refId);
+        if (!row) throw fail("learning_task_not_found", "A doctrine candidate references an unknown task.", 404);
+        if (!terminalTaskStatuses.has(row.status)
+          || (row.status === "completed" && !["passed", "failed"].includes(row.verification_status))) {
+          throw fail("learning_task_not_terminal", "Learning candidates can cite only terminal task outcomes; completed deliverables must also have a passed or failed independent Risk disposition.", 409);
+        }
       } else if (type === "run") {
-        if (!db.prepare("SELECT 1 AS found FROM agent_runs WHERE run_id=?").get(refId)) throw fail("learning_run_not_found", "A doctrine candidate references an unknown task run.", 404);
+        const row = db.prepare("SELECT run.status,run.finished_at,task.status AS task_status,task.verification_status AS task_verification_status FROM agent_runs run JOIN agent_tasks task ON task.task_id=run.task_id WHERE run.run_id=?").get(refId);
+        if (!row) throw fail("learning_run_not_found", "A doctrine candidate references an unknown task run.", 404);
+        if (!row.finished_at || !["completed", "failed", "recovered"].includes(row.status)
+          || !terminalTaskStatuses.has(row.task_status)
+          || (row.task_status === "completed" && !["passed", "failed"].includes(row.task_verification_status))) {
+          throw fail("learning_run_not_terminal", "Learning candidates can cite only finished runs attached to terminal tasks with an independent Risk disposition when completed.", 409);
+        }
       } else if (type === "trace") {
-        if (!db.prepare("SELECT 1 AS found FROM agent_trace WHERE trace_id=?").get(refId)) throw fail("learning_trace_not_found", "A doctrine candidate references an unknown trace event.", 404);
+        const row = db.prepare("SELECT trace.task_id,task.status AS task_status,task.verification_status AS task_verification_status FROM agent_trace trace LEFT JOIN agent_tasks task ON task.task_id=trace.task_id WHERE trace.trace_id=?").get(refId);
+        if (!row) throw fail("learning_trace_not_found", "A doctrine candidate references an unknown trace event.", 404);
+        if (!row.task_id || !terminalTaskStatuses.has(row.task_status)
+          || (row.task_status === "completed" && !["passed", "failed"].includes(row.task_verification_status))) {
+          throw fail("learning_trace_not_terminal", "Learning candidates can cite only task-bound traces whose owning task is terminal and, when completed, has an independent Risk disposition.", 409);
+        }
       } else {
         throw fail("invalid_learning_source_type", "Learning sources can be fact, calc, task, run or trace.");
       }

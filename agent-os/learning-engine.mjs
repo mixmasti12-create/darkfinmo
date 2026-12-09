@@ -149,21 +149,35 @@ export function createLearningEngine(options = {}) {
   }
   function buildSourceIndex(context) {
     const index = new Map();
+    const terminalTaskStatuses = new Set(["completed", "failed", "blocked", "cancelled", "expired"]);
+    const eligibleTasks = new Map(context.tasks
+      .filter(task => terminalTaskStatuses.has(task.status)
+        && (task.status !== "completed" || ["passed", "failed"].includes(task.verificationStatus)))
+      .map(task => [task.taskId, task]));
     for (const fact of context.evidence) index.set(sourceKey("fact", fact.factId), {
       type: "fact", id: fact.factId, claim: fact.claim, freshness: fact.freshness, evidenceStatus: fact.evidenceStatus,
     });
     for (const calc of context.calculations) index.set(sourceKey("calc", calc.calcId), {
       type: "calc", id: calc.calcId, operation: calc.operation, formula: calc.formula, resultHash: calc.resultHash,
     });
-    for (const task of context.tasks) index.set(sourceKey("task", task.taskId), {
+    for (const task of eligibleTasks.values()) index.set(sourceKey("task", task.taskId), {
       type: "task", id: task.taskId, status: task.status, verificationStatus: task.verificationStatus,
+      deliverableTrust: task.status === "completed" && task.verificationStatus === "passed"
+        ? "independently_risk_verified"
+        : task.status === "completed" ? "completed_risk_review_failed" : "terminal_failure_or_interruption",
     });
-    for (const run of context.runs) index.set(sourceKey("run", run.runId), {
-      type: "run", id: run.runId, status: run.status, summary: run.summary,
-    });
-    for (const event of context.trace) index.set(sourceKey("trace", event.traceId), {
-      type: "trace", id: event.traceId, eventType: event.eventType, summary: event.summary,
-    });
+    for (const run of context.runs) {
+      if (eligibleTasks.has(run.taskId) && run.finishedAt && ["completed", "failed", "recovered"].includes(run.status)) {
+        index.set(sourceKey("run", run.runId), {
+          type: "run", id: run.runId, taskId: run.taskId, status: run.status, summary: run.summary,
+        });
+      }
+    }
+    for (const event of context.trace) {
+      if (event.taskId && eligibleTasks.has(event.taskId)) index.set(sourceKey("trace", event.traceId), {
+        type: "trace", id: event.traceId, taskId: event.taskId, eventType: event.eventType, summary: event.summary,
+      });
+    }
     return index;
   }
   function assignmentsReady() {
@@ -227,6 +241,8 @@ export function createLearningEngine(options = {}) {
       rules: [
         "Propose at most three durable operational lessons, not generic advice.",
         "Every proposal must cite existing sourceReferences using exact fact, calc, task, run or trace IDs from this payload.",
+        "Only cite terminal task outcomes. Active or queued tasks and their runs/traces are not admissible source references.",
+        "A completed task without a passed independent Risk review may support only a process-gap lesson about missing/failed review, never a claim that its deliverable content is correct.",
         "Do not turn unverified public search leads into verified facts.",
         "Do not infer customer frustration, LCP, INP, drop-offs or support counts when telemetry is absent.",
         "Do not propose changes to permissions, secrets, trading, production releases or model weights.",
@@ -236,7 +252,7 @@ export function createLearningEngine(options = {}) {
     };
     const evolutionOutput = await callModel(
       "evolution-agent",
-      "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
+      "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Active or queued tasks and runs/traces attached to nonterminal tasks are not eligible sources. A completed task without a passed independent Risk review may support only a process-gap lesson about its missing/failed review, never a claim that its deliverable content is correct. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
       promptPayload,
       LEARNING_SCHEMA,
       0.05,
@@ -268,7 +284,7 @@ export function createLearningEngine(options = {}) {
       }
       const riskOutput = await callModel(
         "risk-auditor",
-        "You are the independent Risk Auditor reviewing a proposed operational doctrine rule. Reject unsupported, unsafe, overly broad, stale, or permission-expanding rules. Candidate sourceReferences must be present in the supplied sourceIndex. Approve only a narrow rule directly supported by the cited outcomes. Do not rewrite production or model weights.",
+        "You are the independent Risk Auditor reviewing a proposed operational doctrine rule. Reject unsupported, unsafe, overly broad, stale, or permission-expanding rules. Candidate sourceReferences must be present in the supplied sourceIndex. Active/queued work is inadmissible. A completed task that is not independently Risk-passed is evidence only of a review-process gap, not of the truth or quality of its deliverable. Approve only a narrow rule directly supported by the cited terminal outcomes. Do not rewrite production or model weights.",
         {
           candidate: {
             title: candidate.title, ruleText: candidate.ruleText, scope: candidate.scope,
