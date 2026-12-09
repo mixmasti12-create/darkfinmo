@@ -584,8 +584,10 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
         continue;
       }
       const canonicalUrlDeclared = page.canonicalUrlDeclared === true;
-      const pageCanonicalUrl = canonicalUrlDeclared && typeof page.canonicalUrl === "string"
-        ? safePublicUrl(page.canonicalUrl) : null;
+      const canonicalUrlValue = Object.prototype.hasOwnProperty.call(page, "canonicalUrlTarget")
+        ? page.canonicalUrlTarget : page.canonicalUrl;
+      const pageCanonicalUrl = canonicalUrlDeclared && typeof canonicalUrlValue === "string"
+        ? safePublicUrl(canonicalUrlValue) : null;
       source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
       source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
       source.pageRetrievedAt = pageRetrievedAt;
