@@ -602,6 +602,7 @@ test("Entity Core failure diagnostics cap task details at twenty while preservin
   }));
   const result = await reconcileEntityCoreMissionTerminalReceipt(input({
     mission: mission({ tasks }),
+    handoffProjection: projection({ tasks: [], executionReceipts: [] }),
   }));
   assert.equal(result.failedTasks, 25);
   assert.equal(result.failureDiagnostics.failedTaskCount, 25);
@@ -622,6 +623,7 @@ test("Node Agent OS uses the same failure diagnostic contract without mixing run
   const diagnostics = createEntityLinkedMissionFailureDiagnostics(nodeMissionValue, "node-agent-os");
   assert.equal(diagnostics.sourceRuntime, "node-agent-os");
   assert.equal(diagnostics.missionId, "node-mission-01");
+  assert.deepEqual(diagnostics.targetTaskIds, ["node-task-failed", "node-task-rejected"]);
   assert.equal(diagnostics.failedTaskCount, 1);
   assert.equal(diagnostics.riskRejectedDeliverableCount, 1);
   assert.deepEqual(diagnostics.items.map(item => item.taskId), ["node-task-failed", "node-task-rejected"]);

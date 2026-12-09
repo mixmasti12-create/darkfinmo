@@ -194,6 +194,7 @@ export interface EntityLinkedMissionFailureItem {
 export interface EntityLinkedMissionFailureDiagnostics {
   missionId: string;
   sourceRuntime: EntityAgentRuntime;
+  targetTaskIds: readonly string[];
   failedTaskCount: number;
   riskRejectedDeliverableCount: number;
   itemCount: number;
@@ -1982,6 +1983,23 @@ export function updateEntityTaskMissionProgress(
       if (receiptSummary && receiptSummary.targetRuntime !== sourceRuntime) {
         throw new Error("Mission failure diagnostics runtime must match the read-only receipt projection.");
       }
+      if (!Array.isArray(candidate.targetTaskIds) || candidate.targetTaskIds.length !== totalTasks
+        || candidate.targetTaskIds.length > 500) {
+        throw new Error("Mission failure diagnostic target IDs must exactly match the bounded target mission task count.");
+      }
+      const diagnosticTargetTaskIds = candidate.targetTaskIds.map((value: unknown) =>
+        cleanText(value, 180));
+      const diagnosticTargetTaskIdSet = new Set(diagnosticTargetTaskIds);
+      if (diagnosticTargetTaskIdSet.size !== diagnosticTargetTaskIds.length) {
+        throw new Error("Mission failure diagnostic target task IDs cannot be empty or repeated.");
+      }
+      if (receiptSummary?.targetTaskIds) {
+        const receiptTaskIds = new Set(receiptSummary.targetTaskIds);
+        if (receiptTaskIds.size !== diagnosticTargetTaskIdSet.size
+          || diagnosticTargetTaskIds.some((taskId: string) => !receiptTaskIds.has(taskId))) {
+          throw new Error("Mission failure diagnostics must match the exact target task IDs in the source receipt projection.");
+        }
+      }
       const diagnosticCount = (value: unknown, field: string) => {
         if (!Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 500) {
           throw new Error(field + " must be an integer between 0 and 500.");
@@ -2005,8 +2023,6 @@ export function updateEntityTaskMissionProgress(
         throw new Error("Mission failure details must use the exact twenty-item cap and explicit truncation state.");
       }
       const diagnosticTaskIds = new Set<string>();
-      const linkedTargetTaskIds = receiptSummary?.targetTaskIds
-        ? new Set(receiptSummary.targetTaskIds) : undefined;
       const items: EntityLinkedMissionFailureItem[] = candidate.items.map((item: unknown) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
           throw new Error("Mission failure diagnostic items must be structured metadata records.");
@@ -2015,7 +2031,7 @@ export function updateEntityTaskMissionProgress(
         const taskId = cleanText(row.taskId, 180);
         if (diagnosticTaskIds.has(taskId)) throw new Error("Mission failure diagnostic task IDs cannot repeat.");
         diagnosticTaskIds.add(taskId);
-        if (linkedTargetTaskIds && !linkedTargetTaskIds.has(taskId)) {
+        if (!diagnosticTargetTaskIdSet.has(taskId)) {
           throw new Error("Mission failure diagnostic task is outside the linked target mission.");
         }
         const agentId = row.agentId === null ? null : cleanText(row.agentId, 80);
@@ -2053,6 +2069,7 @@ export function updateEntityTaskMissionProgress(
       failureDiagnostics = {
         missionId: diagnosticMissionId,
         sourceRuntime: sourceRuntime as EntityAgentRuntime,
+        targetTaskIds: Object.freeze(diagnosticTargetTaskIds),
         failedTaskCount,
         riskRejectedDeliverableCount,
         itemCount,

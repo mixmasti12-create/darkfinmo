@@ -116,6 +116,8 @@ export function createEntityLinkedMissionFailureDiagnostics(mission, sourceRunti
     fail("invalid_mission_failure_diagnostics", "A bounded mission from a supported Agent OS runtime is required.");
   }
   const missionId = requiredText(mission.missionId, "Failure diagnostic mission ID");
+  const missionTaskIdSet = targetTaskIds(mission);
+  const missionTaskIdList = [...missionTaskIdSet];
   let failedTaskCount = 0;
   let riskRejectedDeliverableCount = 0;
   const diagnosticItems = [];
@@ -147,6 +149,7 @@ export function createEntityLinkedMissionFailureDiagnostics(mission, sourceRunti
   return Object.freeze({
     missionId,
     sourceRuntime,
+    targetTaskIds: Object.freeze(missionTaskIdList),
     failedTaskCount,
     riskRejectedDeliverableCount,
     itemCount: diagnosticItems.length,
