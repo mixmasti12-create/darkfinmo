@@ -118,9 +118,17 @@ The following remain outside autonomous employee authority:
 
 A task's successful completion is not an approval for a subsequent high-impact action. Tool access must remain least-privilege, scoped to the assigned job and auditable.
 
-## 9. Current implementation maturity — post PR #466 and PR #464 merge (9 December 2026)
+## 9. Current implementation maturity — 9 December 2026
 
 The repository has a substantial operating foundation, but the whole roadmap is not complete.
+
+### Verified integrations after the charter baseline
+
+- **PR #477 — Entity Core positive owner-review click-through [MERGED as `16352b578e68ac54f252a153b47a35911b818ce5`]:** the built application was exercised with a synthetic authenticated session and synthetic Data Scout evidence. The test submitted an owner disposition through the actual Entity Core panel and verified that its append-only, browser-local record survived page reload without duplication. This does not establish production Neon Auth behaviour, account-wide/cross-device sync, source truth or publisher authenticity.
+- **PR #478 — Entity Core v4 cohort complexity correction [MERGED as `eef9c938ee35b6a411fd6f1ed00ee0fb1c6a60d8`]:** omitted or invalid task complexity now stays `unclassified`; it cannot silently use the `routine` evidence cohort. The change does not alter Model Centre scoring.
+- **Android foreground execution lineage:** PR #171 merged the allowlisted, user-approved Android foreground task runner; PR #173 merged the optional Termux local Model Centre bridge; PR #189 added 30-second canonical lease heartbeat/fencing. The companion remains candidate-pinned and foreground-only. Lease heartbeats renew ownership but are not ordered progress checkpoints. The debug APK build is automated; physical-device acceptance, candidate environment matching and cross-device recovery remain open. Background execution remains disabled.
+- The detailed current acceptance, exact-head/mainline verification and unresolved gates are maintained in the [Digital Workforce Acceptance Matrix](DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md).
+
 
 | Roadmap phase | Current evidence | Status |
 |---|---|---|
@@ -139,6 +147,9 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 - PR #460 accepts one **synthetic Browser Agent OS six-role mission**, with separately attributed deliverables, Risk receipts and governed Evolution review. It does not establish live-source quality or real model quality.
 - PR #454 adds the Node Agent OS append-only SQLite owner-disposition ledger. PR #462 adds a separate Browser Agent OS append-only, IndexedDB-local owner-disposition ledger; Browser decisions are excluded from cloud snapshots. PR #463/#466 add the separate Entity Core account-bound, browser-profile-local service and UI. All three records are human review positions bound to source and Risk lineage—not claim truth, source independence, legal reuse clearance or Quant approval. No runtime ledger is merged into another.
 - PR #463 adds Entity Core's own account-bound, append-only owner-disposition service; PR #466 adds its owner-facing review interface, persisted Data Scout source-manifest checkpoint and exact source-memory binding. Entity Core records remain in its local browser-profile store; signed-in account identity is checked, but records are not synchronised across devices. Each source must match exactly one saved Entity Core research memory also referenced by the task and passing Risk receipt. This is human review—not claim verification.
+- PR #477 adds synthetic positive-path browser acceptance for that Entity Core owner-review interface: a synthetic authenticated session can submit a rationale-gated owner disposition, and the local append-only record survives page reload. Production Neon Auth and real-source owner review remain open; the test does not prove source truth or cross-device persistence.
+- PR #478 keeps absent or invalid Entity Core task complexity unclassified for Model Centre v4 cohort evidence. This prevents routine task records from entering an unclassified request and preserves the shared evidence contract.
+- Android PRs #171, #173 and #189 integrate a user-approved foreground device runner, optional phone-local Termux model bridge and canonical lease heartbeat/fencing. This is a debug/candidate path only: no physical-device acceptance, background worker or production deployment is claimed. A 30-second lease heartbeat is not a resumable progress checkpoint.
 - Entity Core, Node Agent OS and Browser Agent OS keep separate authoritative stores and private memory. No cross-runtime ledger merge is implied.
 - Workspace recovery evidence is limited to the exact tested SQLite process restart, IndexedDB page reload/fresh Worker and Entity Core recovery paths. Host power-loss, cross-device and commissioned hosted-worker recovery remain unproven.
 - Search/page capture, hashes, source allowlists and Risk integrity receipts do not establish publisher authenticity, claim truth, editorial independence or permission to reproduce/reuse content.
@@ -147,10 +158,10 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 ## 10. Immediate implementation order
 
-1. Qualify the three independent owner-review paths against permitted real financial sources. Preserve publisher identity, source URL, publication date, event date and retrieval time as distinct fields; separately assess rights, publisher authenticity, independence and corroboration. Keep human disposition separate from factual truth.
+1. Qualify the three independent owner-review paths against permitted real financial sources. Entity Core's positive UI path now has synthetic click-through acceptance; the next gate is real-source review, not another synthetic UI fixture. Preserve publisher identity, source URL, publication date, event date and retrieval time as distinct fields; separately assess rights, publisher authenticity, independence and corroboration. Keep human disposition separate from factual truth.
 2. Establish all-six-role L2 acceptance by role, task type and runtime using real permitted work, independently verified deliverables and measurable outcome criteria. Keep synthetic acceptance labelled separately.
 3. Validate Model Centre v4 against eligible real settled-task cohorts, publishing sample sizes, cohort definitions, latency, reliability and limitations. Keep recommendations advisory until thresholds are met.
-4. Prove host power-loss and cross-device durability for Entity Core, Node and Browser without relying on an always-running paid worker; finish paired Android execution and recovery acceptance.
+4. Prove host power-loss and cross-device durability for Entity Core, Node and Browser without relying on an always-running paid worker; physically install and test the Android candidate for pairing, explicit queue approval, local inference, lease heartbeat, pause/resume, expiry, revocation and account isolation. Keep Android background execution disabled until separately reviewed and approved.
 5. Commission free-tier monitoring, recurring workflows or hosted-worker recovery only after explicit owner approval, least-privilege review and tested restart/resume behaviour. No paid always-on dependency.
 6. Only after the preceding gates, commission bounded L3 department workflows. Treat L4 as a governed, owner-directed target rather than a current capability.
 
