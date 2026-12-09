@@ -2059,10 +2059,12 @@ export function createAgentOS(options = {}) {
 
       const riskResult = matchingToolResults[0].result;
       const review = riskResult.dataScoutFinancialClaimReview;
+      const sourceEvidenceAssessment = riskResult.sourceEvidenceAssessment;
       const docket = review?.reviewDocket;
       if (!review || review.claimTruthStatus !== "not_assessed"
         || review.sourceIndependenceStatus !== "not_assessed"
         || review.crossSourceConflicts !== "not_assessed"
+        || !sourceEvidenceAssessment || sourceEvidenceAssessment.passed !== true
         || !docket || docket.version !== "evidence_review_docket_v1"
         || docket.dispositionAuthority !== "human_review_only"
         || docket.automatedVerification !== "not_performed"
@@ -2086,6 +2088,19 @@ export function createAgentOS(options = {}) {
       const sourceProvenance = Array.isArray(review.sourceDateProvenance) ? review.sourceDateProvenance[sourceIndex] : null;
       if (typeof reviewedSourceFactId !== "string" || reviewedSourceFactId !== sourceProvenance?.sourceFactId
         || !sourceFactIds.has(reviewedSourceFactId)) continue;
+      const matchingSourceChecks = (Array.isArray(sourceEvidenceAssessment.sourceChecks) ? sourceEvidenceAssessment.sourceChecks : [])
+        .filter(item => item?.factId === reviewedSourceFactId);
+      if (matchingSourceChecks.length !== 1) continue;
+      const sourceCheck = matchingSourceChecks[0];
+      if (sourceCheck.status !== "official_page_capture"
+        || sourceCheck.passed !== true
+        || sourceCheck.contentHashMatches !== true
+        || sourceCheck.recordedByDataScout !== true
+        || sourceCheck.officialUrlAllowed !== true
+        || sourceCheck.sourceUrlMatches !== true
+        || sourceCheck.retrievalTimestampMatches !== true
+        || sourceCheck.fresh !== true
+        || sourceCheck.sourceIdentityMapped !== true) continue;
       const sourceFact = db.prepare("SELECT * FROM evidence_facts WHERE fact_id=? AND mission_id=?")
         .get(reviewedSourceFactId, missionId);
       if (!sourceFact || sourceFact.recorded_by_agent_id !== "data-scout"
