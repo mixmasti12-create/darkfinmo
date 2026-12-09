@@ -363,3 +363,69 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
   assert.equal(core.getMission(businessMission.missionId).status, "running",
     "Stale evidence blocks closeout readiness without mutating the mission lifecycle.");
 });
+
+test("Commander exposes bounded failed-task diagnostics and critical-veto precedence", () => {
+  const tasks = Array.from({ length: 22 }, (_, index) => ({
+    taskId: "failed-task-" + String(index + 1).padStart(2, "0"),
+    agentId: index % 2 === 0 ? "data-scout" : "quant-strategist",
+    taskType: index % 2 === 0 ? "finance_research" : "finance_calculation",
+    status: index === 21 ? "cancelled" : "failed",
+    verificationStatus: index === 0 ? "failed" : "pending",
+  }));
+  tasks.push({
+    taskId: "risk-rejected-deliverable",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "failed",
+  });
+  const mission = {
+    missionId: "mission-with-failures",
+    status: "running",
+    staleEvidenceCount: 0,
+    tasks,
+  };
+
+  const readiness = buildCommanderMissionReadiness(mission);
+  assert.equal(readiness.status, "blocked_failed_task");
+  assert.equal(readiness.readyForCommanderReview, false);
+  assert.equal(readiness.failedTaskCount, 23);
+  assert.equal(readiness.failedTasks.length, 20);
+  assert.equal(readiness.failedTasksTruncated, true);
+  assert.deepEqual(readiness.failedTasks[0], {
+    taskId: "failed-task-01",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "failed",
+    verificationStatus: "failed",
+  });
+  assert.equal(readiness.failedTasks.some(task => task.taskId === "risk-rejected-deliverable"), false,
+    "The bounded detail list may omit later failures, but its count and truncation flag must remain accurate.");
+  assert.equal(readiness.missionCompletionChanged, false);
+
+  const rejectedOnly = buildCommanderMissionReadiness({
+    ...mission,
+    tasks: [{
+      taskId: "risk-rejected-deliverable",
+      agentId: "data-scout",
+      taskType: "finance_research",
+      status: "completed",
+      verificationStatus: "failed",
+    }],
+  });
+  assert.deepEqual(rejectedOnly.failedTasks, [{
+    taskId: "risk-rejected-deliverable",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    status: "completed",
+    verificationStatus: "failed",
+  }]);
+  assert.equal(rejectedOnly.failedTasksTruncated, false);
+
+  const vetoedReadiness = buildCommanderMissionReadiness(mission, { criticalVetoOpen: true });
+  assert.equal(vetoedReadiness.status, "blocked_critical_veto",
+    "An open critical Risk veto takes precedence over task-failure diagnostics.");
+  assert.equal(vetoedReadiness.failedTaskCount, 23);
+  assert.equal(vetoedReadiness.failedTasksTruncated, true);
+  assert.equal(vetoedReadiness.missionCompletionChanged, false);
+});
