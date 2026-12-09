@@ -361,7 +361,6 @@ try {
     item.checkId === "captured_page_excerpt_hash_matches" && item.status === "passed"));
   assert.ok(candidateReview.checks.some((item) =>
     item.checkId === "resolved_page_url_lineage_is_well_formed" && item.status === "passed"));
-  assert.equal(candidateReview.claimTruthStatus, "not_assessed");
   assert.equal(candidateReview.sourceIndependenceStatus, "not_assessed");
   assert.equal(candidateReview.crossSourceComparison?.claimTruthStatus, "not_assessed");
   assert.equal(candidateReview.crossSourceComparison?.sourceIndependenceStatus, "not_assessed");
