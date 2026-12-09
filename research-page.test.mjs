@@ -23,7 +23,10 @@ test("extracts page title, description, date, headings and readable text while r
   const result = extractReadablePage(articleHtml, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
   assert.equal(result.title, "Public research article");
   assert.equal(result.description, "A readable public research summary.");
-  assert.equal(result.publishedAt, "2026-11-20");\n  assert.equal(result.canonicalUrl, "https://publisher.example/article");\n  assert.equal(result.canonicalUrlDeclared, true);
+  assert.equal(result.publishedAt, "2026-11-20");
+  assert.equal(result.canonicalUrl, "https://publisher.example/article");
+  assert.equal(result.canonicalUrlTarget, "https://publisher.example/article");
+  assert.equal(result.canonicalUrlDeclared, true);
   assert.deepEqual(result.headings, ["Public research article", "Method"]);
   assert.ok(result.text.includes("reported observations matter"));
   assert.ok(!result.text.includes("window.secret"));
@@ -32,6 +35,17 @@ test("extracts page title, description, date, headings and readable text while r
   assert.equal(result.wordCount > 20, true);
   assert.equal(result.retrievedAt, "2026-11-29T09:00:00.000Z");
   assert.equal(result.status, "extracted_unverified_public_page");
+});
+
+test("distinguishes an explicitly declared but unusable canonical URL from no declaration", () => {
+  const html = articleHtml.replace(
+    'href="https://publisher.example/article"',
+    'href="http://publisher.example/article"',
+  );
+  const result = extractReadablePage(html, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
+  assert.equal(result.canonicalUrlDeclared, true);
+  assert.equal(result.canonicalUrlTarget, null);
+  assert.equal(result.canonicalUrl, "https://publisher.example/article");
 });
 
 test("rejects insecure, credentialed and IP-literal page URLs before DNS or network access", async () => {
@@ -91,6 +105,8 @@ test("pins each request to a checked public address and validates every redirect
   assert.ok(requestedUrls.every((item) => item.address === "93.184.216.34"));
   assert.equal(result.sourceUrl, "https://publisher.example/article");
   assert.equal(result.finalUrl, "https://www.publisher.example/article");
+  assert.equal(result.canonicalUrlTarget, "https://publisher.example/article");
+  assert.equal(result.canonicalUrlDeclared, true);
   assert.equal(result.title, "Public research article");
 });
 
