@@ -118,7 +118,7 @@ The following remain outside autonomous employee authority:
 
 A task's successful completion is not an approval for a subsequent high-impact action. Tool access must remain least-privilege, scoped to the assigned job and auditable.
 
-## 9. Current implementation maturity — post PR #462 merge (9 December 2026)
+## 9. Current implementation maturity — post PR #466 and PR #464 merge (9 December 2026)
 
 The repository has a substantial operating foundation, but the whole roadmap is not complete.
 
@@ -128,7 +128,7 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 | 2. Independent tool execution | Node Agent OS and Browser Agent OS each have a synthetic six-role Risk-gated mission acceptance (PR #451 and PR #460). Entity Core has selected finance/research execution paths with separate Data Scout, Quant and Commander Risk receipts. | **Partial; broad real-work L2 not accepted** |
 | 3. Persistent memory and workspaces | Node private workspaces survive tested process SIGKILL/reopen; Browser workspaces survive reload/fresh Worker; Entity Core workspaces survive tested IndexedDB and process-recovery paths. | **Runtime-specific recovery accepted; host/device/cross-device recovery remains open** |
 | 4. Department collaboration | Commander mission planning/readiness, specialist delegation, verified handoffs, Risk review and Evolution governance exist in selected Node, Browser and Entity Core workflows. The six-role Node and Browser mission acceptances use synthetic inputs. | **Bounded collaboration established; real department autonomy not accepted** |
-| 5. Real-world business capabilities | Finance research, bounded public-page capture, deterministic source-bound quantitative analysis, UX/news triage, source chronology/value comparison, Node owner dispositions and Browser owner dispositions exist. Browser owner decisions are local-only; Entity Core owner-disposition parity is still open. | **Partial; live-source quality, claim truth, publisher identity, independence and reuse rights remain unproven** |
+| 5. Real-world business capabilities | Finance research, bounded public-page capture, deterministic source-bound quantitative analysis, UX/news triage, source chronology/value comparison, and separate Node, Browser and Entity Core owner-disposition workflows now exist. The nine-entry Business Capability Layer catalogue defines capability ownership and runtime assignments. | **Partial; live-source quality, claim truth, publisher identity, independence and reuse rights remain unproven; catalogue entries do not imply execution authority** |
 | 6. Continuous monitoring and recurring tasks | Foreground/browser runtimes, durable checkpoints and an isolated worker bundle build exist. No production worker, trigger or recurring schedule is commissioned. | **Not accepted** |
 | 7. Evaluated learning and bounded self-improvement | Eligible failure evidence, Risk-reviewed/Commander-approved inactive doctrine and descriptive before/after cohort evaluators exist in separate runtime ledgers. Real-cohort improvement and causal attribution are not proven. | **Governance established; measured improvement unproven** |
 | 8. Autonomous organizational management | No department has passed the real-work, reliability, monitoring and resource-control gates required for commissioning. | **L3/L4 not achieved** |
@@ -137,8 +137,8 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 - PR #451 accepts one **synthetic Node Agent OS six-role mission** with four distinct invocation-bound Risk receipts; it does not prove all six roles perform real permitted work.
 - PR #460 accepts one **synthetic Browser Agent OS six-role mission**, with separately attributed deliverables, Risk receipts and governed Evolution review. It does not establish live-source quality or real model quality.
-- PR #454 adds the Node Agent OS append-only owner-disposition ledger. PR #462 adds a separate Browser Agent OS append-only, IndexedDB-local owner-disposition ledger. The Browser record is explicitly a local browser-owner action and is excluded from cloud snapshots. Both are human review positions bound to source and Risk lineage—not claim truth, source independence, legal reuse clearance or Quant approval.
-- Entity Core already records source-provenance Risk verification bound to Data Scout and Risk invocations, but it does not yet have its own owner-disposition ledger. Its source memories and workspaces persist in the local browser profile and are not synced across devices.
+- PR #454 adds the Node Agent OS append-only SQLite owner-disposition ledger. PR #462 adds a separate Browser Agent OS append-only, IndexedDB-local owner-disposition ledger; Browser decisions are excluded from cloud snapshots. PR #463/#466 add the separate Entity Core account-bound, browser-profile-local service and UI. All three records are human review positions bound to source and Risk lineage—not claim truth, source independence, legal reuse clearance or Quant approval. No runtime ledger is merged into another.
+- PR #463 adds Entity Core's own account-bound, append-only owner-disposition service; PR #466 adds its owner-facing review interface, persisted Data Scout source-manifest checkpoint and exact source-memory binding. Entity Core records remain in its local browser-profile store; signed-in account identity is checked, but records are not synchronised across devices. Each source must match exactly one saved Entity Core research memory also referenced by the task and passing Risk receipt. This is human review—not claim verification.
 - Entity Core, Node Agent OS and Browser Agent OS keep separate authoritative stores and private memory. No cross-runtime ledger merge is implied.
 - Workspace recovery evidence is limited to the exact tested SQLite process restart, IndexedDB page reload/fresh Worker and Entity Core recovery paths. Host power-loss, cross-device and commissioned hosted-worker recovery remain unproven.
 - Search/page capture, hashes, source allowlists and Risk integrity receipts do not establish publisher authenticity, claim truth, editorial independence or permission to reproduce/reuse content.
@@ -147,14 +147,12 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 ## 10. Immediate implementation order
 
-1. Add Entity Core owner-disposition parity in its own state and UI, bound to the exact Data Scout evidence memory, source URL/content hash, tool invocation and passing Risk receipt. Keep its persistence explicitly browser-profile-local until an authenticated account-scoped sync design is implemented; do not merge it with Node or Browser ledgers.
-2. Qualify the source-review workflow against permitted real financial sources. Preserve publisher identity, source URL, publication date, event date and retrieval time as distinct fields; separately assess rights, independence and corroboration. Keep owner disposition separate from claim truth.
-3. Establish all-six-role L2 acceptance by role, task type and runtime using real permitted work, independently verified deliverables and measurable outcome criteria. Keep synthetic acceptance labelled separately.
-4. Validate Model Centre v4 against eligible real settled-task cohorts, publishing sample sizes, cohort definitions, latency, reliability and limitations. Keep recommendations advisory until thresholds are met.
-5. Prove cross-device and host-restart durability for Entity Core, Node and Browser without relying on an always-running paid worker.
-6. Commission free-tier monitoring, recurring workflows or hosted-worker recovery only after explicit owner approval, least-privilege review and tested restart/resume behaviour. No paid always-on dependency.
-7. Complete paired Android/device execution and recovery acceptance; desktop/browser checks do not establish device acceptance.
-8. Only after the preceding gates, commission bounded L3 department workflows. Treat L4 as a governed, owner-directed target rather than a current capability.
+1. Qualify the three independent owner-review paths against permitted real financial sources. Preserve publisher identity, source URL, publication date, event date and retrieval time as distinct fields; separately assess rights, publisher authenticity, independence and corroboration. Keep human disposition separate from factual truth.
+2. Establish all-six-role L2 acceptance by role, task type and runtime using real permitted work, independently verified deliverables and measurable outcome criteria. Keep synthetic acceptance labelled separately.
+3. Validate Model Centre v4 against eligible real settled-task cohorts, publishing sample sizes, cohort definitions, latency, reliability and limitations. Keep recommendations advisory until thresholds are met.
+4. Prove host power-loss and cross-device durability for Entity Core, Node and Browser without relying on an always-running paid worker; finish paired Android execution and recovery acceptance.
+5. Commission free-tier monitoring, recurring workflows or hosted-worker recovery only after explicit owner approval, least-privilege review and tested restart/resume behaviour. No paid always-on dependency.
+6. Only after the preceding gates, commission bounded L3 department workflows. Treat L4 as a governed, owner-directed target rather than a current capability.
 
 ## 11. Completion rule
 
