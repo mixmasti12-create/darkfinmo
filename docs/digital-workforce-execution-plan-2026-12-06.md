@@ -51,6 +51,8 @@ Progress through this roadmap is evidence-based, not percentage-based. Each phas
 
 **Verified main:** `72410f897a22b22b6ccbd5fb41f8c6b0d13a568d` (PR #409 merged). Post-merge repository CI [48192257961](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192257961) and browser smoke [48192257944](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48192257944) passed on this exact merge commit; CircleCI remained pending at the time of this record.
 
+- **Node Agent OS process-kill recovery — PR #407 [MERGED]:** exact head `7e71d1031d2a7b63f488838834661b711c2e65a7` passed GitHub CI [48189217481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48189217481) and CircleCI. A synthetic Data Scout task and checkpoint survive worker SIGKILL and a fresh Node process reopening the same SQLite file after lease expiry; the old run is recovered, unfinished invocation interrupted and a new run created. This is a local process-recovery proof, not host power-loss, device or hosted-worker acceptance.
+
 - **PR #409 — source chronology and rights boundary:** separate search-provider/page publication metadata and retrieval timestamps; reporting period distinct from event date; event dates and source reuse rights explicitly unassessed; chronology hash bound and independently re-extracted by Risk.
 - **PR #410 — bounded source-value comparison [OPEN]:** exact-scope captured candidate comparison for agreement/conflict, with candidate ambiguity preserved and no automatic Quant selection. Truth and source independence remain unassessed. Exact-head CI/browser/CircleCI are still running.
 
