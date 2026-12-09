@@ -71,7 +71,7 @@ test("Evolution targeted research stays inactive until two explicit Commander/ow
   assert.match(runtime, /provenanceType: "learning-review-model-output-hash"/);
   assert.match(runtime, /Do not create, assign, queue, claim or execute a task/);
   assert.match(core, /researchFollowups: \{ keyPath: "proposalId"/);
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 8/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 9/);
   assert.match(core, /async recordLearningReview/);
   assert.match(core, /Only Commander may create a learning post-mortem/);
   assert.match(core, /async decideResearchFollowup/);

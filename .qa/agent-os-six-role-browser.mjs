@@ -286,11 +286,11 @@ try {
           sourceName: "Synthetic official finance capture",
           publicationDate: "2026-12-09",
           eventDate: "2026-12-08",
-          claim: "Synthetic acceptance fixture: one official-domain excerpt was supplied.",
-          sourceLocation: "https://www.rbi.org.in/Scripts/NotificationUser.aspx",
+          claim: "Synthetic acceptance fixture: Example Holdings Ltd is described as reporting revenue for FY2026; this is not a real issuer claim.",
+          sourceLocation: "https://www.sec.gov/Archives/edgar/data/0000000000/darkfinmo-synthetic-acceptance.htm",
           retrievedAtUtc: retrievedAt,
           ttlSeconds: 3600,
-          content: "Synthetic test excerpt only. No real RBI notice, policy statement or market value is asserted.",
+          content: "Example Holdings Ltd reported revenue of INR 125 crore for FY2026. This is a synthetic acceptance fixture only and not an issuer filing or a real financial statement.",
         }] },
       },
       {
@@ -493,6 +493,86 @@ try {
       throw new Error("The synthetic all-pass mission unexpectedly created an open critical veto.");
     }
 
+    const claimProjection = await api(
+      "/evidence/claim-candidates?missionId=" + encodeURIComponent(mission.missionId)
+        + "&sourceTaskId=" + encodeURIComponent(taskIds.dataScout),
+    );
+    const claimCandidates = claimProjection.candidates ?? [];
+    if (claimProjection.readiness !== "risk_passed_unverified_claims_available"
+      || claimCandidates.length !== 1
+      || claimCandidates[0].sourceTaskId !== taskIds.dataScout
+      || claimCandidates[0].claimTruthStatus !== "not_assessed"
+      || claimCandidates[0].sourceIndependenceStatus !== "not_assessed") {
+      throw new Error("Browser owner review did not receive one exact Risk-reviewed, still-unverified source claim: "
+        + JSON.stringify({ readiness: claimProjection.readiness, candidates: claimCandidates }));
+    }
+    const candidate = claimCandidates[0];
+    const firstOwnerDecision = await api("/evidence/claim-dispositions", "POST", {
+      missionId: mission.missionId,
+      sourceTaskId: taskIds.dataScout,
+      candidateId: candidate.candidateId,
+      disposition: "more_evidence_required",
+      rationale: "The acceptance fixture is explicitly synthetic and has no authentic issuer filing to confirm the statement.",
+      requestId: "browser-owner-acceptance-0001",
+      expectedPreviousDispositionId: null,
+    });
+    const replayedOwnerDecision = await api("/evidence/claim-dispositions", "POST", {
+      missionId: mission.missionId,
+      sourceTaskId: taskIds.dataScout,
+      candidateId: candidate.candidateId,
+      disposition: "more_evidence_required",
+      rationale: "The acceptance fixture is explicitly synthetic and has no authentic issuer filing to confirm the statement.",
+      requestId: "browser-owner-acceptance-0001",
+      expectedPreviousDispositionId: null,
+    });
+    if (replayedOwnerDecision.replayed !== true
+      || replayedOwnerDecision.dispositionId !== firstOwnerDecision.dispositionId) {
+      throw new Error("Browser owner disposition idempotency replay did not return the original record.");
+    }
+    let staleDecisionRejected = false;
+    try {
+      await api("/evidence/claim-dispositions", "POST", {
+        missionId: mission.missionId,
+        sourceTaskId: taskIds.dataScout,
+        candidateId: candidate.candidateId,
+        disposition: "rejected_after_review",
+        rationale: "This stale revision is intentionally rejected by the acceptance test.",
+        requestId: "browser-owner-acceptance-0002",
+        expectedPreviousDispositionId: null,
+      });
+    } catch (error) {
+      staleDecisionRejected = /expected previous owner disposition/i.test(String(error?.message ?? error));
+    }
+    if (!staleDecisionRejected) throw new Error("Browser owner review did not reject a stale optimistic revision.");
+    const secondOwnerDecision = await api("/evidence/claim-dispositions", "POST", {
+      missionId: mission.missionId,
+      sourceTaskId: taskIds.dataScout,
+      candidateId: candidate.candidateId,
+      disposition: "rejected_after_review",
+      rationale: "The candidate is a synthetic test statement and is not acceptable as real issuer evidence.",
+      requestId: "browser-owner-acceptance-0003",
+      expectedPreviousDispositionId: firstOwnerDecision.dispositionId,
+    });
+    const claimHistory = await api(
+      "/evidence/claim-dispositions?missionId=" + encodeURIComponent(mission.missionId)
+        + "&sourceTaskId=" + encodeURIComponent(taskIds.dataScout)
+        + "&candidateId=" + encodeURIComponent(candidate.candidateId),
+    );
+    const ownerDispositions = claimHistory.dispositions ?? [];
+    if (ownerDispositions.length !== 2
+      || ownerDispositions[0].dispositionId !== firstOwnerDecision.dispositionId
+      || ownerDispositions[1].dispositionId !== secondOwnerDecision.dispositionId
+      || ownerDispositions[1].supersedesDispositionId !== firstOwnerDecision.dispositionId
+      || ownerDispositions[1].revision !== 2
+      || ownerDispositions.some((item) => item.claimTruthStatus !== "not_assessed"
+        || item.sourceIndependenceStatus !== "not_assessed"
+        || item.automatedVerification !== "not_performed"
+        || item.quantitativeApproval !== "not_approved"
+        || item.reviewAuthority !== "browser_local_owner_action")) {
+      throw new Error("Browser owner disposition history lost append-only revisions or unverified claim boundaries: "
+        + JSON.stringify(ownerDispositions));
+    }
+
     const [commanderWorkspace, scoutWorkspace, quantWorkspace, uxWorkspace, riskWorkspace] = await Promise.all([
       api("/workspaces/commander"),
       api("/workspaces/data-scout"),
@@ -548,6 +628,8 @@ try {
       evolutionReviewId: learning.review.reviewId,
       evolutionCandidateId: learning.rules[0].ruleId,
       evolutionMemorySaved: learning.evolutionMemorySaved,
+      ownerDispositionCount: ownerDispositions.length,
+      ownerDispositionRevision: secondOwnerDecision.revision,
       allSixRoleCallsObserved: expectedRoles.every((agentId) => modelRoleCalls.includes(agentId)),
       workerDisabled: workerStatus.enabled === false,
       missionRemainsOpen: finalMission.status === "running",
@@ -561,6 +643,8 @@ try {
   assert.equal(result.modelInvocationCount, 9);
   assert.equal(result.allSixRoleCallsObserved, true);
   assert.equal(result.evolutionMemorySaved, true);
+  assert.equal(result.ownerDispositionCount, 2);
+  assert.equal(result.ownerDispositionRevision, 2);
   assert.equal(result.workerDisabled, true);
   assert.equal(result.missionRemainsOpen, true);
   assert.deepEqual(pageErrors, []);
