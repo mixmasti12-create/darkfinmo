@@ -155,7 +155,7 @@ function createFailedToolTask(core, mission, { errorCode = "public_search_unavai
 
 test("Evolution Agent detects repeated tool failures only across two distinct terminal tasks and cites exact invocations", async (t) => {
   const { core, mission } = fixture(t);
-  const first = createFailedToolTask(core, mission);
+  const first = createFailedToolTask(core, mission, { attempts: 3 });
   const second = createFailedToolTask(core, mission);
   const sourceReferences = [
     { type: "invocation", id: first.invocation.invocationId },
@@ -171,6 +171,8 @@ test("Evolution Agent detects repeated tool failures only across two distinct te
   assert.equal(patterns.length, 1);
   assert.equal(patterns[0].distinctTaskCount, 2);
   assert.equal(new Set(patterns[0].taskIds).size, 2);
+  assert.equal(new Set(patterns[0].invocations.map(item => item.taskId)).size, 2,
+    "the bounded evidence sample must include at least one failed invocation from each distinct task");
   assert.equal(patterns[0].toolId, "finance.public_search");
   assert.equal(patterns[0].errorCode, "public_search_unavailable");
   assert.equal(JSON.stringify(prompt).includes("synthetic query"), false);
