@@ -424,7 +424,8 @@ export function createAgentRuntime(options = {}) {
             const calculationIds = stringIds(execution.calcIds ?? (execution.calcId ? [execution.calcId] : []), "tool_calculation_ids");
             validateCalculationIds(task.missionId, calculationIds);
             const resultSummary = text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800);
-            let result = object(execution.result ?? {}, "tool_result_content", 8_000);
+            const resultLimitBytes = toolId === "risk.artifact.verify" ? 10_500 : 8_000;
+            let result = object(execution.result ?? {}, "tool_result_content", resultLimitBytes);
             const invocationOutput = { summary: resultSummary, result, evidenceFactIds: toolEvidenceIds, calculationIds };
             const completedInvocation = core.completeToolInvocation({
               invocationId: invocation.invocationId, agentId,

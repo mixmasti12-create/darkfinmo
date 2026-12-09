@@ -159,6 +159,13 @@ export function createAgentOS(options = {}) {
 
 
   ].join("\n"));
+  db.exec([
+    "CREATE TABLE IF NOT EXISTS evidence_claim_dispositions (disposition_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), source_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), source_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), source_artifact_hash TEXT NOT NULL, source_fact_id TEXT NOT NULL REFERENCES evidence_facts(fact_id), source_fact_hash TEXT NOT NULL, candidate_id TEXT NOT NULL, source_index INTEGER NOT NULL CHECK(source_index BETWEEN 0 AND 2), candidate_json TEXT NOT NULL, candidate_hash TEXT NOT NULL, reviewer_task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), reviewer_run_id TEXT NOT NULL REFERENCES agent_runs(run_id), reviewer_invocation_id TEXT NOT NULL REFERENCES agent_tool_invocations(invocation_id), reviewer_output_hash TEXT NOT NULL, reviewer_artifact_id TEXT NOT NULL REFERENCES task_artifacts(artifact_id), reviewer_artifact_hash TEXT NOT NULL, verification_id TEXT NOT NULL REFERENCES task_verification_receipts(verification_id), disposition TEXT NOT NULL CHECK(disposition IN ('supported_after_review','rejected_after_review','more_evidence_required')), rationale TEXT NOT NULL, reviewer_type TEXT NOT NULL CHECK(reviewer_type='authenticated_local_reviewer'), idempotency_key TEXT NOT NULL UNIQUE, expected_previous_disposition_id TEXT, supersedes_disposition_id TEXT REFERENCES evidence_claim_dispositions(disposition_id), created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS evidence_claim_dispositions_candidate_idx ON evidence_claim_dispositions(mission_id,source_task_id,candidate_id,created_at,disposition_id);",
+    "CREATE INDEX IF NOT EXISTS evidence_claim_dispositions_mission_idx ON evidence_claim_dispositions(mission_id,created_at);",
+    "CREATE TRIGGER IF NOT EXISTS evidence_claim_dispositions_no_update BEFORE UPDATE ON evidence_claim_dispositions BEGIN SELECT RAISE(ABORT,'evidence claim disposition records are append-only'); END;",
+    "CREATE TRIGGER IF NOT EXISTS evidence_claim_dispositions_no_delete BEFORE DELETE ON evidence_claim_dispositions BEGIN SELECT RAISE(ABORT,'evidence claim disposition records are append-only'); END;"
+  ].join("\n"));
   db.exec("CREATE TABLE IF NOT EXISTS agent_workspace_items (workspace_item_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), item_key TEXT NOT NULL CHECK(length(item_key) BETWEEN 1 AND 120), value_json TEXT NOT NULL, value_hash TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(agent_id,item_key));");
   db.exec("CREATE INDEX IF NOT EXISTS agent_workspace_items_agent_updated_idx ON agent_workspace_items(agent_id,updated_at DESC,item_key)");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_handoff_dispatch_key_idx ON agent_tasks(mission_id,json_extract(input_json, '$.handoffDispatchKey')) WHERE json_type(input_json, '$.handoffDispatchKey')='text'");
@@ -1938,6 +1945,297 @@ export function createAgentOS(options = {}) {
     const current = new Date(now);
     return { status: current > expires ? "stale" : "fresh", expiresAt: expires.toISOString(), ageSeconds: Math.max(0, Math.floor((current.getTime() - new Date(retrievedAtUtc).getTime()) / 1000)) };
   }
+  function parseEvidenceClaimDisposition(row) {
+    return {
+      dispositionId: row.disposition_id,
+      missionId: row.mission_id,
+      sourceTaskId: row.source_task_id,
+      sourceArtifactId: row.source_artifact_id,
+      sourceArtifactHash: row.source_artifact_hash,
+      sourceFactId: row.source_fact_id,
+      sourceFactHash: row.source_fact_hash,
+      candidateId: row.candidate_id,
+      sourceIndex: row.source_index,
+      candidate: json(row.candidate_json) ?? {},
+      candidateHash: row.candidate_hash,
+      reviewerTaskId: row.reviewer_task_id,
+      reviewerRunId: row.reviewer_run_id,
+      reviewerInvocationId: row.reviewer_invocation_id,
+      reviewerOutputHash: row.reviewer_output_hash,
+      reviewerArtifactId: row.reviewer_artifact_id,
+      reviewerArtifactHash: row.reviewer_artifact_hash,
+      verificationId: row.verification_id,
+      disposition: row.disposition,
+      rationale: row.rationale,
+      reviewerType: row.reviewer_type,
+      requestId: row.idempotency_key,
+      expectedPreviousDispositionId: row.expected_previous_disposition_id,
+      supersedesDispositionId: row.supersedes_disposition_id,
+      createdAt: row.created_at,
+      interpretation: "authenticated_local_reviewer_disposition_only",
+      reviewAuthority: "local_owner_bearer_token",
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+      automatedVerification: "not_performed",
+      quantitativeApproval: "not_approved",
+    };
+  }
+
+  function resolveEvidenceClaimReviewCandidate(missionId, sourceTaskId, candidateId) {
+    missionRow(missionId);
+    const sourceTask = taskRow(sourceTaskId);
+    if (sourceTask.mission_id !== missionId || sourceTask.agent_id !== "data-scout"
+      || sourceTask.task_type !== "finance_research" || sourceTask.status !== "completed"
+      || sourceTask.verification_status !== "passed") {
+      throw fail("evidence_claim_source_task_not_reviewable", "A claim disposition requires a completed, Risk-passed Data Scout finance-research task in this mission.", 409);
+    }
+
+    const sourceArtifact = db.prepare("SELECT * FROM task_artifacts WHERE mission_id=? AND task_id=?")
+      .get(missionId, sourceTaskId);
+    if (!sourceArtifact || sourceArtifact.content_hash !== sourceTask.output_hash
+      || !/^sha256:[a-f0-9]{64}$/.test(sourceArtifact.content_hash ?? "")
+      || sha256(sourceArtifact.content_json) !== sourceArtifact.content_hash) {
+      throw fail("evidence_claim_source_artifact_mismatch", "The source task must have one intact artifact whose hash matches the completed task.", 409);
+    }
+    const sourceArtifactContent = json(sourceArtifact.content_json);
+    if (!sourceArtifactContent || typeof sourceArtifactContent.runId !== "string") {
+      throw fail("evidence_claim_source_run_missing", "The source artifact must identify its exact completed run.", 409);
+    }
+    const sourceRun = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id='data-scout' AND status='completed'")
+      .get(sourceArtifactContent.runId, sourceTaskId);
+    if (!sourceRun) throw fail("evidence_claim_source_run_mismatch", "The source artifact must belong to the exact completed Data Scout run.", 409);
+    const sourceFactIds = new Set(Array.isArray(sourceArtifactContent.evidenceFactIds) ? sourceArtifactContent.evidenceFactIds : []);
+
+    const receipts = db.prepare(
+      "SELECT * FROM task_verification_receipts WHERE mission_id=? AND target_task_id=? AND reviewer_agent_id='risk-auditor' AND passed=1 ORDER BY created_at DESC LIMIT 20",
+    ).all(missionId, sourceTaskId);
+    for (const receipt of receipts) {
+      const receiptChecks = json(receipt.checks_json) ?? {};
+      if (receipt.target_run_id !== sourceRun.run_id
+        || receipt.target_artifact_id !== sourceArtifact.artifact_id
+        || receipt.target_artifact_hash !== sourceArtifact.content_hash
+        || receiptChecks.taskCompleted !== true
+        || receiptChecks.artifactHashMatchesTask !== true
+        || receiptChecks.evidenceLinksExist !== true
+        || receiptChecks.dataScoutSourceEvidenceIntegrity !== true
+        || receiptChecks.dataScoutClaimCandidateReviewBound !== true) continue;
+
+      const reviewerTask = taskRow(receipt.reviewer_task_id);
+      if (reviewerTask.mission_id !== missionId || reviewerTask.agent_id !== "risk-auditor"
+        || reviewerTask.task_type !== "risk_review" || reviewerTask.status !== "completed") continue;
+      const reviewerRun = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id='risk-auditor' AND status='completed'")
+        .get(receipt.reviewer_run_id, reviewerTask.task_id);
+      if (!reviewerRun) continue;
+      const reviewerInvocation = db.prepare("SELECT * FROM agent_tool_invocations WHERE invocation_id=?")
+        .get(receipt.reviewer_invocation_id);
+      if (!reviewerInvocation || reviewerInvocation.mission_id !== missionId
+        || reviewerInvocation.task_id !== reviewerTask.task_id
+        || reviewerInvocation.run_id !== reviewerRun.run_id
+        || reviewerInvocation.agent_id !== "risk-auditor"
+        || reviewerInvocation.tool_id !== "risk.artifact.verify"
+        || reviewerInvocation.status !== "succeeded"
+        || reviewerInvocation.output_hash !== receipt.reviewer_output_hash) continue;
+
+      const reviewerArtifact = db.prepare("SELECT * FROM task_artifacts WHERE mission_id=? AND task_id=?")
+        .get(missionId, reviewerTask.task_id);
+      if (!reviewerArtifact || reviewerArtifact.content_hash !== reviewerTask.output_hash
+        || sha256(reviewerArtifact.content_json) !== reviewerArtifact.content_hash) continue;
+      const reviewerArtifactContent = json(reviewerArtifact.content_json);
+      if (!reviewerArtifactContent || reviewerArtifactContent.runId !== reviewerRun.run_id) continue;
+
+      const matchingToolResults = (Array.isArray(reviewerArtifactContent.toolResults) ? reviewerArtifactContent.toolResults : [])
+        .filter(item => item?.toolId === "risk.artifact.verify"
+          && item.toolInvocationId === reviewerInvocation.invocation_id
+          && item.result?.targetTaskId === sourceTaskId
+          && item.result?.targetRunId === sourceRun.run_id
+          && item.result?.targetArtifactId === sourceArtifact.artifact_id
+          && item.result?.targetArtifactHash === sourceArtifact.content_hash
+          && item.result?.verificationId === receipt.verification_id
+          && item.result?.verificationPassed === true
+          && item.result?.checks
+          && Object.keys(item.result.checks).length === Object.keys(receiptChecks).length
+          && Object.entries(receiptChecks).every(([key, value]) => item.result.checks[key] === value));
+      if (matchingToolResults.length !== 1) continue;
+
+      const riskResult = matchingToolResults[0].result;
+      const review = riskResult.dataScoutFinancialClaimReview;
+      const sourceEvidenceAssessment = riskResult.sourceEvidenceAssessment;
+      const docket = review?.reviewDocket;
+      if (!review || review.claimTruthStatus !== "not_assessed"
+        || review.sourceIndependenceStatus !== "not_assessed"
+        || review.crossSourceConflicts !== "not_assessed"
+        || !sourceEvidenceAssessment || sourceEvidenceAssessment.passed !== true
+        || !docket || docket.version !== "evidence_review_docket_v1"
+        || docket.dispositionAuthority !== "human_review_only"
+        || docket.automatedVerification !== "not_performed"
+        || docket.reviewerDispatch !== "not_requested") continue;
+
+      const matchingDocketItems = (Array.isArray(docket.items) ? docket.items : [])
+        .filter(item => item?.candidateId === candidateId);
+      const matchingCandidates = (Array.isArray(review.candidates) ? review.candidates : [])
+        .filter(candidate => candidate?.candidateId === candidateId);
+      if (matchingDocketItems.length !== 1 || matchingCandidates.length !== 1) continue;
+      const docketItem = matchingDocketItems[0];
+      const candidate = matchingCandidates[0];
+      const sourceIndex = candidate.sourceIndex;
+      if (!Number.isInteger(sourceIndex) || sourceIndex < 0 || sourceIndex > 2
+        || docketItem.sourceIndex !== sourceIndex
+        || docketItem.disposition !== null
+        || candidate.status !== "candidate_unverified"
+        || !sourceFactIds.size) continue;
+
+      const reviewedSourceFactId = Array.isArray(review.sourceFactIds) ? review.sourceFactIds[sourceIndex] : null;
+      const sourceProvenance = Array.isArray(review.sourceDateProvenance) ? review.sourceDateProvenance[sourceIndex] : null;
+      if (typeof reviewedSourceFactId !== "string" || reviewedSourceFactId !== sourceProvenance?.sourceFactId
+        || !sourceFactIds.has(reviewedSourceFactId)) continue;
+      const matchingSourceChecks = (Array.isArray(sourceEvidenceAssessment.sourceChecks) ? sourceEvidenceAssessment.sourceChecks : [])
+        .filter(item => item?.factId === reviewedSourceFactId);
+      if (matchingSourceChecks.length !== 1) continue;
+      const sourceCheck = matchingSourceChecks[0];
+      if (sourceCheck.status !== "official_page_capture"
+        || sourceCheck.passed !== true
+        || sourceCheck.contentHashMatches !== true
+        || sourceCheck.recordedByDataScout !== true
+        || sourceCheck.officialUrlAllowed !== true
+        || sourceCheck.sourceUrlMatches !== true
+        || sourceCheck.retrievalTimestampMatches !== true
+        || sourceCheck.fresh !== true
+        || sourceCheck.sourceIdentityMapped !== true) continue;
+      const sourceFact = db.prepare("SELECT * FROM evidence_facts WHERE fact_id=? AND mission_id=?")
+        .get(reviewedSourceFactId, missionId);
+      if (!sourceFact || sourceFact.recorded_by_agent_id !== "data-scout"
+        || sourceFact.domain !== "financial_research"
+        || !/^https:\/\/[^\s]+$/i.test(sourceFact.source_location)
+        || !/^sha256:[a-f0-9]{64}$/.test(sourceFact.content_sha256)
+        || sha256(sourceFact.content) !== sourceFact.content_sha256) continue;
+      const sourcePayload = json(sourceFact.content);
+      if (!sourcePayload || sourcePayload.sourceUrl !== sourceFact.source_location
+        || typeof sourcePayload.excerpt !== "string"
+        || sourceProvenance.retrievedAtUtc !== sourceFact.retrieved_at_utc) continue;
+
+      return {
+        sourceTask,
+        sourceArtifact,
+        sourceFact,
+        sourceIndex,
+        candidate,
+        candidateJson: objectJson(candidate, "evidence_claim_candidate", 8_000),
+        reviewerTask,
+        reviewerRun,
+        reviewerInvocation,
+        reviewerArtifact,
+        verificationId: receipt.verification_id,
+      };
+    }
+    throw fail("evidence_claim_risk_review_missing", "No completed invocation-bound Risk Auditor receipt contains this exact unverified claim docket and source lineage.", 409);
+  }
+
+  function listEvidenceClaimDispositions(input = {}) {
+    const missionId = clean(input.missionId, 100, "mission_id");
+    missionRow(missionId);
+    const filters = ["mission_id=?"];
+    const values = [missionId];
+    if (input.sourceTaskId != null && input.sourceTaskId !== "") {
+      filters.push("source_task_id=?");
+      values.push(clean(input.sourceTaskId, 100, "source_task_id"));
+    }
+    if (input.candidateId != null && input.candidateId !== "") {
+      filters.push("candidate_id=?");
+      values.push(clean(input.candidateId, 80, "candidate_id"));
+    }
+    const limit = Math.max(1, Math.min(500, Number.isInteger(input.limit) ? input.limit : 200));
+    return db.prepare(
+      "SELECT * FROM evidence_claim_dispositions WHERE " + filters.join(" AND ") + " ORDER BY rowid ASC LIMIT ?",
+    ).all(...values, limit).map(parseEvidenceClaimDisposition);
+  }
+
+  function recordEvidenceClaimDisposition(input = {}) {
+    const allowedKeys = new Set([
+      "missionId", "sourceTaskId", "candidateId", "disposition", "rationale",
+      "requestId", "expectedPreviousDispositionId",
+    ]);
+    if (!input || typeof input !== "object" || Array.isArray(input)
+      || Object.keys(input).some(key => !allowedKeys.has(key))) {
+      throw fail("invalid_evidence_claim_disposition", "Only the mission, source task, candidate, disposition, rationale, request ID and expected previous decision may be submitted.");
+    }
+    if (!Object.prototype.hasOwnProperty.call(input, "expectedPreviousDispositionId")) {
+      throw fail("expected_previous_disposition_required", "expectedPreviousDispositionId must be supplied; use null for the first decision.", 409);
+    }
+    const missionId = clean(input.missionId, 100, "mission_id");
+    const sourceTaskId = clean(input.sourceTaskId, 100, "source_task_id");
+    const candidateId = clean(input.candidateId, 80, "candidate_id");
+    if (!/^claim_[a-f0-9]{20}$/.test(candidateId)) throw fail("invalid_candidate_id", "candidateId must identify a canonical extracted claim candidate.");
+    const disposition = clean(input.disposition, 40, "disposition");
+    if (!["supported_after_review", "rejected_after_review", "more_evidence_required"].includes(disposition)) {
+      throw fail("invalid_claim_disposition", "Only supported_after_review, rejected_after_review or more_evidence_required are valid owner dispositions.");
+    }
+    const rationale = clean(input.rationale, 2_000, "rationale");
+    if (rationale.length < 20) throw fail("rationale_too_short", "A human review rationale must contain at least 20 characters.");
+    const requestId = clean(input.requestId, 120, "request_id");
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{15,119}$/.test(requestId)) {
+      throw fail("invalid_request_id", "requestId must be a client-generated idempotency key of 16 to 120 safe characters.");
+    }
+    const expectedPreviousDispositionId = input.expectedPreviousDispositionId === null
+      ? null : clean(input.expectedPreviousDispositionId, 100, "expected_previous_disposition_id");
+
+    return transaction(() => {
+      const existing = db.prepare("SELECT * FROM evidence_claim_dispositions WHERE idempotency_key=?").get(requestId);
+      if (existing) {
+        const sameRequest = existing.mission_id === missionId
+          && existing.source_task_id === sourceTaskId
+          && existing.candidate_id === candidateId
+          && existing.disposition === disposition
+          && existing.rationale === rationale
+          && existing.expected_previous_disposition_id === expectedPreviousDispositionId;
+        if (!sameRequest) throw fail("idempotency_key_conflict", "requestId was already used for a different claim disposition.", 409);
+        return { ...parseEvidenceClaimDisposition(existing), replayed: true };
+      }
+
+      const resolved = resolveEvidenceClaimReviewCandidate(missionId, sourceTaskId, candidateId);
+      const latest = db.prepare(
+        "SELECT disposition_id FROM evidence_claim_dispositions WHERE mission_id=? AND source_task_id=? AND candidate_id=? ORDER BY rowid DESC LIMIT 1",
+      ).get(missionId, sourceTaskId, candidateId);
+      const latestId = latest?.disposition_id ?? null;
+      if (latestId !== expectedPreviousDispositionId) {
+        throw fail("evidence_claim_disposition_conflict", "The expected previous decision does not match the latest saved decision; reload the review history before revising it.", 409);
+      }
+
+      const dispositionId = id("ecdisp");
+      const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
+      const candidateHash = sha256(resolved.candidateJson);
+      db.prepare(
+        "INSERT INTO evidence_claim_dispositions(disposition_id,mission_id,source_task_id,source_artifact_id,source_artifact_hash,source_fact_id,source_fact_hash,candidate_id,source_index,candidate_json,candidate_hash,reviewer_task_id,reviewer_run_id,reviewer_invocation_id,reviewer_output_hash,reviewer_artifact_id,reviewer_artifact_hash,verification_id,disposition,rationale,reviewer_type,idempotency_key,expected_previous_disposition_id,supersedes_disposition_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      ).run(
+        dispositionId, missionId, sourceTaskId, resolved.sourceArtifact.artifact_id,
+        resolved.sourceArtifact.content_hash, resolved.sourceFact.fact_id,
+        resolved.sourceFact.content_sha256, candidateId, resolved.sourceIndex,
+        resolved.candidateJson, candidateHash, resolved.reviewerTask.task_id,
+        resolved.reviewerRun.run_id, resolved.reviewerInvocation.invocation_id,
+        resolved.reviewerInvocation.output_hash, resolved.reviewerArtifact.artifact_id,
+        resolved.reviewerArtifact.content_hash, resolved.verificationId, disposition,
+        rationale, "authenticated_local_reviewer", requestId, expectedPreviousDispositionId,
+        expectedPreviousDispositionId, createdAt,
+      );
+      writeTrace({
+        missionId, taskId: sourceTaskId, agentId: null,
+        eventType: "evidence.claim_disposition_recorded",
+        summary: "Authenticated local owner recorded an append-only claim-level review disposition.",
+        details: {
+          dispositionId, candidateId, disposition, sourceFactId: resolved.sourceFact.fact_id,
+          sourceFactHash: resolved.sourceFact.content_sha256, sourceArtifactHash: resolved.sourceArtifact.content_hash,
+          reviewerTaskId: resolved.reviewerTask.task_id, reviewerInvocationId: resolved.reviewerInvocation.invocation_id,
+          verificationId: resolved.verificationId, supersedesDispositionId: expectedPreviousDispositionId,
+          reviewerType: "authenticated_local_reviewer",
+          reviewAuthority: "local_owner_bearer_token",
+        },
+        createdAt,
+      });
+      return parseEvidenceClaimDisposition(
+        db.prepare("SELECT * FROM evidence_claim_dispositions WHERE disposition_id=?").get(dispositionId),
+      );
+    });
+  }
+
   function recordEvidence(input = {}) {
     const agentId = clean(input.agentId ?? "data-scout", 80, "agent_id");
     hasPermission(agentId, "evidence.create");
@@ -2648,7 +2946,7 @@ export function createAgentOS(options = {}) {
         missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), toolInvocations: count("agent_tool_invocations"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), verificationReceipts: count("task_verification_receipts"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
-        messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"), workspaceItems: count("agent_workspace_items"),
+        messages: count("task_messages"), evidenceFacts: count("evidence_facts"), evidenceClaimDispositions: count("evidence_claim_dispositions"), memoryItems: count("agent_memory"), workspaceItems: count("agent_workspace_items"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
       },
       schedules: listSchedules(), lastTrace: listTrace({ limit: 1 })[0] ?? null,
@@ -2656,7 +2954,7 @@ export function createAgentOS(options = {}) {
   }
   return {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
-    completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
+    completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence, recordEvidenceClaimDisposition, listEvidenceClaimDispositions,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory, listWorkspace, readWorkspace, writeWorkspace,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
     close() { db.close(); },
