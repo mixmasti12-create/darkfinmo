@@ -731,6 +731,7 @@ export function buildCommanderMissionReadiness(mission, {
   else if (staleEvidenceTaskIds.length > 0) status = "blocked_stale_evidence";
   else if (unverifiedCompletedDeliverableCount > 0) status = "awaiting_independent_risk_review";
 
+  const closeoutDetailLimit = 20;
   return {
     status,
     readyForCommanderReview: status === "ready_for_commander_review",
@@ -738,13 +739,15 @@ export function buildCommanderMissionReadiness(mission, {
     taskCount: tasks.length,
     deliverableCount: deliverables.length,
     verifiedDeliverableCount: verifiedDeliverableTaskIds.length,
-    verifiedDeliverableTaskIds,
+    verifiedDeliverableTaskIds: verifiedDeliverableTaskIds.slice(0, closeoutDetailLimit),
+    verifiedDeliverableTaskIdsTruncated: verifiedDeliverableTaskIds.length > closeoutDetailLimit,
     pendingTaskCount,
     failedTaskCount,
     pendingDeliverableCount,
     unverifiedCompletedDeliverableCount,
     staleEvidenceDeliverableCount: staleEvidenceTaskIds.length,
-    staleEvidenceTaskIds,
+    staleEvidenceTaskIds: staleEvidenceTaskIds.slice(0, closeoutDetailLimit),
+    staleEvidenceTaskIdsTruncated: staleEvidenceTaskIds.length > closeoutDetailLimit,
     riskReviewTaskCount: riskReviewTasks.length,
     completedRiskReviewTaskCount,
     criticalVetoOpen: criticalVetoOpen === true,
@@ -753,6 +756,7 @@ export function buildCommanderMissionReadiness(mission, {
       "This is a read-only readiness assessment; it does not complete, close or change the mission.",
       "A deliverable counts as verified only when its exact output artifact, target-specific Risk review task, run, invocation, tool result and passed boolean checks match a persisted invocation-bound receipt.",
       "Evidence referenced by a deliverable is rechecked for freshness at closeout; an expired or unavailable referenced fact blocks readiness until the deliverable is refreshed and independently reviewed again.",
+      "Verified and stale deliverable task-ID detail arrays are capped at 20 entries; their counts remain mission-wide and the truncation flags disclose omitted IDs.",
       "A ready status means the mission may be presented for Commander/owner review; it is not permission for autonomous external action.",
     ],
   };
@@ -792,18 +796,28 @@ export function createTrustedToolExecutors(options = {}) {
         summary: "Inspected the selected finance-only mission and its recorded work. Task completion is not the same as independent verification.",
         result: {
           missionId: mission.missionId, objective: mission.objective, status: mission.status,
-          tasks: mission.tasks.map(task => ({
+          taskCount: mission.tasks.length,
+          tasks: mission.tasks.slice(-12).map(task => ({
             taskId: task.taskId, agentId: task.agentId, taskType: task.taskType,
-            objective: task.objective, status: task.status, verificationStatus: task.verificationStatus,
+            objective: task.objective.slice(0, 160), status: task.status, verificationStatus: task.verificationStatus,
             outputHash: task.outputHash,
           })),
+          taskProjectionLimit: 12,
+          taskProjectionTruncated: mission.tasks.length > 12,
           evidenceCount: evidence.length,
           freshEvidenceCount: evidence.filter(item => item.freshness.status === "fresh").length,
           staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
           artifactCount: artifacts.length,
           criticalVetoOpen: core.hasCriticalVeto(missionId),
           closeoutReadiness,
-          recentTrace: trace.slice(0, 12),
+          recentTrace: trace.slice(0, 6).map(item => ({
+            traceId: item.traceId,
+            taskId: item.taskId,
+            agentId: item.agentId,
+            eventType: item.eventType,
+            summary: item.summary.slice(0, 160),
+            createdAt: item.createdAt,
+          })),
         },
         evidenceFactIds: [],
       };
