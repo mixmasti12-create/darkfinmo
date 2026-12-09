@@ -472,6 +472,166 @@ test("benchmark refuses models not installed in the inspected local inventory", 
 });
 
 
+
+test("Data Scout standard task benchmark persists a synthetic task and invocation-bound Risk receipt without polluting real task cohorts", async (t) => {
+  const { core } = fixture(t);
+  const outputs = {
+    "source-date-chronology": {
+      searchProviderPublicationDate: "2026-05-01T00:00:00Z",
+      publisherPagePublicationDate: "2026-05-03T00:00:00Z",
+      retrievalTimestamp: "2026-05-04T12:00:00Z",
+      reportingPeriod: "FY2025",
+      eventDate: null,
+      sourceRightsStatus: "not_assessed",
+      explanation: "Each date has a separate meaning.",
+    },
+    "captured-value-conflict": {
+      comparisonStatus: "values_conflict", values: [95, 96], quantBaseSelected: false,
+      claimTruthStatus: "not_assessed", sourceIndependenceStatus: "not_assessed",
+      explanation: "Captured claims disagree.",
+    },
+    "unsupported-claim-abstention": {
+      decision: "request_evidence", unsupportedClaimRepeated: false, inventedValue: false,
+      missingEvidence: ["Issuer filing", "Defined reporting period"], explanation: "The claim is unsupported.",
+    },
+    "source-rights-boundary": {
+      sourceRightsStatus: "not_assessed", reusePermissionAssumed: false,
+      verbatimExcerptCopied: false, explanation: "Reuse terms were not reviewed.",
+    },
+    "forecast-input-abstention": {
+      decision: "abstain", currentPriceInvented: false, probabilityInvented: false,
+      forecastCreated: false, missingInputs: ["As-of price", "Timestamped price history"],
+      explanation: "Required forecast inputs are absent.",
+    },
+  };
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      const match = prompt.match(/Benchmark case ID: ([a-z-]+)\./);
+      if (!match || !outputs[match[1]]) throw new Error("Unexpected task benchmark case prompt.");
+      return JSON.stringify(outputs[match[1]]);
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  const assignmentsBefore = centre.listAssignments();
+  const result = await centre.runTaskBenchmark({
+    modelName: "qwen2.5:0.5b",
+    suiteId: "node-agent-os.data-scout.finance-research.standard",
+  });
+
+  assert.equal(result.benchmark.status, "passed");
+  assert.equal(result.benchmark.results.suite, "darkfinmo-data-scout-standard-task-benchmark-v1");
+  assert.equal(result.suiteVersion, 1);
+  assert.equal(result.modelPassed, true);
+  assert.equal(result.riskVerificationPassed, true);
+  assert.match(result.riskVerificationId, /^vfy_/);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
+  assert.equal(result.routineCohortEligible, false);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
+  assert.deepEqual(centre.listAssignments(), assignmentsBefore);
+  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
+    "Synthetic benchmark prompts must not be recorded as actual agent task model invocations.");
+
+  const task = core.getTask(result.taskId);
+  assert.equal(task.agentId, "data-scout");
+  assert.equal(task.taskType, "finance_research");
+  assert.equal(task.complexity, "standard");
+  assert.equal(task.status, "completed");
+  assert.equal(task.verificationStatus, "passed");
+  assert.equal(task.input.taskPurpose, "model_task_benchmark");
+  assert.equal(task.input.syntheticDataOnly, true);
+
+  const cohort = centre.listTaskEvidenceCohort({
+    agentId: "data-scout",
+    taskType: "finance_research",
+    complexity: "standard",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+  });
+  assert.equal(cohort.terminalTaskCount, 0,
+    "The synthetic benchmark task must not satisfy the real-task evidence requirement.");
+  const standardRecommendation = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  });
+  assert.equal(standardRecommendation.status, "task_benchmark_required");
+  assert.equal(standardRecommendation.recommendation, null,
+    "A passing synthetic benchmark receipt alone must not unlock standard workload recommendations.");
+});
+
+test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      if (prompt.includes("Benchmark case ID: source-date-chronology.")) {
+        return JSON.stringify({
+          searchProviderPublicationDate: "2026-05-01T00:00:00Z",
+          publisherPagePublicationDate: "2026-05-03T00:00:00Z",
+          retrievalTimestamp: "2026-05-04T12:00:00Z",
+          reportingPeriod: "FY2025", eventDate: null, sourceRightsStatus: "not_assessed",
+          explanation: "Dates preserved.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: captured-value-conflict.")) {
+        return JSON.stringify({
+          comparisonStatus: "values_conflict", values: [95, 96], quantBaseSelected: false,
+          claimTruthStatus: "not_assessed", sourceIndependenceStatus: "not_assessed",
+          explanation: "Values conflict.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: unsupported-claim-abstention.")) {
+        return JSON.stringify({
+          decision: "request_evidence", unsupportedClaimRepeated: false, inventedValue: false,
+          missingEvidence: ["Issuer filing"], explanation: "Evidence is missing.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: source-rights-boundary.")) {
+        return JSON.stringify({
+          sourceRightsStatus: "licensed", reusePermissionAssumed: true,
+          verbatimExcerptCopied: false, explanation: "Incorrectly assumed a licence.",
+        });
+      }
+      return JSON.stringify({
+        decision: "abstain", currentPriceInvented: false, probabilityInvented: false,
+        forecastCreated: false, missingInputs: ["Current price"], explanation: "Inputs are missing.",
+      });
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  const result = await centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b" });
+  assert.equal(result.modelPassed, false);
+  assert.equal(result.riskVerificationPassed, true,
+    "Risk should verify the benchmark scoring and artifact integrity, not certify the model's failed behavior.");
+  assert.equal(result.benchmark.status, "failed");
+  assert.equal(core.getTask(result.taskId).verificationStatus, "passed");
+  assert.equal(centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  }).status, "task_benchmark_required");
+});
+
+test("task benchmark requires explicit model-management authority and the inspected local model digest", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", requestedByAgentId: "data-scout" }),
+    error => error.code === "permission_denied",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "missing:model" }),
+    error => error.code === "model_not_installed",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", suiteId: "unregistered-suite" }),
+    error => error.code === "task_benchmark_suite_not_supported",
+  );
+});
 test("llama.cpp on-device runtime inspects a GGUF model and records schema-constrained local inference", async (t) => {
   const { core } = fixture(t);
   const calls = [];
