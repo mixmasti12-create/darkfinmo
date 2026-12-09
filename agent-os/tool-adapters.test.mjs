@@ -114,6 +114,7 @@ test("Commander mission readiness binds the exact Risk invocation and never clos
       {
         taskId: "task_risk", agentId: "risk-auditor", taskType: "risk_review",
         status: "completed", verificationStatus: "pending",
+        input: { targetTaskId: "task_scout" },
       },
     ],
   };
@@ -300,6 +301,7 @@ test("Commander readiness verifies each mixed-mission deliverable against its ow
       taskType: "risk_review",
       status: "completed",
       verificationStatus: "passed",
+      input: { targetTaskId },
       outputHash: reviewerArtifactHash,
     });
     artifacts.push({
