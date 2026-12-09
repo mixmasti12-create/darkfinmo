@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import darkFinMoAppIconUrl from "./darkfinmo-app-icon.svg";
+import darkFinMoAppIconUrl from "./darkfinmo-brand-icon.webp";
 
 type PageId =
   | "entity-core"
@@ -109,8 +109,8 @@ export function Navigation() {
           <img className="brandmark-image" src={darkFinMoAppIconUrl} alt="" width={38} height={38} />
         </div>
         <div className="brandcopy">
-          <div className="brandname">DarkFinMo</div>
-          <div className="brandtag">Autonomous intelligence</div>
+          <div className="brandname"><span>DarkFin</span><span className="brandname-accent">Mo</span></div>
+          <div className="brandtag">Intelligent Finance OS</div>
         </div>
       </div>
       <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage}
