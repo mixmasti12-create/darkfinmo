@@ -237,10 +237,11 @@ async function executeLocalTool(
       for (const [index, result] of search.results.entries()) {
         const capture = await capturePublicResearchPage(result.url);
         const page = capture.outcome === "captured" ? capture.page : null;
+        const captureFailureReason = capture.outcome === "unavailable" ? capture.reason : null;
         if (page) pageCaptureCount += 1;
         else {
           snippetOnlyCount += 1;
-          pageCaptureFailureReasons.push(capture.reason);
+          if (captureFailureReason) pageCaptureFailureReasons.push(captureFailureReason);
         }
         const claim = page
           ? "Unverified public-page capture: " + page.title
@@ -258,7 +259,7 @@ async function executeLocalTool(
           "Search-index publication date (unverified metadata): " + (result.publicationDate ?? "not provided or unverified"),
           "Search-index publication date status: " + result.publicationDateStatus,
           "Search retrieval timestamp: " + result.retrievedAt,
-          page ? "Page capture status: " + page.status : "Page capture status: snippet only; page reader returned " + capture.reason,
+          page ? "Page capture status: " + page.status : "Page capture status: snippet only; page reader returned " + (captureFailureReason ?? "unknown_page_reader_error"),
           ...(page ? [
             "Retrieved page title: " + page.title,
             "Retrieved page description (publisher metadata, unverified): " + (page.description || "not provided").slice(0, 400),
@@ -321,7 +322,7 @@ async function executeLocalTool(
           pageTextTruncated: page ? capturedPageText.length < page.text.length : false,
           finalUrl: page?.finalUrl ?? null,
           canonicalUrl: page?.canonicalUrl ?? null,
-          pageCaptureFailureReason: page ? null : capture.reason,
+          pageCaptureFailureReason: captureFailureReason,
           engine: result.engine,
           searchProvider: search.provider,
           searchNode: search.searchNode,
