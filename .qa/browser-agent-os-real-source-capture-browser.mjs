@@ -471,7 +471,7 @@ try {
       riskInputHash: receipt.reviewerInputHash,
       riskOutputHash: receipt.reviewerOutputHash,
       riskChecks: receipt.checks,
-      pageReaderRequestCount: pageReaderCalls.length,
+      pageReaderRequestCount: null,
       searchRequestCount: searchCalls.length,
       approvedOwnerGateTested: approvalWithoutOwnerRejected && queueWithoutOwnerRejected,
       evidenceRemainsUnverified: officialEvidence.verificationStatus === "unverified_search_lead",
