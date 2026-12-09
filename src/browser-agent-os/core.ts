@@ -1,4 +1,5 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
+import { safeFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
@@ -323,26 +324,6 @@ async function sha256Json(value: unknown): Promise<string> {
   return "sha256:" + hex;
 }
 
-function safeFinanceOrNewsSourceUrl(raw: unknown): URL {
-  if (typeof raw !== "string" || raw.length > 2048) throw new Error("Source URL is invalid or too long.");
-  let url: URL;
-  try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
-  const hosts = [
-    "rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov",
-    "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
-    "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu",
-    "iosco.org", "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com",
-    "bbc.com", "bbc.co.uk", "ft.com", "wsj.com", "nytimes.com",
-    "theguardian.com", "aljazeera.com", "economictimes.indiatimes.com",
-    "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
-  ];
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
-  if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
-    throw new Error("Only HTTPS URLs on the official finance or approved news publisher allowlist can be recorded.");
-  }
-  return url;
-}
 function nearNumber(actual: unknown, expected: number, tolerance = 1e-7): boolean {
   return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
 }
