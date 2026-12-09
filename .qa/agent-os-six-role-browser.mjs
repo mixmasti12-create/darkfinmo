@@ -408,7 +408,8 @@ try {
     const verifications = (await api("/verifications?missionId=" + encodeURIComponent(mission.missionId) + "&limit=100")).verifications;
     const toolInvocations = (await api("/tool-invocations?limit=250")).invocations.filter((item) => item.missionId === mission.missionId);
     const modelInvocations = (await api("/models/invocations?missionId=" + encodeURIComponent(mission.missionId) + "&limit=100")).invocations;
-    const checkpoints = (await api("/checkpoints?limit=250")).checkpoints.filter((item) => item.missionId === mission.missionId);
+    const missionTaskIds = new Set(tasks.map((item) => item.taskId));
+    const checkpoints = (await api("/checkpoints?limit=250")).checkpoints.filter((item) => missionTaskIds.has(item.taskId));
     const vetoes = (await api("/risk-vetoes?missionId=" + encodeURIComponent(mission.missionId))).vetoes;
 
     if (tasks.length !== 8 || tasks.some((task) => task.status !== "completed")) {
