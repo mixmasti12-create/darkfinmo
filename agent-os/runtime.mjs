@@ -310,7 +310,20 @@ export function createAgentRuntime(options = {}) {
         objective: task.objective, input: task.input,
       },
       availableTools,
-      availableToolContracts: context.toolContracts,
+      // Keep the model-facing metadata compact: availableTools already contains names,
+      // descriptions and input schemas, while this projection retains the authority
+      // and evidence boundaries without repeating the full contract envelope.
+      availableToolContracts: context.toolContracts.map(contract => ({
+        toolId: contract.toolId,
+        ownerAgentIds: contract.ownerAgentIds,
+        permissionKeys: contract.permissionKeys,
+        executionMode: contract.executionMode,
+        dataBoundary: contract.dataBoundary,
+        approvalGate: contract.approvalGate,
+        evidencePolicy: contract.evidencePolicy,
+        registrationStatus: contract.registrationStatus,
+        executable: contract.executable,
+      })),
       availableSkills: context.skills,
       eligibleEvidence: context.evidence,
       eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
