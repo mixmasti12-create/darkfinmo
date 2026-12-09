@@ -146,6 +146,8 @@ test("approved Evolution doctrine receives a matched 30-day before/after outcome
   }
   setClock("2026-12-02T12:00:00.000Z");
   const report = createAgentPerformanceReporter({ core, now }).generate();
+  assert.equal(report.learningImpact.runtime, "node-agent-os");
+  assert.equal(report.learningImpact.scope, "finance_only");
   const evaluation = report.learningImpact.evaluations[0];
   assert.equal(evaluation.status, "measured");
   assert.equal(evaluation.windowDays, 30);

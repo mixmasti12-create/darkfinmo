@@ -171,6 +171,8 @@ function buildLearningImpactReport(core, input) {
   }
   return {
     schemaVersion: 1,
+    runtime: "node-agent-os",
+    scope: "finance_only",
     method: "matched_agent_task_type_complexity_before_after",
     evaluations,
     sampling: {
@@ -181,7 +183,7 @@ function buildLearningImpactReport(core, input) {
       rulesMayBeTruncated: approvedRules.length >= LEARNING_IMPACT_RULE_LIMIT,
       sampleMayBeTruncated: missions.length >= missionLimit || truncatedAgentIds.size > 0,
     },
-    interpretation: "These are descriptive before/after operational indicators for exact agent, task-type and complexity cohorts. They do not establish that a doctrine caused a change, prove factual quality or forecast performance, or represent human-equivalent employee evaluation. A comparison is withheld until each 30-day window has at least five eligible terminal tasks.",
+    interpretation: "These are Node Agent OS descriptive before/after operational indicators for exact agent, task-type and complexity cohorts. Browser Agent OS and Entity Core maintain separate ledgers and require separate evaluation. These indicators do not establish that a doctrine caused a change, prove factual quality or forecast performance, or represent human-equivalent employee evaluation. A comparison is withheld until each 30-day window has at least five eligible terminal tasks.",
   };
 }
 
