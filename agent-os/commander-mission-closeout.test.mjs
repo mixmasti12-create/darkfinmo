@@ -297,7 +297,7 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
     input: { targetMissionId: businessMission.missionId },
   });
   const closeoutResult = await runtime.runTask("commander", closeoutTask.taskId);
-  assert.equal(closeoutResult.status, "completed");
+  assert.equal(closeoutResult.status, "completed", JSON.stringify(closeoutResult));
   const closeoutToolResult = closeoutResult.artifact.toolResults.find(item => item.toolId === "commander.mission.inspect");
   assert.ok(closeoutToolResult);
   assert.equal(closeoutToolResult.result.closeoutReadiness.status, "ready_for_commander_review");
