@@ -392,7 +392,7 @@ test("Browser Agent OS tasks reuse only their owner's private workspace and pers
   assert.match(browserCore, /entryType === "task_result" && !sourceTaskId/);
   assert.match(browserCore, /sourceTask\.agentId !== agentId/);
   assert.match(browserCore, /sourceTask\.status !== "completed"/);
-  assert.match(browserRuntime, /privateWorkspace: context\.workspaceEntries/);
+  assert.match(browserRuntime, /privateWorkspace: \(Array\.isArray\(context\.workspaceEntries\)/);
   assert.match(browserRuntime, /saveCompletedTaskWorkspaceEntry/);
   assert.match(browserRuntime, /entryType: "task_result"/);
   assert.match(browserRuntime, /sourceTaskId: task\.taskId/);
