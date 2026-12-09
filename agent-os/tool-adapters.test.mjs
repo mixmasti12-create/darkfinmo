@@ -1116,6 +1116,20 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
   assert.ok(Buffer.byteLength(JSON.stringify(result.result), "utf8") < 8_000,
     "Risk verification tool result must stay below the 8 KiB worker limit.");
   assert.equal(review.sourceFactIds.includes(searchFact.factId), false);
+  assert.match(review.candidates[0].text, /repo rate at 6.50 percent/i);
+  assert.ok(Array.isArray(review.candidates[0].topicTags));
+  const compactSourceCheck = result.result.sourceEvidenceAssessment.sourceChecks[0];
+  for (const key of [
+    "contentHashMatches",
+    "recordedByDataScout",
+    "officialUrlAllowed",
+    "sourceUrlMatches",
+    "retrievalTimestampMatches",
+    "fresh",
+    "sourceIdentityMapped",
+  ]) {
+    assert.equal(compactSourceCheck[key], true, "Risk-facing compact source check must preserve " + key);
+  }
   assert.equal(result.result.verificationPassed, true);
   assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
 });
