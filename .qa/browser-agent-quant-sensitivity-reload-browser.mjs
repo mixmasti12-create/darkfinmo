@@ -106,11 +106,11 @@ try {
       priority: 3,
       input: {
         sources: [{
-          sourceName: "Synthetic issuer filing fixture",
+          sourceName: "Synthetic issuer filing fixture (test-only; not an RBI publication)",
           publicationDate: "2026-12-07",
           eventDate: "2026-12-07",
           claim: sourceClaim,
-          sourceLocation: "https://issuer.example/investors/annual-report",
+          sourceLocation: "https://rbi.org.in/SyntheticAcceptanceFixture",
           content: sourceClaim,
           retrievedAtUtc,
           ttlSeconds: 3600,
