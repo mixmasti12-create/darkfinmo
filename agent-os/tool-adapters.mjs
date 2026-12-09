@@ -35,6 +35,67 @@ const FINANCIAL_NEWS_PUBLISHER_HOSTS = Object.freeze([
   "ft.com", "wsj.com", "nytimes.com", "theguardian.com", "aljazeera.com",
   "economictimes.indiatimes.com", "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
 ]);
+const FINANCE_SOURCE_PUBLISHER_IDENTITIES = Object.freeze([
+  { domain: "reuters.com", category: "publisher", canonicalName: "Reuters", aliases: ["reuters", "reuters news"] },
+  { domain: "apnews.com", category: "publisher", canonicalName: "Associated Press", aliases: ["associated press", "ap news"] },
+  { domain: "bloomberg.com", category: "publisher", canonicalName: "Bloomberg", aliases: ["bloomberg"] },
+  { domain: "cnbc.com", category: "publisher", canonicalName: "CNBC", aliases: ["cnbc"] },
+  { domain: "bbc.com", category: "publisher", canonicalName: "BBC", aliases: ["bbc", "bbc news"] },
+  { domain: "bbc.co.uk", category: "publisher", canonicalName: "BBC", aliases: ["bbc", "bbc news"] },
+  { domain: "ft.com", category: "publisher", canonicalName: "Financial Times", aliases: ["financial times", "ft"] },
+  { domain: "wsj.com", category: "publisher", canonicalName: "The Wall Street Journal", aliases: ["the wall street journal", "wall street journal", "wsj"] },
+  { domain: "nytimes.com", category: "publisher", canonicalName: "The New York Times", aliases: ["the new york times", "new york times", "nyt", "ny times"] },
+  { domain: "theguardian.com", category: "publisher", canonicalName: "The Guardian", aliases: ["the guardian", "guardian"] },
+  { domain: "aljazeera.com", category: "publisher", canonicalName: "Al Jazeera", aliases: ["al jazeera"] },
+  { domain: "economictimes.indiatimes.com", category: "publisher", canonicalName: "The Economic Times", aliases: ["the economic times", "economic times", "et"] },
+  { domain: "moneycontrol.com", category: "publisher", canonicalName: "Moneycontrol", aliases: ["moneycontrol"] },
+  { domain: "livemint.com", category: "publisher", canonicalName: "Mint", aliases: ["mint", "livemint"] },
+  { domain: "thehindu.com", category: "publisher", canonicalName: "The Hindu", aliases: ["the hindu"] },
+  { domain: "indianexpress.com", category: "publisher", canonicalName: "The Indian Express", aliases: ["the indian express", "indian express"] },
+  { domain: "rbi.org.in", category: "official", canonicalName: "Reserve Bank of India", aliases: ["reserve bank of india", "rbi"] },
+  { domain: "sebi.gov.in", category: "official", canonicalName: "Securities and Exchange Board of India", aliases: ["securities and exchange board of india", "sebi"] },
+  { domain: "nseindia.com", category: "official", canonicalName: "National Stock Exchange of India", aliases: ["national stock exchange of india", "nse"] },
+  { domain: "bseindia.com", category: "official", canonicalName: "BSE", aliases: ["bse", "bombay stock exchange", "bse limited"] },
+  { domain: "sec.gov", category: "official", canonicalName: "U.S. Securities and Exchange Commission", aliases: ["u s securities and exchange commission", "united states securities and exchange commission", "sec"] },
+  { domain: "federalreserve.gov", category: "official", canonicalName: "Federal Reserve", aliases: ["federal reserve", "federal reserve system", "board of governors of the federal reserve system", "the fed"] },
+  { domain: "ecb.europa.eu", category: "official", canonicalName: "European Central Bank", aliases: ["european central bank", "ecb"] },
+  { domain: "bankofengland.co.uk", category: "official", canonicalName: "Bank of England", aliases: ["bank of england", "boe"] },
+  { domain: "bis.org", category: "official", canonicalName: "Bank for International Settlements", aliases: ["bank for international settlements", "bis"] },
+  { domain: "imf.org", category: "official", canonicalName: "International Monetary Fund", aliases: ["international monetary fund", "imf"] },
+  { domain: "worldbank.org", category: "official", canonicalName: "World Bank", aliases: ["world bank", "world bank group"] },
+  { domain: "treasury.gov", category: "official", canonicalName: "U.S. Department of the Treasury", aliases: ["u s department of the treasury", "united states department of the treasury", "u s treasury", "treasury department"] },
+  { domain: "fca.org.uk", category: "official", canonicalName: "Financial Conduct Authority", aliases: ["financial conduct authority", "fca"] },
+  { domain: "esma.europa.eu", category: "official", canonicalName: "European Securities and Markets Authority", aliases: ["european securities and markets authority", "esma"] },
+  { domain: "iosco.org", category: "official", canonicalName: "International Organization of Securities Commissions", aliases: ["international organization of securities commissions", "iosco"] },
+]);
+
+function normalizeFinanceSourceIdentity(value) {
+  return typeof value === "string"
+    ? value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+    : "";
+}
+
+/**
+ * Checks label consistency against the allowlisted hostname only. It does not
+ * authenticate the publisher, author, document or claim.
+ */
+export function matchFinanceSourceLabelToHostname(sourceUrl, sourceName, sourceCategory) {
+  let url;
+  try { url = new URL(sourceUrl); } catch { return { matches: false, canonicalName: null, domain: null }; }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  const identity = FINANCE_SOURCE_PUBLISHER_IDENTITIES.find(item =>
+    (hostname === item.domain || hostname.endsWith("." + item.domain))
+    && item.category === sourceCategory);
+  if (!identity) return { matches: false, canonicalName: null, domain: null };
+  const candidate = normalizeFinanceSourceIdentity(sourceName);
+  const allowedNames = new Set([identity.canonicalName, ...identity.aliases].map(normalizeFinanceSourceIdentity));
+  return {
+    matches: allowedNames.has(candidate),
+    canonicalName: identity.canonicalName,
+    domain: identity.domain,
+  };
+}
+
 const UX_REVIEW_GUIDANCE = Object.freeze({
   task_clarity: "Check that the primary action, next step, required inputs and completion state are explicit.",
   accessibility: "Reproduce with keyboard and assistive technology; check accessible names, focus order, focus visibility and text contrast.",
@@ -792,6 +853,7 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
   let freshnessPassed = true;
   let metadataBound = true;
   let dateFieldsPreserved = true;
+  let publisherIdentityMatches = true;
 
   for (const [index, source] of sources.entries()) {
     const factId = sourceFactIds[index];
@@ -803,6 +865,7 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
       freshnessPassed = false;
       metadataBound = false;
       dateFieldsPreserved = false;
+      publisherIdentityMatches = false;
       sourceChecks.push({ sourceIndex: index, status: "missing_or_unreferenced_evidence", passed: false });
       continue;
     }
@@ -826,6 +889,10 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
     try { allowed = allowedFinanceNewsUrl(fact.sourceLocation); } catch { allowed = null; }
     const urlAllowed = Boolean(allowed);
     urlsAllowlisted = urlsAllowlisted && urlAllowed;
+    const publisherIdentity = allowed
+      ? matchFinanceSourceLabelToHostname(allowed.url, source.sourceName, allowed.category)
+      : { matches: false, canonicalName: null, domain: null };
+    publisherIdentityMatches = publisherIdentityMatches && publisherIdentity.matches;
     const fresh = fact.freshness?.status === "fresh";
     freshnessPassed = freshnessPassed && fresh;
 
@@ -850,6 +917,7 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
     dateFieldsPreserved = dateFieldsPreserved && datesBound;
 
     const sourceMetadataBound = Boolean(allowed)
+      && publisherIdentity.matches
       && allowed.url === fact.sourceLocation
       && allowed.url === source.sourceLocation
       && allowed.category === source.sourceCategory
@@ -874,6 +942,8 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
       urlAllowlisted: urlAllowed,
       sourceFresh: fresh,
       publisherAndSourceMetadataBound: sourceMetadataBound,
+      publisherIdentityMatchesHost: publisherIdentity.matches,
+      canonicalPublisherIdentity: publisherIdentity.canonicalName,
       publicationEventRetrievalFieldsPreserved: datesBound,
       passed: contentHashMatches && recorded && urlAllowed && fresh && sourceMetadataBound,
     });
@@ -903,6 +973,7 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
     urlsAllowlisted,
     freshnessPassed,
     publisherAndSourceMetadataBound: metadataBound,
+    publisherIdentityMatchesHost: publisherIdentityMatches,
     publicationEventRetrievalFieldsPreserved: dateFieldsPreserved,
     sourceCountValid,
     uniqueReferences,
@@ -911,7 +982,12 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
     remoteFetchPerformed: result?.remoteFetchPerformed === true,
     claimTruthStatus: "not_assessed",
     sourceIndependenceStatus: "not_assessed",
+    publisherAuthenticityStatus: "not_authenticated",
     eventDateSemanticsStatus: "not_classified",
+    limitations: [
+      "The captured publisher label is checked only for consistency with the allowlisted hostname; this does not authenticate the publisher, author, document or source content.",
+      "Source independence and claim truth remain unassessed.",
+    ],
     sourceChecks,
   };
 }
