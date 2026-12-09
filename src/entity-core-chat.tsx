@@ -1277,13 +1277,8 @@ function EntityCoreOwnerClaimReviewPanel({
           summary: checkpoint.summary,
           sources: checkpointOutput.sources,
           quantitativeReviewMaterial: checkpointOutput.quantitativeReviewMaterial ?? null,
-          ...(synthesis && typeof synthesis === "object"
-            ? {
-                dataScoutSynthesis: synthesis,
-                ...((synthesis as Record<string, unknown>).modelInvocation
-                  ? { modelInvocation: (synthesis as Record<string, unknown>).modelInvocation } : {}),
-              }
-            : {}),
+          dataScoutSynthesis: synthesis,
+          ...(synthesis.modelInvocation ? { modelInvocation: synthesis.modelInvocation } : {}),
           entityCoreToolInvocation: {
             invocationId: verification.reviewedToolInvocationId,
             outputHash: verification.reviewedToolOutputHash,
@@ -4162,6 +4157,21 @@ export function EntityCoreChat() {
 
           const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
           research = { ...research, dataScoutSynthesis };
+          const dataScoutSummary = "Data Scout collected " + research.sources.length
+            + " public Finance & News source lead(s)" + (research.warning ? " with provider limitations." : ".");
+          await recordCapabilityProgress(
+            "data-scout-agent-output",
+            "data-scout",
+            "entity-core-finance-news",
+            dataScoutSummary,
+            [],
+            "completed",
+            {
+              sources: research.sources,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+              dataScoutSynthesis,
+            },
+          );
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -6924,40 +6934,19 @@ export function EntityCoreChat() {
             }
             if (taskCapability === "finance-news.direct-research") {
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
-                const dataScoutSummary = "Data Scout collected " + financeResearchResult.sources.length
-                  + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : ".");
-                await recordCapabilityProgress(
-                  "data-scout-agent-output",
-                  "data-scout",
-                  "entity-core-finance-news",
-                  dataScoutSummary,
-                  [],
-                  "completed",
-                  {
-                    sources: financeResearchResult.sources,
-                    quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
-                    ...(financeResearchResult.dataScoutSynthesis
-                      ? { dataScoutSynthesis: financeResearchResult.dataScoutSynthesis }
-                      : {}),
-                  },
-                );
                 const savedDataScoutOutput = getSavedCheckpoint("data-scout-agent-output");
                 const savedOutput = savedDataScoutOutput?.output;
-                if (!savedOutput || !Array.isArray(savedOutput.sources)) {
-                  throw new Error("Entity Core could not persist the exact Data Scout source manifest required for Risk review and owner accountability.");
+                if (!savedOutput || !Array.isArray(savedOutput.sources) || !savedOutput.dataScoutSynthesis) {
+                  throw new Error("Entity Core could not reload the exact persisted Data Scout source manifest required for Risk review and owner accountability.");
                 }
                 return {
                   status: "completed",
-                  summary: dataScoutSummary,
+                  summary: savedDataScoutOutput.summary,
                   sources: savedOutput.sources,
                   quantitativeReviewMaterial: savedOutput.quantitativeReviewMaterial ?? null,
-                  ...(savedOutput.dataScoutSynthesis
-                    ? {
-                        dataScoutSynthesis: savedOutput.dataScoutSynthesis,
-                        ...(savedOutput.dataScoutSynthesis.modelInvocation
-                          ? { modelInvocation: savedOutput.dataScoutSynthesis.modelInvocation } : {}),
-                      }
-                    : {}),
+                  dataScoutSynthesis: savedOutput.dataScoutSynthesis,
+                  ...(savedOutput.dataScoutSynthesis.modelInvocation
+                    ? { modelInvocation: savedOutput.dataScoutSynthesis.modelInvocation } : {}),
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-quant" && financeQuantCompleted && financeResearchResult) {
