@@ -142,7 +142,7 @@ function extractMetadata(html, sourceUrl) {
     if (headings.length >= 20) break;
   }
   if (!title) title = headings[0] || new URL(sourceUrl).hostname;
-  return { title, description, publishedAt, canonicalUrl: canonicalUrl || sourceUrl, headings };
+  return { title, description, publishedAt, canonicalUrl: canonicalUrl || sourceUrl, canonicalUrlDeclared: Boolean(canonicalUrl), headings };
 }
 
 export function extractReadablePage(html, sourceUrl, retrievedAt = new Date().toISOString()) {
