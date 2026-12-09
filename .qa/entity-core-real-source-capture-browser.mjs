@@ -86,6 +86,7 @@ async function readFinanceTask() {
           pageStatus: source.pageStatus,
           pageRetrievedAt: source.pageRetrievedAt ?? null,
           pageFinalUrl: source.pageFinalUrl ?? null,
+          pageExcerpt: source.pageExcerpt ?? null,
           pageExcerptLength: typeof source.pageExcerpt === "string" ? source.pageExcerpt.length : 0,
           pageExcerptSha256: source.pageExcerptSha256 ?? null,
         })),
