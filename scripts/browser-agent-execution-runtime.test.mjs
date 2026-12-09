@@ -56,6 +56,49 @@ test("Commander previews a draft and cannot bypass an open critical veto", async
   assert.ok(!commander.includes("/tasks"), "Commander may preview but cannot queue specialist tasks automatically.");
 });
 
+test("Commander may plan UX Intelligence news triage as a separate bounded research deliverable", async () => {
+  const missionId = "mission-commander-news-plan";
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const calls = [];
+  const api = async (path, method = "GET", body) => {
+    calls.push({ path, method, body });
+    if (path === "/models/assignments") {
+      return { assignments: [{ agentId: "commander", modelName: modelId }] };
+    }
+    if (path === "/missions?limit=120") {
+      return { missions: [{ missionId, objective: "Review issuer facts, calculations, UX and relevant financial news.", tasks: [] }] };
+    }
+    if (path === "/risk-vetoes?missionId=" + missionId) return { vetoes: [] };
+    if (path === "/runtime/model-invocations" || path === "/workspaces/entries") return { saved: true };
+    throw new Error("Unexpected Commander planning route: " + path);
+  };
+  const modelKernel = {
+    getStatus: () => ({ loaded: true, modelId }),
+    generate: async () => ({
+      content: JSON.stringify({ tasks: [
+        { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
+        { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
+        { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
+        { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
+      ] }),
+    }),
+  };
+
+  const plan = await planMissionWithCommander(api, modelKernel, missionId);
+  assert.deepEqual(plan.tasks.map((item) => [item.agentId, item.taskType]), [
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["ux-intelligence", "ux_audit"],
+    ["ux-intelligence", "news_research"],
+  ]);
+  assert.equal(plan.missionId, missionId);
+  assert.match(plan.note, /No specialist task was created automatically/);
+  assert.equal(calls.filter((item) => item.path === "/runtime/model-invocations").length, 1);
+  assert.equal(calls.filter((item) => item.path === "/workspaces/entries").length, 1);
+  assert.equal(calls.some((item) => item.path.endsWith("/tasks")), false,
+    "A draft plan must never queue specialist work.");
+});
+
 test("Commander records every explicit planning inference as a distinct invocation attempt", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   assert.ok(runtime.includes("const planAttemptId = globalThis.crypto?.randomUUID?.();"));
