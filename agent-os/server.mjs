@@ -340,6 +340,7 @@ export function createLocalAgentOsServer(options = {}) {
           staleEvidenceCount: missionEvidence.filter(item => item.freshness.status === "stale").length,
         }, {
           artifacts: core.listArtifacts(missionId),
+          evidence: missionEvidence,
           verificationReceipts: core.listTaskVerificationReceipts({ missionId, limit: 200 }),
           toolInvocations,
           criticalVetoOpen: core.hasCriticalVeto(missionId),
