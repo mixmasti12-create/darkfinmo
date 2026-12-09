@@ -68,13 +68,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.WHITE);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        int systemUiFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            systemUiFlags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int appSurface = Color.rgb(8, 13, 43);
+        getWindow().setStatusBarColor(appSurface);
+        getWindow().setNavigationBarColor(appSurface);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
         }
-        getWindow().getDecorView().setSystemUiVisibility(systemUiFlags);
 
         credentialStore = new DeviceCredentialStore(this);
         deviceRunnerLoop = new DeviceRunnerLoop(credentialStore, new DeviceRunnerLoop.Listener() {
@@ -106,7 +107,7 @@ public final class MainActivity extends Activity {
 
     private void attachWebView() {
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.WHITE);
+        webView.setBackgroundColor(Color.rgb(8, 13, 43));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         WebSettings settings = webView.getSettings();
