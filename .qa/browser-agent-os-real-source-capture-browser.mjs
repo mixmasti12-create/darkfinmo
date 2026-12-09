@@ -84,7 +84,7 @@ await page.route("**/api/v1/research/search**", async (route) => {
       newsOnlyFallback: false,
       warning: "Fixed test lead only. Data Scout must retrieve the original SEC filing-index page; this lead is not source evidence.",
       results: [{
-        title: "Reserve Bank of India — Apple Inc. Form 10-K",
+        title: "Securities and Exchange Commission — Apple Inc. Form 10-K filing index",
         url: SEC_INDEX_URL,
         snippet: "Fixed acceptance lead only. Retrieve the original SEC filing-index page before using any of its text.",
         engine: "fixed_acceptance_input",
@@ -175,7 +175,7 @@ try {
           publicationDate: "2020-01-01",
           eventDate: "2020-01-01",
           claim: "Synthetic test fixture: the earlier source request was incomplete.",
-          sourceLocation: "https://www.rbi.org.in/Scripts/NotificationUser.aspx",
+          sourceLocation: "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html",
           retrievedAtUtc: "2020-01-01T00:00:00.000Z",
           content: "Synthetic workflow-gap fixture only. This text is not represented as real SEC filing-index source content.",
         }],
@@ -218,7 +218,7 @@ try {
               candidates: [],
               researchFollowups: [{
                 title: "Refresh the Apple Inc. Form 10-K source capture",
-                objective: "Retrieve one current official SEC filing-index page related to the Payments Regulatory Board.",
+                objective: "Retrieve one current official Apple Inc. Form 10-K filing index for accession 0000320193-26-000026.",
                 query: researchQuery,
                 reason: "The exact cited Data Scout task failed before producing source evidence.",
                 expectedEvidence: "One retrieved official SEC filing-index page with separate source URL and retrieval provenance, or an explicit capture failure.",
