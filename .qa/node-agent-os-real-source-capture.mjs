@@ -10,7 +10,7 @@ import { createTrustedToolExecutors } from "../agent-os/tool-adapters.mjs";
 
 const RBI_PRESS_RELEASE_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
 const RESEARCH_QUERY = "RBI Second Meeting of Payments Regulatory Board press release December 9 2026";
-const MISSION_OBJECTIVE = "Complete a finance research task using the official RBI press release about the Payments Regulatory Board. Preserve the event date and retrieval time as separate metadata. Do not infer policy impact or investment implications.";
+const MISSION_OBJECTIVE = "Complete a finance research task using the official RBI press release about the Payments Regulatory Board. Preserve the printed page date in the original source excerpt while recording retrieval time as separate capture metadata; do not semantically classify the printed date. Do not infer policy impact or investment implications.";
 
 function action(decision, values = {}) {
   return {
@@ -64,7 +64,7 @@ const deterministicAcceptanceModel = {
       const evidenceFactIds = [...new Set((payload.completedSteps ?? []).flatMap((item) => item.evidenceFactIds ?? []))];
       return { output: action("complete", {
         actionSummary: "Completed the RBI press-release retrieval and retained the source evidence IDs.",
-        resultSummary: "The real RBI press-release page was retrieved and persisted. Its event date and retrieval time are preserved separately; no policy-impact or investment conclusion was made.",
+        resultSummary: "The real RBI press-release page was retrieved and persisted. Its printed date remains in the captured source excerpt, while retrieval time is stored separately; the printed date is not semantically classified. No policy-impact or investment conclusion was made.",
         evidenceFactIds,
       }) };
     }
@@ -192,7 +192,7 @@ try {
   assert.match(sourcePayload.contentType, /text\/html/i);
   assert.match(sourcePayload.excerpt, /Second Meeting of Payments Regulatory Board/i);
   assert.match(sourcePayload.excerpt, /Payments Regulatory Board/i);
-  assert.match(sourcePayload.excerpt, /Dec 09, 2026/i, "The release event date must remain visible in the retrieved page text.");
+  assert.match(sourcePayload.excerpt, /Dec 09, 2026/i, "The page's printed date must remain visible in the retrieved page text; date semantics remain unclassified.");
   assert.match(sourcePayload.excerpt, /digital payments/i, "The release's finance-domain topic must be present in the retrieved text.");
   const expectedSourceHash = "sha256:" + createHash("sha256").update(sourceFact.content, "utf8").digest("hex");
   assert.equal(sourceFact.contentSha256, expectedSourceHash,
