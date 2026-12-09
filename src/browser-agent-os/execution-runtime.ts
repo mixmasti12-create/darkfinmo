@@ -256,6 +256,7 @@ async function executeLocalTool(
           "Search excerpt (unverified): " + (result.snippet || "No snippet was supplied.").slice(0, 500),
           "Search engine: " + result.engine,
           "Search-index publication date (unverified metadata): " + (result.publicationDate ?? "not provided or unverified"),
+          "Search-index publication date status: " + result.publicationDateStatus,
           "Search retrieval timestamp: " + result.retrievedAt,
           page ? "Page capture status: " + page.status : "Page capture status: snippet only; page reader returned " + capture.reason,
           ...(page ? [
@@ -286,6 +287,7 @@ async function executeLocalTool(
         // The final URL reached after any server-side redirect remains separately recorded below.
         const evidenceSourceUrl = result.url;
         const evidenceRetrievedAt = page?.retrievedAt ?? result.retrievedAt;
+        const evidencePublicationDate = page ? page.publishedAt : result.publicationDate;
         const evidenceSourceName = page ? "Public page capture" : result.engine;
         const record = await api<JsonObject>("/runtime/evidence", "POST", {
           agentId,
@@ -293,7 +295,7 @@ async function executeLocalTool(
           runId,
           idempotencyKey: task.taskId + ":targeted-research:" + proposalId + ":" + index,
           sourceName: evidenceSourceName,
-          publicationDate: page?.publishedAt ?? result.publicationDate,
+          publicationDate: evidencePublicationDate,
           eventDate: null,
           claim,
           sourceLocation: evidenceSourceUrl,
@@ -304,7 +306,7 @@ async function executeLocalTool(
         evidence.push({
           factId: record.factId,
           sourceName: record.sourceName ?? evidenceSourceName,
-          publicationDate: record.publicationDate ?? page?.publishedAt ?? result.publicationDate,
+          publicationDate: record.publicationDate ?? evidencePublicationDate,
           eventDate: null,
           claim: record.claim ?? claim,
           sourceLocation: record.sourceLocation ?? evidenceSourceUrl,
