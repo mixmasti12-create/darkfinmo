@@ -142,6 +142,15 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       throw new Error("Owner claim review requires the exact passing, account-bound Data Scout source-provenance Risk verification.");
     }
 
+    const task = (Array.isArray(state.tasks) ? state.tasks : []).find((item) => item.taskId === taskId);
+    if (!task
+      || task.traceId !== traceId
+      || task.executionRunId !== executionRunId
+      || task.domain !== "finance-news"
+      || task.capabilityId !== "finance-news.direct-research"
+      || task.canonicalAccountId !== accountId) {
+      throw new Error("Owner claim review requires the exact account-bound Finance & News task record.");
+    }
     const reviewedOutputHash = await sha256(stableJson(reviewedOutput), "reviewed Data Scout output");
     if (reviewedOutputHash !== verification.reviewedOutputHash) {
       throw new Error("The supplied Data Scout output no longer matches the immutable Risk-reviewed output hash.");
@@ -183,7 +192,9 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     if (sourceRows.length < 1 || sourceRows.length > 6) {
       return { taskId, traceId, executionRunId, verificationId, candidates: [], readiness: "source_manifest_unavailable" };
     }
-    const sourceSnapshotFor = (sourceRef) => {
+    const taskEvidenceIds = new Set(Array.isArray(task.evidenceMemoryIds) ? task.evidenceMemoryIds : []);
+    const riskEvidenceIds = new Set(Array.isArray(verification.evidenceRefs) ? verification.evidenceRefs : []);
+    const sourceSnapshotFor = async (sourceRef) => {
       const sourceIndex = Number(sourceRef.slice(1)) - 1;
       const source = sourceRows[sourceIndex];
       if (!source || typeof source !== "object" || Array.isArray(source)) {
@@ -198,20 +209,60 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       }
       const retrievedAt = requiredText(source.retrievedAt, "Source retrieval timestamp", 80);
       if (!Number.isFinite(Date.parse(retrievedAt))) throw new Error("A Data Scout source retrieval timestamp is invalid.");
+      const title = requiredText(source.title, "Source title", 220);
       const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
         ? source.publishedAt.trim().slice(0, 100) : null;
       const pageStatus = ["retrieved-unverified", "search-snippet-only"].includes(source.pageStatus)
         ? source.pageStatus : "unknown";
       const pageExcerptSha256 = typeof source.pageExcerptSha256 === "string"
         && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256) ? source.pageExcerptSha256 : null;
+      const matchingMemories = (Array.isArray(state.memories) ? state.memories : []).filter((memory) => {
+        if (!memory || typeof memory !== "object"
+          || !riskEvidenceIds.has(memory.id) || !taskEvidenceIds.has(memory.id)
+          || memory.kind !== "research" || memory.verification !== "unverified-source"
+          || memory.title !== title.slice(0, 120) || typeof memory.sourceUrl !== "string") return false;
+        try {
+          const memoryUrl = new URL(memory.sourceUrl);
+          return memoryUrl.protocol === "https:"
+            && !memoryUrl.username && !memoryUrl.password
+            && memoryUrl.toString() === url.toString()
+            && memory.source === url.hostname;
+        } catch {
+          return false;
+        }
+      });
+      if (matchingMemories.length !== 1) {
+        throw new Error("Each owner-reviewed claim source must resolve to exactly one saved Entity Core research memory referenced by the passing Risk receipt.");
+      }
+      const memory = matchingMemories[0];
+      if (typeof memory.content !== "string" || !memory.content.trim()
+        || typeof memory.recordedAt !== "string" || !Number.isFinite(Date.parse(memory.recordedAt))
+        || typeof memory.confidence !== "number" || !Number.isFinite(memory.confidence)) {
+        throw new Error("The linked Entity Core source memory is incomplete or malformed.");
+      }
+      const memoryMaterial = {
+        id: memory.id,
+        kind: memory.kind,
+        title: memory.title,
+        content: memory.content,
+        source: memory.source,
+        sourceUrl: memory.sourceUrl,
+        confidence: memory.confidence,
+        verification: memory.verification,
+        recordedAt: memory.recordedAt,
+      };
+      const memoryHash = await sha256(stableJson(memoryMaterial), "Entity Core source memory");
       return {
         sourceRef,
-        title: requiredText(source.title, "Source title", 220),
+        title,
         url: url.toString(),
         publishedAt,
         retrievedAt: new Date(retrievedAt).toISOString(),
         pageStatus,
         pageExcerptSha256,
+        memoryId: memory.id,
+        memoryHash,
+        memoryRecordedAt: new Date(memory.recordedAt).toISOString(),
       };
     };
 
@@ -224,7 +275,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
         throw new Error("The Risk-reviewed Data Scout finding is malformed and cannot enter owner review.");
       }
       const sourceRefs = [...new Set(finding.sourceRefs)];
-      const sources = sourceRefs.map(sourceSnapshotFor);
+      const sources = await Promise.all(sourceRefs.map(sourceSnapshotFor));
       const candidateMaterial = {
         reviewedStepId: verification.reviewedStepId,
         reviewerStepId: verification.reviewerStepId,

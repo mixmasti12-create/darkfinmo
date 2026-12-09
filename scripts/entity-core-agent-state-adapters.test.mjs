@@ -824,6 +824,16 @@ test("Entity Core owner claim dispositions are account-bound, hash-bound, idempo
     traceId: "entity-owner-trace-1",
     executionRunId: "entity-owner-run-1",
   };
+  state = {
+    ...state,
+    tasks: [{
+      ...task,
+      domain: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      canonicalAccountId: activeAccountId,
+      evidenceMemoryIds: ["memory-source-1"],
+    }],
+  };
   const modelInvocation = {
     invocationId: "entity-owner-model-invocation-1",
     agentId: "data-scout",
@@ -890,6 +900,20 @@ test("Entity Core owner claim dispositions are account-bound, hash-bound, idempo
     },
     modelInvocation,
   };
+  state = {
+    ...state,
+    memories: [{
+      id: "memory-source-1",
+      kind: "research",
+      title: "Synthetic issuer filing example",
+      content: "A fictional test fixture only.\\nPage retrieval status: retrieved-unverified",
+      source: "example.com",
+      sourceUrl: "https://example.com/synthetic-issuer-filing",
+      confidence: 0.3,
+      verification: "unverified-source",
+      recordedAt: "2026-12-09T08:01:00.000Z",
+    }],
+  };
   const target = await recordTool("data-scout", "collect-finance-evidence", rawDataScoutOutput);
   const reviewedOutput = {
     ...rawDataScoutOutput,
@@ -928,9 +952,19 @@ test("Entity Core owner claim dispositions are account-bound, hash-bound, idempo
   const candidate = projection.candidates[0];
   assert.equal(candidate.sourceRefs[0], "S1");
   assert.equal(candidate.sources[0].url, "https://example.com/synthetic-issuer-filing");
+  assert.equal(candidate.sources[0].memoryId, "memory-source-1");
+  assert.match(candidate.sources[0].memoryHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(candidate.sources[0].memoryRecordedAt, "2026-12-09T08:01:00.000Z");
   assert.equal(candidate.claimTruthStatus, "not_assessed");
   assert.equal(candidate.sourceIndependenceStatus, "not_assessed");
 
+  const savedMemories = state.memories;
+  state = { ...state, memories: [] };
+  await assert.rejects(
+    () => adapters.claimDispositions.project(input),
+    /saved Entity Core research memory/,
+  );
+  state = { ...state, memories: savedMemories };
   await assert.rejects(
     () => adapters.claimDispositions.project({ ...input, accountId: foreignAccountId }),
     /currently signed-in account/,

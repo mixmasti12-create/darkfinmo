@@ -7,6 +7,7 @@ import {
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
+  type EntityCoreExecutionClaimDisposition,
   type EntityCapabilityCheckpointDataScoutSynthesis,
   type EntityCapabilityCheckpointQuantitativeSynthesis,
 } from "./autonomous-entity-core";
@@ -55,6 +56,7 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
   createBrowserWebLLMProvider,
   createEntityCoreModelCentre,
@@ -317,6 +319,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
   "public-search": 10,
   "data-scout-synthesis": 15,
+  "data-scout-agent-output": 16,
   "instrument-research": 20,
   "macro-data": 30,
   "selected-connector-read": 40,
@@ -1176,6 +1179,273 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
   return { snapshot, fingerprint: JSON.stringify(snapshot) };
 }
 
+type EntityCoreOwnerClaimCandidateView = {
+  candidateId: string;
+  claimText: string;
+  sourceRefs: string[];
+  sources: Array<{
+    sourceRef: string;
+    title: string;
+    url: string;
+    publishedAt: string | null;
+    retrievedAt: string;
+    pageStatus: string;
+    pageExcerptSha256: string | null;
+    memoryId: string;
+    memoryHash: string;
+    memoryRecordedAt: string;
+  }>;
+};
+type EntityCoreOwnerClaimProjectionView = {
+  readiness?: string;
+  candidates: EntityCoreOwnerClaimCandidateView[];
+};
+type EntityCoreOwnerClaimDispositionService = ReturnType<typeof createEntityCoreAgentStateAdapters>["claimDispositions"];
+type EntityCoreOwnerClaimReviewView = {
+  loading: boolean;
+  error: string;
+  candidates: EntityCoreOwnerClaimCandidateView[];
+  histories: Record<string, EntityCoreExecutionClaimDisposition[]>;
+  reviewedOutput: Record<string, unknown> | null;
+};
+function entityCoreOwnerDispositionLabel(value: EntityCoreExecutionClaimDisposition["disposition"]): string {
+  if (value === "supported_after_review") return "Supported after review";
+  if (value === "rejected_after_review") return "Rejected after review";
+  return "More evidence required";
+}
+function EntityCoreOwnerClaimReviewPanel({
+  task,
+  state,
+  service,
+}: {
+  task: EntityTaskRecord;
+  state: EntityState | null;
+  service: EntityCoreOwnerClaimDispositionService;
+}) {
+  const [view, setView] = useState<EntityCoreOwnerClaimReviewView>({
+    loading: true, error: "", candidates: [], histories: {}, reviewedOutput: null,
+  });
+  const [rationales, setRationales] = useState<Record<string, string>>({});
+  const [busyCandidateId, setBusyCandidateId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      setView({ loading: true, error: "", candidates: [], histories: {}, reviewedOutput: null });
+      try {
+        const currentTask = (state?.tasks ?? []).find((item) => item.taskId === task.taskId) ?? task;
+        const verification = [...(state?.executionVerifications ?? [])].reverse().find((item) =>
+          item.taskId === currentTask.taskId
+          && item.traceId === currentTask.traceId
+          && item.executionRunId === currentTask.executionRunId
+          && item.accountId === currentTask.canonicalAccountId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "data-scout"
+          && item.reviewScope === "source-provenance"
+          && item.verificationStatus === "passed"
+          && item.claimsIndependentlyVerified === false);
+        const checkpoint = (currentTask.capabilityCheckpoints ?? []).find((item) =>
+          item.stageId === "data-scout-agent-output"
+          && item.status === "completed"
+          && item.inputFingerprint === currentTask.capabilityInputFingerprint);
+        const checkpointOutput = checkpoint?.output;
+        if (!verification || !checkpoint || !checkpointOutput
+          || !Array.isArray(checkpointOutput.sources) || !checkpointOutput.dataScoutSynthesis) {
+          if (mounted) setView({
+            loading: false,
+            error: currentTask.status === "completed"
+              ? "No complete, persisted Data Scout source manifest with a passing Risk provenance receipt is available for owner review."
+              : "Owner review becomes available after the Finance & News task and its Risk review complete.",
+            candidates: [],
+            histories: {},
+            reviewedOutput: null,
+          });
+          return;
+        }
+        if (!currentTask.canonicalAccountId || !verification.accountId) {
+          if (mounted) setView({
+            loading: false,
+            error: "Sign in with the account used for this task to access account-bound owner review. Guest-only tasks cannot submit an account-owner disposition.",
+            candidates: [],
+            histories: {},
+            reviewedOutput: null,
+          });
+          return;
+        }
+        const synthesis = checkpointOutput.dataScoutSynthesis;
+        const reviewedOutput: Record<string, unknown> = {
+          status: "completed",
+          summary: checkpoint.summary,
+          sources: checkpointOutput.sources,
+          quantitativeReviewMaterial: checkpointOutput.quantitativeReviewMaterial ?? null,
+          dataScoutSynthesis: synthesis,
+          ...(synthesis.modelInvocation ? { modelInvocation: synthesis.modelInvocation } : {}),
+          entityCoreToolInvocation: {
+            invocationId: verification.reviewedToolInvocationId,
+            outputHash: verification.reviewedToolOutputHash,
+          },
+        };
+        const projection = await service.project({
+          accountId: currentTask.canonicalAccountId,
+          taskId: currentTask.taskId,
+          traceId: currentTask.traceId,
+          executionRunId: currentTask.executionRunId ?? "",
+          verificationId: verification.verificationId,
+          reviewedOutput,
+        }) as EntityCoreOwnerClaimProjectionView;
+        const histories: Record<string, EntityCoreExecutionClaimDisposition[]> = {};
+        for (const candidate of projection.candidates ?? []) {
+          histories[candidate.candidateId] = await service.list({
+            accountId: currentTask.canonicalAccountId,
+            taskId: currentTask.taskId,
+            verificationId: verification.verificationId,
+            candidateId: candidate.candidateId,
+          });
+        }
+        if (mounted) setView({
+          loading: false,
+          error: "",
+          candidates: Array.isArray(projection.candidates) ? projection.candidates : [],
+          histories,
+          reviewedOutput,
+        });
+      } catch (caught) {
+        if (mounted) setView({
+          loading: false,
+          error: caught instanceof Error ? caught.message : "Entity Core could not load the local owner-review ledger.",
+          candidates: [],
+          histories: {},
+          reviewedOutput: null,
+        });
+      }
+    };
+    void load();
+    return () => { mounted = false; };
+  }, [task, state, service]);
+
+  const recordDisposition = async (
+    candidate: EntityCoreOwnerClaimCandidateView,
+    disposition: EntityCoreExecutionClaimDisposition["disposition"],
+  ) => {
+    const rationale = (rationales[candidate.candidateId] ?? "").trim();
+    if (rationale.length < 20 || busyCandidateId || !view.reviewedOutput || !task.canonicalAccountId) return;
+    const verification = [...(state?.executionVerifications ?? [])].reverse().find((item) =>
+      item.taskId === task.taskId
+      && item.executionRunId === task.executionRunId
+      && item.reviewerAgentId === "risk-auditor"
+      && item.reviewedAgentId === "data-scout"
+      && item.reviewScope === "source-provenance"
+      && item.verificationStatus === "passed"
+      && item.accountId === task.canonicalAccountId);
+    if (!verification) {
+      setView((current) => ({ ...current, error: "The passing Risk receipt is no longer available. Refresh the task before recording a disposition." }));
+      return;
+    }
+    const requestId = globalThis.crypto?.randomUUID?.();
+    if (!requestId) {
+      setView((current) => ({ ...current, error: "This browser cannot create a safe idempotency key. No disposition was saved." }));
+      return;
+    }
+    setBusyCandidateId(candidate.candidateId);
+    setView((current) => ({ ...current, error: "" }));
+    try {
+      await service.record({
+        accountId: task.canonicalAccountId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+        executionRunId: task.executionRunId ?? "",
+        verificationId: verification.verificationId,
+        reviewedOutput: view.reviewedOutput,
+        candidateId: candidate.candidateId,
+        disposition,
+        rationale,
+        requestId,
+        expectedPreviousDispositionId: view.histories[candidate.candidateId]?.at(-1)?.dispositionId ?? null,
+      });
+      const history = await service.list({
+        accountId: task.canonicalAccountId,
+        taskId: task.taskId,
+        verificationId: verification.verificationId,
+        candidateId: candidate.candidateId,
+      });
+      setView((current) => ({
+        ...current,
+        histories: { ...current.histories, [candidate.candidateId]: history },
+      }));
+      setRationales((current) => ({ ...current, [candidate.candidateId]: "" }));
+    } catch (caught) {
+      setView((current) => ({
+        ...current,
+        error: caught instanceof Error ? caught.message : "The owner disposition was not saved.",
+      }));
+    } finally {
+      setBusyCandidateId(null);
+    }
+  };
+
+  return (
+    <section className="entity-core-owner-review" aria-label="Entity Core source-claim owner review">
+      <div className="entity-core-owner-review-head">
+        <strong>Source-claim owner review</strong>
+        <span>Entity Core · local browser profile</span>
+      </div>
+      <p>
+        Risk Auditor checked source provenance and invocation integrity only. It did not establish claim truth or source independence.
+        Your disposition records a human review position; it is not automated verification, quantitative approval or a trading instruction.
+      </p>
+      {view.loading ? <small>Loading the account-bound local review record…</small> : null}
+      {view.error ? <p className="entity-core-owner-review-notice">{view.error}</p> : null}
+      {view.candidates.map((candidate) => {
+        const history = view.histories[candidate.candidateId] ?? [];
+        const rationale = rationales[candidate.candidateId] ?? "";
+        return (
+          <div className="entity-core-owner-review-claim" key={candidate.candidateId}>
+            <strong>{candidate.claimText}</strong>
+            <div className="entity-core-owner-review-sources">
+              {candidate.sources.map((source) => (
+                <div key={source.sourceRef}>
+                  <a href={source.url} target="_blank" rel="noreferrer">{source.sourceRef} · {source.title}</a>
+                  <small>Entity Core memory {source.memoryId.slice(0, 18)} · SHA-256 {source.memoryHash.slice(7, 23)}… · saved {source.memoryRecordedAt}</small>
+                  <small>Published: {source.publishedAt ?? "not reported"} · retrieved: {source.retrievedAt} · {source.pageStatus}</small>
+                </div>
+              ))}
+            </div>
+            {history.length ? (
+              <div className="entity-core-owner-review-history">
+                <strong>Review history</strong>
+                {history.map((item) => (
+                  <div key={item.dispositionId}>
+                    <span>Revision {item.revision} · {entityCoreOwnerDispositionLabel(item.disposition)}</span>
+                    <small>{item.createdAtUtc} · {item.rationale}</small>
+                  </div>
+                ))}
+              </div>
+            ) : <small>No owner disposition recorded yet.</small>}
+            <label>
+              Review rationale (minimum 20 characters)
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={rationale}
+                onChange={(event) => setRationales((current) => ({ ...current, [candidate.candidateId]: event.target.value }))}
+                placeholder="Explain what you reviewed and why you chose this disposition."
+              />
+            </label>
+            <div className="entity-core-owner-review-actions">
+              <button type="button" disabled={rationale.trim().length < 20 || busyCandidateId !== null} onClick={() => void recordDisposition(candidate, "supported_after_review")}>Supported after review</button>
+              <button type="button" disabled={rationale.trim().length < 20 || busyCandidateId !== null} onClick={() => void recordDisposition(candidate, "rejected_after_review")}>Rejected after review</button>
+              <button type="button" disabled={rationale.trim().length < 20 || busyCandidateId !== null} onClick={() => void recordDisposition(candidate, "more_evidence_required")}>More evidence required</button>
+            </div>
+          </div>
+        );
+      })}
+      {!view.loading && !view.error && view.candidates.length === 0
+        ? <small>No source-linked claim currently qualifies for owner review.</small>
+        : null}
+    </section>
+  );
+}
+
 export function EntityCoreChat() {
   const [conversations, setConversations] = useState<EntityChatConversation[]>([]);
   const [active, setActive] = useState<EntityChatConversation | null>(null);
@@ -1850,6 +2120,23 @@ export function EntityCoreChat() {
     }
     return persistedState;
   }, []);
+
+  const entityCoreOwnerClaimDispositions = useMemo(() => createEntityCoreAgentStateAdapters({
+    loadState: async () => entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+    saveState: async (nextState) => {
+      await persistSharedEntityState(nextState);
+      return { supported: true, message: "Entity Core owner disposition saved in this browser profile." };
+    },
+    getCurrentAccountId: async () => {
+      if (!authConfigured || !neonClient) return null;
+      try {
+        const session = await neonClient.auth.getSession();
+        return !session.error && typeof session.data?.user?.id === "string" ? session.data.user.id : null;
+      } catch {
+        return null;
+      }
+    },
+  }).claimDispositions, [persistSharedEntityState]);
 
   useEffect(() => {
     const flushCanonicalOutbox = async () => {
@@ -3871,6 +4158,21 @@ export function EntityCoreChat() {
 
           const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources);
           research = { ...research, dataScoutSynthesis };
+          const dataScoutSummary = "Data Scout collected " + research.sources.length
+            + " public Finance & News source lead(s)" + (research.warning ? " with provider limitations." : ".");
+          await recordCapabilityProgress(
+            "data-scout-agent-output",
+            "data-scout",
+            "entity-core-finance-news",
+            dataScoutSummary,
+            [],
+            "completed",
+            {
+              sources: research.sources,
+              quantitativeReviewMaterial: research.quantitativeReviewMaterial ?? null,
+              dataScoutSynthesis,
+            },
+          );
           financeResearchResult = research;
           taskState = activeState;
         } finally {
@@ -6633,18 +6935,19 @@ export function EntityCoreChat() {
             }
             if (taskCapability === "finance-news.direct-research") {
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
+                const savedDataScoutOutput = getSavedCheckpoint("data-scout-agent-output");
+                const savedOutput = savedDataScoutOutput?.output;
+                if (!savedOutput || !Array.isArray(savedOutput.sources) || !savedOutput.dataScoutSynthesis) {
+                  throw new Error("Entity Core could not reload the exact persisted Data Scout source manifest required for Risk review and owner accountability.");
+                }
                 return {
                   status: "completed",
-                  summary: "Data Scout collected " + financeResearchResult.sources.length
-                    + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
-                  quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
-                  ...(financeResearchResult.dataScoutSynthesis
-                    ? {
-                        dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
-                        ...(financeResearchResult.dataScoutSynthesis.modelInvocation
-                          ? { modelInvocation: financeResearchResult.dataScoutSynthesis.modelInvocation } : {}),
-                      }
-                    : {}),
+                  summary: savedDataScoutOutput.summary,
+                  sources: savedOutput.sources,
+                  quantitativeReviewMaterial: savedOutput.quantitativeReviewMaterial ?? null,
+                  dataScoutSynthesis: savedOutput.dataScoutSynthesis,
+                  ...(savedOutput.dataScoutSynthesis.modelInvocation
+                    ? { modelInvocation: savedOutput.dataScoutSynthesis.modelInvocation } : {}),
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-quant" && financeQuantCompleted && financeResearchResult) {
@@ -6680,10 +6983,12 @@ export function EntityCoreChat() {
                 && input.step.stepId === "audit-finance-evidence" && researchAuditResult && financeResearchResult) {
                 return {
                   status: "completed",
+                  taskDisposition: "completed",
                   summary: researchAuditResult.summary,
                   sourceProvenanceStatus: "passed",
                   quantSourceCandidateReview: financeResearchResult.quantSourceCandidateReview ?? null,
                   evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  evidenceRefs: researchAuditResult.evidenceMemoryIds,
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-synthesis" && financeSynthesisResult) {
@@ -7694,6 +7999,19 @@ export function EntityCoreChat() {
                     ))}
                   </div>
                 ) : null}
+                {message.role === "assistant" && message.taskId && (() => {
+                  const ownerReviewTask = entityTasks.find((item) => item.taskId === message.taskId);
+                  return ownerReviewTask?.capabilityId === "finance-news.direct-research"
+                    && ownerReviewTask.status === "completed"
+                    ? (
+                        <EntityCoreOwnerClaimReviewPanel
+                          task={ownerReviewTask}
+                          state={entityStateRef.current}
+                          service={entityCoreOwnerClaimDispositions}
+                        />
+                      )
+                    : null;
+                })()}
                 {message.usage ? <small className="entity-chat-usage">
                   {message.usage.generatedTokens ?? "?"} generated tokens · {message.usage.inferenceTimeMs === null ? "time unavailable" : Math.round(message.usage.inferenceTimeMs) + " ms"}
                 </small> : null}
