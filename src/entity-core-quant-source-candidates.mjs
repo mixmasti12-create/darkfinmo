@@ -111,9 +111,10 @@ function normalizeSourcePageUrlMetadata(source) {
   const rawFinalUrl = source?.pageFinalUrl ?? null;
   const rawFinalStatus = source?.pageFinalUrlStatus
     ?? (rawFinalUrl ? "reported_unverified" : "not_reported");
-  let finalUrlStatus = rawFinalStatus;
-  let finalUrl = rawFinalStatus === "reported_unverified" ? safeHttpsUrl(rawFinalUrl) : null;
-  let valid = ["reported_unverified", "not_reported", "invalid"].includes(finalUrlStatus);
+  let finalUrlStatus = ["reported_unverified", "not_reported", "invalid"].includes(rawFinalStatus)
+    ? rawFinalStatus : "invalid";
+  let finalUrl = finalUrlStatus === "reported_unverified" ? safeHttpsUrl(rawFinalUrl) : null;
+  let valid = rawFinalStatus === finalUrlStatus;
   if (finalUrlStatus === "reported_unverified" && !finalUrl) {
     finalUrlStatus = "invalid";
     valid = false;
@@ -130,12 +131,10 @@ function normalizeSourcePageUrlMetadata(source) {
   const rawCanonicalUrl = source?.pageCanonicalUrl ?? null;
   const rawCanonicalStatus = source?.pageCanonicalUrlStatus
     ?? (rawCanonicalUrl ? "declared_unverified" : "not_reported");
-  let canonicalUrlStatus = rawCanonicalStatus;
-  let canonicalUrl = rawCanonicalStatus === "declared_unverified" ? safeHttpsUrl(rawCanonicalUrl) : null;
-  if (!["declared_unverified", "not_reported", "declared_unusable", "invalid"].includes(canonicalUrlStatus)) {
-    canonicalUrlStatus = "invalid";
-    valid = false;
-  }
+  let canonicalUrlStatus = ["declared_unverified", "not_reported", "declared_unusable", "invalid"].includes(rawCanonicalStatus)
+    ? rawCanonicalStatus : "invalid";
+  let canonicalUrl = canonicalUrlStatus === "declared_unverified" ? safeHttpsUrl(rawCanonicalUrl) : null;
+  if (rawCanonicalStatus !== canonicalUrlStatus) valid = false;
   if (canonicalUrlStatus === "declared_unverified" && !canonicalUrl) {
     canonicalUrlStatus = "invalid";
     valid = false;
