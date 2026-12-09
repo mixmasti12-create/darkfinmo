@@ -22,7 +22,7 @@ const LEARNING_SCHEMA = {
             items: {
               type: "object",
               properties: {
-                type: { type: "string", enum: ["fact","calc","task","run","trace"] },
+                type: { type: "string", enum: ["fact","calc","task","run","trace","invocation"] },
                 id: { type: "string" },
               },
               required: ["type","id"],
@@ -107,6 +107,44 @@ export function createLearningEngine(options = {}) {
       agentId: event.agentId, eventType: event.eventType,
       summary: event.summary.slice(0, 180), createdAt: event.createdAt,
     }));
+    const taskById = new Map(tasks.map(task => [task.taskId, task]));
+    const terminalTaskStatuses = new Set(["completed", "failed", "blocked", "cancelled", "expired"]);
+    const failedInvocations = core.listToolInvocations({ limit: 500 })
+      .filter(item => item.status === "failed" && item.finishedAt
+        && Date.parse(item.finishedAt) >= start.getTime()
+        && typeof item.errorCode === "string" && item.errorCode.length > 0)
+      .filter(item => {
+        const task = taskById.get(item.taskId);
+        return Boolean(task && terminalTaskStatuses.has(task.status)
+          && (task.status !== "completed" || ["passed", "failed"].includes(task.verificationStatus)));
+      })
+      .map(item => ({
+        invocationId: item.invocationId, taskId: item.taskId, runId: item.runId,
+        agentId: item.agentId, toolId: item.toolId, executorId: item.executorId,
+        errorCode: item.errorCode, status: item.status,
+        startedAt: item.startedAt, finishedAt: item.finishedAt, durationMs: item.durationMs,
+      }));
+    const failureGroups = new Map();
+    for (const invocation of failedInvocations) {
+      const patternKey = [invocation.agentId, invocation.toolId, invocation.executorId, invocation.errorCode].join("|");
+      const group = failureGroups.get(patternKey) ?? { patternKey, agentId: invocation.agentId,
+        toolId: invocation.toolId, executorId: invocation.executorId, errorCode: invocation.errorCode,
+        taskIds: new Set(), invocations: [] };
+      group.taskIds.add(invocation.taskId);
+      group.invocations.push(invocation);
+      failureGroups.set(patternKey, group);
+    }
+    const repeatedToolFailurePatterns = [...failureGroups.values()]
+      .filter(group => group.taskIds.size >= 2)
+      .sort((a, b) => b.taskIds.size - a.taskIds.size || a.patternKey.localeCompare(b.patternKey))
+      .slice(0, 20)
+      .map(group => ({
+        patternKey: group.patternKey, agentId: group.agentId, toolId: group.toolId,
+        executorId: group.executorId, errorCode: group.errorCode,
+        distinctTaskCount: group.taskIds.size,
+        taskIds: [...group.taskIds].slice(0, 8),
+        invocations: group.invocations.slice(0, 8),
+      }));
     const evidence = core.listEvidence(null, 100).filter(item => Date.parse(item.createdAt) >= start.getTime() || item.freshness.status === "stale").slice(0, 20).map(item => ({
       factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
       sourceLocation: item.sourceLocation.slice(0, 220), retrievedAtUtc: item.retrievedAtUtc,
@@ -139,10 +177,13 @@ export function createLearningEngine(options = {}) {
         taskCount: mission.tasks?.length ?? 0,
       })),
       tasks, runs, trace, evidence, calculations, benchmarks,
+      repeatedToolFailurePatterns,
       approvedRules, pendingRules,
       counts: {
         missions: missions.length, tasks: tasks.length, runs: runs.length,
         trace: trace.length, evidence: evidence.length, calculations: calculations.length,
+        toolInvocations: failedInvocations.length,
+        repeatedToolFailurePatterns: repeatedToolFailurePatterns.length,
         benchmarks: benchmarks.length,
       },
     };
@@ -177,6 +218,17 @@ export function createLearningEngine(options = {}) {
       if (event.taskId && eligibleTasks.has(event.taskId)) index.set(sourceKey("trace", event.traceId), {
         type: "trace", id: event.traceId, taskId: event.taskId, eventType: event.eventType, summary: event.summary,
       });
+    }
+    for (const pattern of context.repeatedToolFailurePatterns) {
+      for (const invocation of pattern.invocations) {
+        if (eligibleTasks.has(invocation.taskId)) index.set(sourceKey("invocation", invocation.invocationId), {
+          type: "invocation", id: invocation.invocationId, taskId: invocation.taskId,
+          runId: invocation.runId, agentId: invocation.agentId, toolId: invocation.toolId,
+          executorId: invocation.executorId, errorCode: invocation.errorCode,
+          status: invocation.status, finishedAt: invocation.finishedAt, durationMs: invocation.durationMs,
+          failurePatternKey: pattern.patternKey,
+        });
+      }
     }
     return index;
   }
@@ -229,6 +281,7 @@ export function createLearningEngine(options = {}) {
       observations: {
         counts: context.counts,
         failedTasks: context.tasks.filter(task => ["failed","blocked"].includes(task.status)).slice(0, 6),
+        repeatedToolFailurePatterns: context.repeatedToolFailurePatterns,
         recoveredRuns: context.runs.filter(run => run.status === "recovered").slice(0, 5),
         completedButUnverified: context.tasks.filter(task => task.status === "completed" && task.verificationStatus !== "passed").slice(0, 5),
         trace: context.trace.slice(0, 10).map(event => ({ ...event, summary: event.summary.slice(0, 100) })),
@@ -240,8 +293,10 @@ export function createLearningEngine(options = {}) {
       },
       rules: [
         "Propose at most three durable operational lessons, not generic advice.",
-        "Every proposal must cite existing sourceReferences using exact fact, calc, task, run or trace IDs from this payload.",
-        "Only cite terminal task outcomes. Active or queued tasks and their runs/traces are not admissible source references.",
+        "Every proposal must cite existing sourceReferences using exact fact, calc, task, run, trace or invocation IDs from this payload.",
+        "A tool failure is a recurring pattern only when the supplied pattern groups the same agent, tool, executor and error code across at least two distinct terminal task IDs.",
+        "When citing a repeated tool-failure pattern, include failed invocation references from at least two distinct task IDs in that same pattern; never count retries in one task as independent recurrence.",
+        "Only cite terminal task outcomes. Active or queued tasks and their runs/traces/invocations are not admissible source references.",
         "A completed task without a passed independent Risk review may support only a process-gap lesson about missing/failed review, never a claim that its deliverable content is correct.",
         "Do not turn unverified public search leads into verified facts.",
         "Do not infer customer frustration, LCP, INP, drop-offs or support counts when telemetry is absent.",
@@ -252,7 +307,7 @@ export function createLearningEngine(options = {}) {
     };
     const evolutionOutput = await callModel(
       "evolution-agent",
-      "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Active or queued tasks and runs/traces attached to nonterminal tasks are not eligible sources. A completed task without a passed independent Risk review may support only a process-gap lesson about its missing/failed review, never a claim that its deliverable content is correct. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
+      "You are Evolution Agent, DarkFinMo’s bounded organizational-learning specialist. Review only the supplied completed and failed mission records. Identify recurring operational failures and propose at most three narrow, reversible process improvements supported by exact source references. Treat a tool failure as recurring only when a supplied pattern shows the same agent, tool, executor and error code across at least two distinct terminal task IDs. If citing that pattern, cite failed invocation IDs from at least two distinct tasks in that pattern; retries inside one task do not count as recurrence. Active or queued tasks and runs/traces/invocations attached to nonterminal tasks are not eligible sources. A completed task without a passed independent Risk review may support only a process-gap lesson about its missing/failed review, never a claim that its deliverable content is correct. Do not invent outcomes or telemetry. Do not propose permission changes, new tools, code changes, deployments, trading actions or model-weight changes. Your proposals remain inactive until independently reviewed by Risk Auditor and explicitly approved by Commander.",
       promptPayload,
       LEARNING_SCHEMA,
       0.05,
@@ -273,6 +328,19 @@ export function createLearningEngine(options = {}) {
           refsValid = false;
         } else {
           refs.push(sourceIndex.get(sourceKey(type, id)));
+        }
+      }
+      const invocationRefs = refs.filter(ref => ref.type === "invocation");
+      if (invocationRefs.length) {
+        const taskIds = new Set(invocationRefs.map(ref => ref.taskId));
+        const patternKeys = new Set(invocationRefs.map(ref => ref.failurePatternKey));
+        if (taskIds.size < 2 || patternKeys.size !== 1) {
+          refsValid = false;
+          rejectedByValidation.push({
+            title: typeof candidate.title === "string" ? candidate.title.slice(0, 160) : "Invalid candidate",
+            reason: "Repeated tool-failure doctrine requires failed invocation evidence from the same pattern across at least two distinct terminal tasks.",
+          });
+          continue;
         }
       }
       if (!refsValid) {
