@@ -7,7 +7,8 @@ const manifest = read("../android/app/src/main/AndroidManifest.xml");
 const theme = read("../android/app/src/main/res/values/styles.xml");
 const launcher = read("../android/app/src/main/res/drawable/ic_launcher_foreground.xml");
 const activity = read("../android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java");
-const webIcon = read("../src/darkfinmo-app-icon.svg");
+const webIcon = readFileSync(new URL("../src/darkfinmo-brand-icon.webp", import.meta.url));
+const androidIcon = readFileSync(new URL("../android/app/src/main/res/drawable-nodpi/darkfinmo_brand_icon.webp", import.meta.url));
 
 test("Android companion remains portrait on phone screens", () => {
   assert.match(manifest, /android:screenOrientation="portrait"/);
@@ -24,14 +25,9 @@ test("Android launch surface uses the same deep navy identity as DarkFinMo", () 
   assert.doesNotMatch(activity, /getWindow\(\)\.setStatusBarColor\(Color\.WHITE\)/);
 });
 
-test("AS adaptive launcher mark is high-contrast and stays within the central icon canvas", () => {
-  assert.match(launcher, /android:viewportWidth="108"/);
-  assert.match(launcher, /android:viewportHeight="108"/);
-  assert.match(launcher, /android:fillColor="#FFFFFF"/);
-  assert.match(launcher, /android:fillColor="#B34CFF"/);
-  assert.match(launcher, /M54,19 A35,35 0,1 0,54 89/);
-  assert.match(launcher, /H64 C68,81 70,80 70,78/);
-  assert.match(launcher, /M68,34 L82,22/);
-  assert.match(webIcon, /viewBox="0 0 512 512"/);
-  assert.match(webIcon, /DarkFinMo AS finance icon/);
+test("Android and web use the exact same luminous AS master mark", () => {
+  assert.match(launcher, /@drawable\/darkfinmo_brand_icon/);
+  assert.equal(webIcon.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(webIcon.subarray(8, 12).toString("ascii"), "WEBP");
+  assert.deepEqual(androidIcon, webIcon);
 });
