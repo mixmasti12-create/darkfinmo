@@ -1221,6 +1221,13 @@ function sanitizeCapabilityCheckpointOutput(
       try { url = new URL(item.url); } catch { return []; }
       if (url.protocol !== "https:" || url.username || url.password) return [];
       const pageStatus: EntityCapabilityCheckpointSource["pageStatus"] = item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only";
+      const pageFinalUrlStatus: EntityCapabilityCheckpointSource["pageFinalUrlStatus"] =
+        item.pageFinalUrlStatus === "reported_unverified" ? "reported_unverified"
+          : item.pageFinalUrlStatus === "invalid" ? "invalid" : "not_reported";
+      const pageCanonicalUrlStatus: EntityCapabilityCheckpointSource["pageCanonicalUrlStatus"] =
+        item.pageCanonicalUrlStatus === "declared_unverified" ? "declared_unverified"
+          : item.pageCanonicalUrlStatus === "declared_unusable" ? "declared_unusable"
+            : item.pageCanonicalUrlStatus === "invalid" ? "invalid" : "not_reported";
       return [{
         title: cleanText(item.title, 220),
         url: url.toString().slice(0, 500),
@@ -1232,12 +1239,9 @@ function sanitizeCapabilityCheckpointOutput(
         pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
           ? new Date(item.pageRetrievedAt).toISOString() : null,
         pageFinalUrl: typeof item.pageFinalUrl === "string" ? cleanText(item.pageFinalUrl, 500) : null,
-        pageFinalUrlStatus: item.pageFinalUrlStatus === "reported_unverified" || item.pageFinalUrlStatus === "invalid"
-          ? item.pageFinalUrlStatus : "not_reported",
+        pageFinalUrlStatus,
         pageCanonicalUrl: typeof item.pageCanonicalUrl === "string" ? cleanText(item.pageCanonicalUrl, 500) : null,
-        pageCanonicalUrlStatus: item.pageCanonicalUrlStatus === "declared_unverified"
-          || item.pageCanonicalUrlStatus === "declared_unusable" || item.pageCanonicalUrlStatus === "invalid"
-          ? item.pageCanonicalUrlStatus : "not_reported",
+        pageCanonicalUrlStatus,
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
         pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
           && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256) ? item.pageExcerptSha256 : null,
