@@ -41,6 +41,42 @@ export interface EntityCoreQuantSourceCandidate {
   interpretation: "illustrative_sensitivity_not_forecast";
 }
 
+export type EntityCoreQuantSourceComparisonGroupStatus =
+  | "single_source" | "values_agree" | "values_conflict" | "within_source_conflict";
+
+export interface EntityCoreQuantSourceComparisonSource {
+  sourceUrl: string;
+  host: string;
+  candidateIds: string[];
+  normalizedValues: number[];
+}
+
+export interface EntityCoreQuantSourceComparisonGroup {
+  entityKey: string;
+  entityLabel: string;
+  metricKey: string;
+  reportingPeriodKey: string;
+  unitKey: string;
+  candidateCount: number;
+  sourceCount: number;
+  distinctHostCount: number;
+  values: number[];
+  sources: EntityCoreQuantSourceComparisonSource[];
+  status: EntityCoreQuantSourceComparisonGroupStatus;
+}
+
+export interface EntityCoreQuantSourceComparison {
+  version: 1;
+  status: "not_available" | EntityCoreQuantSourceComparisonGroupStatus | "multiple_scopes";
+  candidateCount: number;
+  coverageLimited: boolean;
+  groups: EntityCoreQuantSourceComparisonGroup[];
+  claimTruthStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  interpretation: "observed_value_comparison_not_claim_verification";
+  summary: string;
+}
+
 export interface EntityCoreQuantSourceCandidateReview {
   version: 1;
   status: EntityCoreQuantSourceCandidateStatus;
@@ -50,6 +86,9 @@ export interface EntityCoreQuantSourceCandidateReview {
   /** Explicit source publication/retrieval chronology and rights-assessment boundary. */
   sourceDateLineage?: EntityCoreQuantSourceDateLineage[];
   sourceDateLineageHash?: string;
+  /** Bounded value comparison; it does not establish truth or source independence. */
+  crossSourceComparison?: EntityCoreQuantSourceComparison;
+  crossSourceComparisonHash?: string;
   checks: Array<{ checkId: string; status: EntityCoreQuantSourceCheckStatus }>;
   summary: string;
 }

@@ -51,6 +51,136 @@ test("captured page normalization preserves printable issuer text and numeric cl
   );
 });
 
+
+test("Risk compares matching captured claim values without asserting independent corroboration", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  assert.equal(review.status, "ambiguous", "Matching values from multiple pages do not auto-select a Quant base.");
+  assert.equal(review.candidate, null);
+  assert.equal(review.crossSourceComparison.status, "values_agree");
+  assert.equal(review.crossSourceComparison.candidateCount, 2);
+  assert.equal(review.crossSourceComparison.groups.length, 1);
+  const group = review.crossSourceComparison.groups[0];
+  assert.equal(group.sourceCount, 2);
+  assert.equal(group.distinctHostCount, 2);
+  assert.deepEqual(group.values, [95_000_000_000]);
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.interpretation, "observed_value_comparison_not_claim_verification");
+  assert.match(review.crossSourceComparisonHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(review).crossSourceComparisonHash, review.crossSourceComparisonHash);
+
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("repeated identical capture URLs do not count twice as distinct comparison sources", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const duplicate = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, duplicate]);
+  assert.equal(review.status, "ambiguous");
+  assert.equal(review.candidateCount, 2);
+  assert.equal(review.crossSourceComparison.candidateCount, 1);
+  assert.equal(review.crossSourceComparison.groups[0].sourceCount, 1);
+  assert.equal(review.crossSourceComparison.groups[0].status, "single_source");
+  assert.equal(review.crossSourceComparison.coverageLimited, false);
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+});
+
+test("Risk reports differing values as a conflict and does not create a source-derived sensitivity", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource("Apple Inc. reported revenue of USD 96 billion for FY 2025.", {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  assert.equal(review.status, "ambiguous");
+  assert.equal(review.candidate, null);
+  assert.equal(review.crossSourceComparison.status, "values_conflict");
+  assert.equal(review.crossSourceComparison.groups[0].sourceCount, 2);
+  assert.deepEqual(review.crossSourceComparison.groups[0].values, [95_000_000_000, 96_000_000_000]);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_not_fabricated_when_unavailable" && item.status === "passed"));
+});
+
+test("comparison keeps same-host URLs distinct but never infers publisher independence", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://example.com/investor/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://example.com/filings/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const group = review.crossSourceComparison.groups[0];
+  assert.equal(group.status, "values_agree");
+  assert.equal(group.sourceCount, 2);
+  assert.equal(group.distinctHostCount, 1);
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+});
+
+test("comparison identifies conflicting values within one captured source separately from cross-source disagreement", async () => {
+  const source = await capturedSource(
+    "Apple Inc. reported revenue of USD 95 billion for FY 2025. Apple Inc. reported revenue of USD 96 billion for FY 2025.",
+  );
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "ambiguous");
+  assert.equal(review.candidate, null);
+  assert.equal(review.crossSourceComparison.status, "within_source_conflict");
+  assert.equal(review.crossSourceComparison.groups[0].sourceCount, 1);
+  assert.deepEqual(review.crossSourceComparison.groups[0].values, [95_000_000_000, 96_000_000_000]);
+});
+
+test("independent Risk review rejects a tampered cross-source comparison receipt", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const tampered = {
+    ...review,
+    crossSourceComparison: {
+      ...review.crossSourceComparison,
+      groups: review.crossSourceComparison.groups.map((group) => ({
+        ...group,
+        values: [96_000_000_000],
+      })),
+    },
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: tampered,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "failed"));
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(tampered), null);
+});
+
 test("extracts one numeric claim only from an integrity-matched retrieved page", async () => {
   const source = await capturedSource(oneClaim);
   const candidates = await extractEntityCoreQuantSourceCandidates([source]);
