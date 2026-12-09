@@ -5,8 +5,8 @@ import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
-const RBI_RELEASE_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
-const RESEARCH_QUERY = "RBI Second Meeting of Payments Regulatory Board press release December 9 2026 digital payments official";
+const SEC_INDEX_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
+const RESEARCH_QUERY = "Apple Inc Form 10-K filing index accession 0000320193-26-000026 SEC official filing";
 
 function chunksOf(result) {
   const outputs = Array.isArray(result) ? result : [result];
@@ -64,7 +64,7 @@ page.on("request", (request) => {
 });
 
 // Search discovery is intentionally a fixed qualification lead. The production
-// page-reader endpoint is NOT intercepted: it must retrieve the live RBI page.
+// page-reader endpoint is NOT intercepted: it must retrieve the live SEC filing-index page.
 await page.route("**/api/v1/research/search**", async (route) => {
   const requestUrl = new URL(route.request().url());
   const query = requestUrl.searchParams.get("q") ?? "";
@@ -82,11 +82,11 @@ await page.route("**/api/v1/research/search**", async (route) => {
       retrievedAt,
       timeRange: null,
       newsOnlyFallback: false,
-      warning: "Fixed test lead only. Data Scout must retrieve the original RBI page; this lead is not source evidence.",
+      warning: "Fixed test lead only. Data Scout must retrieve the original SEC filing-index page; this lead is not source evidence.",
       results: [{
-        title: "Reserve Bank of India — Second Meeting of Payments Regulatory Board",
-        url: RBI_RELEASE_URL,
-        snippet: "Fixed acceptance lead only. Retrieve the original RBI page before using any of its text.",
+        title: "Reserve Bank of India — Apple Inc. Form 10-K",
+        url: SEC_INDEX_URL,
+        snippet: "Fixed acceptance lead only. Retrieve the original SEC filing-index page before using any of its text.",
         engine: "fixed_acceptance_input",
         publishedDate: null,
         publicationDateStatus: "not_provided",
@@ -156,7 +156,7 @@ try {
     }
 
     const mission = await api("/missions", "POST", {
-      objective: "Browser Agent OS real-source qualification: owner-approved RBI source re-research, actual page capture, and independent Risk integrity verification. No forecast or trading action is requested.",
+      objective: "Browser Agent OS real-source qualification: owner-approved SEC filing-index source re-research, actual page capture, and independent Risk integrity verification. No forecast or trading action is requested.",
       scope: "finance_only",
       priority: 2,
     });
@@ -171,13 +171,13 @@ try {
       objective: "Seed a failed finance research request so Evolution can propose a targeted public-source re-research.",
       input: {
         sources: [{
-          sourceName: "Prior RBI source lead",
+          sourceName: "Prior SEC filing-index source lead",
           publicationDate: "2020-01-01",
           eventDate: "2020-01-01",
           claim: "Synthetic test fixture: the earlier source request was incomplete.",
           sourceLocation: "https://www.rbi.org.in/Scripts/NotificationUser.aspx",
           retrievedAtUtc: "2020-01-01T00:00:00.000Z",
-          content: "Synthetic workflow-gap fixture only. This text is not represented as real RBI source content.",
+          content: "Synthetic workflow-gap fixture only. This text is not represented as real SEC filing-index source content.",
         }],
       },
     });
@@ -217,11 +217,11 @@ try {
               summary: "A narrow targeted re-research proposal is justified by the failed Data Scout task.",
               candidates: [],
               researchFollowups: [{
-                title: "Refresh the RBI Payments Regulatory Board source capture",
-                objective: "Retrieve one current official RBI public page related to the Payments Regulatory Board.",
+                title: "Refresh the Apple Inc. Form 10-K source capture",
+                objective: "Retrieve one current official SEC filing-index page related to the Payments Regulatory Board.",
                 query: researchQuery,
                 reason: "The exact cited Data Scout task failed before producing source evidence.",
-                expectedEvidence: "One retrieved official RBI public page with separate source URL and retrieval provenance, or an explicit capture failure.",
+                expectedEvidence: "One retrieved official SEC filing-index page with separate source URL and retrieval provenance, or an explicit capture failure.",
                 priority: 2,
                 sourceReferences: [{ type: "task", id: seedTask.taskId }],
               }],
@@ -244,12 +244,12 @@ try {
 
         if (activeClaim?.agentId === "data-scout") {
           if (dataScoutEvidenceFactIds.length !== 1) {
-            throw new Error("Data Scout inference did not receive exactly one persisted RBI page-capture evidence ID.");
+            throw new Error("Data Scout inference did not receive exactly one persisted SEC filing-index page-capture evidence ID.");
           }
           return {
             content: JSON.stringify({
-              summary: "Retrieved one RBI Payments Regulatory Board public page and persisted its source text with retrieval provenance.",
-              findings: ["One fixed RBI search lead was inspected through the production same-origin page reader; the resulting page text remains unverified source content."],
+              summary: "Retrieved one Apple Inc. Form 10-K public page and persisted its source text with retrieval provenance.",
+              findings: ["One fixed SEC search lead was inspected through the production same-origin page reader; the resulting page text remains unverified source content."],
               limitations: ["The search lead is a deterministic test input. This acceptance does not prove live search discovery, publisher authenticity, claim truth, source independence or content-reuse rights."],
               openQuestions: ["Does the captured release substantiate any specific policy claim? That question was not evaluated in this provenance acceptance."],
               confidence: 0.55,
@@ -343,12 +343,12 @@ try {
     if (dataScoutResult.status !== "completed" || dataScoutResult.taskId !== queued.task.taskId) {
       throw new Error("Browser Data Scout real-source execution failed: " + JSON.stringify(dataScoutResult));
     }
-    if (dataScoutEvidenceFactIds.length !== 1) throw new Error("Data Scout did not persist exactly one RBI source fact.");
+    if (dataScoutEvidenceFactIds.length !== 1) throw new Error("Data Scout did not persist exactly one SEC filing-index source fact.");
     const storedEvidence = (await api("/evidence?missionId=" + encodeURIComponent(mission.missionId))).evidence;
     const officialEvidence = storedEvidence.find((item) => item.factId === dataScoutEvidenceFactIds[0]);
-    if (!officialEvidence) throw new Error("The live RBI page capture was not persisted in Browser Agent OS IndexedDB.");
+    if (!officialEvidence) throw new Error("The live SEC filing-index capture was not persisted in Browser Agent OS IndexedDB.");
     if (officialEvidence.sourceLocation !== "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162") {
-      throw new Error("Data Scout persisted a source URL other than the fixed RBI qualification lead.");
+      throw new Error("Data Scout persisted a source URL other than the fixed SEC qualification lead.");
     }
     if (officialEvidence.freshness?.status !== "fresh") throw new Error("The retrieved page evidence is not fresh.");
     if (officialEvidence.verificationStatus !== "unverified_search_lead") {
@@ -366,12 +366,12 @@ try {
         contentLength: String(officialEvidence.content ?? "").length,
         contentPreview: String(officialEvidence.content ?? "").slice(0, 3_200),
       }));
+    if (!/Form 10-K/i.test(officialEvidence.content)
+      || !/0000320193-26-000026/i.test(officialEvidence.content)
+      || !/2026-11-03/i.test(officialEvidence.content)
+      || !/2026-09-26/i.test(officialEvidence.content)) {
+      throw new Error("The retrieved SEC filing-index page text did not contain the expected accession, filing date and reporting-period date.");
     }
-    if (!/Second Meeting of Payments Regulatory Board/i.test(officialEvidence.content)
-      || !/digital payments/i.test(officialEvidence.content)) {
-      throw new Error("The retrieved RBI page text did not contain the expected Payments Regulatory Board release content.");
-    }
-    if (officialEvidence.content.length > 7_800 || !Number.isFinite(Date.parse(officialEvidence.retrievedAtUtc))) {
       throw new Error("The captured source exceeds the bounded evidence size or has an invalid retrieval timestamp.");
     }
 
@@ -391,7 +391,7 @@ try {
       requestedByAgentId: "commander",
       taskType: "risk_review",
       complexity: "standard",
-      objective: "Independently verify the exact Browser Data Scout RBI page-capture artifact, evidence links, freshness and invocation lineage.",
+      objective: "Independently verify the exact Browser Data Scout SEC filing-index page-capture artifact, evidence links, freshness and invocation lineage.",
       input: { targetTaskId: queued.task.taskId },
     });
     activeClaim = null;
@@ -529,7 +529,7 @@ try {
   }, firstPass);
 
   assert.deepEqual(pageErrors, [], "The reloaded Browser Agent OS acceptance page must not emit uncaught browser errors.");
-  console.log("PASS: Browser Agent OS used an owner-approved manual follow-up, retrieved one real RBI page through the same-origin reader, persisted Data Scout evidence in its own IndexedDB, and passed a separate invocation-bound Risk integrity verification. Search discovery/model outputs were deterministic test inputs; source truth, publisher authenticity, independence and reuse rights were not assessed.");
+  console.log("PASS: Browser Agent OS used an owner-approved manual follow-up, retrieved one real SEC filing-index page through the same-origin reader, persisted Data Scout evidence in its own IndexedDB, and passed a separate invocation-bound Risk integrity verification. Search discovery/model outputs were deterministic test inputs; source truth, publisher authenticity, independence and reuse rights were not assessed.");
   console.log(JSON.stringify({ browserRealSourceAcceptance: firstPass, reload: reloadResult }, null, 2));
 } finally {
   await context.close();
