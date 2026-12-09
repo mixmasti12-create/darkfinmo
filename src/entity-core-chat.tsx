@@ -2125,6 +2125,23 @@ export function EntityCoreChat() {
     return persistedState;
   }, []);
 
+  const entityCoreOwnerClaimDispositions = useMemo(() => createEntityCoreAgentStateAdapters({
+    loadState: async () => entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+    saveState: async (nextState) => {
+      await persistSharedEntityState(nextState);
+      return { supported: true, message: "Entity Core owner disposition saved in this browser profile." };
+    },
+    getCurrentAccountId: async () => {
+      if (!authConfigured || !neonClient) return null;
+      try {
+        const session = await neonClient.auth.getSession();
+        return !session.error && typeof session.data?.user?.id === "string" ? session.data.user.id : null;
+      } catch {
+        return null;
+      }
+    },
+  }).claimDispositions, [persistSharedEntityState]);
+
   useEffect(() => {
     const flushCanonicalOutbox = async () => {
       let outboxLock: { release: () => Promise<void> } | null = null;
@@ -7990,6 +8007,19 @@ export function EntityCoreChat() {
                     ))}
                   </div>
                 ) : null}
+                {message.role === "assistant" && message.taskId && (() => {
+                  const ownerReviewTask = entityTasks.find((item) => item.taskId === message.taskId);
+                  return ownerReviewTask?.capabilityId === "finance-news.direct-research"
+                    && ownerReviewTask.status === "completed"
+                    ? (
+                        <EntityCoreOwnerClaimReviewPanel
+                          task={ownerReviewTask}
+                          state={entityStateRef.current}
+                          service={entityCoreOwnerClaimDispositions}
+                        />
+                      )
+                    : null;
+                })()}
                 {message.usage ? <small className="entity-chat-usage">
                   {message.usage.generatedTokens ?? "?"} generated tokens · {message.usage.inferenceTimeMs === null ? "time unavailable" : Math.round(message.usage.inferenceTimeMs) + " ms"}
                 </small> : null}
