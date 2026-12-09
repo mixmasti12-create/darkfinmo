@@ -190,11 +190,6 @@ async function runController() {
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       execArgv: [],
     });
-    let stdout = "";
-    let stderr = "";
-    child.stdout?.on("data", chunk => { stdout += chunk.toString(); });
-    child.stderr?.on("data", chunk => { stderr += chunk.toString(); });
-
     const ready = await waitForWorkerReady(child);
     assert.equal(ready.taskId, task.taskId);
     assert.equal(ready.completedSteps, 1);
@@ -298,15 +293,7 @@ async function runController() {
     }
     try { core?.close(); } catch {}
     rmSync(tempDir, { recursive: true, force: true });
-    if (stdoutError(stdout) || stdoutError(stderr)) {
-      // Captured diagnostics are intentionally not printed unless a failure
-      // occurs; the thrown assertion carries the precise failed condition.
-    }
   }
-}
-
-function stdoutError(value) {
-  return typeof value === "string" && /Error:|AssertionError|ERR_/.test(value);
 }
 
 if (process.argv[2] === "--worker") {
