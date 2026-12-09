@@ -105,7 +105,7 @@ export function Navigation() {
   return (
     <>
       <div className="brand">
-        <div className="brandmark" aria-hidden="true" style={{ background: "transparent", boxShadow: "none", overflow: "hidden" }}>
+        <div className="brandmark" aria-hidden="true" style={{ background: "transparent", boxShadow: "none", overflow: "hidden", borderRadius: "8px" }}>
           <img className="brandmark-image" src={darkFinMoAppIconUrl} alt="" width={38} height={38} />
         </div>
         <div className="brandcopy">
