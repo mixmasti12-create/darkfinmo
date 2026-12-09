@@ -677,8 +677,8 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     item.eventDate === null
     && item.eventDateStatus === "not_extracted"
     && item.sourceRightsStatus === "not_assessed"
-    && ["reported_unverified", "not_reported", "invalid"].includes(item.pageFinalUrlStatus)
-    && ["declared_unverified", "not_reported", "declared_unusable", "invalid"].includes(item.pageCanonicalUrlStatus)
+    && ["reported_unverified", "not_reported"].includes(item.pageFinalUrlStatus)
+    && ["declared_unverified", "not_reported", "declared_unusable"].includes(item.pageCanonicalUrlStatus)
     && isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
     && isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
     && isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus));
