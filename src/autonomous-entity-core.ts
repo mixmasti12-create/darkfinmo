@@ -1231,6 +1231,11 @@ function sanitizeCapabilityCheckpointOutput(
         pagePublishedAt: item.pagePublishedAt ? cleanText(item.pagePublishedAt, 100) : null,
         pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
           ? new Date(item.pageRetrievedAt).toISOString() : null,
+        pageFinalUrl: typeof item.pageFinalUrl === "string" ? cleanText(item.pageFinalUrl, 500) : null,
+        pageFinalUrlStatus: item.pageFinalUrlStatus === "reported_unverified" ? "reported_unverified" : "not_reported",
+        pageCanonicalUrl: typeof item.pageCanonicalUrl === "string" ? cleanText(item.pageCanonicalUrl, 500) : null,
+        pageCanonicalUrlStatus: ["declared_unverified", "declared_unusable"].includes(item.pageCanonicalUrlStatus)
+          ? item.pageCanonicalUrlStatus : "not_reported",
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
         pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
           && /^sha256:[a-f0-9]{64}$/.test(item.pageExcerptSha256) ? item.pageExcerptSha256 : null,
