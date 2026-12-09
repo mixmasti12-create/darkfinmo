@@ -317,6 +317,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "capability-started": 0,
   "public-search": 10,
   "data-scout-synthesis": 15,
+  "data-scout-agent-output": 16,
   "instrument-research": 20,
   "macro-data": 30,
   "selected-connector-read": 40,
@@ -6633,16 +6634,38 @@ export function EntityCoreChat() {
             }
             if (taskCapability === "finance-news.direct-research") {
               if (input.step.executorId === "entity-core-finance-news" && financeResearchResult) {
+                const dataScoutSummary = "Data Scout collected " + financeResearchResult.sources.length
+                  + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : ".");
+                await recordCapabilityProgress(
+                  "data-scout-agent-output",
+                  "data-scout",
+                  "entity-core-finance-news",
+                  dataScoutSummary,
+                  [],
+                  "completed",
+                  {
+                    sources: financeResearchResult.sources,
+                    quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
+                    ...(financeResearchResult.dataScoutSynthesis
+                      ? { dataScoutSynthesis: financeResearchResult.dataScoutSynthesis }
+                      : {}),
+                  },
+                );
+                const savedDataScoutOutput = getSavedCheckpoint("data-scout-agent-output");
+                const savedOutput = savedDataScoutOutput?.output;
+                if (!savedOutput || !Array.isArray(savedOutput.sources)) {
+                  throw new Error("Entity Core could not persist the exact Data Scout source manifest required for Risk review and owner accountability.");
+                }
                 return {
                   status: "completed",
-                  summary: "Data Scout collected " + financeResearchResult.sources.length
-                    + " public Finance & News source lead(s)" + (financeResearchResult.warning ? " with provider limitations." : "."),
-                  quantitativeReviewMaterial: financeResearchResult.quantitativeReviewMaterial ?? null,
-                  ...(financeResearchResult.dataScoutSynthesis
+                  summary: dataScoutSummary,
+                  sources: savedOutput.sources,
+                  quantitativeReviewMaterial: savedOutput.quantitativeReviewMaterial ?? null,
+                  ...(savedOutput.dataScoutSynthesis
                     ? {
-                        dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,
-                        ...(financeResearchResult.dataScoutSynthesis.modelInvocation
-                          ? { modelInvocation: financeResearchResult.dataScoutSynthesis.modelInvocation } : {}),
+                        dataScoutSynthesis: savedOutput.dataScoutSynthesis,
+                        ...(savedOutput.dataScoutSynthesis.modelInvocation
+                          ? { modelInvocation: savedOutput.dataScoutSynthesis.modelInvocation } : {}),
                       }
                     : {}),
                 };
