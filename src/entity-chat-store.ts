@@ -16,6 +16,8 @@ export interface EntityChatSource {
   pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
+  /** Reference-only issuer hint from instrument resolution; Risk still requires an exact alias in the captured page. */
+  entityContextHint?: string | null;
   pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;
 }
 export interface EntityChatAttachment {
