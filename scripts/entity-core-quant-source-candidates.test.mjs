@@ -196,6 +196,88 @@ test("extracts one numeric claim only from an integrity-matched retrieved page",
 });
 
 
+test("extracts a single currency amount with adjacent same-paragraph issuer and fiscal-quarter context", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026. The Company posted quarterly revenue of $114.5 billion, up 12 percent year over year.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const candidates = await extractEntityCoreQuantSourceCandidates([source]);
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0];
+  assert.equal(candidate.entityKey, "apple_inc");
+  assert.equal(candidate.entityLabel, "Apple Inc");
+  assert.equal(candidate.metricKey, "revenue");
+  assert.equal(candidate.reportingPeriod, "fiscal 2026 fourth quarter");
+  assert.equal(candidate.reportingPeriodKey, "Q4:2026");
+  assert.equal(candidate.displayValue, 114.5);
+  assert.equal(candidate.normalizedValue, 114_500_000_000);
+  assert.equal(candidate.unitKey, "currency:USD");
+  assert.equal(candidate.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(candidate.contextSentenceHash, await sha256EntityCoreSourceText(
+    "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026.",
+  ));
+  assert.match(candidate.entityHintHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(candidate.claimTruthStatus, "not_assessed");
+  assert.equal(candidate.sourceIndependenceStatus, "not_assessed");
+
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  assert.equal(review.candidate.candidateId, candidate.candidateId);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(sensitivity.baseValue, 114_500_000_000);
+  assert.equal(sensitivity.contextMode, "previous_sentence_same_paragraph");
+  assert.equal(sensitivity.contextSentenceHash, candidate.contextSentenceHash);
+  assert.equal(sensitivity.entityHintHash, candidate.entityHintHash);
+  assert.deepEqual(sensitivity.scenarios, [
+    { label: "Bull", changePercent: 10, value: 125_950_000_000 },
+    { label: "Base", changePercent: 0, value: 114_500_000_000 },
+    { label: "Stress", changePercent: -10, value: 103_050_000_000 },
+  ]);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "risk_candidate_review_matches_independent_reextraction" && item.status === "passed"));
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "quant_source_candidate_matches_risk_receipt" && item.status === "passed"));
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(review).candidate.contextMode,
+    "previous_sentence_same_paragraph");
+  assert.equal(normalizeEntityCoreQuantSourceSensitivity(sensitivity).contextSentenceHash,
+    candidate.contextSentenceHash);
+});
+
+test("contextual extraction requires the hinted issuer alias in the previous sentence of the same paragraph", async () => {
+  const claim = "The Company posted quarterly revenue of $114.5 billion, up 12 percent year over year.";
+  const issuerContext = "Apple® today announced financial results for its fiscal 2026 fourth quarter ended September 26, 2026.";
+  const mismatched = await capturedSource(issuerContext + " " + claim, { entityContextHint: "Microsoft Corporation" });
+  assert.equal((await extractEntityCoreQuantSourceCandidates([mismatched])).length, 0);
+
+  const absentHint = await capturedSource(issuerContext + " " + claim);
+  assert.equal((await extractEntityCoreQuantSourceCandidates([absentHint])).length, 0);
+
+  const crossParagraph = await capturedSource(issuerContext + "\\n" + claim, { entityContextHint: "Apple Inc." });
+  assert.equal((await extractEntityCoreQuantSourceCandidates([crossParagraph])).length, 0);
+});
+
+test("contextual extraction abstains when the target sentence contains multiple currency amounts", async () => {
+  const paragraph = "Apple® today announced financial results for its fiscal 2026 fourth quarter. The Company posted quarterly revenue of $114.5 billion and USD 112 billion in the same statement, up 12 percent year over year.";
+  const source = await capturedSource(paragraph, { entityContextHint: "Apple Inc." });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "not_available");
+  assert.equal(review.candidate, null);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "source_candidate_sensitivity_not_fabricated_when_unavailable" && item.status === "passed"));
+});
+
 test("Risk source receipt preserves separate search/page publication dates, retrieval time, reporting period, and unassessed event/rights status", async () => {
   const source = await capturedSource(oneClaim, {
     publishedAt: "2026-04-30",
