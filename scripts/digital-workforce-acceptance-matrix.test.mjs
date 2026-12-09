@@ -382,3 +382,18 @@ test("Node, Browser and Entity Core task projections interoperate through the sh
   assert.equal(new Set(allTaskRefs.map((ref) => ref.runtime)).size, 3);
   assert.equal(new Set(allTaskRefs.map((ref) => ref.id)).size, 3);
 });
+
+
+test("Browser Agent OS tasks reuse only their owner's private workspace and persist idempotent task results", async () => {
+  const browserCore = readFileSync(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
+  const browserRuntime = readFileSync(new URL("../src/browser-agent-os/execution-runtime.ts", import.meta.url), "utf8");
+  assert.match(browserCore, /workspaceEntries: privateWorkspaceEntries/);
+  assert.match(browserCore, /workspaceEntries\.filter\(\(item\) => item\.agentId === agentId\)/);
+  assert.match(browserCore, /entryType === "task_result" && !sourceTaskId/);
+  assert.match(browserCore, /sourceTask\.agentId !== agentId/);
+  assert.match(browserCore, /sourceTask\.status !== "completed"/);
+  assert.match(browserRuntime, /privateWorkspace: \(Array\.isArray\(context\.workspaceEntries\)/);
+  assert.match(browserRuntime, /saveCompletedTaskWorkspaceEntry/);
+  assert.match(browserRuntime, /entryType: "task_result"/);
+  assert.match(browserRuntime, /sourceTaskId: task\.taskId/);
+});

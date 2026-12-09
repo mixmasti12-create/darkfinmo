@@ -754,7 +754,9 @@ try {
       const result = await runtime.runBrowserAgentTask(
         api, modelKernel, agentId, undefined, mission.missionId, readExecutionHandoff,
       );
-      if (result.status !== "completed") throw new Error(agentId + " did not complete: " + (result.error ?? result.status));
+      if (result.status !== "completed" || result.workspaceSaved !== true) {
+        throw new Error(agentId + " did not complete and persist its private workspace result: " + (result.error ?? JSON.stringify(result)));
+      }
       runs.push(result);
     }
 
@@ -762,10 +764,88 @@ try {
       const result = await runtime.runBrowserAgentTask(
         api, modelKernel, "risk-auditor", undefined, mission.missionId, readExecutionHandoff,
       );
-      if (result.status !== "completed" || result.verification?.passed !== true) {
-        throw new Error("Risk Auditor failed its " + targetAgentId + " review: " + (result.error ?? JSON.stringify(result.verification ?? result)));
+      if (result.status !== "completed" || result.verification?.passed !== true || result.workspaceSaved !== true) {
+        throw new Error("Risk Auditor failed its " + targetAgentId + " review or private workspace closeout: " + (result.error ?? JSON.stringify(result.verification ?? result)));
       }
       runs.push(result);
+    }
+
+    const expectedWorkspaceTaskIds = {
+      "data-scout": [tasks["data-scout"].taskId],
+      "quant-strategist": [tasks["quant-strategist"].taskId],
+      "ux-intelligence": [tasks["ux-intelligence"].taskId],
+      "risk-auditor": tasks["risk-auditor"].map((item) => item.taskId),
+    };
+    const privateWorkspaceViews = {};
+    for (const workspaceAgentId of Object.keys(expectedWorkspaceTaskIds)) {
+      privateWorkspaceViews[workspaceAgentId] = await api("/workspaces/" + encodeURIComponent(workspaceAgentId));
+    }
+    const privateWorkspaceOwnershipValid = Object.entries(privateWorkspaceViews).every(([workspaceAgentId, workspace]) => {
+      const entries = Array.isArray(workspace.entries) ? workspace.entries : [];
+      return entries.every((entry) => entry.agentId === workspaceAgentId && entry.visibility === "private")
+        && expectedWorkspaceTaskIds[workspaceAgentId].every((sourceTaskId) => entries.some((entry) =>
+          entry.entryType === "task_result" && entry.sourceTaskId === sourceTaskId
+          && entry.createdByAgentId === workspaceAgentId
+        ));
+    });
+    if (!privateWorkspaceOwnershipValid) {
+      throw new Error("One or more Browser Agent OS employees failed to persist a task-linked result in their own private workspace.");
+    }
+    const savedScoutTaskResult = privateWorkspaceViews["data-scout"].entries.find((entry) =>
+      entry.entryType === "task_result" && entry.sourceTaskId === tasks["data-scout"].taskId
+    );
+    const repeatedScoutTaskResult = await api("/workspaces/entries", "POST", {
+      agentId: "data-scout", entryType: "task_result",
+      title: savedScoutTaskResult.title, content: savedScoutTaskResult.content,
+      missionId: savedScoutTaskResult.missionId, sourceTaskId: savedScoutTaskResult.sourceTaskId,
+    });
+    if (repeatedScoutTaskResult.entryId !== savedScoutTaskResult.entryId) {
+      throw new Error("Retrying an already persisted Browser Agent OS task result created a duplicate workspace entry.");
+    }
+
+    let crossAgentWorkspaceWriteRejected = false;
+    try {
+      await api("/workspaces/entries", "POST", {
+        agentId: "quant-strategist", entryType: "task_result",
+        title: "Rejected cross-agent workspace write",
+        content: "This fixture must not be saved in another employee's private workspace.",
+        missionId: mission.missionId, sourceTaskId: tasks["data-scout"].taskId,
+      });
+    } catch (error) {
+      crossAgentWorkspaceWriteRejected = /same agent and mission as a completed task/.test(String(error?.message ?? error));
+    }
+    if (!crossAgentWorkspaceWriteRejected) {
+      throw new Error("A completed task-result record was allowed to cross into a different agent's private workspace.");
+    }
+
+    const workspaceProbeMission = await api("/missions", "POST", {
+      objective: "Private workspace continuity acceptance probe.",
+      scope: "finance_only", priority: 3,
+    });
+    const workspaceProbeTask = await api("/missions/" + encodeURIComponent(workspaceProbeMission.missionId) + "/tasks", "POST", {
+      ...taskSpecs[0],
+      objective: "Read prior Data Scout private workspace notes for this bounded research task.",
+      requestedByAgentId: "commander", priority: 3,
+    });
+    const workspaceProbeClaim = await api("/runtime/claim-next", "POST", {
+      agentId: "data-scout", missionId: workspaceProbeMission.missionId, taskId: workspaceProbeTask.taskId,
+    });
+    if (workspaceProbeClaim.status !== "claimed" || !workspaceProbeClaim.runId) {
+      throw new Error("The private workspace continuity probe could not claim its exact Data Scout task.");
+    }
+    const workspaceProbeContext = await api("/runtime/context?agentId=data-scout&taskId=" + encodeURIComponent(workspaceProbeTask.taskId));
+    const probeWorkspaceEntries = Array.isArray(workspaceProbeContext.workspaceEntries) ? workspaceProbeContext.workspaceEntries : [];
+    const scoutWorkspaceLoaded = probeWorkspaceEntries.some((entry) =>
+      entry.agentId === "data-scout" && entry.sourceTaskId === tasks["data-scout"].taskId
+    );
+    const crossAgentWorkspaceExcluded = probeWorkspaceEntries.every((entry) => entry.agentId === "data-scout")
+      && !JSON.stringify(probeWorkspaceEntries).includes("100-to-105 input produces");
+    await api("/runtime/fail", "POST", {
+      agentId: "data-scout", taskId: workspaceProbeTask.taskId, runId: workspaceProbeClaim.runId,
+      reason: "Cleanup after the private workspace context-read acceptance probe.",
+    });
+    if (!scoutWorkspaceLoaded || !crossAgentWorkspaceExcluded) {
+      throw new Error("A new Data Scout task did not receive its own persisted workspace notes, or another agent's private workspace crossed the boundary.");
     }
 
     const [missionList,evidence,calculations,artifacts,checkpoints,toolInvocations,modelInvocations,verifications,runList,assignments,scoutMemory,quantMemory,uxMemory,riskMemory] = await Promise.all([
@@ -1644,6 +1724,7 @@ try {
         artifacts: artifacts.artifacts.length,
         verifications: verifications.verifications.length,
         privateMemories: Object.values(privateMemories).reduce((total, items) => total + items.length, 0),
+        privateWorkspaceEntries: Object.values(privateWorkspaceViews).reduce((total, workspace) => total + workspace.entries.length, 0),
         assignedModels: assignments.assignments.filter((item) => item.modelName === modelName && item.modelAvailable).length,
       },
       authorization: {
@@ -1660,6 +1741,9 @@ try {
         artifactOwners: allArtifactsMatchOwners,
         invocationBoundIndependentReviews: allVerificationsAreInvocationBound,
         privateMemoryOwnership: privateMemoryOwnershipValid,
+        privateWorkspaceOwnership: privateWorkspaceOwnershipValid,
+        privateWorkspaceTaskContext: scoutWorkspaceLoaded && crossAgentWorkspaceExcluded,
+        crossAgentWorkspaceWriteRejected,
         modelAssignments: persistedAssignmentsValid,
         acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
         sourceReceiptAndTargetCheckpoint: executionSourceReceipt.receiptId === executionTargetCheckpoint.sourceReceiptId

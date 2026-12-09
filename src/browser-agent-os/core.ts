@@ -1451,17 +1451,48 @@ export class BrowserAgentOSCore {
     const workspace = await this.getOne<Record<string, unknown>>("workspaces", agentId);
     if (!workspace) throw new Error("Agent workspace has not been initialized.");
     const entryType = cleanText(input.entryType ?? "note", "entryType", 40);
-    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist"]);
+    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist", "task_result"]);
     if (!allowedTypes.has(entryType)) throw new Error("Unsupported workspace entry type.");
     const title = cleanText(input.title, "workspace entry title", 180);
     const content = cleanText(input.content, "workspace entry content", 6000);
     if (FORBIDDEN_TEXT.test(content)) throw new Error("This workspace entry requests a prohibited action.");
     const missionId = typeof input.missionId === "string" && input.missionId.trim() ? input.missionId.trim() : null;
     if (missionId && !(await this.getOne<Record<string, unknown>>("missions", missionId))) throw new Error("Workspace mission reference was not found.");
+    const sourceTaskId = typeof input.sourceTaskId === "string" && input.sourceTaskId.trim()
+      ? cleanText(input.sourceTaskId, "sourceTaskId", 120)
+      : null;
+    if (entryType === "task_result" && !sourceTaskId) {
+      throw new Error("Task-result workspace entries must reference their completed source task.");
+    }
+    if (sourceTaskId && entryType !== "task_result") {
+      throw new Error("A source task may be attached only to a task-result workspace entry.");
+    }
+    if (sourceTaskId) {
+      const sourceTask = await this.getOne<Record<string, unknown>>("tasks", sourceTaskId);
+      if (!sourceTask || sourceTask.agentId !== agentId || sourceTask.missionId !== missionId || sourceTask.status !== "completed") {
+        throw new Error("A task-result workspace entry must belong to the same agent and mission as a completed task.");
+      }
+    }
+    const entryId = sourceTaskId ? "wse_task_result_" + sourceTaskId : makeId("wse");
+    if (sourceTaskId) {
+      const existing = await this.getOne<Record<string, unknown>>("workspaceEntries", entryId);
+      if (existing) {
+        const sameTaskResult = existing.agentId === agentId
+          && existing.entryType === "task_result"
+          && existing.sourceTaskId === sourceTaskId
+          && existing.missionId === missionId
+          && existing.title === title
+          && existing.content === content;
+        if (!sameTaskResult) throw new Error("A different private workspace result is already recorded for this task.");
+        return existing;
+      }
+    }
     const timestamp = nowIso();
     const entry = {
-      entryId: makeId("wse"), agentId, entryType, title, content, missionId,
-      visibility: "private", createdByAgentId: "commander", createdAt: timestamp, updatedAt: timestamp,
+      entryId, agentId, entryType, title, content, missionId,
+      ...(sourceTaskId ? { sourceTaskId } : {}),
+      visibility: "private", createdByAgentId: sourceTaskId ? agentId : "commander",
+      createdAt: timestamp, updatedAt: timestamp,
     };
     const trace = makeTrace("workspace_entry_saved", agentId + " workspace saved a " + entryType + ".", agentId, missionId, { entryId: entry.entryId });
     await this.write(["workspaceEntries", "trace"], (tx) => {
@@ -2363,7 +2394,7 @@ export class BrowserAgentOSCore {
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
-    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills, allTasks, allMessages] = await Promise.all([
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, workspaceEntries, assignment, skills, allTasks, allMessages] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
       this.getAll<Record<string, unknown>>("missions"),
@@ -2373,6 +2404,7 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("calculations"),
       this.getAll<Record<string, unknown>>("artifacts"),
       this.getAll<Record<string, unknown>>("workspaces"),
+      this.getAll<Record<string, unknown>>("workspaceEntries"),
       this.getOne<Record<string, unknown>>("assignments", agentId),
       this.listSkills(agentId),
       this.getAll<Record<string, unknown>>("tasks"),
@@ -2384,6 +2416,18 @@ export class BrowserAgentOSCore {
     const mission = missions.find((item) => item.missionId === task.missionId);
     if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
     const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
+    const privateWorkspaceEntries = sortedNewest(
+      workspaceEntries.filter((item) => item.agentId === agentId), 8,
+    ).map((item) => ({
+      entryId: item.entryId,
+      agentId,
+      entryType: item.entryType,
+      title: item.title,
+      content: String(item.content ?? "").slice(0, 1400),
+      missionId: item.missionId ?? null,
+      sourceTaskId: item.sourceTaskId ?? null,
+      createdAt: item.createdAt,
+    }));
     const missionTasks = allTasks.filter((item) => item.missionId === task.missionId);
     const tasksById = new Map<string, Record<string, unknown>>(
       missionTasks.map((item) => [String(item.taskId), item] as const)
@@ -2459,6 +2503,7 @@ export class BrowserAgentOSCore {
     return {
       agent: { ...agent, status: agent.status ?? "registered" },
       workspace,
+      workspaceEntries: privateWorkspaceEntries,
       mission: {
         missionId: mission.missionId, objective: mission.objective, status: mission.status,
         scope: mission.scope, priority: mission.priority,
