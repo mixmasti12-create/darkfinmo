@@ -1,6 +1,6 @@
 # DarkFinMo Android device-runner protocol
 
-Status: Phase 1 database migration 0016 is applied and verified on the isolated candidate Neon branch. Phase 2 native shell, Phase 3 account-owned pairing, and Phase 4 foreground-only allowlisted task execution are implemented in source on `feat/android-device-runner-foreground`. This feature branch has not yet passed CI, been merged, or been deployed. Physical-device acceptance remains outstanding. Android background execution remains disabled.
+Status: database migration `0016_device_runner_protocol.sql` is applied and verified on an isolated candidate Neon branch. The native Android shell, account-owned pairing, foreground-only allowlisted task executor and optional Termux Model Centre bridge are merged into `main` (foreground executor PR #171; Termux bridge PR #173). PR #189 adds canonical task-claim heartbeats and fencing. GitHub Actions builds a debug APK, but physical-device acceptance remains outstanding. Candidate deployment/configuration must be verified separately. Android background execution remains disabled.
 
 ## Security and execution boundary
 
@@ -8,7 +8,7 @@ The website/PWA remains foreground-only. The Android companion may poll the task
 
 The user must explicitly pair a device and explicitly approve every task at the Entity Core panel. Enqueue records `approved_by_user_id` and `approved_at` in the account-owned database. The native app stores the one-time device token and the current expiring account JWT in Android Keystore. The five-minute lease token is held only in native process memory. None of those credentials or the lease token is sent back to page JavaScript.
 
-The native HTTP client is pinned to the isolated candidate Neon Data API host. Its RPC allowlist is limited to claim, start, complete and release. Native task claims are checked against the current account ID, paired device ID, lease owner, approved marker, protocol version and six task types before any task context is passed to the page. The account JWT is refreshed into Keystore by the visible signed-in web session while the foreground queue is active. The runner requires at least 330 seconds of JWT validity before claiming work.
+The native HTTP client is pinned to the isolated candidate Neon Data API host. Its RPC allowlist is limited to claim, start, heartbeat, complete and release. Native task claims are checked against the current account ID, paired device ID, lease owner, approved marker, protocol version and six task types before any task context is passed to the page. The account JWT is refreshed into Keystore by the visible signed-in web session while the foreground queue is active. The runner requires at least 330 seconds of JWT validity before claiming work.
 
 The browser page executes the task using the already-loaded shared Entity Core browser WebLLM model. It does not download or load a model automatically, switch providers, or use a cloud fallback. The user must load a model in Model Centre first. The first task tranche only analyzes source text and context explicitly supplied with the task; it does not independently fetch public web pages, repository contents or local files. Findings and supplied sources are labelled as such, and source authenticity is not inferred.
 
@@ -24,7 +24,8 @@ No arbitrary shell, terminal, code execution, application control, unrestricted 
 | `enqueue_device_runner_task` | Approve/queue a bounded task with idempotency and optional chat linkage |
 | `claim_device_runner_task` | Claim one task and receive a five-minute lease (paired device token required) |
 | `start_device_runner_task` | Start a claimed task (paired device token and lease required) |
-| `checkpoint_device_runner_task` | Save ordered progress and renew the lease (defined in database protocol; not yet emitted by the first native executor tranche) |
+| `heartbeat_device_runner_task` | Renew the canonical lease while the current native claim generation remains valid (30-second foreground heartbeat) |
+| `checkpoint_device_runner_task` | Save ordered task progress and renew the lease (RPC exists; the current native executor does not emit progress checkpoints) |
 | `complete_device_runner_task` | Store a bounded result and complete (paired device token and lease required) |
 | `release_device_runner_task` | Pause/fail a task (paired device token and lease required) |
 | `cancel_device_runner_task` | Cancel an owned task |
@@ -41,7 +42,7 @@ All account-facing reads are scoped by `public.current_user_id()`. Device and ta
 - One task per device at a time.
 - Queue polling interval: seven seconds.
 - Native task execution hard limit: four minutes, beneath the five-minute database lease.
-- No periodic checkpoint extension in this first tranche. The protocol's checkpoint RPC is present, but the native executor currently uses the hard execution limit and releases unfinished work instead of extending its lease.
+- The native loop sends `heartbeat_device_runner_task` every 30 seconds while an active foreground task is running. This renews/fences the canonical lease; it is not a resumable task-progress checkpoint. The separate `checkpoint_device_runner_task` RPC is present but the current native executor does not emit ordered progress records. The four-minute task ceiling, pause/release behavior and explicit resume remain in force.
 - Input and result payloads are bounded by the database and client contract. Only whitelisted result fields are persisted.
 - Paused task summaries are discovered from the owner-scoped list RPC when the companion refreshes status. A user can explicitly resume a paused task.
 - If the account JWT expires or is revoked, worker API calls fail closed. The database lease expires if it cannot be released.
@@ -77,7 +78,7 @@ Production isolation was checked separately: the production Neon `main` branch s
 
 ## Release and acceptance status
 
-The feature branch targets the isolated candidate only. It is not yet merged or deployed. The Android app remains configured to open the candidate Render origin, never production. The candidate Render website itself still runs the previously deployed `main` snapshot until this branch passes CI and is deliberately mirrored/deployed.
+The Android source is merged into `main`, while the app and native Data API client remain pinned to the isolated candidate origin/host, never production. A successful source merge or debug APK build does not prove the candidate Render website and Neon branch are on matching versions. Verify candidate origin, trusted origin, Data API host and migration/RPC availability before pairing; production is outside this release scope.
 
 Remaining release gates:
 1. Pass GitHub typecheck, full test suite, production build, built-server/browser regression and Android debug APK build.
