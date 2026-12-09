@@ -255,7 +255,13 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   assert.ok(dataScout.includes('getSavedCheckpoint("instrument-research")'));
   assert.ok(dataScout.includes("quantitativeReviewMaterial: instrument.quantitativeReviewMaterial"));
   assert.ok(dataScout.includes("financeResearchResult = research"));
-  assert.ok(chat.includes("dataScoutSynthesis: financeResearchResult.dataScoutSynthesis,"));
+  assert.ok(dataScout.includes('"data-scout-agent-output"')
+    && dataScout.includes("dataScoutSynthesis,")
+    && dataScout.includes("sources: research.sources"),
+  "Data Scout must persist its exact source manifest and synthesis before handing the output to Risk.");
+  assert.ok(chat.includes("sources: savedOutput.sources")
+    && chat.includes("dataScoutSynthesis: savedOutput.dataScoutSynthesis"),
+  "The dispatcher must return the checkpointed Data Scout output, not rebuild it from mutable in-memory state.");
 
   assert.ok(quant.includes("isInstrumentResearchQuery(userText)"));
   assert.ok(quant.includes("sourceProvenanceStatus !== \"passed\""));
