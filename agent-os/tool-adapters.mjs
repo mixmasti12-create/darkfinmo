@@ -658,6 +658,12 @@ function compactDataScoutSourceEvidenceAssessment(assessment) {
     sourceChecks: (Array.isArray(assessment.sourceChecks) ? assessment.sourceChecks : []).slice(0, 3).map(item => ({
       factId: item.factId,
       status: item.status,
+      contentHashMatches: item.contentHashMatches === true,
+      recordedByDataScout: item.recordedByDataScout === true,
+      officialUrlAllowed: item.officialUrlAllowed === true,
+      sourceUrlMatches: item.sourceUrlMatches === true,
+      retrievalTimestampMatches: item.retrievalTimestampMatches === true,
+      fresh: item.fresh === true,
       sourceIdentityMapped: item.sourceIdentityMapped === true,
       canonicalSourceIdentity: item.canonicalSourceIdentity ?? null,
       sourceIdentityGroup: item.sourceIdentityGroup ?? null,
@@ -675,6 +681,9 @@ function compactDataScoutFinancialClaimReview(review) {
       candidateId: candidate.candidateId,
       sourceIndex: candidate.sourceIndex,
       status: candidate.status,
+      text: typeof candidate.text === "string" ? candidate.text.slice(0, 240) : "",
+      topicTags: (Array.isArray(candidate.topicTags) ? candidate.topicTags : []).slice(0, 4),
+      periodMentions: (Array.isArray(candidate.periodMentions) ? candidate.periodMentions : []).slice(0, 3),
       numericMentions: (Array.isArray(candidate.numericMentions) ? candidate.numericMentions : []).slice(0, 2).map(item => ({
         raw: item.raw,
         numericValue: item.numericValue,
