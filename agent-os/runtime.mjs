@@ -137,7 +137,7 @@ export function createAgentRuntime(options = {}) {
         executorId: tool.toolId,
         executionMode: privateWorkspace ? "private-workspace" : deterministic ? "deterministic" : coordination ? "coordination" : evidenceWrite ? "local-evidence-write" : "read-only",
         dataBoundary: privateWorkspace ? "agent-private" : tool.domain === "finance" ? "finance-only" : "first-party-website",
-        approvalGate: privateWorkspace ? "agent-permission" : coordination ? "user-action" : "approved-task",
+        approvalGate: privateWorkspace ? "none" : coordination ? "user-action" : "approved-task",
         evidencePolicy,
         registrationStatus,
         executable: executableAgentIds.length > 0,

@@ -124,7 +124,7 @@ function attestSkill(core, skillId) {
 test("initialises six separate agent identities with role-specific permissions and WAL storage", (t) => {
   const { core } = fixture(t);
   const snapshot = core.getSnapshot();
-  assert.equal(snapshot.schemaVersion, 3);
+  assert.equal(snapshot.schemaVersion, 4);
   assert.equal(snapshot.scope, "finance_only");
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
@@ -143,7 +143,11 @@ test("initialises six separate agent identities with role-specific permissions a
   assert.ok(!evolution.permissions.includes("tasks.execute"));
   assert.ok(!evolution.permissions.includes("tools.manage"));
   assert.ok(!evolution.permissions.includes("skills.approve"));
-  assert.equal(core.listTools("evolution-agent").length, 0, "Evolution starts without task-execution tools");
+  assert.deepEqual(
+    core.listTools("evolution-agent").map(tool => tool.toolId).sort(),
+    ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "Evolution receives only its private-workspace tools, not ordinary task-execution tools",
+  );
 });
 
 test("Evolution permission migration grants only scoped learning inference", (t) => {
@@ -161,7 +165,7 @@ test("Evolution permission migration grants only scoped learning inference", (t)
   assert.ok(evolution.permissions.includes("learning.review"));
   assert.ok(evolution.permissions.includes("learning.model.invoke"));
   assert.ok(evolution.permissions.includes("memory.write"));
-  assert.deepEqual(evolution.permissions, ["learning.review", "learning.model.invoke", "memory.write"]);
+  assert.deepEqual(evolution.permissions, ["learning.review", "learning.model.invoke", "memory.write", "workspace.read", "workspace.write"]);
   core.close();
 });
 
@@ -1264,6 +1268,7 @@ test("tool registry is role-bound and permission checks prevent tool access esca
   const scoutTools = core.listTools("data-scout");
   assert.deepEqual(scoutTools.map(tool => tool.toolId).sort(), [
     "agent.task.children.inspect", "agent.task.request",
+    "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
     "finance.evidence.record", "finance.public_search", "finance.source_fetch",
   ]);
   assert.ok(core.listTools("quant-strategist").some(tool => tool.toolId === "agent.task.request"));
