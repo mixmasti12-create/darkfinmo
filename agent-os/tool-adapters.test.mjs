@@ -100,6 +100,34 @@ test("Commander can inspect a mission, create another finance mission and assign
   );
 });
 
+test("Commander mission inspection keeps its tool-result projection within the runtime byte budget", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const context = { agentId: "commander", missionId: mission.missionId, missionObjective: mission.objective };
+
+  for (let index = 0; index < 30; index += 1) {
+    core.enqueueTask({
+      requestedByAgentId: "commander",
+      missionId: mission.missionId,
+      agentId: "data-scout",
+      taskType: "finance_research",
+      objective: "Bounded inspection fixture " + index + " " + "x".repeat(420),
+      input: { query: "synthetic bounded inspection fixture " + index },
+    });
+  }
+
+  const inspection = await tools["commander.mission.inspect"]({}, context);
+  const encodedBytes = Buffer.byteLength(JSON.stringify(inspection), "utf8");
+  assert.ok(encodedBytes < 12_000, "Commander inspection must fit the Agent Runtime tool-result limit.");
+  assert.equal(inspection.result.taskCount, 30);
+  assert.equal(inspection.result.tasks.length, 12);
+  assert.equal(inspection.result.taskProjectionLimit, 12);
+  assert.equal(inspection.result.taskProjectionTruncated, true);
+  assert.ok(inspection.result.tasks.every(item => item.objective.length <= 160));
+  assert.equal(inspection.result.recentTrace.length, 6);
+  assert.ok(inspection.result.recentTrace.every(item => !Object.hasOwn(item, "details")));
+});
+
 test("Commander mission readiness binds the exact Risk invocation and never closes the mission", () => {
   const hash = value => "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
   const mission = {
@@ -114,6 +142,7 @@ test("Commander mission readiness binds the exact Risk invocation and never clos
       {
         taskId: "task_risk", agentId: "risk-auditor", taskType: "risk_review",
         status: "completed", verificationStatus: "pending",
+        input: { targetTaskId: "task_scout" },
       },
     ],
   };
@@ -300,6 +329,7 @@ test("Commander readiness verifies each mixed-mission deliverable against its ow
       taskType: "risk_review",
       status: "completed",
       verificationStatus: "passed",
+      input: { targetTaskId },
       outputHash: reviewerArtifactHash,
     });
     artifacts.push({

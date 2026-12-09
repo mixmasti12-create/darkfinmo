@@ -331,7 +331,7 @@ export function createLocalAgentOsServer(options = {}) {
           ? listRiskPassedDataScoutCandidates(core, missionId, latestDataScoutTask.taskId)
             .map(candidate => ({ ...candidate, sourceTaskId: latestDataScoutTask.taskId }))
           : [];
-        const missionEvidence = core.listEvidence(missionId, 100);
+        const missionEvidence = core.listEvidence(missionId, 200);
         const riskReviewTasks = sourceMission.tasks.filter(task => task.agentId === "risk-auditor");
         const toolInvocations = riskReviewTasks
           .flatMap(task => core.listToolInvocations({ taskId: task.taskId, limit: 500 }));
@@ -340,6 +340,7 @@ export function createLocalAgentOsServer(options = {}) {
           staleEvidenceCount: missionEvidence.filter(item => item.freshness.status === "stale").length,
         }, {
           artifacts: core.listArtifacts(missionId),
+          evidence: missionEvidence,
           verificationReceipts: core.listTaskVerificationReceipts({ missionId, limit: 200 }),
           toolInvocations,
           criticalVetoOpen: core.hasCriticalVeto(missionId),
