@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [navigation, main, html, manifest, foreground, adaptiveIcon, legacyIcon] = await Promise.all([
+const read = (path, encoding) => readFile(path, encoding);
+
+const [navigation, html, manifest, foreground, adaptiveIcon, legacyIcon] = await Promise.all([
   read("src/navigation.tsx", "utf8"),
-  read("src/main.tsx", "utf8"),
   read("index.html", "utf8"),
   read("android/app/src/main/AndroidManifest.xml", "utf8"),
   read("android/app/src/main/res/drawable/ic_launcher_foreground.xml", "utf8"),
