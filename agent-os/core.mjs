@@ -2339,10 +2339,30 @@ export function createAgentOS(options = {}) {
           || (row.task_status === "completed" && !["passed", "failed"].includes(row.task_verification_status))) {
           throw fail("learning_trace_not_terminal", "Learning candidates can cite only task-bound traces whose owning task is terminal and, when completed, has an independent Risk disposition.", 409);
         }
+      } else if (type === "invocation") {
+        const row = db.prepare("SELECT invocation.status AS invocation_status,invocation.finished_at AS invocation_finished_at,invocation.error_code,run.status AS run_status,run.finished_at AS run_finished_at,task.status AS task_status,task.verification_status AS task_verification_status FROM agent_tool_invocations invocation JOIN agent_runs run ON run.run_id=invocation.run_id AND run.task_id=invocation.task_id JOIN agent_tasks task ON task.task_id=invocation.task_id WHERE invocation.invocation_id=?").get(refId);
+        if (!row) throw fail("learning_invocation_not_found", "A doctrine candidate references an unknown tool invocation.", 404);
+        if (row.invocation_status !== "failed" || !row.invocation_finished_at || !row.error_code
+          || !row.run_finished_at || !["completed", "failed", "recovered"].includes(row.run_status)
+          || !terminalTaskStatuses.has(row.task_status)
+          || (row.task_status === "completed" && !["passed", "failed"].includes(row.task_verification_status))) {
+          throw fail("learning_invocation_not_terminal", "Learning candidates can cite only failed, finished tool invocations attached to finished runs and terminal tasks; completed deliverables also need an independent Risk disposition.", 409);
+        }
       } else {
-        throw fail("invalid_learning_source_type", "Learning sources can be fact, calc, task, run or trace.");
+        throw fail("invalid_learning_source_type", "Learning sources can be fact, calc, task, run, trace or invocation.");
       }
       refs.push({ type, id: refId });
+    }
+    const invocationReferences = refs.filter(reference => reference.type === "invocation");
+    if (invocationReferences.length) {
+      const rows = invocationReferences.map(reference => db.prepare(
+        "SELECT agent_id,tool_id,executor_id,error_code,task_id FROM agent_tool_invocations WHERE invocation_id=?"
+      ).get(reference.id));
+      const distinctTasks = new Set(rows.map(row => row.task_id));
+      const distinctPatterns = new Set(rows.map(row => [row.agent_id, row.tool_id, row.executor_id, row.error_code].join("|")));
+      if (distinctTasks.size < 2 || distinctPatterns.size !== 1) {
+        throw fail("learning_invocation_recurrence_required", "Repeated tool-failure doctrine requires failed invocations from the same agent, tool, executor and error code across at least two distinct terminal tasks.", 409);
+      }
     }
     return { refs, sourceStatus: fresh ? "fresh" : "stale_or_hash_invalid" };
   }
