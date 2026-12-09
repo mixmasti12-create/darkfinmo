@@ -608,7 +608,7 @@ export function buildEvidenceReview(sources) {
       "Entity, metric and period labels are unverified text candidates, not accounting conclusions.",
       "At most two candidates per source are retained; sourceIndex points to full URL/date provenance.",
       "Comparisons require matching entity, exact metric, period, unit and distinct canonical publishers.",
-      "Matching values do not prove truth or independence; differing values require human review.",
+      "Matching values do not prove truth or source independence; differences are not labelled contradictions and require human review.",
       "Publication dates are page metadata, not independently verified.",
       "Body dates remain unclassified date mentions; event/reporting/publication meaning is not inferred.",
       "No claim truth, forecast or investment recommendation is established.",
