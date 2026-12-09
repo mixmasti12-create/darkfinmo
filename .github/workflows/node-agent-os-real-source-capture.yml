@@ -28,22 +28,26 @@ jobs:
   node-real-source-capture:
     name: Node Data Scout real SEC capture and independent Risk verification
     runs-on: ubuntu-24.04
+    container:
+      image: node:22-bookworm
     timeout-minutes: 15
     defaults:
       run:
         shell: bash
     steps:
-      - name: Checkout exact qualification branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90c1 # v7.0.1
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          package-manager-cache: false
+      - name: Fetch the public repository revision without a third-party checkout action
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_WORKSPACE/source"
 
       - name: Syntax-check the qualification
-        run: node --check .qa/node-agent-os-real-source-capture.mjs
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          node --version
+          node --check .qa/node-agent-os-real-source-capture.mjs
 
       - name: Run real SEC source capture, Risk review and SQLite recovery acceptance
+        working-directory: ${{ github.workspace }}/source
         run: node .qa/node-agent-os-real-source-capture.mjs
