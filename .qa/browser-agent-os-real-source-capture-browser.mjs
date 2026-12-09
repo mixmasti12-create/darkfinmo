@@ -359,7 +359,13 @@ try {
       || !officialEvidence.content.includes("Page retrieval timestamp:")
       || !officialEvidence.content.includes("Search retrieval timestamp:")
       || !officialEvidence.content.includes("Captured public page text (unverified):")) {
-      throw new Error("The evidence record is missing page text or distinct source/retrieval provenance fields.");
+      throw new Error("The evidence record is missing page text or distinct source/retrieval provenance fields: " + JSON.stringify({
+        sourceName: officialEvidence.sourceName,
+        sourceLocation: officialEvidence.sourceLocation,
+        verificationStatus: officialEvidence.verificationStatus,
+        contentLength: String(officialEvidence.content ?? "").length,
+        contentPreview: String(officialEvidence.content ?? "").slice(0, 3_200),
+      }));
     }
     if (!/Second Meeting of Payments Regulatory Board/i.test(officialEvidence.content)
       || !/digital payments/i.test(officialEvidence.content)) {
