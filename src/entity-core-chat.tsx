@@ -678,6 +678,14 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
   const retrievedAt = typeof research.retrievedAt === "string" && Number.isFinite(Date.parse(research.retrievedAt))
     ? new Date(research.retrievedAt).toISOString()
     : null;
+  const resolution = recordForResearch(data.resolution);
+  const resolvedInstrument = recordForResearch(resolution?.instrument);
+  const resolvedEntityName = textValueForResearch(resolvedInstrument?.name, 120);
+  // This is reference metadata only. The candidate extractor will accept it
+  // solely when the exact company alias appears in the hash-matched page text.
+  const entityContextHint = resolvedEntityName
+    && /\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC)$/i.test(resolvedEntityName)
+    ? resolvedEntityName : null;
   const rows = Array.isArray(research.results) ? research.results.slice(0, MAX_RESEARCH_SOURCES) : [];
   const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || !retrievedAt) return [];
@@ -700,6 +708,7 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
       pagePublishedAt: null,
       pageRetrievedAt: null,
       pageExcerpt: null,
+      ...(entityContextHint ? { entityContextHint } : {}),
       pageStatus: "search-snippet-only",
     }];
   });
