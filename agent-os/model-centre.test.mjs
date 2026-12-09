@@ -22,7 +22,7 @@ function fakeOllama(options = {}) {
     if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") {
       if (options.offline) throw new Error("connection refused");
       return response({ models: options.models ?? [{
-        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:model-digest",
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:" + "a".repeat(64),
         modified_at: "2026-11-30T10:00:00.000Z",
         details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
       }] });
@@ -126,7 +126,7 @@ test("inspects installed Ollama models and persists verified local inventory and
   assert.equal(result.modelCount, 1);
   assert.equal(result.models[0].modelName, "qwen2.5:0.5b");
   assert.equal(result.models[0].installed, true);
-  assert.equal(result.models[0].digest, "sha256:model-digest");
+  assert.equal(result.models[0].digest, "sha256:" + "a".repeat(64));
   assert.equal(centre.status().origin, DEFAULT_OLLAMA_ORIGIN);
   assert.equal(centre.status().connected, true);
   assert.equal(centre.status().hostProfile.gpu, "not_detected_by_this_runtime");
