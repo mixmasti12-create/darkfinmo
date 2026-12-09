@@ -21,6 +21,7 @@ import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrow
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -2087,11 +2088,10 @@ export function EntityCoreChat() {
             const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
             if (!mission) continue;
             const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+            const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(mission, "browser-agent-os");
             const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
-            const failedTasks = missionTasks.filter((item) =>
-              ["failed", "blocked", "cancelled", "needs_review"].includes(item.status),
-            ).length;
-            const activeTasks = missionTasks.length - completedTasks - failedTasks;
+            const failedTasks = failureDiagnostics.failedTaskCount;
+            const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);
             const latestTask = missionTasks
               .filter((item) => typeof item.summary === "string" && item.summary.trim())
               .slice()
@@ -2141,6 +2141,7 @@ export function EntityCoreChat() {
               completedTasks,
               failedTasks,
               activeTasks,
+              failureDiagnostics,
               latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
               ...(receiptSummary ? { receiptSummary } : {}),
               ...(terminalReceipt ? { terminalReceipt } : {}),
@@ -7317,8 +7318,21 @@ export function EntityCoreChat() {
                 {task.linkedMissionProgress ? (
                   <small>
                     {task.linkedMissionProgress.completedTasks}/{task.linkedMissionProgress.totalTasks} specialist tasks complete
-                    {task.linkedMissionProgress.failedTasks ? " · " + task.linkedMissionProgress.failedTasks + " failed/blocked" : ""}
+                    {task.linkedMissionProgress.failedTasks ? " · " + task.linkedMissionProgress.failedTasks + " terminal failures" : ""}
+                    {task.linkedMissionProgress.failureDiagnostics?.riskRejectedDeliverableCount
+                      ? " · " + task.linkedMissionProgress.failureDiagnostics.riskRejectedDeliverableCount + " Risk-rejected deliverables" : ""}
                     {task.linkedMissionProgress.activeTasks ? " · " + task.linkedMissionProgress.activeTasks + " pending/active" : ""}
+                  </small>
+                ) : null}
+                {task.linkedMissionProgress?.failureDiagnostics?.items.slice(0, 4).map((item) => (
+                  <small className="entity-chat-receipt-summary" key={item.taskId}>
+                    {item.agentId ?? "Unassigned"} · {item.taskType ?? "task"} · {item.kind === "risk_rejected_deliverable" ? "Risk rejected" : item.status}
+                  </small>
+                ))}
+                {task.linkedMissionProgress?.failureDiagnostics && task.linkedMissionProgress.failureDiagnostics.itemCount > 4 ? (
+                  <small className="entity-chat-receipt-summary">
+                    {task.linkedMissionProgress.failureDiagnostics.itemCount - 4} additional failure detail(s)
+                    {task.linkedMissionProgress.failureDiagnostics.truncated ? " · details capped at 20" : ""}
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}

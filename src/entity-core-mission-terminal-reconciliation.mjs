@@ -101,15 +101,72 @@ function scopeProjection(projection, missionId, ids, targetRuntime) {
     summary: projection.summary,
   };
 }
-function progressCounts(mission) {
+const MISSION_TERMINAL_FAILURE_STATES = new Set(["failed", "blocked", "cancelled", "needs_review", "expired"]);
+const MISSION_FAILURE_DETAIL_LIMIT = 20;
+
+/**
+ * Builds a bounded, metadata-only failure projection for one linked mission.
+ * Terminal task-state failures remain distinct from completed deliverables that
+ * independent Risk review rejected. Raw task inputs and artifact content never
+ * enter this projection.
+ */
+export function createEntityLinkedMissionFailureDiagnostics(mission, sourceRuntime) {
+  if (!isPlainObject(mission) || !["browser-agent-os", "node-agent-os"].includes(sourceRuntime)
+    || !Array.isArray(mission.tasks) || mission.tasks.length > 500) {
+    fail("invalid_mission_failure_diagnostics", "A bounded mission from a supported Agent OS runtime is required.");
+  }
+  const missionId = requiredText(mission.missionId, "Failure diagnostic mission ID");
+  let failedTaskCount = 0;
+  let riskRejectedDeliverableCount = 0;
+  const diagnosticItems = [];
+  for (const task of mission.tasks) {
+    if (!isPlainObject(task)) fail("invalid_mission_failure_diagnostics", "Mission failure diagnostics contain a malformed task.");
+    const taskId = requiredText(task.taskId, "Failure diagnostic task ID");
+    const status = requiredText(task.status, "Failure diagnostic task status", 40);
+    const verificationStatus = ["passed", "failed", "pending"].includes(task.verificationStatus)
+      ? task.verificationStatus : null;
+    const agentId = typeof task.agentId === "string" && task.agentId.trim()
+      ? requiredText(task.agentId, "Failure diagnostic agent ID", 80) : null;
+    const taskType = typeof task.taskType === "string" && task.taskType.trim()
+      ? requiredText(task.taskType, "Failure diagnostic task type", 80) : null;
+    if (MISSION_TERMINAL_FAILURE_STATES.has(status)) {
+      failedTaskCount += 1;
+      diagnosticItems.push({
+        taskId, agentId, taskType, status, verificationStatus,
+        kind: "terminal_task_failure",
+      });
+    } else if (status === "completed" && verificationStatus === "failed") {
+      riskRejectedDeliverableCount += 1;
+      diagnosticItems.push({
+        taskId, agentId, taskType, status, verificationStatus,
+        kind: "risk_rejected_deliverable",
+      });
+    }
+  }
+  const items = diagnosticItems.slice(-MISSION_FAILURE_DETAIL_LIMIT);
+  return Object.freeze({
+    missionId,
+    sourceRuntime,
+    failedTaskCount,
+    riskRejectedDeliverableCount,
+    itemCount: diagnosticItems.length,
+    truncated: diagnosticItems.length > MISSION_FAILURE_DETAIL_LIMIT,
+    items: Object.freeze(items.map((item) => Object.freeze(item))),
+  });
+}
+
+function progressCounts(mission, sourceRuntime) {
   const tasks = mission.tasks;
+  const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(mission, sourceRuntime);
   const completedTasks = tasks.filter((task) => task.status === "completed").length;
-  const failedTasks = tasks.filter((task) => ["failed", "blocked", "cancelled"].includes(task.status)).length;
+  const failedTasks = failureDiagnostics.failedTaskCount;
   return {
     totalTasks: tasks.length,
     completedTasks,
     failedTasks,
     activeTasks: Math.max(0, tasks.length - completedTasks - failedTasks),
+    riskRejectedDeliverableCount: failureDiagnostics.riskRejectedDeliverableCount,
+    failureDiagnostics,
   };
 }
 
@@ -196,7 +253,7 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
     handoffProjection: scoped,
     dispatchReceipt,
   });
-  const counts = progressCounts(mission);
+  const counts = progressCounts(mission, targetRuntime);
   // Both runtimes retain "running" after individual tasks finish;
   // terminal source closeout is derived from the complete task/receipt set, not
   // from a mission.status="completed" value that this runtime does not write.
@@ -204,12 +261,15 @@ export async function reconcileEntityCoreMissionTerminalReceipt(input = {}) {
   const missionTasksAreComplete = counts.totalTasks > 0
     && counts.completedTasks === counts.totalTasks
     && counts.failedTasks === 0
+    && counts.riskRejectedDeliverableCount === 0
     && counts.activeTasks === 0;
   const correlatedAssessment = receiptSummary.closeoutAssessment;
   if ((!missionStateAllowsCloseout || !missionTasksAreComplete) && correlatedAssessment) {
-    const reason = missionStateAllowsCloseout
-      ? "target_mission_tasks_not_terminal"
-      : "target_mission_not_closeout_eligible";
+    const reason = !missionStateAllowsCloseout
+      ? "target_mission_not_closeout_eligible"
+      : counts.riskRejectedDeliverableCount > 0
+        ? "risk_rejected_deliverable_present"
+        : "target_mission_tasks_not_terminal";
     receiptSummary = Object.freeze({
       ...receiptSummary,
       closeoutAssessment: Object.freeze({

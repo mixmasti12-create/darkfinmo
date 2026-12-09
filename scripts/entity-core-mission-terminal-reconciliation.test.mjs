@@ -5,6 +5,7 @@ import {
   createExecutionReceiptEnvelope,
 } from "../shared/agent-handoff-contract.mjs";
 import {
+  createEntityLinkedMissionFailureDiagnostics,
   reconcileEntityCoreMissionTerminalReceipt,
 } from "../src/entity-core-mission-terminal-reconciliation.mjs";
 
@@ -550,6 +551,80 @@ test("partial target receipt coverage persists a not-ready assessment without is
   assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("terminal_execution_receipt_coverage_incomplete"));
   assert.equal(result.terminalReceipt, null);
   assert.match(result.latestSummary, /not ready/i);
+});
+
+test("Entity Core preserves bounded cross-runtime failure diagnostics and separates Risk-rejected deliverables", async () => {
+  const tasks = [
+    { taskId: "browser-task-01", agentId: "data-scout", taskType: "finance_research", status: "completed", verificationStatus: "passed" },
+    { taskId: "task-failed", agentId: "data-scout", taskType: "finance_research", status: "failed", verificationStatus: "pending" },
+    { taskId: "task-blocked", agentId: "quant-strategist", taskType: "finance_calculation", status: "blocked", verificationStatus: "pending" },
+    { taskId: "task-cancelled", agentId: "ux-intelligence", taskType: "first_party_experience_review", status: "cancelled", verificationStatus: "pending" },
+    { taskId: "task-review", agentId: "data-scout", taskType: "finance_research", status: "needs_review", verificationStatus: "pending" },
+    { taskId: "task-expired", agentId: "quant-strategist", taskType: "finance_calculation", status: "expired", verificationStatus: "pending" },
+    { taskId: "task-risk-rejected", agentId: "ux-intelligence", taskType: "news_research", status: "completed", verificationStatus: "failed" },
+    { taskId: "task-running", agentId: "data-scout", taskType: "finance_research", status: "running", verificationStatus: "pending" },
+    { taskId: "task-unreviewed", agentId: "quant-strategist", taskType: "finance_calculation", status: "completed", verificationStatus: "pending" },
+  ];
+  const result = await reconcileEntityCoreMissionTerminalReceipt(input({
+    mission: mission({ tasks }),
+  }));
+  assert.equal(result.sourceTask.status, "delegated");
+  assert.equal(result.missionStatus, "running");
+  assert.equal(result.totalTasks, 9);
+  assert.equal(result.completedTasks, 3);
+  assert.equal(result.failedTasks, 5);
+  assert.equal(result.activeTasks, 1);
+  assert.equal(result.riskRejectedDeliverableCount, 1);
+  assert.equal(result.failureDiagnostics.sourceRuntime, "browser-agent-os");
+  assert.equal(result.failureDiagnostics.failedTaskCount, 5);
+  assert.equal(result.failureDiagnostics.riskRejectedDeliverableCount, 1);
+  assert.equal(result.failureDiagnostics.itemCount, 6);
+  assert.equal(result.failureDiagnostics.truncated, false);
+  assert.deepEqual(new Set(result.failureDiagnostics.items.map(item => item.kind)), new Set([
+    "terminal_task_failure", "risk_rejected_deliverable",
+  ]));
+  assert.equal(result.failureDiagnostics.items.find(item => item.taskId === "task-risk-rejected").status, "completed");
+  assert.equal(result.failureDiagnostics.items.find(item => item.taskId === "task-risk-rejected").verificationStatus, "failed");
+  assert.equal(result.failureDiagnostics.items.some(item => item.taskId === "task-running"), false);
+  assert.equal(result.failureDiagnostics.items.some(item => item.taskId === "task-unreviewed"), false);
+  assert.equal(result.receiptSummary.closeoutAssessment.ready, false);
+  assert.ok(result.receiptSummary.closeoutAssessment.reasons.includes("risk_rejected_deliverable_present"));
+  assert.equal(result.terminalReceipt, null);
+});
+
+test("Entity Core failure diagnostics cap task details at twenty while preserving full counts", async () => {
+  const tasks = Array.from({ length: 25 }, (_, index) => ({
+    taskId: "failed-task-" + index,
+    agentId: index % 2 === 0 ? "data-scout" : "quant-strategist",
+    taskType: index % 2 === 0 ? "finance_research" : "finance_calculation",
+    status: "failed",
+    verificationStatus: "pending",
+  }));
+  const result = await reconcileEntityCoreMissionTerminalReceipt(input({
+    mission: mission({ tasks }),
+  }));
+  assert.equal(result.failedTasks, 25);
+  assert.equal(result.failureDiagnostics.failedTaskCount, 25);
+  assert.equal(result.failureDiagnostics.itemCount, 25);
+  assert.equal(result.failureDiagnostics.items.length, 20);
+  assert.equal(result.failureDiagnostics.truncated, true);
+  assert.equal(result.failureDiagnostics.items[0].taskId, "failed-task-5");
+  assert.equal(result.failureDiagnostics.items.at(-1).taskId, "failed-task-24");
+});
+
+test("Node Agent OS uses the same failure diagnostic contract without mixing runtime identities", () => {
+  const nodeMissionValue = nodeMission({
+    tasks: [
+      { taskId: "node-task-failed", agentId: "data-scout", taskType: "finance_research", status: "failed", verificationStatus: "pending" },
+      { taskId: "node-task-rejected", agentId: "quant-strategist", taskType: "finance_calculation", status: "completed", verificationStatus: "failed" },
+    ],
+  });
+  const diagnostics = createEntityLinkedMissionFailureDiagnostics(nodeMissionValue, "node-agent-os");
+  assert.equal(diagnostics.sourceRuntime, "node-agent-os");
+  assert.equal(diagnostics.missionId, "node-mission-01");
+  assert.equal(diagnostics.failedTaskCount, 1);
+  assert.equal(diagnostics.riskRejectedDeliverableCount, 1);
+  assert.deepEqual(diagnostics.items.map(item => item.taskId), ["node-task-failed", "node-task-rejected"]);
 });
 
 test("mission-wide Risk vetoes are scoped by their exact target mission", async () => {

@@ -182,6 +182,24 @@ export interface EntityLinkedMissionReceiptSummary {
   closeoutAssessment?: EntityLinkedMissionCloseoutAssessment;
   projectedAt: string;
 }
+export type EntityLinkedMissionFailureKind = "terminal_task_failure" | "risk_rejected_deliverable";
+export interface EntityLinkedMissionFailureItem {
+  taskId: string;
+  agentId: EntityCoreAgentId | null;
+  taskType: string | null;
+  status: string;
+  verificationStatus: "passed" | "failed" | "pending" | null;
+  kind: EntityLinkedMissionFailureKind;
+}
+export interface EntityLinkedMissionFailureDiagnostics {
+  missionId: string;
+  sourceRuntime: EntityAgentRuntime;
+  failedTaskCount: number;
+  riskRejectedDeliverableCount: number;
+  itemCount: number;
+  truncated: boolean;
+  items: readonly EntityLinkedMissionFailureItem[];
+}
 export interface EntityLinkedMissionProgress {
   missionStatus: string;
   totalTasks: number;
@@ -191,6 +209,7 @@ export interface EntityLinkedMissionProgress {
   latestSummary: string | null;
   updatedAt: string;
   receiptSummary?: EntityLinkedMissionReceiptSummary;
+  failureDiagnostics?: EntityLinkedMissionFailureDiagnostics;
   terminalReceipt?: EntityLinkedMissionTerminalReceipt;
 }
 export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
@@ -1945,6 +1964,98 @@ export function updateEntityTaskMissionProgress(
     }
   }
 
+  let failureDiagnostics = current.linkedMissionProgress?.failureDiagnostics;
+  if (Object.hasOwn(draft, "failureDiagnostics")) {
+    const candidate = draft.failureDiagnostics;
+    if (candidate === null || candidate === undefined) {
+      failureDiagnostics = undefined;
+    } else {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        throw new Error("Mission failure diagnostics must be a structured metadata record.");
+      }
+      const sourceRuntime = candidate.sourceRuntime;
+      const diagnosticMissionId = cleanText(candidate.missionId, 180);
+      if (!["browser-agent-os", "node-agent-os"].includes(String(sourceRuntime))
+        || diagnosticMissionId !== cleanText(missionId, 120)) {
+        throw new Error("Mission failure diagnostics must match the linked target runtime and mission.");
+      }
+      if (receiptSummary && receiptSummary.targetRuntime !== sourceRuntime) {
+        throw new Error("Mission failure diagnostics runtime must match the read-only receipt projection.");
+      }
+      const diagnosticCount = (value: unknown, field: string) => {
+        if (!Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 500) {
+          throw new Error(field + " must be an integer between 0 and 500.");
+        }
+        return Number(value);
+      };
+      const failedTaskCount = diagnosticCount(candidate.failedTaskCount, "Failed mission task count");
+      const riskRejectedDeliverableCount = diagnosticCount(
+        candidate.riskRejectedDeliverableCount, "Risk-rejected deliverable count",
+      );
+      const itemCount = diagnosticCount(candidate.itemCount, "Mission failure diagnostic item count");
+      if (failedTaskCount !== failedTasks
+        || failedTaskCount + riskRejectedDeliverableCount !== itemCount
+        || riskRejectedDeliverableCount > completedTasks) {
+        throw new Error("Mission failure diagnostic counts must match progress and stay within the target task totals.");
+      }
+      if (typeof candidate.truncated !== "boolean" || !Array.isArray(candidate.items)
+        || candidate.items.length > 20
+        || candidate.items.length !== Math.min(itemCount, 20)
+        || candidate.truncated !== (itemCount > 20)) {
+        throw new Error("Mission failure details must use the exact twenty-item cap and explicit truncation state.");
+      }
+      const diagnosticTaskIds = new Set<string>();
+      const items: EntityLinkedMissionFailureItem[] = candidate.items.map((item: unknown) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          throw new Error("Mission failure diagnostic items must be structured metadata records.");
+        }
+        const row = item as Record<string, unknown>;
+        const taskId = cleanText(row.taskId, 180);
+        if (diagnosticTaskIds.has(taskId)) throw new Error("Mission failure diagnostic task IDs cannot repeat.");
+        diagnosticTaskIds.add(taskId);
+        if (targetTaskIdSet && !targetTaskIdSet.has(taskId)) {
+          throw new Error("Mission failure diagnostic task is outside the linked target mission.");
+        }
+        const agentId = row.agentId === null ? null : cleanText(row.agentId, 80);
+        if (agentId !== null && !ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId as EntityCoreAgentId)) {
+          throw new Error("Mission failure diagnostic agent identity is not canonical.");
+        }
+        const taskType = row.taskType === null ? null : cleanText(row.taskType, 80);
+        const status = cleanText(row.status, 40);
+        const verificationStatus = row.verificationStatus === null ? null : cleanText(row.verificationStatus, 40);
+        if (verificationStatus !== null && !["passed", "failed", "pending"].includes(verificationStatus)) {
+          throw new Error("Mission failure diagnostic verification status is unsupported.");
+        }
+        const kind = row.kind;
+        if (kind === "terminal_task_failure") {
+          if (!["failed", "blocked", "cancelled", "needs_review", "expired"].includes(status)) {
+            throw new Error("Terminal task failure diagnostics must identify a terminal failed task state.");
+          }
+        } else if (kind === "risk_rejected_deliverable") {
+          if (status !== "completed" || verificationStatus !== "failed") {
+            throw new Error("Risk-rejected deliverable diagnostics must identify a completed task with failed verification.");
+          }
+        } else {
+          throw new Error("Mission failure diagnostic kind is unsupported.");
+        }
+        return {
+          taskId, agentId, taskType, status,
+          verificationStatus,
+          kind,
+        };
+      });
+      failureDiagnostics = {
+        missionId: diagnosticMissionId,
+        sourceRuntime: sourceRuntime as EntityAgentRuntime,
+        failedTaskCount,
+        riskRejectedDeliverableCount,
+        itemCount,
+        truncated: candidate.truncated,
+        items: Object.freeze(items),
+      };
+    }
+  }
+
   let terminalReceipt = current.linkedMissionProgress?.terminalReceipt;
   if (Object.hasOwn(draft, "terminalReceipt")) {
     const candidate = draft.terminalReceipt;
@@ -2068,6 +2179,7 @@ export function updateEntityTaskMissionProgress(
     totalTasks, completedTasks, failedTasks, activeTasks,
     latestSummary, updatedAt: new Date(updatedAt).toISOString(),
     ...(receiptSummary ? { receiptSummary } : {}),
+    ...(failureDiagnostics ? { failureDiagnostics } : {}),
     ...(terminalReceipt ? { terminalReceipt } : {}),
   };
   if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;

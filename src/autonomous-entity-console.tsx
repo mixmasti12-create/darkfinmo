@@ -276,6 +276,7 @@ export function AutonomousEntityConsole() {
         completedTasks: reconciliation.completedTasks,
         failedTasks: reconciliation.failedTasks,
         activeTasks: reconciliation.activeTasks,
+        failureDiagnostics: reconciliation.failureDiagnostics,
         latestSummary: reconciliation.latestSummary,
         updatedAt: reconciliation.updatedAt,
         receiptSummary: reconciliation.receiptSummary,
