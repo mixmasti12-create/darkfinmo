@@ -954,3 +954,63 @@ test("Entity Core v4 cohorts recognize every registered producer-role Risk revie
   assert.equal(mismatched.verificationRejectedCount, 6);
   assert.equal(mismatched.records.length, 0);
 });
+
+
+test("Entity Core v4 keeps omitted or invalid cohort complexity unclassified instead of assuming routine", async () => {
+  const tasks = [{
+    task_id: uuid(990),
+    client_task_id: "entity-client-unclassified-default",
+    trace_id: "entity-trace-unclassified-default",
+    conversation_id: "entity-conversation-unclassified-default",
+    source_surface: "entity_core_web",
+    capability_id: "general.public-web-research",
+    objective: "Private task objective must not enter model evidence.",
+    complexity: "routine",
+    status: "completed",
+    version: 1,
+    event_sequence: 2,
+    execution_policy: "foreground_user_initiated",
+    assigned_agent_ids: ["commander", "data-scout", "risk-auditor"],
+    summary: "Completed.",
+    created_at: "2026-12-09T09:00:00.000Z",
+    updated_at: "2026-12-09T10:00:00.000Z",
+  }];
+  let taskReadCount = 0;
+  let invocationReadCount = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      assert.equal(name, "list_entity_core_tasks");
+      assert.equal(args.p_limit, 100);
+      taskReadCount += 1;
+      return { data: tasks };
+    },
+    listModelInvocations: async () => {
+      invocationReadCount += 1;
+      return [];
+    },
+    listTaskVerifications: async () => [],
+    listTaskToolInvocations: async () => [],
+  });
+
+  for (const complexity of [undefined, "not-a-registered-complexity"]) {
+    const result = await adapter.listTaskModelEvidenceCohort({
+      agentId: "data-scout",
+      capabilityId: "general.public-web-research",
+      ...(complexity === undefined ? {} : { complexity }),
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      now: "2026-12-09T11:00:00.000Z",
+    });
+    assert.equal(result.status, "evidence");
+    assert.equal(result.complexity, "unclassified");
+    assert.equal(result.terminalTaskCount, 0,
+      "A task explicitly classified as routine must not be borrowed when the request omits or misstates complexity.");
+    assert.equal(result.distinctTaskCount, 0);
+    assert.equal(result.records.length, 0);
+    assert.equal(result.cohorts.length, 0);
+  }
+  assert.equal(taskReadCount, 2);
+  assert.equal(invocationReadCount, 0,
+    "Unclassified requests must not read or aggregate routine task invocation evidence.");
+});
