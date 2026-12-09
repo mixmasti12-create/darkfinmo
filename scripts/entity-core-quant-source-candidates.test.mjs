@@ -256,7 +256,7 @@ test("contextual extraction preserves legal issuer evidence without inventing an
   assert.equal(review.status, "passed");
   assert.equal(review.candidate.entityKey, "apple_inc");
   assert.equal(review.candidate.contextMode, "previous_sentence_same_paragraph");
-  assert.equal(review.candidate.entityHintHash, undefined);
+  assert.equal(review.candidate.entityHintHash, null);
   const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
   assert.equal(sensitivity.entityHintHash, undefined);
   const risk = await reviewEntityCoreQuantSourceSensitivity({
