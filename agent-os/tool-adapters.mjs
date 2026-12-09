@@ -916,7 +916,7 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
   };
 }
 
-function isUxNewsToolInvocationBound(core, task, targetRunId, toolResult, sourceAssessment) {
+function verifyUxNewsToolInvocationReceipt(core, task, targetRunId, toolResult, sourceAssessment) {
   if (!toolResult || toolResult.toolId !== "news.source.triage"
     || typeof toolResult.toolInvocationId !== "string"
     || !sourceAssessment?.passed || !targetRunId) return false;
@@ -1577,9 +1577,9 @@ export function createTrustedToolExecutors(options = {}) {
       const uxNewsSourceAssessment = isUxNewsResearchTask
         ? assessUxNewsSourceEvidence(factIds, missionEvidence, uxNewsToolResult)
         : null;
-      const isUxNewsToolInvocationBound = !isUxNewsResearchTask || Boolean(
+      const uxNewsToolInvocationBound = !isUxNewsResearchTask || Boolean(
         uxNewsToolResults.length === 1
-        && isUxNewsToolInvocationBound(core, task, targetRunId, uxNewsToolResult, uxNewsSourceAssessment)
+        && verifyUxNewsToolInvocationReceipt(core, task, targetRunId, uxNewsToolResult, uxNewsSourceAssessment)
       );
       const isUxObservationTask = task.agentId === "ux-intelligence"
         && task.taskType === "first_party_experience_review";
@@ -1614,7 +1614,7 @@ export function createTrustedToolExecutors(options = {}) {
         uxDimensionSetComplete,
         uxRawTextExcluded,
         uxNewsSourceEvidenceIntegrity: !isUxNewsResearchTask || uxNewsSourceAssessment.passed,
-        isUxNewsToolInvocationBound,
+        uxNewsToolInvocationBound,
       };
       const passed = Object.values(checks).every(Boolean);
       const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);

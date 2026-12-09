@@ -1474,7 +1474,7 @@ test("Risk Auditor independently checks UX news source provenance and binds the 
       checks: riskResult.result.checks,
     },
   });
-  assert.equal(verification.verificationStatus, "passed");
+  assert.equal(verification.task.verificationStatus, "passed");
   assert.equal(core.listTaskVerificationReceipts({ taskId: target.task.taskId, limit: 5 })[0].passed, true);
   core.completeTask({
     agentId: "risk-auditor",
