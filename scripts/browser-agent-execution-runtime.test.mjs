@@ -1266,7 +1266,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     if (path === "/runtime/evidence") {
       evidenceWrites.push(body);
       return {
-        factId: "fact-research-result-1",
+        factId: "fact-research-result-" + evidenceWrites.length,
         sourceName: body.sourceName,
         publicationDate: body.publicationDate,
         eventDate: body.eventDate,
