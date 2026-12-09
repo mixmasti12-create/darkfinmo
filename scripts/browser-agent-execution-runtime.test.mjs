@@ -1235,7 +1235,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
           canonicalUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
           title: "RBI circular update",
           description: "Official public page metadata.",
-          publishedAt: "2026-12-07",
+          publishedAt: null,
           text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(100),
           wordCount: 96,
           contentType: "text/html",
@@ -1315,8 +1315,11 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.deepEqual(timeline, ["validate", "search", "page", "page"], "stored approval validation must precede search and every bounded page capture");
     assert.equal(evidenceWrites.length, 2);
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
-    assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
+    assert.equal(evidenceWrites[0].publicationDate, null,
+      "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
+    assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
+    assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
     assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
     assert.match(evidenceWrites[0].claim, /^Unverified public-page capture:/);
     assert.match(evidenceWrites[0].content, /Captured public page text \(unverified\)/);
