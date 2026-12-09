@@ -343,7 +343,7 @@ try {
     if (dataScoutResult.status !== "completed" || dataScoutResult.taskId !== queued.task.taskId) {
       throw new Error("Browser Data Scout real-source execution failed: " + JSON.stringify(dataScoutResult));
     }
-    assert.equal(dataScoutEvidenceFactIds.length, 1);
+    if (dataScoutEvidenceFactIds.length !== 1) throw new Error("Data Scout did not persist exactly one RBI source fact.");
     const storedEvidence = (await api("/evidence?missionId=" + encodeURIComponent(mission.missionId))).evidence;
     const officialEvidence = storedEvidence.find((item) => item.factId === dataScoutEvidenceFactIds[0]);
     if (!officialEvidence) throw new Error("The live RBI page capture was not persisted in Browser Agent OS IndexedDB.");
