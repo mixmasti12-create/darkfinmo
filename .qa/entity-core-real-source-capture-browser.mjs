@@ -435,6 +435,46 @@ try {
   assert.deepEqual(pageErrors, [], "The real-source browser run must not emit uncaught application errors.");
 
   console.log("PASS: Entity Core executed the real SEC EDGAR Form 8-K page capture, persisted Data Scout and source Risk lineage, and exercised Risk-reviewed numeric candidate extraction. Quant either produced an exact candidate-bound illustrative sensitivity that a separate Risk review independently recomputed, or withheld sensitivity and received an explicit no-fabrication check. Forecast generation remained abstained because live market data/validated forecast inputs were unavailable. Candidate and Risk decisions survived same-profile reload. Search discovery was fixed test input; claim truth, publisher authenticity, source independence, forecast quality and reuse rights remain unassessed.");
+  console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
+    sourceUrl: secRelease.url,
+    sourcePageHash: secRelease.pageExcerptSha256,
+    candidateReviewStatus: candidateReview.status,
+    capturedPageCount: candidateReview.capturedPageCount,
+    candidateCount: candidateReview.candidateCount,
+    candidate: candidateReview.candidate ? {
+      candidateId: candidateReview.candidate.candidateId,
+      entity: candidateReview.candidate.entityLabel,
+      metric: candidateReview.candidate.metricKey,
+      reportingPeriod: candidateReview.candidate.reportingPeriodKey,
+      normalizedValue: candidateReview.candidate.normalizedValue,
+      unit: candidateReview.candidate.unitKey,
+      claimTruthStatus: candidateReview.candidate.claimTruthStatus,
+      sourceIndependenceStatus: candidateReview.candidate.sourceIndependenceStatus,
+    } : null,
+    sensitivity: result.quantitativeSensitivity ? {
+      candidateId: result.quantitativeSensitivity.candidateId,
+      baseValue: result.quantitativeSensitivity.baseValue,
+      unit: result.quantitativeSensitivity.unitKey,
+      scenarios: result.quantitativeSensitivity.scenarios,
+      resultHash: result.quantitativeSensitivity.resultHash,
+      interpretation: result.quantitativeSensitivity.interpretation,
+    } : null,
+    risk: {
+      status: result.quantitativeRiskReview.verificationStatus,
+      candidateReextraction: riskCheck("risk_candidate_review_matches_independent_reextraction"),
+      dateLineage: riskCheck("source_date_lineage_matches_independent_reextraction"),
+      crossSourceComparison: riskCheck("cross_source_value_comparison_matches_independent_reextraction"),
+      sensitivityFormulaAndHash: riskCheck("source_candidate_sensitivity_formula_and_hash_match"),
+      noFabricatedSensitivity: riskCheck("source_candidate_sensitivity_not_fabricated_when_unavailable"),
+    },
+    forecastStatus: result.quantitativeReviewMaterial.forecast.status,
+    marketDataStatus: result.quantitativeReviewMaterial.marketData.status,
+    recoveredAfterReload: true,
+    claimTruth: "not_assessed",
+    publisherAuthenticity: "not_assessed",
+    sourceIndependence: "not_assessed",
+    reuseRights: "not_assessed",
+  } }, null, 2));
 } finally {
   await context.close();
   await browser.close();
