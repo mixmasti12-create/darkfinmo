@@ -65,6 +65,83 @@ test("extracts one numeric claim only from an integrity-matched retrieved page",
   assert.equal(candidates[0].interpretation, "illustrative_sensitivity_not_forecast");
 });
 
+
+test("Risk source receipt preserves separate search/page publication dates, retrieval time, reporting period, and unassessed event/rights status", async () => {
+  const source = await capturedSource(oneClaim, {
+    publishedAt: "2026-04-30",
+    pagePublishedAt: "2026-05-01",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  assert.match(review.sourceDateLineageHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.equal(review.sourceDateLineage.length, 1);
+  const lineage = review.sourceDateLineage[0];
+  assert.equal(lineage.searchProviderPublicationDate, "2026-04-30T00:00:00.000Z");
+  assert.equal(lineage.searchProviderPublicationDateStatus, "reported_unverified");
+  assert.equal(lineage.publisherPagePublicationDate, "2026-05-01T00:00:00.000Z");
+  assert.equal(lineage.publisherPagePublicationDateStatus, "reported_unverified");
+  assert.equal(lineage.publicationDateBasis, "publisher_page_reported");
+  assert.equal(lineage.retrievalTimestamp, new Date(source.pageRetrievedAt).toISOString());
+  assert.deepEqual(lineage.reportingPeriodKeys, ["FY:2025"]);
+  assert.equal(lineage.eventDate, null, "A fiscal reporting period must not be represented as an event date.");
+  assert.equal(lineage.eventDateStatus, "not_extracted");
+  assert.equal(lineage.sourceRightsStatus, "not_assessed");
+  const normalized = normalizeEntityCoreQuantSourceCandidateReview(review);
+  assert.equal(normalized?.sourceDateLineageHash, review.sourceDateLineageHash);
+  assert.deepEqual(normalized?.sourceDateLineage, review.sourceDateLineage);
+});
+
+test("independent Risk review rejects changed chronology metadata while preserving legacy receipt compatibility", async () => {
+  const source = await capturedSource(oneClaim, {
+    publishedAt: "2026-04-30",
+    pagePublishedAt: "2026-05-01",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const tampered = {
+    ...review,
+    sourceDateLineage: review.sourceDateLineage.map((item) => ({
+      ...item,
+      publisherPagePublicationDate: "2026-05-02T00:00:00.000Z",
+    })),
+  };
+  const rejected = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: tampered,
+    sensitivity,
+  });
+  assert.equal(rejected.verificationStatus, "failed");
+  assert.ok(rejected.checks.some((item) =>
+    item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "failed"));
+
+  const legacy = { ...review };
+  delete legacy.sourceDateLineage;
+  delete legacy.sourceDateLineageHash;
+  const legacyReview = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: legacy,
+    sensitivity,
+  });
+  assert.ok(legacyReview.checks.some((item) =>
+    item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "not_applicable"));
+});
+
+test("publication metadata distinguishes missing and unparseable dates without inventing an event date", async () => {
+  const source = await capturedSource(oneClaim, {
+    publishedAt: "recently",
+    pagePublishedAt: null,
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const lineage = review.sourceDateLineage[0];
+  assert.equal(lineage.searchProviderPublicationDate, null);
+  assert.equal(lineage.searchProviderPublicationDateStatus, "unparseable");
+  assert.equal(lineage.publisherPagePublicationDate, null);
+  assert.equal(lineage.publisherPagePublicationDateStatus, "not_reported");
+  assert.equal(lineage.publicationDateBasis, "not_reported");
+  assert.equal(lineage.eventDate, null);
+  assert.equal(lineage.eventDateStatus, "not_extracted");
+});
+
 test("ignores snippets and page excerpts without valid hashes or retrieval timestamps", async () => {
   const snippetOnly = await capturedSource(oneClaim, { pageStatus: "search-snippet-only" });
   const badHash = await capturedSource(oneClaim, { pageExcerptSha256: "sha256:" + "0".repeat(64) });
