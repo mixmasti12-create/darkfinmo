@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
-import { buildCommanderMissionReadiness, createTrustedToolExecutors, matchFinanceSourceLabelToHostname } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
