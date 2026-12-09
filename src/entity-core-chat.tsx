@@ -2088,7 +2088,13 @@ export function EntityCoreChat() {
             const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
             if (!mission) continue;
             const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-            const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(mission, "browser-agent-os");
+            const failureDiagnostics = createEntityLinkedMissionFailureDiagnostics(
+              mission as unknown as Record<string, unknown> & {
+                missionId: string;
+                tasks: readonly Record<string, unknown>[];
+              },
+              "browser-agent-os",
+            );
             const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
             const failedTasks = failureDiagnostics.failedTaskCount;
             const activeTasks = Math.max(0, missionTasks.length - completedTasks - failedTasks);

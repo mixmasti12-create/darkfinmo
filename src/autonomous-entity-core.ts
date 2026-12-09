@@ -2024,10 +2024,11 @@ export function updateEntityTaskMissionProgress(
         }
         const taskType = row.taskType === null ? null : cleanText(row.taskType, 80);
         const status = cleanText(row.status, 40);
-        const verificationStatus = row.verificationStatus === null ? null : cleanText(row.verificationStatus, 40);
-        if (verificationStatus !== null && !["passed", "failed", "pending"].includes(verificationStatus)) {
+        const verificationStatusText = row.verificationStatus === null ? null : cleanText(row.verificationStatus, 40);
+        if (verificationStatusText !== null && !["passed", "failed", "pending"].includes(verificationStatusText)) {
           throw new Error("Mission failure diagnostic verification status is unsupported.");
         }
+        const verificationStatus = verificationStatusText as EntityLinkedMissionFailureItem["verificationStatus"];
         const kind = row.kind;
         if (kind === "terminal_task_failure") {
           if (!["failed", "blocked", "cancelled", "needs_review", "expired"].includes(status)) {
@@ -2041,9 +2042,12 @@ export function updateEntityTaskMissionProgress(
           throw new Error("Mission failure diagnostic kind is unsupported.");
         }
         return {
-          taskId, agentId, taskType, status,
+          taskId,
+          agentId: agentId as EntityCoreAgentId | null,
+          taskType,
+          status,
           verificationStatus,
-          kind,
+          kind: kind as EntityLinkedMissionFailureKind,
         };
       });
       failureDiagnostics = {
