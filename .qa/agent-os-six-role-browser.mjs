@@ -698,6 +698,8 @@ try {
   assert.equal(result.evolutionMemorySaved, true);
   assert.equal(result.ownerDispositionCount, 2);
   assert.equal(result.ownerDispositionRevision, 2);
+  assert.equal(result.ownerDispositionUiRevision, 3);
+  assert.equal(result.ownerDispositionUiReloaded, true);
   assert.equal(result.workerDisabled, true);
   assert.equal(result.missionRemainsOpen, true);
   assert.deepEqual(pageErrors, []);
