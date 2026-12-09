@@ -631,6 +631,7 @@ test("rejects unbounded or out-of-range scenario assumptions", async () => {
 
 test("page hashes, Risk candidate receipts and source-derived sensitivity survive Entity Core checkpoint sanitization", async () => {
   const source = await capturedSource(oneClaim, {
+    entityContextHint: "Apple Inc.",
     pageFinalUrl: "https://investor.example.com/results/fy2025",
     pageFinalUrlStatus: "reported_unverified",
     pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
