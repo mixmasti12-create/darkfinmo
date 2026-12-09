@@ -132,6 +132,8 @@ try {
     const savedSpecialistInvocations = [];
     let activeClaim = null;
     let dataScoutEvidenceFactIds = [];
+    let quantCalculationIds = [];
+    let quantTaskId = null;
 
     const api = async (path, method = "GET", body) => {
       apiCalls.push({ path, method, body: body ? structuredClone(body) : null });
@@ -142,6 +144,7 @@ try {
         writtenEvidence.push(result);
         dataScoutEvidenceFactIds.push(result.factId);
       }
+      if (path === "/runtime/calculations" && method === "POST" && typeof result.calcId === "string") quantCalculationIds.push(result.calcId);
       if (path === "/runtime/invocations" && method === "POST") savedSpecialistInvocations.push(result);
       return result;
     };
@@ -151,7 +154,7 @@ try {
     // in-page list records that the approved proposal was revalidated first.
 
     await api("/models/register", "POST", { modelName: modelId });
-    for (const agentId of ["commander", "data-scout", "risk-auditor"]) {
+    for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName: modelId });
     }
 
@@ -263,16 +266,40 @@ try {
           };
         }
 
-        if (activeClaim?.agentId === "risk-auditor") {
+        if (activeClaim?.agentId === "quant-strategist") {
+          if (quantCalculationIds.length !== 1) {
+            throw new Error("Quant Strategist did not persist exactly one deterministic sensitivity calculation.");
+          }
           return {
             content: JSON.stringify({
-              summary: "Independently checked the exact completed Data Scout artifact and its evidence lineage.",
-              findings: ["The verifier must independently recompute the artifact hash and confirm task, run and evidence links."],
-              limitations: ["A passing integrity receipt does not establish claim truth, publisher authenticity, editorial independence or legal reuse rights."],
-              openQuestions: ["No claim-truth or publisher-authentication assessment was requested or performed."],
+              summary: "Calculated a hypothetical three-scenario sensitivity using the exact Commander-supplied numeric assumptions.",
+              findings: ["The SEC filing-index page remained contextual research evidence; no numeric value was extracted from it or used as the calculation base."],
+              limitations: ["The base value 100 and bull/base/stress changes are synthetic Commander-supplied assumptions. This deterministic sensitivity is not a forecast, probability, valuation or investment recommendation."],
+              openQuestions: ["No issuer valuation or market forecast was requested or established by this calculation."],
+              confidence: 0.95,
+              evidenceFactIds: dataScoutEvidenceFactIds,
+              calculationIds: quantCalculationIds,
+              requestReview: false,
+              reviewReason: "",
+              delegations: [],
+            }),
+            promptTokens: 125, generatedTokens: 100, inferenceTimeMs: 1,
+          };
+        }
+
+        if (activeClaim?.agentId === "risk-auditor") {
+          const reviewingQuant = activeClaim?.task?.input?.targetTaskId === quantTaskId;
+          return {
+            content: JSON.stringify({
+              summary: reviewingQuant
+                ? "Independently checked the exact Quant sensitivity artifact and recalculated its linked deterministic result."
+                : "Independently checked the exact completed Data Scout artifact and its evidence lineage.",
+              findings: ["The verifier must independently recompute the artifact hash, confirm task/run/evidence links and re-evaluate any linked calculation."],
+              limitations: ["A passing integrity receipt proves structural and arithmetic consistency only; it does not establish claim truth, publisher authenticity, editorial independence, forecast quality or legal reuse rights."],
+              openQuestions: ["No external claim-truth or publisher-authentication assessment was requested or performed."],
               confidence: 0.9,
               evidenceFactIds: dataScoutEvidenceFactIds,
-              calculationIds: [],
+              calculationIds: reviewingQuant ? quantCalculationIds : [],
               requestReview: false,
               reviewReason: "",
               delegations: [],
@@ -439,6 +466,105 @@ try {
       throw new Error("Risk verification did not update the Data Scout and reviewer task states.");
     }
 
+    // Stage 2 — Quant performs a deterministic hypothetical sensitivity. The SEC filing index is context only; all numeric assumptions are explicitly supplied by Commander.
+    const quantTask = await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+      agentId: "quant-strategist",
+      requestedByAgentId: "commander",
+      taskType: "finance_calculation",
+      complexity: "standard",
+      objective: "Calculate the Commander-supplied hypothetical bull/base/stress sensitivity, retain the SEC source only as contextual research provenance, and make no forecast or investment recommendation.",
+      input: { calculation: {
+        operation: "scenario_sensitivity",
+        baseValue: 100,
+        bullChangePercent: 15,
+        baseChangePercent: 5,
+        stressChangePercent: -12,
+      } },
+    });
+    quantTaskId = quantTask.taskId;
+    quantCalculationIds = [];
+    const quantResult = await runtime.runBrowserAgentTask(
+      api, modelKernel, "quant-strategist", undefined, mission.missionId, undefined, { taskId: quantTask.taskId },
+    );
+    if (quantResult.status !== "completed" || quantResult.taskId !== quantTask.taskId) {
+      throw new Error("Browser Quant Strategist failed to execute the Commander-supplied sensitivity: " + JSON.stringify(quantResult));
+    }
+    if (quantCalculationIds.length !== 1) throw new Error("Quant execution did not persist exactly one calculation record.");
+    const [quantCalculationData, quantArtifactData] = await Promise.all([
+      api("/calculations?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/artifacts?missionId=" + encodeURIComponent(mission.missionId)),
+    ]);
+    const quantCalculation = quantCalculationData.calculations.find((item) => item.calcId === quantCalculationIds[0] && item.taskId === quantTask.taskId);
+    const quantArtifact = quantArtifactData.artifacts.find((item) => item.taskId === quantTask.taskId);
+    if (!quantCalculation || quantCalculation.operation !== "scenario_sensitivity"
+      || quantCalculation.inputs?.baseValue !== 100
+      || quantCalculation.inputs?.bullChangePercent !== 15
+      || quantCalculation.inputs?.baseChangePercent !== 5
+      || quantCalculation.inputs?.stressChangePercent !== -12
+      || Object.prototype.hasOwnProperty.call(quantCalculation.inputs ?? {}, "sourceBinding")
+      || JSON.stringify(quantCalculation.result?.scenarios) !== JSON.stringify([
+        { label: "Bull", changePercent: 15, value: 115 },
+        { label: "Base", changePercent: 5, value: 105 },
+        { label: "Stress", changePercent: -12, value: 88 },
+      ])) {
+      throw new Error("Quant did not persist the exact deterministic calculation from Commander-supplied assumptions.");
+    }
+    if (!quantArtifact || !/^sha256:[a-f0-9]{64}$/.test(String(quantArtifact.contentHash ?? ""))
+      || !Array.isArray(quantArtifact.content?.calculationIds)
+      || !quantArtifact.content.calculationIds.includes(quantCalculation.calcId)) {
+      throw new Error("Quant's completed deliverable is not bound to its persisted deterministic calculation.");
+    }
+
+    // Stage 3 — a distinct Risk task independently verifies Quant's artifact and recalculates its stored formula.
+    const quantRiskTask = await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+      agentId: "risk-auditor",
+      requestedByAgentId: "commander",
+      taskType: "risk_review",
+      complexity: "standard",
+      objective: "Independently verify the exact Browser Quant sensitivity artifact, calculation hashes, arithmetic and invocation lineage.",
+      input: { targetTaskId: quantTask.taskId },
+    });
+    const quantRiskResult = await runtime.runBrowserAgentTask(
+      api, modelKernel, "risk-auditor", undefined, mission.missionId, undefined, { taskId: quantRiskTask.taskId },
+    );
+    if (quantRiskResult.status !== "completed" || quantRiskResult.taskId !== quantRiskTask.taskId
+      || quantRiskResult.verification?.passed !== true) {
+      throw new Error("The separate Browser Risk review did not pass for the Quant artifact: " + JSON.stringify(quantRiskResult));
+    }
+    const [quantVerificationData, quantInvocationData, finalMissionData] = await Promise.all([
+      api("/verifications?missionId=" + encodeURIComponent(mission.missionId)),
+      api("/tool-invocations?limit=100"),
+      api("/missions?limit=120"),
+    ]);
+    const quantReceipt = quantVerificationData.verifications.find((item) => item.taskId === quantTask.taskId);
+    if (!quantReceipt || quantReceipt.passed !== true || quantReceipt.critical !== false
+      || quantReceipt.reviewerAgentId !== "risk-auditor" || quantReceipt.reviewerTaskId !== quantRiskTask.taskId
+      || !quantReceipt.reviewerRunId || quantReceipt.reviewerToolId !== "evidence-validator"
+      || !quantReceipt.reviewerInvocationId
+      || !/^sha256:[a-f0-9]{64}$/.test(String(quantReceipt.reviewerInputHash ?? ""))
+      || !/^sha256:[a-f0-9]{64}$/.test(String(quantReceipt.reviewerOutputHash ?? ""))
+      || quantReceipt.checks?.calculationLinksExist !== true
+      || quantReceipt.checks?.calculationHashesMatch !== true
+      || quantReceipt.checks?.independentRecalculationsPass !== true) {
+      throw new Error("No passing, independently recalculated, invocation-bound Risk receipt was persisted for Quant.");
+    }
+    const quantCalcReview = (quantReceipt.calculationReviews ?? []).find((item) => item.calcId === quantCalculation.calcId);
+    if (quantCalcReview?.hashMatches !== true || quantCalcReview?.formulaMatches !== true) {
+      throw new Error("Risk did not independently confirm the Quant calculation hashes and deterministic formula.");
+    }
+    if (!quantInvocationData.invocations.find((item) => item.invocationId === quantReceipt.reviewerInvocationId
+      && item.taskId === quantRiskTask.taskId && item.runId === quantReceipt.reviewerRunId
+      && item.toolId === "evidence-validator" && item.inputHash === quantReceipt.reviewerInputHash
+      && item.outputHash === quantReceipt.reviewerOutputHash)) {
+      throw new Error("The Quant Risk verifier invocation does not match its exact receipt.");
+    }
+    const finalQuantMission = finalMissionData.missions.find((item) => item.missionId === mission.missionId);
+    const finalQuantTask = finalQuantMission?.tasks?.find((item) => item.taskId === quantTask.taskId);
+    const finalQuantRiskTask = finalQuantMission?.tasks?.find((item) => item.taskId === quantRiskTask.taskId);
+    if (finalQuantTask?.verificationStatus !== "passed" || finalQuantRiskTask?.status !== "completed") {
+      throw new Error("Risk verification did not close the Quant and reviewer task states.");
+    }
+
     const searchInvocation = apiCalls.find((call) => call.path === "/runtime/invocations" && call.body?.toolId === "public-web-search");
     if (!searchInvocation || searchInvocation.body.output?.sourceClaimsVerified !== false
       || searchInvocation.body.output?.pageCaptureCount !== 1
@@ -471,6 +597,20 @@ try {
       riskInputHash: receipt.reviewerInputHash,
       riskOutputHash: receipt.reviewerOutputHash,
       riskChecks: receipt.checks,
+      quantTaskId: quantTask.taskId,
+      quantRunId: quantResult.runId,
+      quantCalculationId: quantCalculation.calcId,
+      quantCalculationInputHash: quantCalculation.inputHash,
+      quantCalculationResultHash: quantCalculation.resultHash,
+      quantScenarioResults: quantCalculation.result.scenarios,
+      quantArtifactHash: quantArtifact.contentHash,
+      quantRiskTaskId: quantRiskTask.taskId,
+      quantRiskRunId: quantReceipt.reviewerRunId,
+      quantRiskVerificationId: quantReceipt.verificationId,
+      quantRiskInvocationId: quantReceipt.reviewerInvocationId,
+      quantRiskInputHash: quantReceipt.reviewerInputHash,
+      quantRiskOutputHash: quantReceipt.reviewerOutputHash,
+      quantRiskChecks: quantReceipt.checks,
 
       approvedOwnerGateTested: approvalWithoutOwnerRejected && queueWithoutOwnerRejected,
       evidenceRemainsUnverified: officialEvidence.verificationStatus === "unverified_search_lead",
@@ -490,13 +630,14 @@ try {
     if (!runtime) throw new Error("The Browser Agent OS runtime bundle did not reload.");
     const client = new runtime.BrowserAgentOSClient();
     const request = (path) => client.request(path);
-    const [missions,evidence,artifacts,verifications,invocations,followups] = await Promise.all([
+    const [missions,evidence,artifacts,verifications,invocations,followups,calculations] = await Promise.all([
       request("/missions?limit=120"),
       request("/evidence?missionId=" + encodeURIComponent(accepted.missionId)),
       request("/artifacts?missionId=" + encodeURIComponent(accepted.missionId)),
       request("/verifications?missionId=" + encodeURIComponent(accepted.missionId)),
       request("/tool-invocations?limit=100"),
       request("/learning/research-followups?missionId=" + encodeURIComponent(accepted.missionId)),
+      request("/calculations?missionId=" + encodeURIComponent(accepted.missionId)),
     ]);
     const mission = missions.missions.find((item) => item.missionId === accepted.missionId);
     const scoutTask = mission?.tasks?.find((item) => item.taskId === accepted.dataScoutTaskId);
@@ -506,12 +647,25 @@ try {
     const receipt = verifications.verifications.find((item) => item.verificationId === accepted.riskVerificationId);
     const invocation = invocations.invocations.find((item) => item.invocationId === accepted.riskInvocationId);
     const proposal = followups.proposals.find((item) => item.proposalId === accepted.proposalId);
+    const quantTask = mission?.tasks?.find((item) => item.taskId === accepted.quantTaskId);
+    const quantRiskTask = mission?.tasks?.find((item) => item.taskId === accepted.quantRiskTaskId);
+    const quantArtifact = artifacts.artifacts.find((item) => item.taskId === accepted.quantTaskId);
+    const quantCalculation = calculations.calculations.find((item) => item.calcId === accepted.quantCalculationId);
+    const quantReceipt = verifications.verifications.find((item) => item.verificationId === accepted.quantRiskVerificationId);
+    const quantInvocation = invocations.invocations.find((item) => item.invocationId === accepted.quantRiskInvocationId);
     if (scoutTask?.verificationStatus !== "passed" || riskTask?.status !== "completed"
       || source?.sourceLocation !== accepted.sourceUrl || source?.verificationStatus !== "unverified_search_lead"
       || scoutArtifact?.contentHash !== accepted.dataScoutArtifactHash
       || receipt?.passed !== true || receipt?.reviewerInputHash !== accepted.riskInputHash
       || receipt?.reviewerOutputHash !== accepted.riskOutputHash
-      || invocation?.outputHash !== accepted.riskOutputHash || proposal?.status !== "queued") {
+      || invocation?.outputHash !== accepted.riskOutputHash || proposal?.status !== "queued"
+      || quantTask?.verificationStatus !== "passed" || quantRiskTask?.status !== "completed"
+      || quantArtifact?.contentHash !== accepted.quantArtifactHash
+      || quantCalculation?.inputHash !== accepted.quantCalculationInputHash
+      || quantCalculation?.resultHash !== accepted.quantCalculationResultHash
+      || quantReceipt?.passed !== true || quantReceipt?.reviewerInputHash !== accepted.quantRiskInputHash
+      || quantReceipt?.reviewerOutputHash !== accepted.quantRiskOutputHash
+      || quantInvocation?.outputHash !== accepted.quantRiskOutputHash) {
       throw new Error("Browser Agent OS did not reconstruct its own real-source evidence, artifacts, proposal and Risk receipt after reload.");
     }
     await client.dispose();
@@ -525,12 +679,18 @@ try {
       riskVerificationId: receipt.verificationId,
       riskInvocationId: invocation.invocationId,
       proposalStatus: proposal.status,
+      quantTaskStatus: quantTask.status,
+      quantVerificationStatus: quantTask.verificationStatus,
+      quantCalculationId: quantCalculation.calcId,
+      quantCalculationResult: quantCalculation.result,
+      quantRiskVerificationId: quantReceipt.verificationId,
+      quantRiskInvocationId: quantInvocation.invocationId,
       runtimeLedger: "browser-agent-os-indexeddb-only",
     };
   }, firstPass);
 
   assert.deepEqual(pageErrors, [], "The reloaded Browser Agent OS acceptance page must not emit uncaught browser errors.");
-  console.log("PASS: Browser Agent OS used an owner-approved manual follow-up, retrieved one real SEC filing-index page through the same-origin reader, persisted Data Scout evidence in its own IndexedDB, and passed a separate invocation-bound Risk integrity verification. Search discovery/model outputs were deterministic test inputs; source truth, publisher authenticity, independence and reuse rights were not assessed.");
+  console.log("PASS: Browser Agent OS completed owner-approved real SEC page capture, independent Data Scout Risk review, Commander-supplied deterministic Quant sensitivity, a second independent Risk recalculation/receipt, and same-profile IndexedDB recovery. Search discovery/model actions were deterministic test inputs; SEC claim truth, publisher authenticity, source independence and reuse rights were not assessed; the numeric assumptions are synthetic, not sourced, forecast or investment advice.");
   console.log(JSON.stringify({ browserRealSourceAcceptance: firstPass, reload: reloadResult }, null, 2));
 } finally {
   await context.close();
