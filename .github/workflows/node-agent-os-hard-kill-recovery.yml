@@ -1,0 +1,49 @@
+name: Node Agent OS hard-kill checkpoint recovery qualification
+
+on:
+  push:
+    branches:
+      - test/node-agent-os-hard-kill-recovery
+    paths:
+      - ".qa/node-agent-os-hard-kill-recovery.mjs"
+      - ".github/workflows/node-agent-os-hard-kill-recovery.yml"
+      - "agent-os/core.mjs"
+      - "agent-os/runtime.mjs"
+      - "agent-os/tool-adapters.mjs"
+      - "agent-os/tool-contracts.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-agent-os-hard-kill-recovery
+  cancel-in-progress: true
+
+jobs:
+  hard-kill-recovery:
+    name: SIGKILL active Data Scout and resume from SQLite checkpoint
+    runs-on: ubuntu-24.04
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch public repository branch without a third-party checkout action
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_WORKSPACE/source"
+
+      - name: Syntax-check the process interruption qualification
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          node --version
+          node --check .qa/node-agent-os-hard-kill-recovery.mjs
+
+      - name: Kill active worker process and verify checkpoint-based resumption
+        working-directory: ${{ github.workspace }}/source
+        run: node .qa/node-agent-os-hard-kill-recovery.mjs
