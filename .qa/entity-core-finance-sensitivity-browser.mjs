@@ -224,6 +224,16 @@ try {
   assert.match(reportText, /Source-bound hypothetical sensitivity \(not a forecast\)/i);
   assert.match(reportText, /Claim truth and source independence remain unassessed/i);
   assert.match(reportText, /No trade, broker order or external financial transaction was performed/i);
+  const ownerReviewPanel = page.locator(".entity-core-owner-review");
+  await ownerReviewPanel.waitFor({ state: "visible" });
+  const ownerReviewText = await ownerReviewPanel.innerText();
+  assert.match(ownerReviewText, /Entity Core · local browser profile/,
+    "The Entity Core owner-review UI must identify its local persistence boundary.");
+  assert.match(ownerReviewText,
+    /Sign in with the account used for this task|No complete, persisted Data Scout source manifest with a passing Risk provenance receipt/i,
+    "A guest session or incomplete lineage must be rejected instead of being allowed to record an owner disposition.");
+  assert.equal(await ownerReviewPanel.locator(".entity-core-owner-review-claim").count(), 0,
+    "No source claim may be dispositioned from a guest-only or incomplete owner-review context.");
 
   await page.waitForFunction(async () => {
     const db = await new Promise((resolve, reject) => {
@@ -255,6 +265,13 @@ try {
     "The persisted digest must cover the exact captured page excerpt.");
   assert.ok(beforeReload.taskId && beforeReload.traceId && beforeReload.executionRunId,
     "The completed workflow retains canonical task, trace and execution-run identities.");
+  const dataScoutOutput = beforeReload.checkpoints.find((item) => item.stageId === "data-scout-agent-output");
+  assert.equal(dataScoutOutput?.status, "completed",
+    "The exact Data Scout source manifest and synthesis must be stored as a completed task checkpoint.");
+  assert.ok(Array.isArray(dataScoutOutput?.output?.sources),
+    "The durable Data Scout checkpoint must retain the bounded source manifest.");
+  assert.ok(dataScoutOutput?.output?.dataScoutSynthesis && typeof dataScoutOutput.output.dataScoutSynthesis === "object",
+    "The durable Data Scout checkpoint must retain its structured synthesis for owner-review reconstruction.");
   assert.equal(beforeReload.candidateReview?.status, "passed",
     "Risk Auditor must select exactly one candidate from the captured page.");
   assert.equal(beforeReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
@@ -339,6 +356,13 @@ try {
   assert.equal(afterReload.traceId, beforeReload.traceId, "Reload must preserve the exact trace identity.");
   assert.equal(afterReload.executionRunId, beforeReload.executionRunId, "Reload must preserve the exact execution-run identity.");
   assert.equal(afterReload.status, "completed");
+  const restoredDataScoutOutput = afterReload.checkpoints.find((item) => item.stageId === "data-scout-agent-output");
+  assert.equal(restoredDataScoutOutput?.status, "completed",
+    "The Data Scout source-manifest checkpoint survives an actual Entity Core page reload.");
+  assert.deepEqual(restoredDataScoutOutput?.output?.sources, dataScoutOutput.output.sources,
+    "Risk and owner review can reconstruct the exact saved source manifest after reload.");
+  assert.deepEqual(restoredDataScoutOutput?.output?.dataScoutSynthesis, dataScoutOutput.output.dataScoutSynthesis,
+    "Risk and owner review can reconstruct the exact saved Data Scout synthesis after reload.");
   assert.equal(afterReload.sourcePageExcerpt, pageExcerpt);
   assert.equal(afterReload.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.candidateReview?.candidate?.candidateId, beforeReload.candidateReview.candidate.candidateId);
