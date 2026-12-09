@@ -739,7 +739,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     "Do not place or recommend a live order, claim guaranteed returns, or state an unsupported buy/sell probability.",
     "Separate facts, assumptions, arithmetic and interpretation. Preserve limitations and missing information.",
     ...(context.task.input?.requestType === "targeted_research_followup" ? [
-      "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When pageCaptureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
+      "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When captureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
       "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL as publisher metadata, page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
       "Do not treat search snippets, headlines, page text, canonical metadata or publication dates as proof of claim truth or source independence. Do not infer an event date. Describe page-reader failures and news-only fallback limitations accurately.",
       "If results are news-only fallback or no safe results are returned, describe that provider limitation explicitly. Never fill evidence gaps from model memory or outside knowledge.",
