@@ -205,9 +205,9 @@ export interface EntityCapabilityCheckpointSource {
   pagePublishedAt?: string | null;
   pageRetrievedAt?: string | null;
   pageFinalUrl?: string | null;
-  pageFinalUrlStatus?: "reported_unverified" | "not_reported";
+  pageFinalUrlStatus?: "reported_unverified" | "not_reported" | "invalid";
   pageCanonicalUrl?: string | null;
-  pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable";
+  pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
@@ -1232,9 +1232,10 @@ function sanitizeCapabilityCheckpointOutput(
         pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
           ? new Date(item.pageRetrievedAt).toISOString() : null,
         pageFinalUrl: typeof item.pageFinalUrl === "string" ? cleanText(item.pageFinalUrl, 500) : null,
-        pageFinalUrlStatus: item.pageFinalUrlStatus === "reported_unverified" ? "reported_unverified" : "not_reported",
+        pageFinalUrlStatus: ["reported_unverified", "invalid"].includes(item.pageFinalUrlStatus)
+          ? item.pageFinalUrlStatus : "not_reported",
         pageCanonicalUrl: typeof item.pageCanonicalUrl === "string" ? cleanText(item.pageCanonicalUrl, 500) : null,
-        pageCanonicalUrlStatus: ["declared_unverified", "declared_unusable"].includes(item.pageCanonicalUrlStatus)
+        pageCanonicalUrlStatus: ["declared_unverified", "declared_unusable", "invalid"].includes(item.pageCanonicalUrlStatus)
           ? item.pageCanonicalUrlStatus : "not_reported",
         pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
         pageExcerptSha256: typeof item.pageExcerptSha256 === "string"
