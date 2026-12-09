@@ -256,6 +256,76 @@ test("independent Risk review rejects changed chronology metadata while preservi
     item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "not_applicable"));
 });
 
+test("Risk receipt and Quant sensitivity preserve resolved and declared page URL lineage", async () => {
+  const source = await capturedSource(oneClaim, {
+    url: "https://search.example.com/result-a",
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://investor.example.com/annual-results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  const lineage = review.sourceDateLineage[0];
+  assert.equal(lineage.sourceUrl, source.url);
+  assert.equal(lineage.pageFinalUrl, source.pageFinalUrl);
+  assert.equal(lineage.pageFinalUrlStatus, "reported_unverified");
+  assert.equal(lineage.pageCanonicalUrl, source.pageCanonicalUrl);
+  assert.equal(lineage.pageCanonicalUrlStatus, "declared_unverified");
+
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  assert.equal(sensitivity.sourceUrl, source.url);
+  assert.equal(sensitivity.sourcePageFinalUrl, source.pageFinalUrl);
+  assert.equal(sensitivity.sourcePageCanonicalUrl, source.pageCanonicalUrl);
+  assert.equal(sensitivity.sourcePageCanonicalUrlStatus, "declared_unverified");
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source],
+    candidateReview: review,
+    sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(review).candidate.sourcePageFinalUrl, source.pageFinalUrl);
+  assert.equal(normalizeEntityCoreQuantSourceSensitivity(sensitivity).sourcePageCanonicalUrl, source.pageCanonicalUrl);
+});
+
+test("cross-source comparison deduplicates search-result aliases that resolve to the same final page URL", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://search.example.com/result-a",
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://search.example.com/result-b",
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  assert.equal(review.status, "ambiguous");
+  assert.equal(review.crossSourceComparison.candidateCount, 2);
+  assert.equal(review.crossSourceComparison.groups[0].sourceCount, 1);
+  assert.equal(review.crossSourceComparison.groups[0].sources[0].sourceUrl, first.pageFinalUrl);
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+});
+
+test("Risk rejects malformed resolved and publisher-declared canonical URL metadata", async () => {
+  const malformedFinal = await capturedSource(oneClaim, {
+    pageFinalUrl: "http://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+  });
+  const malformedCanonical = await capturedSource(oneClaim, {
+    pageCanonicalUrl: "http://investor.example.com/annual-results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
+  for (const source of [malformedFinal, malformedCanonical]) {
+    const review = await assessEntityCoreQuantSourceCandidates([source]);
+    assert.equal(review.status, "invalid_capture");
+    assert.equal(review.candidate, null);
+    assert.ok(review.checks.some((item) =>
+      item.checkId === "resolved_page_url_lineage_is_well_formed" && item.status === "failed"));
+  }
+});
+
 test("publication metadata distinguishes missing and unparseable dates without inventing an event date", async () => {
   const source = await capturedSource(oneClaim, {
     publishedAt: "recently",
@@ -426,6 +496,8 @@ test("page hashes, Risk candidate receipts and source-derived sensitivity surviv
   const saved = getEntityTaskCapabilityCheckpoint(next, created.task.taskId, "quantitative-sensitivity", fingerprint);
   assert.equal(saved?.status, "completed");
   assert.equal(saved.output.sources[0].pageExcerptSha256, source.pageExcerptSha256);
+  assert.equal(saved.output.sources[0].pageFinalUrl, source.pageFinalUrl);
+  assert.equal(saved.output.sources[0].pageCanonicalUrl, source.pageCanonicalUrl);
   assert.equal(saved.output.quantSourceCandidateReview.candidate.candidateId, candidateReview.candidate.candidateId);
   assert.equal(saved.output.quantSourceSensitivity.resultHash, sensitivity.resultHash);
   assert.equal(saved.output.quantSourceSensitivity.baseValue, 95_000_000_000);
