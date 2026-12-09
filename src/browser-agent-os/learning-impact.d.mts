@@ -39,7 +39,7 @@ export interface BrowserLearningImpactEvaluation {
   ruleId: string;
   scope: string;
   status: string;
-  approvedAt?: string;
+  approvedAt?: string | null;
   windowDays: number;
   minimumTasksPerWindow: number;
   sourceTaskCohortCount: number;

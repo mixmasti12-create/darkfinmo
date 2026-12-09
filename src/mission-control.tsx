@@ -296,7 +296,7 @@ interface LearningImpactEvaluation {
   ruleId: string;
   scope: string;
   status: string;
-  approvedAt: string;
+  approvedAt: string | null;
   windowDays: number;
   minimumTasksPerWindow: number;
   sourceTaskCohortCount: number;
@@ -2077,8 +2077,8 @@ export function MissionControl() {
                           ? <small>No eligible task cohort could be derived from the doctrine's exact source references.</small>
                           : evaluation.cohorts.map((cohort) => <div key={cohort.agentId + ":" + cohort.taskType + ":" + cohort.complexity}>
                             <strong>{cohort.agentId} · {cohort.taskType} · {cohort.complexity}</strong>
-                            <small>Before: {cohort.before.taskCount} eligible task(s), {cohort.before.excludedTaskCount} excluded · completion {cohort.before.completionRate === null ? "n/a" : (cohort.before.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.before.recordedVerificationCoverageRate === null ? "n/a" : (cohort.before.recordedVerificationCoverageRate * 100).toFixed(1) + "%"}</small>
-                            <small>After: {cohort.after.taskCount} eligible task(s), {cohort.after.excludedTaskCount} excluded{cohort.after.provisional ? " · provisional window" : ""} · completion {cohort.after.completionRate === null ? "n/a" : (cohort.after.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.after.recordedVerificationCoverageRate === null ? "n/a" : (cohort.after.recordedVerificationCoverageRate * 100).toFixed(1) + "%"}</small>
+                            <small>Before: {cohort.before.taskCount} eligible task(s), {cohort.before.excludedTaskCount} excluded · completion {cohort.before.completionRate === null ? "n/a" : (cohort.before.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.before.recordedVerificationCoverageRate === null ? "n/a" : (cohort.before.recordedVerificationCoverageRate * 100).toFixed(1) + "%"} · disposition pass rate {cohort.before.recordedVerificationPassRate === null ? "n/a" : (cohort.before.recordedVerificationPassRate * 100).toFixed(1) + "%"}</small>
+                            <small>After: {cohort.after.taskCount} eligible task(s), {cohort.after.excludedTaskCount} excluded{cohort.after.provisional ? " · provisional window" : ""} · completion {cohort.after.completionRate === null ? "n/a" : (cohort.after.completionRate * 100).toFixed(1) + "%"} · stored disposition coverage {cohort.after.recordedVerificationCoverageRate === null ? "n/a" : (cohort.after.recordedVerificationCoverageRate * 100).toFixed(1) + "%"} · disposition pass rate {cohort.after.recordedVerificationPassRate === null ? "n/a" : (cohort.after.recordedVerificationPassRate * 100).toFixed(1) + "%"}</small>
                             {cohort.deltas && <small>Before/after change: completion {cohort.deltas.completionRatePercentagePoints === null ? "n/a" : (cohort.deltas.completionRatePercentagePoints > 0 ? "+" : "") + cohort.deltas.completionRatePercentagePoints.toFixed(2) + " pp"} · verification coverage {cohort.deltas.recordedVerificationCoveragePercentagePoints === null ? "n/a" : (cohort.deltas.recordedVerificationCoveragePercentagePoints > 0 ? "+" : "") + cohort.deltas.recordedVerificationCoveragePercentagePoints.toFixed(2) + " pp"} · disposition pass {cohort.deltas.recordedVerificationPassPercentagePoints === null ? "n/a" : (cohort.deltas.recordedVerificationPassPercentagePoints > 0 ? "+" : "") + cohort.deltas.recordedVerificationPassPercentagePoints.toFixed(2) + " pp"}</small>}
                           </div>)}
                       </div>;
