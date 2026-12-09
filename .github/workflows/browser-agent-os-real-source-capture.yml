@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   real-source-capture:
-    name: Owner-approved RBI page capture and independent Browser Risk receipt
+    name: Owner-approved SEC EDGAR filing-index capture and independent Browser Risk receipt
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright:v1.62.0-noble
