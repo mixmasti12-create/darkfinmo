@@ -812,3 +812,202 @@ test("verification adapter accepts only the exact provider-bound selected-resour
   assert.equal(state.executionVerifications[0].reviewedToolOutputHash, target.outputHash);
   assert.equal(state.executionVerifications[0].reviewerToolOutputHash, reviewer.outputHash);
 });
+
+
+test("Entity Core owner claim dispositions are account-bound, hash-bound, idempotent and append-only", async () => {
+  let state = createInitialEntityState();
+  let sequence = 0;
+  let activeAccountId = "11111111-1111-4111-8111-111111111111";
+  const foreignAccountId = "22222222-2222-4222-8222-222222222222";
+  const task = {
+    taskId: "entity-owner-task-1",
+    traceId: "entity-owner-trace-1",
+    executionRunId: "entity-owner-run-1",
+  };
+  const modelInvocation = {
+    invocationId: "entity-owner-model-invocation-1",
+    agentId: "data-scout",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelId: "test-browser-model",
+    executionLocation: "browser",
+    taskId: task.taskId,
+    stepId: "collect-finance-evidence",
+    executionRunId: task.executionRunId,
+    accountId: activeAccountId,
+    status: "succeeded",
+    outputHash: "sha256:" + "e".repeat(64),
+  };
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    getCurrentAccountId: async () => activeAccountId,
+    listModelInvocations: async ({ taskId }) => taskId === task.taskId ? [modelInvocation] : [],
+    now: () => new Date("2026-12-09T08:45:00.000Z"),
+    makeId: (prefix) => prefix + "-owner-" + (++sequence),
+  });
+  async function recordTool(agentId, stepId, output) {
+    const started = await adapters.toolInvocations.start({
+      ...task,
+      stepId,
+      agentId,
+      accountId: activeAccountId,
+      toolId: "entity-core:" + agentId,
+      capabilityId: "finance-news.direct-research",
+      permissionKeys: ["entity.evidence.read"],
+      inputManifest: { stepId },
+    });
+    const saved = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return saved.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+  const rawDataScoutOutput = {
+    summary: "Data Scout captured timestamped synthetic source material.",
+    evidenceRefs: ["memory-source-1"],
+    sources: [{
+      title: "Synthetic issuer filing example",
+      url: "https://example.com/synthetic-issuer-filing",
+      snippet: "A fictional test fixture only.",
+      publishedAt: "2026-12-08T00:00:00.000Z",
+      retrievedAt: "2026-12-09T08:00:00.000Z",
+      pageStatus: "retrieved-unverified",
+      pageExcerptSha256: "sha256:" + "a".repeat(64),
+    }],
+    dataScoutSynthesis: {
+      status: "completed",
+      summary: "A fictional source-linked finding for acceptance tests.",
+      summarySourceRefs: ["S1"],
+      findings: [{
+        claim: "Example Holdings Ltd reported revenue of INR 125 crore in FY2026; synthetic fixture only.",
+        sourceRefs: ["S1"],
+      }],
+      gaps: ["No authentic issuer filing is attached to this synthetic fixture."],
+      reportText: "Synthetic report text must not be copied into the owner decision record.",
+      modelInvocation,
+    },
+    modelInvocation,
+  };
+  const target = await recordTool("data-scout", "collect-finance-evidence", rawDataScoutOutput);
+  const reviewedOutput = {
+    ...rawDataScoutOutput,
+    entityCoreToolInvocation: { invocationId: target.invocationId, outputHash: target.outputHash },
+  };
+  const risk = await recordTool("risk-auditor", "audit-finance-evidence", {
+    summary: "Risk Auditor completed source-integrity checks.",
+    taskDisposition: "completed",
+  });
+  await adapters.verifications.record({
+    ...task,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-finance-evidence",
+    reviewerStepId: "audit-finance-evidence",
+    reviewedToolInvocationId: target.invocationId,
+    reviewedToolOutputHash: target.outputHash,
+    reviewerToolInvocationId: risk.invocationId,
+    accountId: activeAccountId,
+    reviewScope: "source-provenance",
+    reviewedOutput,
+    reviewSummary: "Exact Data Scout output and source metadata were checked.",
+    evidenceRefs: ["memory-source-1"],
+    verificationStatus: "passed",
+  });
+  const verification = state.executionVerifications[0];
+  const input = {
+    ...task,
+    accountId: activeAccountId,
+    verificationId: verification.verificationId,
+    reviewedOutput,
+  };
+  const projection = await adapters.claimDispositions.project(input);
+  assert.equal(projection.readiness, "risk_passed_unverified_claims_available");
+  assert.equal(projection.candidates.length, 1);
+  const candidate = projection.candidates[0];
+  assert.equal(candidate.sourceRefs[0], "S1");
+  assert.equal(candidate.sources[0].url, "https://example.com/synthetic-issuer-filing");
+  assert.equal(candidate.claimTruthStatus, "not_assessed");
+  assert.equal(candidate.sourceIndependenceStatus, "not_assessed");
+
+  await assert.rejects(
+    () => adapters.claimDispositions.project({ ...input, accountId: foreignAccountId }),
+    /currently signed-in account/,
+  );
+  await assert.rejects(
+    () => adapters.claimDispositions.project({
+      ...input,
+      reviewedOutput: {
+        ...reviewedOutput,
+        dataScoutSynthesis: {
+          ...reviewedOutput.dataScoutSynthesis,
+          findings: [{ claim: "Tampered claim.", sourceRefs: ["S1"] }],
+        },
+      },
+    }),
+    /immutable Risk-reviewed output hash/,
+  );
+
+  const first = await adapters.claimDispositions.record({
+    ...input,
+    candidateId: candidate.candidateId,
+    disposition: "more_evidence_required",
+    rationale: "The only cited record is a synthetic fixture, so authentic issuer evidence is still required.",
+    requestId: "entity-owner-claim-request-0001",
+    expectedPreviousDispositionId: null,
+  });
+  const replay = await adapters.claimDispositions.record({
+    ...input,
+    candidateId: candidate.candidateId,
+    disposition: "more_evidence_required",
+    rationale: "The only cited record is a synthetic fixture, so authentic issuer evidence is still required.",
+    requestId: "entity-owner-claim-request-0001",
+    expectedPreviousDispositionId: null,
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.dispositionId, first.dispositionId);
+  await assert.rejects(
+    () => adapters.claimDispositions.record({
+      ...input,
+      candidateId: candidate.candidateId,
+      disposition: "rejected_after_review",
+      rationale: "A stale owner decision must not silently overwrite the latest review history.",
+      requestId: "entity-owner-claim-request-0002",
+      expectedPreviousDispositionId: null,
+    }),
+    /expected previous owner disposition/,
+  );
+  const second = await adapters.claimDispositions.record({
+    ...input,
+    candidateId: candidate.candidateId,
+    disposition: "rejected_after_review",
+    rationale: "The cited source is explicitly synthetic and cannot substantiate a real issuer statement.",
+    requestId: "entity-owner-claim-request-0003",
+    expectedPreviousDispositionId: first.dispositionId,
+  });
+  const history = await adapters.claimDispositions.list({
+    accountId: activeAccountId,
+    taskId: task.taskId,
+    verificationId: verification.verificationId,
+    candidateId: candidate.candidateId,
+  });
+  assert.equal(history.length, 2);
+  assert.equal(history[0].dispositionId, first.dispositionId);
+  assert.equal(history[1].dispositionId, second.dispositionId);
+  assert.equal(history[1].supersedesDispositionId, first.dispositionId);
+  assert.equal(history[1].revision, 2);
+  assert.equal(history[0].claimText, candidate.claimText);
+  assert.equal(history[1].reviewAuthority, "signed_in_account_local_action");
+  assert.ok(history.every((item) => item.claimTruthStatus === "not_assessed"
+    && item.sourceIndependenceStatus === "not_assessed"
+    && item.automatedVerification === "not_performed"
+    && item.quantitativeApproval === "not_approved"));
+  assert.equal(JSON.stringify(history).includes("Synthetic report text must not be copied"), false);
+
+  activeAccountId = foreignAccountId;
+  await assert.rejects(
+    () => adapters.claimDispositions.list({ accountId: "11111111-1111-4111-8111-111111111111" }),
+    /currently signed-in account/,
+  );
+});

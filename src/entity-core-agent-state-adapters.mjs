@@ -10,6 +10,7 @@ import {
 
 const MAX_EXECUTION_TOOL_INVOCATIONS = 1_000;
 const MAX_EXECUTION_VERIFICATIONS = 500;
+const MAX_EXECUTION_CLAIM_DISPOSITIONS = 1_000;
 const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "commander_report_present",
@@ -92,6 +93,178 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
   const listModelInvocations = typeof options.listModelInvocations === "function"
     ? options.listModelInvocations : null;
   let writeQueue = Promise.resolve();
+
+  const getCurrentAccountId = typeof options.getCurrentAccountId === "function"
+    ? options.getCurrentAccountId : null;
+
+  async function requireSignedInAccount(inputAccountId) {
+    const accountId = requiredText(inputAccountId, "Account ID", 80).toLowerCase();
+    if (!ACCOUNT_UUID.test(accountId)) throw new TypeError("Owner claim review requires a canonical signed-in account ID.");
+    if (!getCurrentAccountId) throw new Error("Owner claim review requires a live authenticated-session account resolver.");
+    let activeAccountId = null;
+    try { activeAccountId = await getCurrentAccountId(); } catch {
+      throw new Error("The current authenticated account could not be verified for owner claim review.");
+    }
+    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)
+      || activeAccountId.toLowerCase() !== accountId) {
+      throw new Error("Owner claim review is available only to the currently signed-in account that owns this Risk verification.");
+    }
+    return accountId;
+  }
+
+  async function projectClaimCandidatesFromState(state, input, accountId) {
+    const taskId = requiredText(input.taskId, "Task ID");
+    const traceId = requiredText(input.traceId, "Trace ID");
+    const executionRunId = requiredText(input.executionRunId, "Execution run ID");
+    const verificationId = requiredText(input.verificationId, "Risk verification ID", 200);
+    const reviewedOutput = input.reviewedOutput;
+    if (!reviewedOutput || typeof reviewedOutput !== "object" || Array.isArray(reviewedOutput)) {
+      throw new TypeError("Owner claim review requires the exact structured Data Scout output reviewed by Risk.");
+    }
+
+    const verification = (Array.isArray(state.executionVerifications) ? state.executionVerifications : [])
+      .find((item) => item.verificationId === verificationId);
+    if (!verification
+      || verification.taskId !== taskId
+      || verification.traceId !== traceId
+      || verification.executionRunId !== executionRunId
+      || (verification.accountId ?? null) !== accountId
+      || verification.reviewerAgentId !== "risk-auditor"
+      || verification.reviewedAgentId !== "data-scout"
+      || verification.reviewScope !== "source-provenance"
+      || verification.verificationStatus !== "passed"
+      || verification.claimsIndependentlyVerified !== false
+      || typeof verification.reviewedToolInvocationId !== "string"
+      || typeof verification.reviewedToolOutputHash !== "string"
+      || typeof verification.reviewerToolInvocationId !== "string"
+      || typeof verification.reviewerToolOutputHash !== "string"
+      || !verification.reviewerStepId) {
+      throw new Error("Owner claim review requires the exact passing, account-bound Data Scout source-provenance Risk verification.");
+    }
+
+    const reviewedOutputHash = await sha256(stableJson(reviewedOutput), "reviewed Data Scout output");
+    if (reviewedOutputHash !== verification.reviewedOutputHash) {
+      throw new Error("The supplied Data Scout output no longer matches the immutable Risk-reviewed output hash.");
+    }
+    const receipt = reviewedOutput.entityCoreToolInvocation;
+    if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)
+      || receipt.invocationId !== verification.reviewedToolInvocationId
+      || receipt.outputHash !== verification.reviewedToolOutputHash) {
+      throw new Error("The Data Scout output does not carry the exact tool-invocation receipt referenced by Risk.");
+    }
+
+    const toolRows = Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [];
+    const targetTool = toolRows.find((item) => item.invocationId === verification.reviewedToolInvocationId);
+    const riskTool = toolRows.find((item) => item.invocationId === verification.reviewerToolInvocationId);
+    const matchesInvocation = (item, agentId, stepId, outputHash) => Boolean(item
+      && item.taskId === taskId && item.traceId === traceId && item.executionRunId === executionRunId
+      && item.agentId === agentId && item.stepId === stepId && item.accountId === accountId
+      && item.status === "succeeded" && item.resultDisposition === "completed"
+      && item.outputHash === outputHash && /^sha256:[a-f0-9]{64}$/.test(item.outputHash ?? ""));
+    if (!matchesInvocation(targetTool, "data-scout", verification.reviewedStepId, verification.reviewedToolOutputHash)
+      || !matchesInvocation(riskTool, "risk-auditor", verification.reviewerStepId, verification.reviewerToolOutputHash)) {
+      throw new Error("The exact account-bound Data Scout or Risk Auditor tool invocation is missing, changed, or no longer completed.");
+    }
+
+    const synthesis = reviewedOutput.dataScoutSynthesis;
+    if (!synthesis || typeof synthesis !== "object" || Array.isArray(synthesis)
+      || synthesis.status !== "completed" || !Array.isArray(synthesis.findings)
+      || synthesis.findings.length > 5) {
+      return { taskId, traceId, executionRunId, verificationId, candidates: [], readiness: "no_completed_source_linked_data_scout_synthesis" };
+    }
+    const modelInvocation = reviewedOutput.modelInvocation ?? synthesis.modelInvocation;
+    if (!modelInvocation || typeof modelInvocation !== "object" || Array.isArray(modelInvocation)
+      || modelInvocation.invocationId !== verification.reviewedInvocationId
+      || modelInvocation.outputHash !== verification.reviewedModelOutputHash) {
+      throw new Error("The Data Scout model invocation does not match the exact model receipt checked by Risk.");
+    }
+
+    const sourceRows = Array.isArray(reviewedOutput.sources) ? reviewedOutput.sources : [];
+    if (sourceRows.length < 1 || sourceRows.length > 6) {
+      return { taskId, traceId, executionRunId, verificationId, candidates: [], readiness: "source_manifest_unavailable" };
+    }
+    const sourceSnapshotFor = (sourceRef) => {
+      const sourceIndex = Number(sourceRef.slice(1)) - 1;
+      const source = sourceRows[sourceIndex];
+      if (!source || typeof source !== "object" || Array.isArray(source)) {
+        throw new Error("A Data Scout finding references a source that is missing from the Risk-reviewed source manifest.");
+      }
+      let url;
+      try { url = new URL(requiredText(source.url, "Source URL", 2_000)); } catch {
+        throw new Error("A Data Scout source reference contains a malformed URL.");
+      }
+      if (url.protocol !== "https:" || url.username || url.password) {
+        throw new Error("A Data Scout source reference must remain an HTTPS public source URL.");
+      }
+      const retrievedAt = requiredText(source.retrievedAt, "Source retrieval timestamp", 80);
+      if (!Number.isFinite(Date.parse(retrievedAt))) throw new Error("A Data Scout source retrieval timestamp is invalid.");
+      const publishedAt = typeof source.publishedAt === "string" && source.publishedAt.trim()
+        ? source.publishedAt.trim().slice(0, 100) : null;
+      const pageStatus = ["retrieved-unverified", "search-snippet-only"].includes(source.pageStatus)
+        ? source.pageStatus : "unknown";
+      const pageExcerptSha256 = typeof source.pageExcerptSha256 === "string"
+        && /^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256) ? source.pageExcerptSha256 : null;
+      return {
+        sourceRef,
+        title: requiredText(source.title, "Source title", 220),
+        url: url.toString(),
+        publishedAt,
+        retrievedAt: new Date(retrievedAt).toISOString(),
+        pageStatus,
+        pageExcerptSha256,
+      };
+    };
+
+    const candidates = [];
+    for (const [findingIndex, finding] of synthesis.findings.entries()) {
+      if (!finding || typeof finding !== "object" || Array.isArray(finding)
+        || typeof finding.claim !== "string" || !finding.claim.trim() || finding.claim.length > 360
+        || !Array.isArray(finding.sourceRefs) || finding.sourceRefs.length < 1 || finding.sourceRefs.length > 3
+        || finding.sourceRefs.some((ref) => typeof ref !== "string" || !/^S[1-6]$/.test(ref))) {
+        throw new Error("The Risk-reviewed Data Scout finding is malformed and cannot enter owner review.");
+      }
+      const sourceRefs = [...new Set(finding.sourceRefs)];
+      const sources = sourceRefs.map(sourceSnapshotFor);
+      const candidateMaterial = {
+        reviewedStepId: verification.reviewedStepId,
+        reviewerStepId: verification.reviewerStepId,
+        accountId,
+        taskId,
+        traceId,
+        executionRunId,
+        verificationId,
+        findingIndex,
+        claimText: finding.claim.trim(),
+        sourceRefs,
+        sources,
+        reviewedOutputHash,
+        reviewedToolInvocationId: verification.reviewedToolInvocationId,
+        reviewedToolOutputHash: verification.reviewedToolOutputHash,
+        reviewerToolInvocationId: verification.reviewerToolInvocationId,
+        reviewerToolOutputHash: verification.reviewerToolOutputHash,
+      };
+      const candidateHash = await sha256(stableJson(candidateMaterial), "Data Scout claim candidate");
+      candidates.push({
+        ...candidateMaterial,
+        candidateId: "entity_claim_" + candidateHash.slice("sha256:".length, "sha256:".length + 20),
+        candidateHash,
+        riskStatus: "passed_integrity_only",
+        claimTruthStatus: "not_assessed",
+        sourceIndependenceStatus: "not_assessed",
+      });
+    }
+    return {
+      taskId,
+      traceId,
+      executionRunId,
+      verificationId,
+      candidates,
+      readiness: candidates.length ? "risk_passed_unverified_claims_available" : "no_source_linked_claims",
+      reviewAuthority: "signed_in_account_local_action",
+      claimTruthStatus: "not_assessed",
+      sourceIndependenceStatus: "not_assessed",
+    };
+  }
 
   async function readConsistentState() {
     await writeQueue;
@@ -544,6 +717,152 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
             executionVerifications: [...current, record].slice(-MAX_EXECUTION_VERIFICATIONS),
           };
         });
+      },
+    }),
+    claimDispositions: Object.freeze({
+      async project(input) {
+        const accountId = await requireSignedInAccount(input?.accountId);
+        const state = await readConsistentState();
+        return projectClaimCandidatesFromState(state, input, accountId);
+      },
+      async list(input = {}) {
+        const accountId = await requireSignedInAccount(input.accountId);
+        const state = await readConsistentState();
+        const rows = Array.isArray(state.executionClaimDispositions) ? state.executionClaimDispositions : [];
+        return rows.filter((item) =>
+          item.accountId === accountId
+          && (!input.taskId || item.taskId === input.taskId)
+          && (!input.verificationId || item.verificationId === input.verificationId)
+          && (!input.candidateId || item.candidateId === input.candidateId)
+        ).sort((left, right) =>
+          Number(left.revision ?? 0) - Number(right.revision ?? 0)
+          || String(left.createdAtUtc ?? "").localeCompare(String(right.createdAtUtc ?? ""))
+        ).slice(-Math.max(1, Math.min(200, Number(input.limit ?? 100) || 100)))
+          .map((item) => JSON.parse(JSON.stringify(item)));
+      },
+      async record(input) {
+        const allowedKeys = new Set([
+          "accountId", "taskId", "traceId", "executionRunId", "verificationId",
+          "reviewedOutput", "candidateId", "disposition", "rationale", "requestId",
+          "expectedPreviousDispositionId",
+        ]);
+        if (!input || typeof input !== "object" || Array.isArray(input)
+          || Object.keys(input).some((key) => !allowedKeys.has(key))) {
+          throw new Error("Only the account, task, Risk verification, reviewed source output, candidate, disposition, rationale and revision keys may be submitted.");
+        }
+        if (!Object.prototype.hasOwnProperty.call(input, "expectedPreviousDispositionId")) {
+          throw new Error("expectedPreviousDispositionId is required; use null for the first owner disposition.");
+        }
+        const accountId = await requireSignedInAccount(input.accountId);
+        const taskId = requiredText(input.taskId, "Task ID");
+        const traceId = requiredText(input.traceId, "Trace ID");
+        const executionRunId = requiredText(input.executionRunId, "Execution run ID");
+        const verificationId = requiredText(input.verificationId, "Risk verification ID", 200);
+        const candidateId = requiredText(input.candidateId, "Candidate ID", 80);
+        if (!/^entity_claim_[a-f0-9]{20}$/.test(candidateId)) {
+          throw new Error("candidateId must identify a canonical Entity Core source claim.");
+        }
+        const disposition = requiredText(input.disposition, "Owner disposition", 40);
+        if (!["supported_after_review", "rejected_after_review", "more_evidence_required"].includes(disposition)) {
+          throw new Error("The owner disposition is not supported.");
+        }
+        const rationale = requiredText(input.rationale, "Human review rationale", 1_500);
+        if (rationale.length < 20) throw new Error("A human review rationale must contain at least 20 characters.");
+        const requestId = requiredText(input.requestId, "Request ID", 120);
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]{15,119}$/.test(requestId)) {
+          throw new Error("requestId must be a client-generated idempotency key of 16 to 120 safe characters.");
+        }
+        const expectedPreviousDispositionId = input.expectedPreviousDispositionId === null
+          ? null : requiredText(input.expectedPreviousDispositionId, "Expected previous disposition ID", 200);
+        const initialState = await readConsistentState();
+        const initialProjection = await projectClaimCandidatesFromState(initialState, {
+          ...input, taskId, traceId, executionRunId, verificationId,
+        }, accountId);
+        const initialMatches = initialProjection.candidates.filter((candidate) => candidate.candidateId === candidateId);
+        if (initialMatches.length !== 1) {
+          throw new Error("The exact Risk-reviewed source claim is no longer eligible for owner review. Refresh the Entity Core task before deciding.");
+        }
+        let savedRecord = null;
+        await updateState(async (state) => {
+          await requireSignedInAccount(accountId);
+          const currentProjection = await projectClaimCandidatesFromState(state, {
+            ...input, taskId, traceId, executionRunId, verificationId,
+          }, accountId);
+          const matches = currentProjection.candidates.filter((candidate) =>
+            candidate.candidateId === candidateId && candidate.candidateHash === initialMatches[0].candidateHash);
+          if (matches.length !== 1) throw new Error("The exact Risk-reviewed candidate changed before the owner decision was committed.");
+          const candidate = matches[0];
+          const history = Array.isArray(state.executionClaimDispositions)
+            ? state.executionClaimDispositions : [];
+          const existingRequest = history.find((item) => item.requestId === requestId);
+          if (existingRequest) {
+            const sameRequest = existingRequest.accountId === accountId
+              && existingRequest.taskId === taskId
+              && existingRequest.traceId === traceId
+              && existingRequest.executionRunId === executionRunId
+              && existingRequest.verificationId === verificationId
+              && existingRequest.candidateId === candidateId
+              && existingRequest.candidateHash === candidate.candidateHash
+              && existingRequest.disposition === disposition
+              && existingRequest.rationale === rationale
+              && existingRequest.expectedPreviousDispositionId === expectedPreviousDispositionId;
+            if (!sameRequest) throw new Error("requestId was already used for a different owner disposition.");
+            savedRecord = { ...existingRequest, replayed: true };
+            return state;
+          }
+          const prior = history.filter((item) => item.accountId === accountId
+            && item.taskId === taskId && item.verificationId === verificationId
+            && item.candidateId === candidateId);
+          const latest = prior.reduce((current, item) =>
+            !current || Number(item.revision ?? 0) > Number(current.revision ?? 0) ? item : current, null);
+          const latestId = typeof latest?.dispositionId === "string" ? latest.dispositionId : null;
+          if (latestId !== expectedPreviousDispositionId) {
+            throw new Error("The expected previous owner disposition does not match the latest saved decision. Reload the review history before revising it.");
+          }
+          if (history.length >= MAX_EXECUTION_CLAIM_DISPOSITIONS) {
+            throw new Error("Entity Core's bounded append-only owner disposition history is full; no prior record was deleted.");
+          }
+          const createdAtUtc = now().toISOString();
+          const record = {
+            dispositionId: makeId("entity-claim-disposition"),
+            accountId,
+            taskId,
+            traceId,
+            executionRunId,
+            verificationId,
+            reviewerAgentId: "risk-auditor",
+            reviewedAgentId: "data-scout",
+            reviewedStepId: candidate.reviewedStepId ?? String(candidate.reviewedStepId ?? ""),
+            reviewerStepId: candidate.reviewerStepId ?? String(candidate.reviewerStepId ?? ""),
+            reviewedToolInvocationId: candidate.reviewedToolInvocationId,
+            reviewedToolOutputHash: candidate.reviewedToolOutputHash,
+            reviewerToolInvocationId: candidate.reviewerToolInvocationId,
+            reviewerToolOutputHash: candidate.reviewerToolOutputHash,
+            reviewedOutputHash: candidate.reviewedOutputHash,
+            candidateId,
+            candidateHash: candidate.candidateHash,
+            claimText: candidate.claimText,
+            sourceRefs: candidate.sourceRefs,
+            sources: candidate.sources,
+            disposition,
+            rationale,
+            reviewerType: "signed_in_account_owner",
+            reviewAuthority: "signed_in_account_local_action",
+            claimTruthStatus: "not_assessed",
+            sourceIndependenceStatus: "not_assessed",
+            automatedVerification: "not_performed",
+            quantitativeApproval: "not_approved",
+            requestId,
+            expectedPreviousDispositionId,
+            supersedesDispositionId: latestId,
+            revision: Number(latest?.revision ?? 0) + 1,
+            createdAtUtc,
+          };
+          savedRecord = record;
+          return { ...state, executionClaimDispositions: [...history, record] };
+        });
+        if (!savedRecord) throw new Error("Entity Core did not return the saved owner disposition.");
+        return savedRecord;
       },
     }),
     workspaces: Object.freeze({
