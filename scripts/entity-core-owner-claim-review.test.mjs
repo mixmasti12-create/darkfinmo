@@ -64,7 +64,7 @@ test("owner review projects only the exact completed Data Scout run after its ma
   assert.equal(result.readiness, "risk_passed_unverified_claims_available");
   assert.equal(result.candidates.length, 1);
   assert.equal(result.history[0].revision, 1);
-  assert.equal(calls[0][1].reviewedOutput, output);
+  assert.deepEqual(calls[0][1].reviewedOutput, output);
   assert.equal(calls[0][1].executionRunId, task.executionRunId);
   assert.equal(calls[0][1].verificationId, "risk-source-provenance-1");
 });
@@ -90,7 +90,7 @@ test("owner review refuses missing or failed Risk provenance verification", asyn
   };
   await assert.rejects(
     () => loadEntityCoreOwnerClaimReview({ state, task, accountId: owner, claimDispositions }),
-    /no matching account-bound passing Risk Auditor source-provenance verification/,
+    /No matching account-bound passing Risk Auditor source-provenance verification/,
   );
 });
 
