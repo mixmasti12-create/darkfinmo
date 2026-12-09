@@ -773,6 +773,174 @@ export function buildCommanderMissionReadiness(mission, {
   };
 }
 
+function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) {
+  const result = toolResult?.result && typeof toolResult.result === "object" && !Array.isArray(toolResult.result)
+    ? toolResult.result : null;
+  const sources = Array.isArray(result?.sources) ? result.sources : [];
+  const sourceFactIds = sources.map(source =>
+    source && typeof source === "object" && typeof source.evidenceFactId === "string"
+      ? source.evidenceFactId : null);
+  const validSourceFactIds = sourceFactIds.filter(Boolean);
+  const uniqueSourceFactIds = new Set(validSourceFactIds);
+  const artifactIds = Array.isArray(artifactFactIds) ? artifactFactIds : [];
+  const toolEvidenceIds = Array.isArray(toolResult?.evidenceFactIds) ? toolResult.evidenceFactIds : [];
+  const factsById = new Map((Array.isArray(evidenceFacts) ? evidenceFacts : []).map(fact => [fact.factId, fact]));
+  const sourceChecks = [];
+  let contentHashesMatch = true;
+  let recordedByUxIntelligence = true;
+  let urlsAllowlisted = true;
+  let freshnessPassed = true;
+  let metadataBound = true;
+  let dateFieldsPreserved = true;
+
+  for (const [index, source] of sources.entries()) {
+    const factId = sourceFactIds[index];
+    const fact = factId ? factsById.get(factId) : null;
+    if (!fact) {
+      contentHashesMatch = false;
+      recordedByUxIntelligence = false;
+      urlsAllowlisted = false;
+      freshnessPassed = false;
+      metadataBound = false;
+      dateFieldsPreserved = false;
+      sourceChecks.push({ sourceIndex: index, status: "missing_or_unreferenced_evidence", passed: false });
+      continue;
+    }
+
+    const rawContent = typeof fact.content === "string" ? fact.content : "";
+    const expectedHash = "sha256:" + createHash("sha256").update(rawContent, "utf8").digest("hex");
+    const contentHashMatches = Boolean(rawContent) && fact.contentSha256 === expectedHash;
+    contentHashesMatch = contentHashesMatch && contentHashMatches;
+
+    let payload = null;
+    try {
+      const parsed = JSON.parse(rawContent);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed;
+    } catch {
+      payload = null;
+    }
+
+    const recorded = fact.recordedByAgentId === "ux-intelligence" && fact.domain === "financial_research";
+    recordedByUxIntelligence = recordedByUxIntelligence && recorded;
+    let allowed = null;
+    try { allowed = allowedFinanceNewsUrl(fact.sourceLocation); } catch { allowed = null; }
+    const urlAllowed = Boolean(allowed);
+    urlsAllowlisted = urlsAllowlisted && urlAllowed;
+    const fresh = fact.freshness?.status === "fresh";
+    freshnessPassed = freshnessPassed && fresh;
+
+    const requiredPayloadKeys = [
+      "sourceName", "sourceCategory", "title", "excerpt", "publicationDate",
+      "eventDate", "retrievedAtUtc", "verificationStatus", "independentCorroborationPerformed",
+    ].sort();
+    const payloadKeysExact = Boolean(payload)
+      && JSON.stringify(Object.keys(payload).sort()) === JSON.stringify(requiredPayloadKeys);
+    const retrievalTime = typeof payload?.retrievedAtUtc === "string" ? payload.retrievedAtUtc : "";
+    const retrievalTimeValid = /Z$/.test(retrievalTime)
+      && Number.isFinite(Date.parse(retrievalTime))
+      && new Date(retrievalTime).toISOString() === retrievalTime;
+    const sourceDatesValid = ["publicationDate", "eventDate"].every(field =>
+      payload?.[field] === null || (typeof payload?.[field] === "string" && payload[field].length <= 80));
+    const datesBound = sourceDatesValid
+      && payload?.publicationDate === source.publicationDate
+      && payload?.eventDate === source.eventDate
+      && payload?.retrievedAtUtc === source.retrievedAtUtc
+      && fact.retrievedAtUtc === source.retrievedAtUtc
+      && retrievalTimeValid;
+    dateFieldsPreserved = dateFieldsPreserved && datesBound;
+
+    const sourceMetadataBound = Boolean(allowed)
+      && allowed.url === fact.sourceLocation
+      && allowed.url === source.sourceLocation
+      && allowed.category === source.sourceCategory
+      && payload?.sourceName === source.sourceName
+      && payload?.sourceCategory === source.sourceCategory
+      && payload?.title === source.title
+      && fact.claim === source.claim
+      && typeof payload?.excerpt === "string"
+      && payload.excerpt.trim().length > 0
+      && payload.excerpt.length <= 3500
+      && payload?.verificationStatus === "unverified_user_supplied_capture"
+      && payload?.independentCorroborationPerformed === false
+      && payloadKeysExact
+      && datesBound;
+    metadataBound = metadataBound && sourceMetadataBound;
+
+    sourceChecks.push({
+      sourceIndex: index,
+      factId,
+      contentHashMatches,
+      recordedByUxIntelligence: recorded,
+      urlAllowlisted: urlAllowed,
+      sourceFresh: fresh,
+      publisherAndSourceMetadataBound: sourceMetadataBound,
+      publicationEventRetrievalFieldsPreserved: datesBound,
+      passed: contentHashMatches && recorded && urlAllowed && fresh && sourceMetadataBound,
+    });
+  }
+
+  const sourceCountValid = sources.length >= 1 && sources.length <= 5
+    && result?.sourceCount === sources.length;
+  const uniqueReferences = validSourceFactIds.length === sources.length
+    && uniqueSourceFactIds.size === sources.length;
+  const evidenceReferencesBound = uniqueReferences
+    && validSourceFactIds.every(factId => artifactIds.includes(factId) && toolEvidenceIds.includes(factId));
+  const resultBoundaryBound = result?.status === "triaged"
+    && result?.verificationStatus === "unverified_user_supplied_capture"
+    && result?.independentCorroborationPerformed === false
+    && result?.remoteFetchPerformed === false;
+  const passed = sourceCountValid && uniqueReferences && evidenceReferencesBound
+    && resultBoundaryBound && contentHashesMatch && recordedByUxIntelligence
+    && urlsAllowlisted && freshnessPassed && metadataBound && dateFieldsPreserved
+    && sourceChecks.length === sources.length && sourceChecks.every(source => source.passed);
+
+  return {
+    passed,
+    sourceCount: sources.length,
+    sourceFactIds: validSourceFactIds,
+    contentHashesMatch,
+    recordedByUxIntelligence,
+    urlsAllowlisted,
+    freshnessPassed,
+    publisherAndSourceMetadataBound: metadataBound,
+    publicationEventRetrievalFieldsPreserved: dateFieldsPreserved,
+    sourceCountValid,
+    uniqueReferences,
+    evidenceReferencesBound,
+    resultBoundaryBound,
+    remoteFetchPerformed: result?.remoteFetchPerformed === true,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    eventDateSemanticsStatus: "not_classified",
+    sourceChecks,
+  };
+}
+
+function verifyUxNewsToolInvocationReceipt(core, task, targetRunId, toolResult, sourceAssessment) {
+  if (!toolResult || toolResult.toolId !== "news.source.triage"
+    || typeof toolResult.toolInvocationId !== "string"
+    || !sourceAssessment?.passed || !targetRunId) return false;
+  const invocations = core.listToolInvocations({ taskId: task.taskId, limit: 500 })
+    .filter(invocation => invocation.toolId === "news.source.triage");
+  if (invocations.length !== 1) return false;
+  const invocation = invocations[0];
+  const invocationOutput = {
+    summary: toolResult.resultSummary,
+    result: toolResult.result,
+    evidenceFactIds: sourceAssessment.sourceFactIds,
+    calculationIds: Array.isArray(toolResult.calculationIds) ? toolResult.calculationIds : [],
+  };
+  const expectedOutputHash = "sha256:" + createHash("sha256")
+    .update(JSON.stringify(invocationOutput), "utf8").digest("hex");
+  return invocation.invocationId === toolResult.toolInvocationId
+    && invocation.agentId === "ux-intelligence"
+    && invocation.taskId === task.taskId
+    && invocation.missionId === task.missionId
+    && invocation.runId === targetRunId
+    && invocation.status === "succeeded"
+    && invocation.outputHash === expectedOutputHash;
+}
+
 export function createTrustedToolExecutors(options = {}) {
   const core = options.core;
   if (!core || typeof core.recordEvidence !== "function") throw new Error("Trusted finance tools require the persistent Agent OS core.");
@@ -986,6 +1154,7 @@ export function createTrustedToolExecutors(options = {}) {
           sourceCount: captured.length,
           sources: captured,
           independentCorroborationPerformed: false,
+          remoteFetchPerformed: false,
         },
         evidenceFactIds: captured.map((item) => item.evidenceFactId),
       };
@@ -1400,6 +1569,18 @@ export function createTrustedToolExecutors(options = {}) {
         && dataScoutFinancialClaimReview.sourceIndependenceStatus === "not_assessed"
         && dataScoutFinancialClaimReview.crossSourceConflicts === "not_assessed"
       );
+      const isUxNewsResearchTask = task.agentId === "ux-intelligence" && task.taskType === "news_research";
+      const uxNewsToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
+        .filter(item => item?.toolId === "news.source.triage");
+      const uxNewsToolResult = isUxNewsResearchTask && uxNewsToolResults.length === 1
+        ? uxNewsToolResults[0] : null;
+      const uxNewsSourceAssessment = isUxNewsResearchTask
+        ? assessUxNewsSourceEvidence(factIds, missionEvidence, uxNewsToolResult)
+        : null;
+      const uxNewsToolInvocationBound = !isUxNewsResearchTask || Boolean(
+        uxNewsToolResults.length === 1
+        && verifyUxNewsToolInvocationReceipt(core, task, targetRunId, uxNewsToolResult, uxNewsSourceAssessment)
+      );
       const isUxObservationTask = task.agentId === "ux-intelligence"
         && task.taskType === "first_party_experience_review";
       const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
@@ -1417,9 +1598,7 @@ export function createTrustedToolExecutors(options = {}) {
         || uxValidation.checks.fixedCaveatsMatch && uxValidation.checks.noUnexpectedFields;
       const checks = {
         taskCompleted: task.status === "completed",
-        targetRunBound: Boolean(targetRunId),
-        artifactExists: Boolean(artifact),
-        artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
+        artifactHashMatchesTask: Boolean(targetRunId && artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
         evidenceLinksExist,
         calculationLinksExist,
         calculationHashesMatch,
@@ -1432,13 +1611,17 @@ export function createTrustedToolExecutors(options = {}) {
         uxObservationHashBound,
         uxDimensionSetComplete,
         uxRawTextExcluded,
+        uxNewsSourceEvidenceIntegrity: !isUxNewsResearchTask || uxNewsSourceAssessment.passed,
+        uxNewsToolInvocationBound,
       };
       const passed = Object.values(checks).every(Boolean);
       const shouldRecordVerification = task.status === "completed" && task.verificationStatus === "pending" && Boolean(artifact);
       const verificationReason = passed
         ? isUxObservationTask
           ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
-          : isDataScoutBenchmarkTask
+          : isUxNewsResearchTask
+            ? "UX Intelligence news-capture integrity passed for " + uxNewsSourceAssessment.sourceCount + " user-supplied source(s): the allowlisted URL, exact evidence content hashes, owning task/tool invocation, freshness, publisher label and publication/event/retrieval field lineage passed. No remote fetch or independent corroboration was performed. Claim truth, publisher identity, source independence and event-date semantics remain unassessed."
+            : isDataScoutBenchmarkTask
             ? "Risk Auditor independently replayed the registered synthetic Data Scout benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic scores. This does not establish live-source quality or model accuracy."
             : isDataScoutFinanceResearchTask
               ? "Data Scout integrity passed for " + sourceEvidenceAssessment.sourceFactCount + " source record(s): content hashes, URL/timestamp binding, ownership, allowlist and freshness passed. Risk extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page(s). Candidate comparisons are not verified; claim truth, source independence and conflicts remain unassessed."
@@ -1448,7 +1631,9 @@ export function createTrustedToolExecutors(options = {}) {
         summary: passed
           ? isUxObservationTask
             ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
-            : isDataScoutBenchmarkTask
+            : isUxNewsResearchTask
+              ? "UX Intelligence source-capture integrity and invocation lineage passed; source claims remain unverified and were not independently corroborated."
+              : isDataScoutBenchmarkTask
               ? "Risk independently replayed the five-case synthetic Data Scout benchmark artifact. The receipt verifies deterministic scoring and lineage only, not model factual accuracy or live research quality."
               : isDataScoutFinanceResearchTask
                 ? "Data Scout source-capture integrity passed (" + sourceEvidenceAssessment.sourceCaptureStatus + "). Risk also extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric claim candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page capture(s). Candidate comparisons remain unverified; claim truth, source independence and cross-source conflicts are not assessed."
@@ -1462,6 +1647,19 @@ export function createTrustedToolExecutors(options = {}) {
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
+          artifactBindingDetails: {
+            targetRunBound: Boolean(targetRunId),
+            artifactExists: Boolean(artifact),
+            artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
+          },
+          ...(uxNewsSourceAssessment ? { uxNewsSourceAssessment } : {}),
+          ...(isUxObservationTask ? {
+            uxObservationCheckDetails: {
+              observationHashBound: uxObservationHashBound,
+              dimensionSetComplete: uxDimensionSetComplete,
+              rawTextExcluded: uxRawTextExcluded,
+            },
+          } : {}),
           verificationPassed: passed,
           shouldRecordVerification, verificationReason,
           verificationStatus: task.verificationStatus,
