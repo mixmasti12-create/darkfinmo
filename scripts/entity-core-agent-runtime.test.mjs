@@ -7,6 +7,7 @@ import {
 } from "../src/entity-core-agent-runtime.mjs";
 import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
 import { createEntityCoreAgentCapabilityExecutors } from "../src/entity-core-agent-dispatch.mjs";
+import { createEntityCoreAgentStateAdapters } from "../src/entity-core-agent-state-adapters.mjs";
 import { reviewFirstPartyExperience } from "../src/entity-core-experience-review.ts";
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
@@ -312,6 +313,67 @@ test("agent handler task envelopes avoid duplicating completed step outputs alre
   const executeAuthorization = calls.authorization.find((item) => item.operation === "agent.execute");
   assert.equal(executeAuthorization.task.steps[0].output.detail.length, 13_000,
     "Core authorization continues to evaluate the full canonical task");
+});
+
+test("a fresh Entity Core runtime reloads a private workspace artifact committed before process restart", async () => {
+  let durableState = createInitialEntityState();
+  const createDurableAdapters = () => createEntityCoreAgentStateAdapters({
+    loadState: async () => structuredClone(durableState),
+    saveState: async (nextState) => {
+      durableState = structuredClone(nextState);
+      return { supported: true, backend: "indexeddb" };
+    },
+    now: () => new Date("2026-12-09T10:00:00.000Z"),
+    makeId: (prefix) => prefix + "-workspace-recovery",
+  });
+
+  const beforeRestart = createDurableAdapters();
+  await beforeRestart.workspaces.append({
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    stepId: "process-recovery-fixture",
+    entries: [{
+      title: "Pre-restart private note",
+      content: "This bounded note was committed before the worker process restarted.",
+      evidenceRefs: ["evidence-fixture-1"],
+    }],
+  });
+
+  // A new adapter/runtime instance represents the process that starts after recovery.
+  const afterRestart = createDurableAdapters();
+  const persisted = await afterRestart.workspaces.load({
+    agentId: "data-scout", taskId: "task-1", traceId: "trace-1",
+  });
+  assert.equal(persisted.artifacts.length, 1);
+  assert.equal(persisted.artifacts[0].title, "Pre-restart private note");
+  assert.equal(persisted.artifacts[0].content,
+    "This bounded note was committed before the worker process restarted.");
+
+  const { runtime } = makeRuntime({
+    workspaces: afterRestart.workspaces,
+    handlers: {
+      "data-scout": async ({ workspace }) => {
+        assert.equal(workspace.agentId, "data-scout");
+        assert.equal(workspace.taskId, "task-1");
+        assert.equal(workspace.traceId, "trace-1");
+        assert.equal(workspace.artifacts.length, 1);
+        assert.equal(workspace.artifacts[0].id, persisted.artifacts[0].id);
+        assert.equal(workspace.artifacts[0].content,
+          "This bounded note was committed before the worker process restarted.");
+        return {
+          summary: "Resumed Data Scout work with its restored private workspace.",
+          evidenceRefs: ["evidence-fixture-1"],
+        };
+      },
+    },
+  });
+
+  const output = await runtime.getExecutors()["entity-core-agent:data-scout"](invocation());
+  assert.equal(output.workspaceWriteStatus, "saved");
+  assert.equal(durableState.agentWorkspaces.find((item) =>
+    item.agentId === "data-scout" && item.taskId === "task-1"
+  ).artifacts[0].content, "This bounded note was committed before the worker process restarted.");
 });
 
 test("all six Entity Core roles retain identity-scoped memory, workspaces and terminal checkpoints", async () => {
