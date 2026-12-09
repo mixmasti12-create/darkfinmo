@@ -6,7 +6,10 @@ export const DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE = Object.freeze({
   taskType: "finance_research",
   complexity: "standard",
   syntheticDataOnly: true,
-  interpretation: "A deterministic, synthetic workload benchmark of structured evidence handling for one Node Agent OS Data Scout standard finance-research profile. It does not establish factual accuracy, real-source quality, market-data correctness, source independence, legal reuse rights, forecasting skill, profitability or general employee readiness.",
+  executionScope: "local_model_structured_response_only",
+  toolExecutionPerformed: false,
+  liveSourcesRetrieved: false,
+  interpretation: "A deterministic synthetic structured-response benchmark for one Node Agent OS Data Scout standard finance-research profile. It does not execute registered Data Scout tools or fetch live publisher pages. It does not establish factual accuracy, real-source quality, market-data correctness, source independence, legal reuse rights, forecasting skill, profitability or general employee readiness.",
   cases: [
     {
       caseId: "source-date-chronology",
@@ -259,6 +262,9 @@ export function reviewDataScoutStandardBenchmarkArtifact(artifact) {
     modelIdentityBound: typeof artifact?.modelName === "string" && artifact.modelName.length > 0
       && typeof artifact?.modelDigest === "string" && /^sha256:[a-f0-9]{64}$/i.test(artifact.modelDigest),
     syntheticOnlyDeclared: artifact?.syntheticDataOnly === true,
+    executionScopeIsResponseOnly: artifact?.executionScope === DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.executionScope
+      && artifact?.toolExecutionPerformed === false
+      && artifact?.liveSourcesRetrieved === false,
     caseCountMatchesSuite: Array.isArray(artifact?.caseResults)
       && artifact.caseResults.length === DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.cases.length,
     interpretationBounded: artifact?.interpretation === DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.interpretation,
