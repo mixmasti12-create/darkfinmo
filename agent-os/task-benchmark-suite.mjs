@@ -281,10 +281,10 @@ export function reviewDataScoutStandardBenchmarkArtifact(artifact) {
     && replayed.length === DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.cases.length
     && replayed.every(Boolean);
   checks.aggregateCountsMatchCases = checks.caseCountMatchesSuite
-    && artifact.checksPassed === artifact.caseResults.reduce((sum, item) => sum + (Number(item.checksPassed) || 0), 0)
-    && artifact.checksTotal === artifact.caseResults.reduce((sum, item) => sum + (Number(item.checksTotal) || 0), 0);
+    && artifact.checksPassed === artifact.caseResults.reduce((sum, item) => sum + (Number(item?.checksPassed) || 0), 0)
+    && artifact.checksTotal === artifact.caseResults.reduce((sum, item) => sum + (Number(item?.checksTotal) || 0), 0);
   checks.modelDispositionMatchesCases = checks.caseCountMatchesSuite
-    && artifact.modelPassed === artifact.caseResults.every(item => item.status === "passed");
+    && artifact.modelPassed === artifact.caseResults.every(item => item?.status === "passed");
   const checksPassed = Object.values(checks).filter(Boolean).length;
   const checksTotal = Object.keys(checks).length;
   return {
