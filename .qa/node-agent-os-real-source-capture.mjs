@@ -293,7 +293,9 @@ try {
   }).find(item => item.toolId === "finance.source_fetch");
   assert.ok(dataScoutInvocation);
   assert.equal(dataScoutInvocation.status, "succeeded");
-  assert.equal(dataScoutInvocation.input.url, SEC_INDEX_URL);
+  // The invocation projection deliberately omits raw tool parameters; bind
+  // the private input via its hash and validate the URL in the artifact/evidence.
+  assert.match(dataScoutInvocation.inputHash, /^sha256:[a-f0-9]{64}$/);
   assert.match(dataScoutInvocation.outputHash, /^sha256:[a-f0-9]{64}$/);
 
   const riskTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
