@@ -466,3 +466,116 @@ test("Node Agent OS task state recovers after an actual worker process kill", as
   assert.deepEqual(recovered.checkpoint?.state, seeded.payload.checkpointState);
   assert.equal(recovered.latestCheckpoint?.checkpointId, seeded.payload.checkpointId);
 });
+
+
+test("Node Agent OS private workspaces for all six employees survive an actual worker process kill", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "darkfinmo-node-workspace-process-recovery-"));
+  const dbPath = join(directory, "agent-os.sqlite");
+  const coreModuleUrl = new URL("./core.mjs", import.meta.url).href;
+  const agentIds = [
+    "commander",
+    "data-scout",
+    "quant-strategist",
+    "risk-auditor",
+    "ux-intelligence",
+    "evolution-agent",
+  ];
+  const workspaceKey = "recovery/process-kill";
+  const privateMarker = "darkfinmo-private-workspace-content-process-kill";
+  let seedChild = null;
+  let recoveryChild = null;
+
+  t.after(() => {
+    for (const child of [seedChild, recoveryChild]) {
+      if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const seedScript = [
+    'const { createAgentOS } = await import(process.env.DARKFINMO_CORE_MODULE_URL);',
+    'const core = createAgentOS({ dbPath: process.env.DARKFINMO_DB_PATH, now: () => new Date("2026-12-09T10:00:00.000Z") });',
+    'const agentIds = JSON.parse(process.env.DARKFINMO_AGENT_IDS);',
+    'const entries = agentIds.map((agentId, index) => {',
+    '  const value = { ownerAgentId: agentId, note: process.env.DARKFINMO_PRIVATE_MARKER + ":" + agentId, sequence: index + 1, state: { checkpoint: "workspace-write-committed", sourceStatus: "synthetic" } };',
+    '  const item = core.writeWorkspace({ agentId, key: process.env.DARKFINMO_WORKSPACE_KEY, expectedVersion: 0, value });',
+    '  return { agentId, key: process.env.DARKFINMO_WORKSPACE_KEY, value, item };',
+    '});',
+    'const traceContainsPrivateContent = JSON.stringify(core.listTrace({ limit: 100 })).includes(process.env.DARKFINMO_PRIVATE_MARKER);',
+    'if (traceContainsPrivateContent) throw new Error("Private workspace content leaked into the shared trace ledger.");',
+    'process.stdout.write("DARKFINMO_WORKSPACE_SEEDED " + JSON.stringify({ entries, traceContainsPrivateContent }) + "\\n");',
+    'setInterval(() => {}, 60000);',
+  ].join("\n");
+
+  seedChild = spawnNodeAcceptanceChild(seedScript, {
+    DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
+    DARKFINMO_DB_PATH: dbPath,
+    DARKFINMO_AGENT_IDS: JSON.stringify(agentIds),
+    DARKFINMO_WORKSPACE_KEY: workspaceKey,
+    DARKFINMO_PRIVATE_MARKER: privateMarker,
+  });
+  const seeded = await waitForChildMarker(seedChild, "DARKFINMO_WORKSPACE_SEEDED ");
+  assert.equal(seeded.payload.entries.length, agentIds.length);
+  assert.equal(seeded.payload.traceContainsPrivateContent, false,
+    "Private workspace values must not be copied into shared trace records.");
+
+  assert.equal(seedChild.kill("SIGKILL"), true, "The workspace-owning process must be terminated abruptly.");
+  const killed = await waitForChildExit(seedChild);
+  assert.equal(killed.signal, "SIGKILL",
+    "The workspace-owning process must be killed, not closed gracefully.");
+
+  const recoveryScript = [
+    'const { createAgentOS } = await import(process.env.DARKFINMO_CORE_MODULE_URL);',
+    'const core = createAgentOS({ dbPath: process.env.DARKFINMO_DB_PATH, now: () => new Date("2026-12-09T10:00:10.000Z") });',
+    'try {',
+    '  const expected = JSON.parse(process.env.DARKFINMO_EXPECTED_ENTRIES);',
+    '  const agentIds = JSON.parse(process.env.DARKFINMO_AGENT_IDS);',
+    '  const entries = expected.map(entry => {',
+    '    const item = core.readWorkspace(entry.agentId, entry.key, entry.agentId);',
+    '    const listedItems = core.listWorkspace(entry.agentId, "recovery/", 20, entry.agentId);',
+    '    const otherAgentId = agentIds.find(agentId => agentId !== entry.agentId);',
+    '    let crossAgentReadError = null;',
+    '    try { core.readWorkspace(entry.agentId, entry.key, otherAgentId); }',
+    '    catch (error) { crossAgentReadError = error.code; }',
+    '    return { agentId: entry.agentId, item, listedItems, crossAgentReadError };',
+    '  });',
+    '  const traceContainsPrivateContent = JSON.stringify(core.listTrace({ limit: 100 })).includes(process.env.DARKFINMO_PRIVATE_MARKER);',
+    '  process.stdout.write("DARKFINMO_WORKSPACE_RECOVERED " + JSON.stringify({ entries, traceContainsPrivateContent }) + "\\n");',
+    '} finally {',
+    '  core.close();',
+    '}',
+  ].join("\n");
+
+  const recovered = await runNodeAcceptanceChild(recoveryScript, {
+    DARKFINMO_CORE_MODULE_URL: coreModuleUrl,
+    DARKFINMO_DB_PATH: dbPath,
+    DARKFINMO_AGENT_IDS: JSON.stringify(agentIds),
+    DARKFINMO_PRIVATE_MARKER: privateMarker,
+    DARKFINMO_EXPECTED_ENTRIES: JSON.stringify(seeded.payload.entries),
+  }, "DARKFINMO_WORKSPACE_RECOVERED ");
+
+  assert.equal(recovered.traceContainsPrivateContent, false,
+    "Private workspace values must remain outside shared trace records after recovery.");
+  assert.deepEqual(recovered.entries.map(entry => entry.agentId), agentIds);
+
+  for (let index = 0; index < agentIds.length; index += 1) {
+    const expected = seeded.payload.entries[index];
+    const actual = recovered.entries[index];
+    assert.equal(actual.item?.workspaceItemId, expected.item.workspaceItemId,
+      "Recovery must preserve the workspace item identity for " + expected.agentId + ".");
+    assert.equal(actual.item?.agentId, expected.agentId);
+    assert.equal(actual.item?.key, workspaceKey);
+    assert.equal(actual.item?.valueHash, expected.item.valueHash,
+      "Recovery must preserve the stored content hash for " + expected.agentId + ".");
+    assert.equal(actual.item?.version, 1);
+    assert.equal(actual.item?.createdAt, expected.item.createdAt);
+    assert.equal(actual.item?.updatedAt, expected.item.updatedAt);
+    assert.deepEqual(actual.item?.value, expected.value,
+      "Recovery must restore the exact private value for " + expected.agentId + ".");
+    assert.equal(actual.listedItems.length, 1,
+      "The recovered list view must contain the employee's own workspace item.");
+    assert.equal(actual.listedItems[0].workspaceItemId, expected.item.workspaceItemId);
+    assert.equal(actual.crossAgentReadError, "workspace_owner_mismatch",
+      "A different employee must still be blocked from reading this workspace after recovery.");
+  }
+});
