@@ -14,6 +14,7 @@ export function createEntityCoreAgentStateAdapters(options: {
   now?: () => Date;
   makeId?: (prefix: string) => string;
   getCurrentAccountId?: () => string | null | PromiseLike<string | null>;
+  listModelInvocations?: (input: { taskId: string; limit?: number }) => PromiseLike<readonly object[]> | readonly object[];
 }): {
   memory: {
     read(input: {
