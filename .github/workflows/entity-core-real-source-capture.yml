@@ -3,7 +3,7 @@ name: Entity Core real-source capture qualification
 on:
   push:
     branches:
-      - test/entity-core-real-source-capture-qualification
+      - test/entity-core-*
     paths:
       - ".qa/entity-core-real-source-capture-browser.mjs"
       - ".github/workflows/entity-core-real-source-capture.yml"
