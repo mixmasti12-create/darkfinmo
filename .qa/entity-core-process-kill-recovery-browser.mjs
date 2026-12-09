@@ -75,6 +75,23 @@ async function readFinanceTask() {
           executionRunId: item.executionRunId ?? null,
           checkpointId: item.checkpointId ?? null,
         }));
+      const agentWorkspaces = (state?.agentWorkspaces ?? [])
+        .filter((item) => item.taskId === task.taskId)
+        .map((item) => ({
+          agentId: item.agentId,
+          taskId: item.taskId,
+          traceId: item.traceId,
+          updatedAt: item.updatedAt,
+          artifacts: (Array.isArray(item.artifacts) ? item.artifacts : []).map((artifact) => ({
+            id: artifact.id,
+            stepId: artifact.stepId,
+            title: artifact.title,
+            content: artifact.content,
+            evidenceRefs: artifact.evidenceRefs ?? [],
+            recordedAt: artifact.recordedAt,
+          })),
+        }))
+        .sort((left, right) => left.agentId.localeCompare(right.agentId));
       return {
         taskId: task.taskId,
         query: task.query,
@@ -86,6 +103,7 @@ async function readFinanceTask() {
         resumeAttempts: task.resumeAttempts ?? 0,
         executionHeartbeatAt: task.executionHeartbeatAt ?? null,
         agentCheckpoints,
+        agentWorkspaces,
         checkpoints: checkpoints.map((item) => ({
           stageId: item.stageId,
           status: item.status,
@@ -386,6 +404,32 @@ try {
   assert.ok(beforeReload.riskReview.checks.some((item) =>
     item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
 
+  const expectedWorkspaceAgents = ["commander", "data-scout", "quant-strategist", "risk-auditor"];
+  assert.deepEqual(
+    beforeReload.agentWorkspaces.map((workspace) => workspace.agentId).sort(),
+    expectedWorkspaceAgents,
+    "The resumed Entity Core Finance & News workflow must persist a private task workspace for every participating employee.",
+  );
+  for (const workspace of beforeReload.agentWorkspaces) {
+    assert.equal(workspace.taskId, beforeReload.taskId);
+    assert.equal(workspace.traceId, beforeReload.traceId);
+    assert.ok(workspace.artifacts.length > 0, workspace.agentId + " must persist at least one task-local workspace artifact.");
+    for (const artifact of workspace.artifacts) {
+      assert.ok(artifact.id && artifact.stepId && artifact.title && artifact.content && artifact.recordedAt);
+      assert.ok(Array.isArray(artifact.evidenceRefs) && artifact.evidenceRefs.length <= 6);
+    }
+  }
+  const workspaceSteps = new Map(beforeReload.agentWorkspaces.map((workspace) => [
+    workspace.agentId, new Set(workspace.artifacts.map((artifact) => artifact.stepId)),
+  ]));
+  assert.ok(workspaceSteps.get("data-scout").has("collect-finance-evidence"));
+  assert.ok(workspaceSteps.get("quant-strategist").has("analyze-finance-instrument"));
+  assert.ok(workspaceSteps.get("commander").has("synthesize-finance-report"));
+  assert.ok(workspaceSteps.get("commander").has("publish-finance-report"));
+  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-evidence"));
+  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-quantitative-output"));
+  assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-report"));
+
   const invocationFor = (stepId, agentId) => beforeReload.invocations.find((item) =>
     item.stepId === stepId
       && item.agentId === agentId
@@ -444,13 +488,15 @@ try {
   assert.equal(afterReload.candidateReview?.candidate?.sourcePageHash, expectedPageHash);
   assert.equal(afterReload.sensitivity?.resultHash, beforeReload.sensitivity.resultHash);
   assert.equal(afterReload.riskReview?.verificationStatus, "passed");
+  assert.deepEqual(afterReload.agentWorkspaces, beforeReload.agentWorkspaces,
+    "Each employee's task/trace-scoped workspace artifacts must survive a fresh browser page and Worker initialization.");
   assert.equal(afterReload.verifications.find((item) => item.verificationId === quantRisk.verificationId)?.reviewOutputHash,
     quantRisk.reviewOutputHash);
   assert.deepEqual(calls, callCountsBeforeReload,
     "Reload must reconstruct the completed task without repeating public search or page retrieval.");
   assert.deepEqual(pageErrors, [], "The browser must not emit uncaught application errors.");
 
-  console.log("PASS: Entity Core Data Scout → source Risk → candidate-derived Quant sensitivity → quantitative Risk → Commander → report Risk → publish, including exact invocation receipts and IndexedDB page-reload recovery.");
+  console.log("PASS: Entity Core Data Scout → source Risk → candidate-derived Quant sensitivity → quantitative Risk → Commander → report Risk → publish, including exact invocation receipts, private task-workspace artifacts for all participating employees and IndexedDB page-reload recovery.");
   if (mode === "resume") process.send?.({
     type: "recovery-complete",
     payload: {
