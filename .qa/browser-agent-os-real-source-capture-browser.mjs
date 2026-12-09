@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 
 const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
 const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
-const SEC_INDEX_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
+const SEC_INDEX_URL = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html";
 const RESEARCH_QUERY = "Apple Inc Form 10-K filing index accession 0000320193-26-000026 SEC official filing";
 
 function chunksOf(result) {
