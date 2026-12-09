@@ -203,6 +203,78 @@ test("normalizes legal suffixes, fiscal periods and currency scales conservative
   assert.equal(review.crossSourceConflicts, "not_assessed");
 });
 
+test("canonical source identity groups prevent same-organization domains from being compared", () => {
+  const sameOrganization = buildEvidenceReview([
+    {
+      url: "https://www.rbi.org.in/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "The Reserve Bank of India set the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://dbie.rbi.org.in/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "RBI set the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(sameOrganization.candidateComparisons.length, 0);
+  assert.equal(sameOrganization.crossSourceAgreement, "not_assessed");
+  assert.ok(sameOrganization.candidates.every(item => !Object.hasOwn(item, "sourceIdentityGroup")));
+
+  const samePublisherAcrossDomains = buildEvidenceReview([
+    {
+      url: "https://www.bbc.com/news/business",
+      requireCanonicalSourceIdentity: true,
+      text: "The Reserve Bank of India set the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bbc.co.uk/news/business",
+      requireCanonicalSourceIdentity: true,
+      text: "RBI set the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(samePublisherAcrossDomains.candidateComparisons.length, 0);
+  assert.equal(samePublisherAcrossDomains.crossSourceAgreement, "not_assessed");
+
+  const distinctOrganizations = buildEvidenceReview([
+    {
+      url: "https://www.rbi.org.in/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "The Reserve Bank of India set the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bis.org/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "RBI set the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(distinctOrganizations.candidateComparisons.length, 1);
+  assert.equal(
+    distinctOrganizations.candidateComparisons[0].result,
+    "same_numeric_value_candidate_unverified",
+  );
+  assert.match(
+    distinctOrganizations.limitations.join(" "),
+    /do not prove truth or source independence/,
+  );
+});
+
+test("unmapped sources are withheld when canonical source grouping is required", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://source-one.example.org/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "The Reserve Bank of India set the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://source-two.example.org/policy",
+      requireCanonicalSourceIdentity: true,
+      text: "RBI set the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(review.candidateComparisons.length, 0);
+  assert.equal(review.crossSourceAgreement, "not_assessed");
+});
+
 test("different metric phrases within one topic are not compared", () => {
   const review = buildEvidenceReview([
     {

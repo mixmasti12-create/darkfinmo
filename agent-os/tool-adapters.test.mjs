@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
-import { buildCommanderMissionReadiness, createTrustedToolExecutors, matchFinanceSourceLabelToHostname } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { getFinanceSourceIdentityForUrl, matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -984,6 +985,11 @@ test("Risk Auditor verifies hash-bound Data Scout source captures while explicit
   assert.equal(result.result.sourceEvidenceAssessment.sourceFactCount, 1);
   assert.equal(result.result.sourceEvidenceAssessment.officialPageCaptureCount, 1);
   assert.equal(result.result.sourceEvidenceAssessment.sourceMetadataBoundCount, 1);
+  assert.equal(result.result.sourceEvidenceAssessment.distinctOfficialSourceIdentityCount, 1);
+  assert.equal(result.result.sourceEvidenceAssessment.sourceIdentityMapMissingCount, 0);
+  assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].sourceIdentityMapped, true);
+  assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].canonicalSourceIdentity, "Reserve Bank of India");
+  assert.equal(result.result.sourceEvidenceAssessment.sourceChecks[0].sourceIdentityGroup, "reserve bank of india");
   assert.equal(result.result.sourceEvidenceAssessment.claimCorroborationStatus, "not_assessed");
   assert.equal(result.result.verificationPassed, true);
   assert.match(result.result.verificationReason, /claim truth, source independence and conflicts remain unassessed/i);
@@ -1530,4 +1536,18 @@ test("UX news publisher label must match the allowlisted hostname", () => {
     matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reuters", "official").matches,
     false,
   );
+  assert.deepEqual(
+    getFinanceSourceIdentityForUrl("https://www.bbc.co.uk/news", "publisher"),
+    {
+      category: "publisher",
+      canonicalName: "BBC",
+      domain: "bbc.co.uk",
+      identityGroup: "bbc",
+    },
+  );
+  assert.equal(
+    getFinanceSourceIdentityForUrl("https://www.reuters.com/markets", "official"),
+    null,
+  );
+
 });

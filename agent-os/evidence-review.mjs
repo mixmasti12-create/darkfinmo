@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getFinanceSourceIdentityForUrl } from "./finance-source-identity.mjs";
 
 const MAX_CANDIDATES_PER_SOURCE = 4;
 const MAX_REVIEW_CANDIDATES_PER_SOURCE = 2;
@@ -401,13 +402,13 @@ function compareCandidateContexts(candidates) {
   for (let leftIndex = 0; leftIndex < candidates.length; leftIndex += 1) {
     const left = candidates[leftIndex];
     const leftContext = left.contextNormalization;
-    const leftHost = sourceHost(left.sourceUrl);
-    if (!leftHost || !leftContext) continue;
+    const leftSourceGroup = left.sourceIdentityGroup;
+    if (!leftSourceGroup || !leftContext) continue;
     for (let rightIndex = leftIndex + 1; rightIndex < candidates.length; rightIndex += 1) {
       const right = candidates[rightIndex];
       const rightContext = right.contextNormalization;
-      const rightHost = sourceHost(right.sourceUrl);
-      if (!rightHost || rightHost === leftHost || !rightContext) continue;
+      const rightSourceGroup = right.sourceIdentityGroup;
+      if (!rightSourceGroup || rightSourceGroup === leftSourceGroup || !rightContext) continue;
       const leftValue = leftContext.numericValue;
       const rightValue = rightContext.numericValue;
       if (
@@ -463,6 +464,9 @@ export function extractCandidateFinancialClaims(text, source = {}) {
     : null;
   const retrievedAt = typeof source.retrievedAt === "string" ? source.retrievedAt : null;
   const publicationDate = typeof source.publicationDate === "string" ? source.publicationDate : null;
+  const canonicalSourceIdentity = getFinanceSourceIdentityForUrl(fullSourceUrl);
+  const sourceIdentityGroup = canonicalSourceIdentity?.identityGroup
+    ?? (source.requireCanonicalSourceIdentity === true ? null : sourceHost(fullSourceUrl));
   const seen = new Set();
   const candidates = [];
 
@@ -492,6 +496,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
       sourceTitleTruncated,
       sourceRetrievedAt: retrievedAt,
       sourcePublicationDate: publicationDate,
+      sourceIdentityGroup,
       contextNormalization: normalizeCandidateContext(sentence, topics, periods, numbers),
       status: "candidate_unverified",
     });
@@ -519,6 +524,7 @@ export function buildEvidenceReview(sources) {
       sourcePublicationDate,
       sourceUrlTruncated,
       sourceTitleTruncated,
+      sourceIdentityGroup,
       ...compactCandidate
     } = candidate;
     return compactCandidate;
@@ -542,7 +548,7 @@ export function buildEvidenceReview(sources) {
       "Candidates are selected by financial-topic keywords and numeric mentions; extraction can omit relevant claims or include irrelevant sentences.",
       "Entity labels, metric topics and reporting periods are conservative text candidates, not independently verified identities or accounting interpretations.",
       "The saved review retains at most two candidates per source; candidate sourceIndex points to the complete source record for URL, title and date provenance.",
-      "Numeric comparison is available only when one explicit entity, one exact metric phrase, one period and one comparable value align across different HTTPS hosts.",
+      "Numeric comparison is available only when one explicit entity, one exact metric phrase, one period and one comparable value align across different source identity groups; canonical allowlisted domain groups prevent a publisher's subdomains from being counted twice.",
       "Matching extracted values do not prove truth or source independence; differing values are not labelled contradictions and require human review.",
       "Source publication dates are page metadata only, not independently verified.",
       "Complete calendar dates in claim text are exposed as unverified date mentions; their event, reporting or publication meaning is not inferred.",
