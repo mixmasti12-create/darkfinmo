@@ -108,6 +108,7 @@ function extractMetadata(html, sourceUrl) {
   let openGraphTitle = "";
   let publishedAt = null;
   let canonicalUrl = "";
+  let canonicalUrlDeclared = false;
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
     const key = (readAttribute(tag, "property") || readAttribute(tag, "name") || readAttribute(tag, "itemprop")).toLowerCase();
@@ -122,6 +123,7 @@ function extractMetadata(html, sourceUrl) {
   for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
     const tag = match[0];
     if (readAttribute(tag, "rel").toLowerCase().split(/\s+/).includes("canonical")) {
+      canonicalUrlDeclared = true;
       const href = readAttribute(tag, "href");
       try {
         const candidate = new URL(href, sourceUrl);
@@ -142,7 +144,13 @@ function extractMetadata(html, sourceUrl) {
     if (headings.length >= 20) break;
   }
   if (!title) title = headings[0] || new URL(sourceUrl).hostname;
-  return { title, description, publishedAt, canonicalUrl: canonicalUrl || sourceUrl, canonicalUrlDeclared: Boolean(canonicalUrl), headings };
+  return {
+    title, description, publishedAt,
+    canonicalUrl: canonicalUrl || sourceUrl,
+    canonicalUrlTarget: canonicalUrl || null,
+    canonicalUrlDeclared,
+    headings,
+  };
 }
 
 export function extractReadablePage(html, sourceUrl, retrievedAt = new Date().toISOString()) {
@@ -171,6 +179,8 @@ export function extractReadablePage(html, sourceUrl, retrievedAt = new Date().to
     sourceUrl,
     finalUrl: sourceUrl,
     canonicalUrl: metadata.canonicalUrl,
+    canonicalUrlTarget: metadata.canonicalUrlTarget,
+    canonicalUrlDeclared: metadata.canonicalUrlDeclared,
     title: metadata.title,
     description: metadata.description,
     publishedAt: metadata.publishedAt,
