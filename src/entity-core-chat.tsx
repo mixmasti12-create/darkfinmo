@@ -959,9 +959,16 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
   const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
   // Reused/deduplicated evidence memories must still be linked to this task.
   const memoryIds = [...new Set(drafts.flatMap((draft) => {
+    // Entity memory records intentionally cap content at 1,800 characters.
+    // Match the persisted, sanitized projection rather than the uncapped draft;
+    // otherwise a successfully saved captured page can be detached from its task.
+    const persistedContent = draft.content
+      .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, " ")
+      .trim()
+      .slice(0, 1_800);
     const match = next.memories.find((item) =>
-      item.kind === "research" && item.title === draft.title
-      && item.content === draft.content && item.source === draft.source,
+      item.kind === "research" && item.title === draft.title.slice(0, 120)
+      && item.content === persistedContent && item.source === draft.source.slice(0, 120),
     );
     return match ? [match.id] : [];
   }))].slice(0, 8);
