@@ -1534,6 +1534,9 @@ test("Evolution Agent records a doctrine candidate and Commander alone approves 
     content: "Official source text excerpt.",
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source provenance." });
+  const claimed = core.claimTask("data-scout", task.taskId);
+  assert.ok(claimed);
+  core.failTask({ agentId: "data-scout", taskId: task.taskId, reason: "Synthetic primary-source provenance check failed before a trusted result could be produced." });
   const review = core.recordLearningReview({
     reviewedByAgentId: "evolution-agent", status: "completed",
     summary: "Source review identified a reusable primary-source freshness lesson.",
@@ -1585,13 +1588,17 @@ test("doctrine approval rejects unknown, stale or hash-invalid sources and risk-
   });
   assert.equal(staleReview.candidates[0].riskStatus, "needs_review");
   assert.throws(() => core.approveDoctrineRule({ ruleId: staleReview.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  const rejectedTask = core.enqueueTask({ missionId: mission.missionId, agentId: "risk-auditor", objective: "Review policy source risk." });
+  const rejectedClaim = core.claimTask("risk-auditor", rejectedTask.taskId);
+  assert.ok(rejectedClaim);
+  core.failTask({ agentId: "risk-auditor", taskId: rejectedTask.taskId, reason: "Synthetic Risk review could not be completed." });
   const rejectedReview = core.recordLearningReview({
     status: "completed", summary: "Risk Auditor did not pass candidate.",
     candidates: [{
       title: "Unapproved risk lesson", ruleText: "Requires more verification before applying.",
       scope: "risk_auditor", agentIds: ["risk-auditor"], riskStatus: "needs_review",
       riskReview: { decision: "needs_review", explanation: "Unresolved evidence concerns." },
-      sourceReferences: [{ type: "task", id: core.enqueueTask({ missionId: mission.missionId, agentId: "risk-auditor", objective: "Review policy source risk." }).taskId }],
+      sourceReferences: [{ type: "task", id: rejectedTask.taskId }],
     }],
   });
   assert.equal(rejectedReview.candidates[0].riskStatus, "needs_review");
@@ -1637,7 +1644,12 @@ test("only Evolution Agent can submit learning reviews and only Commander can ap
   assert.throws(() => core.recordLearningReview({ reviewedByAgentId: "commander", status: "completed", summary: "Commander must not author its own review." }), error => error.code === "permission_denied");
   const mission = core.createMission({ objective: "Create a trace-backed review." });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect one trace source." });
-  const trace = core.listTrace({ missionId: mission.missionId })[0];
+  const claimed = core.claimTask("data-scout", task.taskId);
+  assert.ok(claimed);
+  core.failTask({ agentId: "data-scout", taskId: task.taskId, reason: "Synthetic dispatch operation failed and was recorded for the post-mortem." });
+  const trace = core.listTrace({ missionId: mission.missionId })
+    .find(event => event.taskId === task.taskId && event.eventType === "task.failed");
+  assert.ok(trace);
   const review = core.recordLearningReview({
     status: "completed", summary: "One task dispatch lesson.",
     candidates: [{
