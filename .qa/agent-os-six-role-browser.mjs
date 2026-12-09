@@ -637,6 +637,59 @@ try {
     };
   }, { modelId });
 
+  // Re-open the real Mission Control UI in the same browser profile used by the
+  // synthetic six-role runtime above. The UI must read the exact local claim
+  // ledger, append a new owner revision, and restore it after a full page reload.
+  await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  await page.locator('#sidebar .nav button[data-page="mission-control"]').click();
+  await page.locator("#missionControlMount .mission-control").waitFor({ state: "visible" });
+  const missionRow = page.locator(".mc-mission-row").filter({
+    hasText: "Synthetic Browser Agent OS finance mission covering official-source capture",
+  });
+  await missionRow.waitFor({ state: "visible" });
+  await missionRow.click();
+  const ownerReview = page.locator(".mc-owner-review");
+  await ownerReview.getByRole("heading", { name: "Owner review · Data Scout claims", exact: true })
+    .waitFor({ state: "visible" });
+  const claimOption = ownerReview.locator(".mc-owner-claim-option").first();
+  await claimOption.waitFor({ state: "visible" });
+  await claimOption.click();
+  await ownerReview.locator(".mc-owner-history").getByText("Owner decision history · 2 revision(s)", { exact: true })
+    .waitFor({ state: "visible" });
+  await ownerReview.locator("select").selectOption("supported_after_review");
+  await ownerReview.locator("textarea").fill(
+    "Reviewed the synthetic claim in Mission Control; its source is not independently verified.",
+  );
+  await ownerReview.getByRole("button", { name: "Record owner disposition", exact: true }).click();
+  await page.getByText(/Local browser owner disposition saved\./).waitFor({ state: "visible" });
+  await ownerReview.locator(".mc-owner-history").getByText(
+    "Owner decision history · 3 revision(s)", { exact: true },
+  ).waitFor({ state: "visible" });
+  await ownerReview.locator(".mc-owner-history").getByText(
+    /Revision 3 · supported after review/i,
+  ).waitFor({ state: "visible" });
+
+  // Reload the whole app: the third decision and all prior revisions must be
+  // recovered from this browser profile's persistent Browser Agent OS ledger.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator('#sidebar .nav button[data-page="mission-control"]').click();
+  await page.locator("#missionControlMount .mission-control").waitFor({ state: "visible" });
+  const restoredMissionRow = page.locator(".mc-mission-row").filter({
+    hasText: "Synthetic Browser Agent OS finance mission covering official-source capture",
+  });
+  await restoredMissionRow.waitFor({ state: "visible" });
+  await restoredMissionRow.click();
+  const restoredOwnerReview = page.locator(".mc-owner-review");
+  await restoredOwnerReview.locator(".mc-owner-history").getByText(
+    "Owner decision history · 3 revision(s)", { exact: true },
+  ).waitFor({ state: "visible" });
+  await restoredOwnerReview.locator(".mc-owner-history").getByText(
+    /Revision 3 · supported after review/i,
+  ).waitFor({ state: "visible" });
+  assert.deepEqual(pageErrors, [], "The Mission Control owner-review click-through must not emit uncaught browser errors.");
+
+  result.ownerDispositionUiRevision = 3;
+  result.ownerDispositionUiReloaded = true;
   assert.equal(result.taskCount, 8);
   assert.equal(result.verifiedDeliverableCount, 4);
   assert.equal(result.completedRiskReviewCount, 4);
