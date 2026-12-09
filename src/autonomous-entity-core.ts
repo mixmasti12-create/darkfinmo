@@ -230,6 +230,8 @@ export interface EntityCapabilityCheckpointSource {
   pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
+  /** Reference-only issuer hint; it is not accepted unless the same captured page contains its exact alias. */
+  entityContextHint?: string | null;
   pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
 }
 
