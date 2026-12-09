@@ -1249,7 +1249,8 @@ function EntityCoreOwnerClaimReviewPanel({
           && item.status === "completed"
           && item.inputFingerprint === currentTask.capabilityInputFingerprint);
         const checkpointOutput = checkpoint?.output;
-        if (!verification || !checkpoint || !checkpointOutput || !Array.isArray(checkpointOutput.sources)) {
+        if (!verification || !checkpoint || !checkpointOutput
+          || !Array.isArray(checkpointOutput.sources) || !checkpointOutput.dataScoutSynthesis) {
           if (mounted) setView({
             loading: false,
             error: currentTask.status === "completed"
