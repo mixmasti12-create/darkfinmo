@@ -138,13 +138,29 @@ export function createLearningEngine(options = {}) {
       .filter(group => group.taskIds.size >= 2)
       .sort((a, b) => b.taskIds.size - a.taskIds.size || a.patternKey.localeCompare(b.patternKey))
       .slice(0, 20)
-      .map(group => ({
-        patternKey: group.patternKey, agentId: group.agentId, toolId: group.toolId,
-        executorId: group.executorId, errorCode: group.errorCode,
-        distinctTaskCount: group.taskIds.size,
-        taskIds: [...group.taskIds].slice(0, 8),
-        invocations: group.invocations.slice(0, 8),
-      }));
+      .map(group => {
+        const invocations = [];
+        const representedTasks = new Set();
+        for (const invocation of group.invocations) {
+          if (invocations.length >= 8) break;
+          if (!representedTasks.has(invocation.taskId)) {
+            representedTasks.add(invocation.taskId);
+            invocations.push(invocation);
+          }
+        }
+        const includedInvocationIds = new Set(invocations.map(item => item.invocationId));
+        for (const invocation of group.invocations) {
+          if (invocations.length >= 8) break;
+          if (!includedInvocationIds.has(invocation.invocationId)) invocations.push(invocation);
+        }
+        return {
+          patternKey: group.patternKey, agentId: group.agentId, toolId: group.toolId,
+          executorId: group.executorId, errorCode: group.errorCode,
+          distinctTaskCount: group.taskIds.size,
+          taskIds: [...group.taskIds].slice(0, 8),
+          invocations,
+        };
+      });
     const evidence = core.listEvidence(null, 100).filter(item => Date.parse(item.createdAt) >= start.getTime() || item.freshness.status === "stale").slice(0, 20).map(item => ({
       factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
       sourceLocation: item.sourceLocation.slice(0, 220), retrievedAtUtc: item.retrievedAtUtc,
