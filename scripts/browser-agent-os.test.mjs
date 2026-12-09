@@ -1118,3 +1118,23 @@ test("Browser Agent OS source-bound Quant candidate path stays browser-ledger-lo
   assert.match(candidateHelper, /illustrative_sensitivity_not_forecast/);
   assert.doesNotMatch(candidateHelper, /from ["']node:/);
 });
+
+
+test("Browser Agent OS exposes a read-only Browser-ledger Evolution outcome evaluation", async () => {
+  const [core, mission, helper] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+    read("src/browser-agent-os/learning-impact.mjs"),
+  ]);
+  assert.match(core, /import \{ createBrowserLearningImpactReport \} from "\.\/learning-impact\.mjs"/);
+  assert.match(core, /route === "\/learning\/impact"/);
+  for (const store of ["tasks", "runs", "trace", "evidence", "calculations", "doctrine"]) {
+    assert.match(core, new RegExp('this\\.getAll<Record<string, unknown>>\\("' + store + '"\\)'));
+  }
+  assert.match(mission, /api<BrowserLearningImpactReport>\("\/learning\/impact"\)/);
+  assert.match(mission, /Browser outcome evaluation/);
+  assert.match(mission, /Browser Agent OS ledger only/);
+  assert.match(helper, /runtime: "browser-agent-os"/);
+  assert.match(helper, /do not establish that doctrine caused a change/);
+  assert.match(helper, /Browser records are not pooled with Node Agent OS or Entity Core/);
+});
