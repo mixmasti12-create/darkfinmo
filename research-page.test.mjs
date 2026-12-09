@@ -23,7 +23,7 @@ test("extracts page title, description, date, headings and readable text while r
   const result = extractReadablePage(articleHtml, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
   assert.equal(result.title, "Public research article");
   assert.equal(result.description, "A readable public research summary.");
-  assert.equal(result.publishedAt, "2026-11-20");
+  assert.equal(result.publishedAt, "2026-11-20");\n  assert.equal(result.canonicalUrl, "https://publisher.example/article");\n  assert.equal(result.canonicalUrlDeclared, true);
   assert.deepEqual(result.headings, ["Public research article", "Method"]);
   assert.ok(result.text.includes("reported observations matter"));
   assert.ok(!result.text.includes("window.secret"));
