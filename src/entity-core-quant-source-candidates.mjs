@@ -316,6 +316,17 @@ function getEntity(sentence) {
   return { key: authorities[0][0], label: authorities[0][0].replace(/_/g, " ") };
 }
 
+function hasAmbiguousEntityMentions(sentence) {
+  const corporateMatches = [...String(sentence ?? "").matchAll(new RegExp(ENTITY_PATTERN.source, "gi"))];
+  const authorityMatches = AUTHORITY_ENTITIES.filter(([, pattern]) => {
+    pattern.lastIndex = 0;
+    const matched = pattern.test(String(sentence ?? ""));
+    pattern.lastIndex = 0;
+    return matched;
+  });
+  return corporateMatches.length + authorityMatches.length > 1;
+}
+
 function getMetric(sentence) {
   const matches = [];
   for (const [key, pattern] of FINANCIAL_METRICS) {
@@ -492,15 +503,24 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
 
         if (!period || !entity || !metricKey || !numeric) {
           const previous = sentenceIndex > 0 ? sentences[sentenceIndex - 1] : null;
-          if (previous) {
+          if (previous
+            && !hasAmbiguousEntityMentions(sentence)
+            && !hasAmbiguousEntityMentions(previous)) {
             const previousPeriod = findReportingPeriod(previous);
             const directPeriodKey = period?.key ?? null;
             const previousPeriodKey = previousPeriod?.key ?? null;
             if (directPeriodKey && previousPeriodKey && directPeriodKey !== previousPeriodKey) continue;
-            const contextPeriod = period ?? previousPeriod;
+
             const previousEntity = getEntity(previous);
-            const hintedEntity = !directEntity && !previousEntity ? getEntityFromHint(entityHint, previous) : null;
-            const contextEntity = entity ?? previousEntity ?? hintedEntity;
+            const hintedEntity = !previousEntity ? getEntityFromHint(entityHint, previous) : null;
+            const previousContextEntity = previousEntity ?? hintedEntity;
+            // A previous sentence may supply a reporting period only when its
+            // issuer context is present and agrees with any issuer named by
+            // the target sentence. Never move a period across company identity.
+            if (directEntity && previousContextEntity && directEntity.key !== previousContextEntity.key) continue;
+            const canUsePreviousContext = Boolean(previousContextEntity);
+            const contextPeriod = period ?? (canUsePreviousContext ? previousPeriod : null);
+            const contextEntity = entity ?? previousContextEntity;
             const contextMetric = metricKey ?? getMetric(previous);
             const contextNumeric = numeric ?? parseNumericValue(sentence, directPeriod?.label ?? null);
             if (contextPeriod && contextEntity && contextMetric && contextNumeric) {
