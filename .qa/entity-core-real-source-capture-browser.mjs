@@ -34,11 +34,23 @@ async function readFinanceTask() {
         request.onsuccess = () => resolve(request.result?.state ?? null);
         request.onerror = () => reject(request.error);
       });
-      const task = [...(state?.tasks ?? [])].reverse().find((item) =>
-        item.capabilityId === "finance-news.direct-research"
-        && typeof item.query === "string"
-        && item.query.startsWith(targetQuery.slice(0, 180)));
-      if (!task) return null;
+      const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+      // This browser context is created for one fresh qualification task. Match
+      // the recorded task contract, not the unbounded UI input (task queries
+      // are intentionally normalized and length-limited before persistence).
+      const task = [...tasks].reverse().find((item) =>
+        item.domain === "finance-news"
+        && item.capabilityId === "finance-news.direct-research");
+      if (!task) return {
+        task: null,
+        recentTasks: tasks.slice(-5).map((item) => ({
+          taskId: item.taskId,
+          domain: item.domain,
+          capabilityId: item.capabilityId,
+          query: item.query,
+          status: item.status,
+        })),
+      };
       const checkpoints = task.capabilityCheckpoints ?? [];
       const checkpoint = (stageId) => checkpoints.find((item) => item.stageId === stageId) ?? null;
       const verifications = (state?.executionVerifications ?? [])
