@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   node-real-source-capture:
-    name: Node Data Scout real SEC capture and independent Risk verification
+    name: Node Data Scout real RBI page capture and independent Risk verification
     runs-on: ubuntu-24.04
     container:
       image: node:22-bookworm
@@ -48,6 +48,6 @@ jobs:
           node --version
           node --check .qa/node-agent-os-real-source-capture.mjs
 
-      - name: Run real SEC source capture, Risk review and SQLite recovery acceptance
+      - name: Run real RBI source capture, Risk review and SQLite recovery acceptance
         working-directory: ${{ github.workspace }}/source
         run: node .qa/node-agent-os-real-source-capture.mjs
