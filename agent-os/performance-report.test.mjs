@@ -162,12 +162,12 @@ test("approved Evolution doctrine receives a matched 30-day before/after outcome
   assert.equal(cohort.after.taskCount, 5);
   assert.equal(cohort.before.completionRate, 0.6);
   assert.equal(cohort.after.completionRate, 1);
-  assert.equal(cohort.before.verificationCoverageRate, 0.6);
-  assert.equal(cohort.before.riskReviewPassRate, 0.6667);
-  assert.equal(cohort.after.riskReviewPassRate, 1);
+  assert.equal(cohort.before.recordedVerificationCoverageRate, 0.6);
+  assert.equal(cohort.before.recordedVerificationPassRate, 0.6667);
+  assert.equal(cohort.after.recordedVerificationPassRate, 1);
   assert.equal(cohort.deltas.completionRatePercentagePoints, 40);
-  assert.equal(cohort.deltas.verificationCoveragePercentagePoints, 40);
-  assert.equal(cohort.deltas.riskReviewPassPercentagePoints, 33.33);
+  assert.equal(cohort.deltas.recordedVerificationCoveragePercentagePoints, 40);
+  assert.equal(cohort.deltas.recordedVerificationPassPercentagePoints, 33.33);
   assert.equal(cohort.after.provisional, false);
   const serialized = JSON.stringify(report.learningImpact);
   assert.equal(serialized.includes("PRIVATE"), false);

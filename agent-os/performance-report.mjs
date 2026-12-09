@@ -38,9 +38,9 @@ function summarizeTaskWindow(tasks) {
   const failedCount = eligible.filter(task => task.status === "failed").length;
   const blockedCount = eligible.filter(task => task.status === "blocked").length;
   const cancelledCount = eligible.filter(task => task.status === "cancelled" || task.status === "expired").length;
-  const reviewed = eligible.filter(task => ["passed", "failed"].includes(task.verificationStatus));
-  const passedReviews = reviewed.filter(task => task.verificationStatus === "passed").length;
-  const failedReviews = reviewed.filter(task => task.verificationStatus === "failed").length;
+  const recordedVerifications = eligible.filter(task => ["passed", "failed"].includes(task.verificationStatus));
+  const passedVerifications = recordedVerifications.filter(task => task.verificationStatus === "passed").length;
+  const failedVerifications = recordedVerifications.filter(task => task.verificationStatus === "failed").length;
   return {
     taskCount: eligible.length,
     excludedTaskCount: tasks.length - eligible.length,
@@ -48,12 +48,12 @@ function summarizeTaskWindow(tasks) {
     failedCount,
     blockedCount,
     cancelledOrExpiredCount: cancelledCount,
-    reviewedTaskCount: reviewed.length,
-    riskPassedTaskCount: passedReviews,
-    riskRejectedTaskCount: failedReviews,
+    recordedVerificationCount: recordedVerifications.length,
+    recordedPassedVerificationCount: passedVerifications,
+    recordedFailedVerificationCount: failedVerifications,
     completionRate: ratio(completedCount, eligible.length),
-    verificationCoverageRate: ratio(reviewed.length, eligible.length),
-    riskReviewPassRate: ratio(passedReviews, reviewed.length),
+    recordedVerificationCoverageRate: ratio(recordedVerifications.length, eligible.length),
+    recordedVerificationPassRate: ratio(passedVerifications, recordedVerifications.length),
   };
 }
 function percentagePointDelta(before, after) {
@@ -149,8 +149,8 @@ function buildLearningImpactReport(core, input) {
         after: { ...after, provisional: nowMs < endAfter },
         deltas: status === "measured" ? {
           completionRatePercentagePoints: percentagePointDelta(before.completionRate, after.completionRate),
-          verificationCoveragePercentagePoints: percentagePointDelta(before.verificationCoverageRate, after.verificationCoverageRate),
-          riskReviewPassPercentagePoints: percentagePointDelta(before.riskReviewPassRate, after.riskReviewPassRate),
+          recordedVerificationCoveragePercentagePoints: percentagePointDelta(before.recordedVerificationCoverageRate, after.recordedVerificationCoverageRate),
+          recordedVerificationPassPercentagePoints: percentagePointDelta(before.recordedVerificationPassRate, after.recordedVerificationPassRate),
         } : null,
       });
     }
@@ -183,7 +183,7 @@ function buildLearningImpactReport(core, input) {
       rulesMayBeTruncated: approvedRules.length >= LEARNING_IMPACT_RULE_LIMIT,
       sampleMayBeTruncated: missions.length >= missionLimit || truncatedAgentIds.size > 0,
     },
-    interpretation: "These are Node Agent OS descriptive before/after operational indicators for exact agent, task-type and complexity cohorts. Browser Agent OS and Entity Core maintain separate ledgers and require separate evaluation. These indicators do not establish that a doctrine caused a change, prove factual quality or forecast performance, or represent human-equivalent employee evaluation. A comparison is withheld until each 30-day window has at least five eligible terminal tasks.",
+    interpretation: "These are Node Agent OS descriptive before/after operational indicators for exact agent, task-type and complexity cohorts. Verification rates reflect stored task-level dispositions and do not establish that every item has an invocation-bound Risk receipt. Browser Agent OS and Entity Core maintain separate ledgers and require separate evaluation. These indicators do not establish that a doctrine caused a change, prove factual quality or forecast performance, or represent human-equivalent employee evaluation. A comparison is withheld until each 30-day window has at least five eligible terminal tasks.",
   };
 }
 
