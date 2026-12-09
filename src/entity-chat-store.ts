@@ -10,6 +10,10 @@ export interface EntityChatSource {
   pageTitle?: string | null;
   pagePublishedAt?: string | null;
   pageRetrievedAt?: string | null;
+  pageFinalUrl?: string | null;
+  pageFinalUrlStatus?: "reported_unverified" | "not_reported" | "invalid";
+  pageCanonicalUrl?: string | null;
+  pageCanonicalUrlStatus?: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   pageExcerpt?: string | null;
   pageExcerptSha256?: string | null;
   pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;

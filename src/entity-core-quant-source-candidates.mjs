@@ -71,6 +71,7 @@ function createSourceDateLineage(sources, candidates) {
     if (!isRecord(source) || source.pageStatus !== "retrieved-unverified") return [];
     const sourceUrl = safeHttpsUrl(source.url);
     if (!sourceUrl) return [];
+    const pageUrls = normalizeSourcePageUrlMetadata(source);
     const searchDate = normalizeSourceDate(source.publishedAt);
     const pageDate = normalizeSourceDate(source.pagePublishedAt);
     const retrievedDate = normalizeSourceDate(source.pageRetrievedAt);
@@ -87,6 +88,10 @@ function createSourceDateLineage(sources, candidates) {
       sourceIndex,
       sourceUrl,
       sourcePageHash,
+      pageFinalUrl: pageUrls.finalUrl,
+      pageFinalUrlStatus: pageUrls.finalUrlStatus,
+      pageCanonicalUrl: pageUrls.canonicalUrl,
+      pageCanonicalUrlStatus: pageUrls.canonicalUrlStatus,
       searchProviderPublicationDate: searchDate.value,
       searchProviderPublicationDateStatus: searchDate.status,
       publisherPagePublicationDate: pageDate.value,
@@ -100,6 +105,54 @@ function createSourceDateLineage(sources, candidates) {
       sourceRightsStatus: "not_assessed",
     }];
   });
+}
+
+function normalizeSourcePageUrlMetadata(source) {
+  const rawFinalUrl = source?.pageFinalUrl ?? null;
+  const rawFinalStatus = source?.pageFinalUrlStatus
+    ?? (rawFinalUrl ? "reported_unverified" : "not_reported");
+  let finalUrlStatus = ["reported_unverified", "not_reported", "invalid"].includes(rawFinalStatus)
+    ? rawFinalStatus : "invalid";
+  let finalUrl = finalUrlStatus === "reported_unverified" ? safeHttpsUrl(rawFinalUrl) : null;
+  let valid = rawFinalStatus === finalUrlStatus;
+  if (finalUrlStatus === "reported_unverified" && !finalUrl) {
+    finalUrlStatus = "invalid";
+    valid = false;
+  }
+  if (finalUrlStatus === "not_reported" && rawFinalUrl !== null) {
+    finalUrlStatus = "invalid";
+    valid = false;
+  }
+  if (finalUrlStatus === "invalid") {
+    finalUrl = null;
+    valid = false;
+  }
+
+  const rawCanonicalUrl = source?.pageCanonicalUrl ?? null;
+  const rawCanonicalStatus = source?.pageCanonicalUrlStatus
+    ?? (rawCanonicalUrl ? "declared_unverified" : "not_reported");
+  let canonicalUrlStatus = ["declared_unverified", "not_reported", "declared_unusable", "invalid"].includes(rawCanonicalStatus)
+    ? rawCanonicalStatus : "invalid";
+  let canonicalUrl = canonicalUrlStatus === "declared_unverified" ? safeHttpsUrl(rawCanonicalUrl) : null;
+  if (rawCanonicalStatus !== canonicalUrlStatus) valid = false;
+  if (canonicalUrlStatus === "declared_unverified" && !canonicalUrl) {
+    canonicalUrlStatus = "invalid";
+    valid = false;
+  }
+  if (canonicalUrlStatus === "not_reported" && rawCanonicalUrl !== null) {
+    canonicalUrlStatus = "invalid";
+    valid = false;
+  }
+  if (canonicalUrlStatus === "declared_unusable" && rawCanonicalUrl !== null) {
+    canonicalUrlStatus = "invalid";
+    valid = false;
+  }
+  if (canonicalUrlStatus === "invalid") {
+    canonicalUrl = null;
+    valid = false;
+  }
+
+  return { valid, shapeValid: true, finalUrl, finalUrlStatus, canonicalUrl, canonicalUrlStatus };
 }
 
 function isCanonicalLineageDate(value, status) {
@@ -123,7 +176,8 @@ function normalizeSourceDateLineage(value) {
       ? null
       : typeof item.sourcePageHash === "string" && /^sha256:[a-f0-9]{64}$/.test(item.sourcePageHash)
         ? item.sourcePageHash : undefined;
-    if (!sourceUrl || sourcePageHash === undefined
+    const pageUrls = normalizeSourcePageUrlMetadata(item);
+    if (!sourceUrl || sourcePageHash === undefined || !pageUrls.shapeValid
       || !isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
       || !isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
       || !isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus)
@@ -140,6 +194,10 @@ function normalizeSourceDateLineage(value) {
       sourceIndex: item.sourceIndex,
       sourceUrl,
       sourcePageHash,
+      pageFinalUrl: pageUrls.finalUrl,
+      pageFinalUrlStatus: pageUrls.finalUrlStatus,
+      pageCanonicalUrl: pageUrls.canonicalUrl,
+      pageCanonicalUrlStatus: pageUrls.canonicalUrlStatus,
       searchProviderPublicationDate: item.searchProviderPublicationDate,
       searchProviderPublicationDateStatus: item.searchProviderPublicationDateStatus,
       publisherPagePublicationDate: item.publisherPagePublicationDate,
@@ -308,6 +366,10 @@ function sameCandidate(left, right) {
     && left.sourceTitle === right.sourceTitle
     && left.sourcePageHash === right.sourcePageHash
     && left.sourcePageRetrievedAt === right.sourcePageRetrievedAt
+    && left.sourcePageFinalUrl === right.sourcePageFinalUrl
+    && left.sourcePageFinalUrlStatus === right.sourcePageFinalUrlStatus
+    && left.sourcePageCanonicalUrl === right.sourcePageCanonicalUrl
+    && left.sourcePageCanonicalUrlStatus === right.sourcePageCanonicalUrlStatus
     && left.sentenceHash === right.sentenceHash
     && left.entityKey === right.entityKey
     && left.entityLabel === right.entityLabel
@@ -337,6 +399,7 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
   for (let sourceIndex = 0; sourceIndex < Math.min(sources.length, 6); sourceIndex += 1) {
     const source = sources[sourceIndex];
     if (!isRecord(source) || source.pageStatus !== "retrieved-unverified"
+      || !normalizeSourcePageUrlMetadata(source).valid
       || !isFreshSourceCapture(source.pageRetrievedAt)
       || typeof source.pageExcerptSha256 !== "string"
       || !/^sha256:[a-f0-9]{64}$/.test(source.pageExcerptSha256)) continue;
@@ -359,7 +422,11 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
       if (!reportingPeriodKey || !entity || !metricKey || !numeric) continue;
       const sentenceHash = await sha256EntityCoreSourceText(sentence);
       if (!sentenceHash) continue;
-      const candidateDigest = await sha256EntityCoreSourceText(url + "\n" + capturedHash + "\n" + sentenceHash);
+      const pageUrls = normalizeSourcePageUrlMetadata(source);
+      const candidateDigest = await sha256EntityCoreSourceText(
+        url + "\n" + (pageUrls.finalUrl ?? "") + "\n" + (pageUrls.canonicalUrl ?? "")
+        + "\n" + capturedHash + "\n" + sentenceHash,
+      );
       if (!candidateDigest) continue;
       candidates.push({
         candidateId: "entity_claim_" + candidateDigest.slice(7, 27),
@@ -370,6 +437,10 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
           : (typeof source.title === "string" ? source.title.slice(0, 220) : "Captured public page"),
         sourcePageHash: capturedHash,
         sourcePageRetrievedAt: new Date(source.pageRetrievedAt).toISOString(),
+        sourcePageFinalUrl: pageUrls.finalUrl,
+        sourcePageFinalUrlStatus: pageUrls.finalUrlStatus,
+        sourcePageCanonicalUrl: pageUrls.canonicalUrl,
+        sourcePageCanonicalUrlStatus: pageUrls.canonicalUrlStatus,
         sentenceHash,
         entityKey: entity.key,
         entityLabel: entity.label,
@@ -411,7 +482,9 @@ function createEntityCoreQuantSourceComparison(candidates) {
     .map(([, items]) => {
       const byUrl = new Map();
       for (const item of items) {
-        const sourceUrl = safeHttpsUrl(item.sourceUrl);
+        // Comparison deduplicates redirect aliases by the URL that actually served
+        // the page. A publisher-declared canonical URL remains metadata only.
+        const sourceUrl = safeHttpsUrl(item.sourcePageFinalUrl) ?? safeHttpsUrl(item.sourceUrl);
         if (!byUrl.has(sourceUrl)) {
           byUrl.set(sourceUrl, {
             sourceUrl,
@@ -581,7 +654,9 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     ? sources.filter((item) => isRecord(item) && item.pageStatus === "retrieved-unverified")
     : [];
   const hashValid = [];
+  const pageUrlLineageValid = [];
   for (const source of captured) {
+    pageUrlLineageValid.push(normalizeSourcePageUrlMetadata(source).valid);
     const excerpt = cleanExcerpt(source.pageExcerpt);
     const url = safeHttpsUrl(source.url);
     const timestampValid = isFreshSourceCapture(source.pageRetrievedAt);
@@ -596,10 +671,13 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
   const crossSourceComparison = createEntityCoreQuantSourceComparison(candidates);
   const crossSourceComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(crossSourceComparison));
   const hashesPassed = captured.length > 0 && hashValid.length === captured.length && hashValid.every(Boolean);
+  const pageUrlLineagePassed = pageUrlLineageValid.length === captured.length && pageUrlLineageValid.every(Boolean);
   const dateLineageSemanticsValid = sourceDateLineage.every((item) =>
     item.eventDate === null
     && item.eventDateStatus === "not_extracted"
     && item.sourceRightsStatus === "not_assessed"
+    && ["reported_unverified", "not_reported"].includes(item.pageFinalUrlStatus)
+    && ["declared_unverified", "not_reported", "declared_unusable"].includes(item.pageCanonicalUrlStatus)
     && isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
     && isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
     && isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus));
@@ -607,6 +685,10 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     {
       checkId: "captured_page_excerpt_hash_matches",
       status: captured.length === 0 ? "not_applicable" : hashesPassed ? "passed" : "failed",
+    },
+    {
+      checkId: "resolved_page_url_lineage_is_well_formed",
+      status: captured.length === 0 ? "not_applicable" : pageUrlLineagePassed ? "passed" : "failed",
     },
     {
       checkId: "single_unambiguous_numeric_candidate",
@@ -642,7 +724,7 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
         && crossSourceComparison.sourceIndependenceStatus === "not_assessed" ? "passed" : "failed",
     },
   ];
-  const status = !hashesPassed && captured.length > 0
+  const status = captured.length > 0 && (!hashesPassed || !pageUrlLineagePassed)
     ? "invalid_capture"
     : candidates.length === 1 ? "passed"
       : candidates.length === 0 ? "not_available" : "ambiguous";
@@ -679,6 +761,12 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     || typeof candidate.candidateId !== "string"
     || !/^entity_claim_[a-f0-9]{20}$/.test(candidate.candidateId)
     || !safeHttpsUrl(candidate.sourceUrl)
+    || !normalizeSourcePageUrlMetadata({
+      pageFinalUrl: candidate.sourcePageFinalUrl,
+      pageFinalUrlStatus: candidate.sourcePageFinalUrlStatus,
+      pageCanonicalUrl: candidate.sourcePageCanonicalUrl,
+      pageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
+    }).valid
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
     || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
     || !isFreshSourceCapture(candidate.sourcePageRetrievedAt)
@@ -716,6 +804,10 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
     sourceUrl: candidate.sourceUrl,
     sourcePageHash: candidate.sourcePageHash,
     sourcePageRetrievedAt: candidate.sourcePageRetrievedAt,
+    sourcePageFinalUrl: candidate.sourcePageFinalUrl,
+    sourcePageFinalUrlStatus: candidate.sourcePageFinalUrlStatus,
+    sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
+    sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
     sentenceHash: candidate.sentenceHash,
     entityKey: candidate.entityKey,
     entityLabel: candidate.entityLabel,
@@ -754,7 +846,7 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     && isRecord(candidateReview.candidate);
   const sensitivityPresent = isRecord(sensitivity);
 
-  const reviewStatusMatches = reviewShapeValid && candidateReview.status === rechecked.status
+  const reviewStatusShapeMatches = reviewShapeValid && candidateReview.status === rechecked.status
     && candidateReview.capturedPageCount === rechecked.capturedPageCount
     && candidateReview.candidateCount === rechecked.candidateCount;
   const dateLineageFieldsPresent = Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "sourceDateLineage")
@@ -787,6 +879,9 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     checkId: "cross_source_value_comparison_matches_independent_reextraction",
     status: !comparisonFieldsPresent ? "not_applicable" : crossSourceComparisonMatches ? "passed" : "failed",
   });
+  const reviewStatusMatches = reviewStatusShapeMatches
+    && (!dateLineageFieldsPresent || sourceDateLineageMatches === true)
+    && (!comparisonFieldsPresent || crossSourceComparisonMatches === true);
   checks.push({
     checkId: "risk_candidate_review_matches_independent_reextraction",
     status: reviewStatusMatches ? "passed" : "failed",
@@ -809,6 +904,10 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
           && sensitivity.sourceUrl === expected.sourceUrl
           && sensitivity.sourcePageHash === expected.sourcePageHash
           && sensitivity.sourcePageRetrievedAt === expected.sourcePageRetrievedAt
+          && sensitivity.sourcePageFinalUrl === expected.sourcePageFinalUrl
+          && sensitivity.sourcePageFinalUrlStatus === expected.sourcePageFinalUrlStatus
+          && sensitivity.sourcePageCanonicalUrl === expected.sourcePageCanonicalUrl
+          && sensitivity.sourcePageCanonicalUrlStatus === expected.sourcePageCanonicalUrlStatus
           && sensitivity.sentenceHash === expected.sentenceHash
           && sensitivity.entityKey === expected.entityKey
           && sensitivity.entityLabel === expected.entityLabel
@@ -916,6 +1015,12 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
       || typeof candidate.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sourcePageHash)
       || typeof candidate.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(candidate.sentenceHash)
       || !Number.isFinite(Date.parse(candidate.sourcePageRetrievedAt ?? ""))
+      || !normalizeSourcePageUrlMetadata({
+        pageFinalUrl: candidate.sourcePageFinalUrl,
+        pageFinalUrlStatus: candidate.sourcePageFinalUrlStatus,
+        pageCanonicalUrl: candidate.sourcePageCanonicalUrl,
+        pageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
+      }).valid
       || !Number.isFinite(candidate.normalizedValue) || candidate.normalizedValue <= 0 || candidate.normalizedValue > 1e15
       || !Number.isFinite(candidate.displayValue) || candidate.displayValue <= 0
       || typeof candidate.entityKey !== "string" || candidate.entityKey.length > 120
@@ -949,6 +1054,10 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
       sourceTitle: candidate.sourceTitle,
       sourcePageHash: candidate.sourcePageHash,
       sourcePageRetrievedAt: new Date(candidate.sourcePageRetrievedAt).toISOString(),
+      sourcePageFinalUrl: candidate.sourcePageFinalUrl,
+      sourcePageFinalUrlStatus: candidate.sourcePageFinalUrlStatus,
+      sourcePageCanonicalUrl: candidate.sourcePageCanonicalUrl,
+      sourcePageCanonicalUrlStatus: candidate.sourcePageCanonicalUrlStatus,
       sentenceHash: candidate.sentenceHash,
       entityKey: candidate.entityKey,
       entityLabel: candidate.entityLabel,
@@ -975,6 +1084,12 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || typeof value.sourcePageHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sourcePageHash)
     || typeof value.sentenceHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sentenceHash)
     || !Number.isFinite(Date.parse(value.sourcePageRetrievedAt ?? ""))
+    || !normalizeSourcePageUrlMetadata({
+      pageFinalUrl: value.sourcePageFinalUrl,
+      pageFinalUrlStatus: value.sourcePageFinalUrlStatus,
+      pageCanonicalUrl: value.sourcePageCanonicalUrl,
+      pageCanonicalUrlStatus: value.sourcePageCanonicalUrlStatus,
+    }).valid
     || typeof value.entityKey !== "string" || value.entityKey.length > 120
     || typeof value.entityLabel !== "string" || value.entityLabel.length > 220
     || typeof value.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(value.metricKey)
@@ -1015,6 +1130,10 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     sourceUrl: safeHttpsUrl(value.sourceUrl),
     sourcePageHash: value.sourcePageHash,
     sourcePageRetrievedAt: new Date(value.sourcePageRetrievedAt).toISOString(),
+    sourcePageFinalUrl: value.sourcePageFinalUrl,
+    sourcePageFinalUrlStatus: value.sourcePageFinalUrlStatus,
+    sourcePageCanonicalUrl: value.sourcePageCanonicalUrl,
+    sourcePageCanonicalUrlStatus: value.sourcePageCanonicalUrlStatus,
     sentenceHash: value.sentenceHash,
     entityKey: value.entityKey,
     entityLabel: value.entityLabel,
