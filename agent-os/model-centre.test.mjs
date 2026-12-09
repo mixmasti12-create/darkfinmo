@@ -514,6 +514,27 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   });
   const centre = createModelCentre({ core, fetcher: fake.fetcher });
   await centre.inspect();
+  const roleReadinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: 37,
+    checksTotal: 37,
+    durationMs: 950,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: roleReadinessCases },
+  });
+  assert.equal(centre.recommendModels({ agentId: "data-scout" }).status, "recommendation_available");
   const assignmentsBefore = centre.listAssignments();
   const result = await centre.runTaskBenchmark({
     modelName: "qwen2.5:0.5b",
@@ -533,6 +554,12 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   assert.deepEqual(centre.listAssignments(), assignmentsBefore);
   assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
     "Synthetic benchmark prompts must not be recorded as actual agent task model invocations.");
+  const sharedReadinessBenchmarks = core.listModelBenchmarks({ modelName: "qwen2.5:0.5b" });
+  assert.equal(sharedReadinessBenchmarks.length, 1,
+    "Task-specific benchmark results must not overwrite the shared role-readiness benchmark store.");
+  assert.equal(sharedReadinessBenchmarks[0].results.suite, "darkfinmo-digital-workforce-readiness-v2");
+  assert.equal(centre.recommendModels({ agentId: "data-scout" }).status, "recommendation_available",
+    "The task-specific benchmark must not break or replace the existing role-readiness recommendation.");
 
   const task = core.getTask(result.taskId);
   assert.equal(task.agentId, "data-scout");
