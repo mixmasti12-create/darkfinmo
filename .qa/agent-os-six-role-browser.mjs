@@ -287,7 +287,7 @@ try {
           publicationDate: "2026-12-09",
           eventDate: "2026-12-08",
           claim: "Synthetic acceptance fixture: Example Holdings Ltd is described as reporting revenue for FY2026; this is not a real issuer claim.",
-          sourceLocation: "https://example.com/darkfinmo-synthetic-acceptance",
+          sourceLocation: "https://www.sec.gov/Archives/edgar/data/0000000000/darkfinmo-synthetic-acceptance.htm",
           retrievedAtUtc: retrievedAt,
           ttlSeconds: 3600,
           content: "Example Holdings Ltd reported revenue of INR 125 crore for FY2026. This is a synthetic acceptance fixture only and not an issuer filing or a real financial statement.",
