@@ -803,6 +803,21 @@ try {
       throw new Error("Retrying an already persisted Browser Agent OS task result created a duplicate workspace entry.");
     }
 
+    let crossAgentWorkspaceWriteRejected = false;
+    try {
+      await api("/workspaces/entries", "POST", {
+        agentId: "quant-strategist", entryType: "task_result",
+        title: "Rejected cross-agent workspace write",
+        content: "This fixture must not be saved in another employee's private workspace.",
+        missionId: mission.missionId, sourceTaskId: tasks["data-scout"].taskId,
+      });
+    } catch (error) {
+      crossAgentWorkspaceWriteRejected = /same agent and mission as a completed task/.test(String(error?.message ?? error));
+    }
+    if (!crossAgentWorkspaceWriteRejected) {
+      throw new Error("A completed task-result record was allowed to cross into a different agent's private workspace.");
+    }
+
     const workspaceProbeMission = await api("/missions", "POST", {
       objective: "Private workspace continuity acceptance probe.",
       scope: "finance_only", priority: 3,
@@ -1728,6 +1743,7 @@ try {
         privateMemoryOwnership: privateMemoryOwnershipValid,
         privateWorkspaceOwnership: privateWorkspaceOwnershipValid,
         privateWorkspaceTaskContext: scoutWorkspaceLoaded && crossAgentWorkspaceExcluded,
+        crossAgentWorkspaceWriteRejected,
         modelAssignments: persistedAssignmentsValid,
         acceptedSourceLineageOnAllSixTasks: allTasksRetainAcceptedSourceLineage,
         sourceReceiptAndTargetCheckpoint: executionSourceReceipt.receiptId === executionTargetCheckpoint.sourceReceiptId
