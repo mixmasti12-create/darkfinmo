@@ -2089,7 +2089,8 @@ export function createAgentOS(options = {}) {
       const sourceFact = db.prepare("SELECT * FROM evidence_facts WHERE fact_id=? AND mission_id=?")
         .get(reviewedSourceFactId, missionId);
       if (!sourceFact || sourceFact.recorded_by_agent_id !== "data-scout"
-        || !/^https:\/\/[^\\s]+$/i.test(sourceFact.source_location)
+        || sourceFact.domain !== "financial_research"
+        || !/^https:\/\/[^\s]+$/i.test(sourceFact.source_location)
         || !/^sha256:[a-f0-9]{64}$/.test(sourceFact.content_sha256)
         || sha256(sourceFact.content) !== sourceFact.content_sha256) continue;
       const sourcePayload = json(sourceFact.content);
@@ -2129,7 +2130,7 @@ export function createAgentOS(options = {}) {
     }
     const limit = Math.max(1, Math.min(500, Number.isInteger(input.limit) ? input.limit : 200));
     return db.prepare(
-      "SELECT * FROM evidence_claim_dispositions WHERE " + filters.join(" AND ") + " ORDER BY created_at ASC,disposition_id ASC LIMIT ?",
+      "SELECT * FROM evidence_claim_dispositions WHERE " + filters.join(" AND ") + " ORDER BY rowid ASC LIMIT ?",
     ).all(...values, limit).map(parseEvidenceClaimDisposition);
   }
 
@@ -2177,7 +2178,7 @@ export function createAgentOS(options = {}) {
 
       const resolved = resolveEvidenceClaimReviewCandidate(missionId, sourceTaskId, candidateId);
       const latest = db.prepare(
-        "SELECT disposition_id FROM evidence_claim_dispositions WHERE mission_id=? AND source_task_id=? AND candidate_id=? ORDER BY created_at DESC,disposition_id DESC LIMIT 1",
+        "SELECT disposition_id FROM evidence_claim_dispositions WHERE mission_id=? AND source_task_id=? AND candidate_id=? ORDER BY rowid DESC LIMIT 1",
       ).get(missionId, sourceTaskId, candidateId);
       const latestId = latest?.disposition_id ?? null;
       if (latestId !== expectedPreviousDispositionId) {
