@@ -85,6 +85,23 @@ test("Risk compares matching captured claim values without asserting independent
     item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
 });
 
+test("repeated identical capture URLs do not count twice as distinct comparison sources", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const duplicate = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, duplicate]);
+  assert.equal(review.status, "ambiguous");
+  assert.equal(review.candidateCount, 2);
+  assert.equal(review.crossSourceComparison.candidateCount, 1);
+  assert.equal(review.crossSourceComparison.groups[0].sourceCount, 1);
+  assert.equal(review.crossSourceComparison.groups[0].status, "single_source");
+  assert.equal(review.crossSourceComparison.coverageLimited, false);
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+});
+
 test("Risk reports differing values as a conflict and does not create a source-derived sensitivity", async () => {
   const first = await capturedSource(oneClaim, {
     url: "https://investor.example.com/results/fy2025",
