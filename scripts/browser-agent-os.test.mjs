@@ -1138,3 +1138,22 @@ test("Browser Agent OS exposes a read-only Browser-ledger Evolution outcome eval
   assert.match(helper, /do not establish that doctrine caused a change/);
   assert.match(helper, /Browser records are not pooled with Node Agent OS or Entity Core/);
 });
+
+
+test("Browser Agent OS six-role mission acceptance is wired into CI with Commander news planning and governed Evolution", async () => {
+  const [runtimeEntry, browserAcceptance, workflow, executionRuntime] = await Promise.all([
+    read(".qa/browser-agent-runtime-entry.ts"),
+    read(".qa/agent-os-six-role-browser.mjs"),
+    read(".github/workflows/ci.yml"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+  ]);
+  assert.match(runtimeEntry, /planMissionWithCommander/);
+  assert.match(runtimeEntry, /runBrowserLearningReview/);
+  assert.match(browserAcceptance, /verifiedDeliverableCount: verifications\.length/);
+  assert.match(browserAcceptance, /reviewerInvocation\.outputHash === receipt\.reviewerOutputHash/);
+  assert.match(browserAcceptance, /runBrowserLearningReview/);
+  assert.match(browserAcceptance, /evolution-agent-governed-review/);
+  assert.match(browserAcceptance, /automaticExecution !== false/);
+  assert.match(workflow, /node \.qa\/agent-os-six-role-browser\.mjs/);
+  assert.match(executionRuntime, /ux-intelligence.*news_research/);
+});
