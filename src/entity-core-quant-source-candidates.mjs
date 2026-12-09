@@ -392,8 +392,10 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
 
 
 function createEntityCoreQuantSourceComparison(candidates) {
+  const uniqueCandidates = [...new Map(candidates.slice(0, MAX_CANDIDATES)
+    .map((candidate) => [candidate.candidateId, candidate])).values()];
   const grouped = new Map();
-  for (const candidate of candidates.slice(0, MAX_CANDIDATES)) {
+  for (const candidate of uniqueCandidates) {
     if (!isRecord(candidate) || !safeHttpsUrl(candidate.sourceUrl)) continue;
     const scopeKey = JSON.stringify([
       candidate.entityKey,
@@ -450,10 +452,10 @@ function createEntityCoreQuantSourceComparison(candidates) {
       };
     });
 
-  const candidateCount = candidates.length;
+  const candidateCount = uniqueCandidates.length;
   const status = groups.length === 0 ? "not_available"
     : groups.length === 1 ? groups[0].status : "multiple_scopes";
-  const coverageLimited = candidateCount >= MAX_CANDIDATES;
+  const coverageLimited = candidates.length >= MAX_CANDIDATES;
   return {
     version: 1,
     status,
@@ -555,8 +557,7 @@ function normalizeEntityCoreQuantSourceComparison(value) {
   const expectedOverallStatus = groups.length === 0 ? "not_available"
     : groups.length === 1 ? groups[0].status : "multiple_scopes";
   if (countedCandidates !== value.candidateCount
-    || value.status !== expectedOverallStatus
-    || value.coverageLimited !== (value.candidateCount >= MAX_CANDIDATES)) return null;
+    || value.status !== expectedOverallStatus) return null;
   return {
     version: 1,
     status: expectedOverallStatus,
