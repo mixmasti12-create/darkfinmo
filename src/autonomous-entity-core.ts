@@ -2005,6 +2005,8 @@ export function updateEntityTaskMissionProgress(
         throw new Error("Mission failure details must use the exact twenty-item cap and explicit truncation state.");
       }
       const diagnosticTaskIds = new Set<string>();
+      const linkedTargetTaskIds = receiptSummary?.targetTaskIds
+        ? new Set(receiptSummary.targetTaskIds) : undefined;
       const items: EntityLinkedMissionFailureItem[] = candidate.items.map((item: unknown) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
           throw new Error("Mission failure diagnostic items must be structured metadata records.");
@@ -2013,7 +2015,7 @@ export function updateEntityTaskMissionProgress(
         const taskId = cleanText(row.taskId, 180);
         if (diagnosticTaskIds.has(taskId)) throw new Error("Mission failure diagnostic task IDs cannot repeat.");
         diagnosticTaskIds.add(taskId);
-        if (targetTaskIdSet && !targetTaskIdSet.has(taskId)) {
+        if (linkedTargetTaskIds && !linkedTargetTaskIds.has(taskId)) {
           throw new Error("Mission failure diagnostic task is outside the linked target mission.");
         }
         const agentId = row.agentId === null ? null : cleanText(row.agentId, 80);
