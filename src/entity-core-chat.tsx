@@ -833,7 +833,9 @@ function buildFinanceResearchAnswer(
         source.publishedAt ? "Search-provider publication date (unverified): " + source.publishedAt : "Search-provider publication date: not reported",
         source.pagePublishedAt ? "Publisher-page publication metadata (unverified): " + source.pagePublishedAt : "Publisher-page publication metadata: not reported",
         source.retrievedAt ? "Search retrieval timestamp: " + source.retrievedAt : "",
-        source.pageRetrievedAt ? "Page retrieval timestamp: " + source.pageRetrievedAt : "",\n        source.pageFinalUrl ? "Page actually fetched (final URL, unverified): " + source.pageFinalUrl : "",\n        source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : "Publisher-declared canonical URL: not reported",
+        source.pageRetrievedAt ? "Page retrieval timestamp: " + source.pageRetrievedAt : "",
+        source.pageFinalUrl ? "Page actually fetched (final URL, unverified): " + source.pageFinalUrl : "",
+        source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : "Publisher-declared canonical URL: not reported",
         "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
         (source.pageExcerpt || source.snippet || "").slice(0, 520),
       );
@@ -940,7 +942,9 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
       source.pageStatus === "retrieved-unverified" ? "Page publication: " + (source.pagePublishedAt ?? "not reported") : "",
       source.pageStatus === "retrieved-unverified" ? "Page retrieved: " + (source.pageRetrievedAt ?? "not reported") : "",
       source.pageStatus === "retrieved-unverified" ? "Page excerpt SHA-256: " + (source.pageExcerptSha256 ?? "not available") : "",
-      source.pageFinalUrl ? "Page final URL (unverified): " + source.pageFinalUrl : "",\n      source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : "",\n      source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
+      source.pageFinalUrl ? "Page final URL (unverified): " + source.pageFinalUrl : "",
+      source.pageCanonicalUrlStatus === "declared_unverified" ? "Publisher-declared canonical URL (unverified): " + source.pageCanonicalUrl : source.pageCanonicalUrlStatus === "declared_unusable" ? "Publisher-declared canonical URL: unusable" : "",
+      source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
       "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
     ].filter(Boolean).join("\n"),
     source: new URL(source.url).hostname,
@@ -7647,7 +7651,8 @@ export function EntityCoreChat() {
                         <small>Search publication: {source.publishedAt || "not reported"} · Search retrieved: {source.retrievedAt}</small>
                         {source.pageStatus === "retrieved-unverified" ? (
                           <>
-                            <small>Page retrieved: {source.pageRetrievedAt} · Page publication: {source.pagePublishedAt || "not reported"}</small>\n                            {source.pageFinalUrl && source.pageFinalUrl !== source.url ? <small>Actually fetched: <a href={source.pageFinalUrl} target="_blank" rel="noreferrer">{source.pageFinalUrl}</a> · unverified redirect target</small> : null}\n                            {source.pageCanonicalUrlStatus === "declared_unverified" ? <small>Publisher-declared canonical: {source.pageCanonicalUrl} · unverified metadata</small> : source.pageCanonicalUrlStatus === "declared_unusable" ? <small>Publisher-declared canonical URL was unusable</small> : null}
+                            <small>Page retrieved: {source.pageRetrievedAt} · Page publication: {source.pagePublishedAt || "not reported"}</small>
+                            {source.pageFinalUrl && source.pageFinalUrl !== source.url ? <small>Actually fetched URL: {source.pageFinalUrl} · unverified redirect target</small> : null}\n                            {source.pageCanonicalUrlStatus === "declared_unverified" ? <small>Publisher-declared canonical: {source.pageCanonicalUrl} · unverified metadata</small> : source.pageCanonicalUrlStatus === "declared_unusable" ? <small>Publisher-declared canonical URL was unusable</small> : null}
                             {source.pageExcerpt ? <small>Extracted page text available · unverified · {source.pageExcerpt.length.toLocaleString()} characters</small> : null}
                           </>
                         ) : <small>Search snippet only · page not retrieved</small>}
