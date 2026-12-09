@@ -122,7 +122,7 @@ try {
   assert.equal(response?.status(), 200, "Chromium must load the isolated same-origin acceptance page.");
   await page.addScriptTag({ content: runtimeSource, type: "module" });
 
-  const firstPass = await page.evaluate(async ({ modelId, researchQuery }) => {
+  const firstPass = await page.evaluate(async ({ modelId, researchQuery, secIndexUrl }) => {
     const runtime = window.__darkfinmoAcceptanceRuntime;
     if (!runtime) throw new Error("The production Browser Agent OS runtime bundle was not installed.");
 
@@ -347,7 +347,7 @@ try {
     const storedEvidence = (await api("/evidence?missionId=" + encodeURIComponent(mission.missionId))).evidence;
     const officialEvidence = storedEvidence.find((item) => item.factId === dataScoutEvidenceFactIds[0]);
     if (!officialEvidence) throw new Error("The live SEC filing-index capture was not persisted in Browser Agent OS IndexedDB.");
-    if (officialEvidence.sourceLocation !== SEC_INDEX_URL) {
+    if (officialEvidence.sourceLocation !== secIndexUrl) {
       throw new Error("Data Scout persisted a source URL other than the fixed SEC qualification lead.");
     }
     if (officialEvidence.freshness?.status !== "fresh") throw new Error("The retrieved page evidence is not fresh.");
@@ -476,7 +476,7 @@ try {
       approvedOwnerGateTested: approvalWithoutOwnerRejected && queueWithoutOwnerRejected,
       evidenceRemainsUnverified: officialEvidence.verificationStatus === "unverified_search_lead",
     };
-  }, { modelId, researchQuery: RESEARCH_QUERY });
+  }, { modelId, researchQuery: RESEARCH_QUERY, secIndexUrl: SEC_INDEX_URL });
 
   assert.deepEqual(searchCalls, [RESEARCH_QUERY], "The fixed search lead must be used once and only for discovery.");
   assert.equal(pageReaderCalls.length, 1, "The same-origin production page-reader endpoint must be called exactly once.");
