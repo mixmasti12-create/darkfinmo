@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createLocalAgentOsServer } from "./server.mjs";
+import { buildCommanderMissionReadiness } from "./tool-adapters.mjs";
 
 const MODEL_NAME = "qwen2.5:0.5b";
 const OFFICIAL_URL = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=integration-test";
@@ -37,11 +38,12 @@ function runtimeAction(decision, fields = {}) {
   };
 }
 
-test("full local Ollama HTTP workflow runs four independent agents, deterministic quant, Risk verification, Round Table and doctrine approval", async (t) => {
+test("full local Ollama HTTP workflow exercises all six roles and requires invocation-bound Risk receipts for every deliverable", async (t) => {
   const temp = mkdtempSync(join(tmpdir(), "darkfinmo-local-ollama-e2e-"));
   const ollamaCalls = [];
   const webSearchCalls = [];
   const sourceFetchCalls = [];
+  const roleModelCalls = [];
   const localModel = createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/api/tags") {
@@ -75,6 +77,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
       if (properties.decision?.enum?.includes("call_tool")) {
         const payload = parseUserPayload(user);
         const agentId = payload.agent?.agentId;
+        if (typeof agentId === "string") roleModelCalls.push(agentId);
         const step = payload.currentStep;
         const verifiedFact = payload.eligibleEvidence?.find(item => item.sourceLocation === OFFICIAL_URL && item.claim.startsWith("Official-source page retrieved:"));
         if (agentId === "data-scout") {
@@ -175,6 +178,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         };
       } else if (properties.decision?.enum?.includes("approve_for_staging")) {
         // Commander final Round Table decision is staging-only.
+        roleModelCalls.push("commander");
         output = {
           decision: "approve_for_staging",
           justification: "The two-round review found no supported objections or critical Risk Auditor vetoes. Approval is limited to staging.",
@@ -184,6 +188,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         };
       } else if (properties.rules) {
         // Evolution Agent's bounded organizational post-mortem proposal.
+        roleModelCalls.push("evolution-agent");
         const payload = JSON.parse(user);
         const fact = (payload.observations?.evidence ?? []).find(item => item.sourceLocation === OFFICIAL_URL && item.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified");
         const quantTask = (payload.observations?.tasks ?? []).find(item => item.agentId === "quant-strategist");
@@ -205,6 +210,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         };
       } else if (properties.decision?.enum?.includes("passed")) {
         // Independent Risk Auditor doctrine review.
+        roleModelCalls.push("risk-auditor");
         output = {
           decision: "passed",
           explanation: "The proposed rule is narrowly scoped, supported by the cited ledger records and does not widen permissions or authorize production actions.",
@@ -292,6 +298,36 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
     return payload;
   }
 
+  async function runRiskReview(targetTask, objective) {
+    const reviewTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+      agentId: "risk-auditor",
+      requestedByAgentId: "commander",
+      taskType: "risk_review",
+      objective,
+      input: { targetTaskId: targetTask.taskId },
+    });
+    const result = await api("/agents/risk-auditor/run-next", "POST", {});
+    assert.equal(result.status, "completed", "Risk Auditor failed for " + targetTask.taskId + ": " + JSON.stringify(result));
+    assert.equal(result.taskId, reviewTask.taskId);
+    const receipt = companion.core.listTaskVerificationReceipts({
+      missionId: mission.missionId,
+      taskId: targetTask.taskId,
+    })[0];
+    assert.ok(receipt?.passed, "The exact deliverable must have a persisted passing Risk receipt.");
+    const reviewerInvocation = companion.core.listToolInvocations({
+      taskId: reviewTask.taskId,
+      agentId: "risk-auditor",
+      limit: 20,
+    }).find(item => item.toolId === "risk.artifact.verify");
+    assert.ok(reviewerInvocation, "Risk must execute the registered verifier tool.");
+    assert.equal(reviewerInvocation.status, "succeeded");
+    assert.equal(receipt.targetTaskId, targetTask.taskId);
+    assert.equal(receipt.reviewerTaskId, reviewTask.taskId);
+    assert.equal(receipt.reviewerInvocationId, reviewerInvocation.invocationId);
+    assert.equal(receipt.reviewerOutputHash, reviewerInvocation.outputHash);
+    return { reviewTask, result, receipt, reviewerInvocation };
+  }
+
   const inventory = await api("/models/inspect", "POST", {});
   assert.equal(inventory.connected, true);
   assert.equal(inventory.modelCount, 1);
@@ -320,6 +356,11 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.ok(officialFactId, "Data Scout must record the original official-source retrieval as a distinct fact");
   assert.equal(webSearchCalls.length, 1);
   assert.equal(sourceFetchCalls.length, 1);
+  const dataScoutRisk = await runRiskReview(
+    dataTask,
+    "Independently verify Data Scout's exact official-source capture, retrieval metadata and evidence lineage before downstream finance analysis.",
+  );
+  assert.equal(companion.core.getMission(mission.missionId).tasks.find(task => task.taskId === dataTask.taskId).verificationStatus, "passed");
 
   const quantTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
     agentId: "quant-strategist", requestedByAgentId: "commander", taskType: "finance_calculation",
@@ -482,6 +523,55 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.ok(uxObservationFact, "UX observation should be persisted as source-owned user_feedback evidence");
   assert.equal(uxObservationFact.domain, "user_feedback");
 
+  const beforeUxRiskMission = companion.core.getMission(mission.missionId);
+  const beforeUxRisk = buildCommanderMissionReadiness(beforeUxRiskMission, {
+    artifacts: companion.core.listArtifacts(mission.missionId),
+    evidence: companion.core.listEvidence(mission.missionId, 200),
+    verificationReceipts: companion.core.listTaskVerificationReceipts({ missionId: mission.missionId, limit: 100 }),
+    toolInvocations: beforeUxRiskMission.tasks
+      .filter(task => task.agentId === "risk-auditor")
+      .flatMap(task => companion.core.listToolInvocations({ taskId: task.taskId, limit: 100 })),
+  });
+  assert.equal(beforeUxRisk.status, "awaiting_independent_risk_review");
+  assert.equal(beforeUxRisk.unverifiedCompletedDeliverableCount, 2);
+  assert.deepEqual(
+    [...beforeUxRisk.unverifiedCompletedTaskIds].sort(),
+    [uxTask.taskId, uxObservationTask.taskId].sort(),
+    "Completed UX deliverables must not be Commander-ready until each has its own Risk review.",
+  );
+
+  const uxNewsRisk = await runRiskReview(
+    uxTask,
+    "Independently verify UX Intelligence's exact news-capture task, source URL allowlist, publication/event/retrieval dates and tool-invocation lineage. Do not claim publisher or factual truth.",
+  );
+  const uxObservationRisk = await runRiskReview(
+    uxObservationTask,
+    "Independently verify UX Intelligence's owner-supplied UX observation artifact, persisted evidence references and exact execution receipt. Do not infer live-site conformance.",
+  );
+
+  const completedMission = companion.core.getMission(mission.missionId);
+  const finalReadiness = buildCommanderMissionReadiness(completedMission, {
+    artifacts: companion.core.listArtifacts(mission.missionId),
+    evidence: companion.core.listEvidence(mission.missionId, 200),
+    verificationReceipts: companion.core.listTaskVerificationReceipts({ missionId: mission.missionId, limit: 100 }),
+    toolInvocations: completedMission.tasks
+      .filter(task => task.agentId === "risk-auditor")
+      .flatMap(task => companion.core.listToolInvocations({ taskId: task.taskId, limit: 100 })),
+  });
+  assert.equal(finalReadiness.status, "ready_for_commander_review");
+  assert.equal(finalReadiness.readyForCommanderReview, true);
+  assert.equal(finalReadiness.deliverableCount, 4);
+  assert.equal(finalReadiness.verifiedDeliverableCount, 4);
+  assert.equal(finalReadiness.unverifiedCompletedDeliverableCount, 0);
+  assert.equal(finalReadiness.completedRiskReviewTaskCount, 4);
+  assert.deepEqual(
+    [...finalReadiness.verifiedDeliverableTaskIds].sort(),
+    [dataTask.taskId, quantTask.taskId, uxTask.taskId, uxObservationTask.taskId].sort(),
+  );
+  assert.equal(finalReadiness.missionCompletionChanged, false);
+  assert.equal(completedMission.status, "running",
+    "Commander readiness is read-only; no mission is auto-closed by the workforce integration.");
+
   const debate = await api("/round-table/debate", "POST", {
     missionId: mission.missionId,
     proposal: {
@@ -515,4 +605,9 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(snapshot.learning.approvedRules, 1);
   assert.ok(ollamaCalls.length >= 20, "the local Ollama HTTP gateway must receive independent model calls across all workflow phases");
   assert.equal(ollamaCalls.every(call => call.model === MODEL_NAME && call.stream === false), true);
+  assert.deepEqual(
+    [...new Set(roleModelCalls)].sort(),
+    ["commander", "data-scout", "evolution-agent", "quant-strategist", "risk-auditor", "ux-intelligence"].sort(),
+    "The integration workflow must exercise all six canonical roles through their own model-backed responsibilities.",
+  );
 });
