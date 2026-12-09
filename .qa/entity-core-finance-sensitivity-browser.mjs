@@ -224,7 +224,9 @@ try {
   assert.match(reportText, /Source-bound hypothetical sensitivity \(not a forecast\)/i);
   assert.match(reportText, /Claim truth and source independence remain unassessed/i);
   assert.match(reportText, /No trade, broker order or external financial transaction was performed/i);
-  const ownerReviewPanel = page.locator(".entity-core-owner-review");
+  // The conversation can retain more than one completed Finance & News task.
+  // Scope this assertion to the report from the task created above.
+  const ownerReviewPanel = report.last().locator(".entity-core-owner-review");
   await ownerReviewPanel.waitFor({ state: "visible" });
   const ownerReviewText = await ownerReviewPanel.innerText();
   assert.match(ownerReviewText, /Entity Core · local browser profile/,
