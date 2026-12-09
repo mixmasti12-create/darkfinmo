@@ -4,16 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- All important marks remain within the adaptive launcher safe area. -->
-    <path android:fillColor="#061B49" android:pathData="M54,18 A36,36 0,1 0,54 90 A36,36 0,1 0,54 18" />
+    <!-- Launcher glyph stays inside Android's centered 66dp adaptive-icon safe area. -->
+    <path android:fillColor="#061B49" android:pathData="M54,19 A35,35 0,1 0,54 89 A35,35 0,1 0,54 19" />
     <path android:strokeColor="#168DFF" android:strokeWidth="1.5" android:fillColor="#09275A"
-        android:pathData="M54,21 A33,33 0,1 0,54 87 A33,33 0,1 0,54 21" />
+        android:pathData="M54,22 A32,32 0,1 0,54 86 A32,32 0,1 0,54 22" />
     <path android:strokeColor="#25AFFF" android:strokeWidth="0.9" android:fillColor="#00000000"
-        android:pathData="M22,54 H86 M27,40 C42,48 66,48 81,40 M27,68 C42,60 66,60 81,68 M54,22 C43,39 43,69 54,86 M54,22 C65,39 65,69 54,86" />
+        android:pathData="M23,54 H85 M27,40 C42,48 66,48 81,40 M27,68 C42,60 66,60 81,68 M54,23 C43,39 43,69 54,85 M54,23 C65,39 65,69 54,85" />
     <path android:fillColor="#FFFFFF"
         android:pathData="M22,81 L42,34 C44,29 48,29 50,34 L69,81 H57 L46,51 L34,81 Z" />
     <path android:fillColor="#B84CFF"
-        android:pathData="M85,40 H58 C50,40 46,44 46,50 C46,56 50,59 59,62 L68,65 C78,68 83,73 83,80 C83,88 76,92 65,92 H37 L43,82 H64 C68,82 70,81 70,78 C70,76 68,75 64,74 L55,71 C42,67 35,61 35,51 C35,39 44,32 58,32 H91 Z" />
+        android:pathData="M84,40 H58 C50,40 46,44 46,50 C46,56 50,59 59,62 L68,65 C77,68 82,73 82,79 C82,86 76,89 65,89 H38 L44,81 H64 C68,81 70,80 70,78 C70,76 68,75 64,74 L55,71 C42,67 35,61 35,51 C35,39 44,32 58,32 H89 Z" />
     <path android:strokeColor="#27DDF4" android:strokeWidth="3.1" android:strokeLineCap="round"
         android:strokeLineJoin="round" android:fillColor="#00000000"
         android:pathData="M68,34 L82,22 M73,22 H82 V31" />
