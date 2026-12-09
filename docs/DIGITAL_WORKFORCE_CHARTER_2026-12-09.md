@@ -125,7 +125,7 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 | Roadmap phase | Current evidence | Status |
 |---|---|---|
 | 1. Six-role foundation and shared architecture | Entity Core, Universal Agent Runtime, six role identities, task/handoff contracts, Model Centre and separate runtime stores exist. | **Foundation established; ongoing hardening** |
-| 2. Independent tool execution | Node Agent OS has selected task-to-tool flows and a synthetic six-role mission with four separate invocation-bound Risk receipts (PR #451). Browser has selected role execution and a six-role acceptance attempt (PR #453 is open and its CI has failed). | **Partial; not all-role real-work acceptance** |
+| 2. Independent tool execution | Node Agent OS has selected task-to-tool flows and a synthetic six-role mission with four separate invocation-bound Risk receipts (PR #451). Browser has selected role execution; its current six-role Risk-gated mission is PR #460 on the corrected current mainline, with CI pending. | **Partial; not all-role real-work acceptance** |
 | 3. Persistent memory and workspaces | Node private workspaces survive tested worker-process SIGKILL/reopen; Browser workspaces survive tested reload/fresh Worker; Entity Core workspace artifact recovery has a tested process-restart path (PR #449). | **Local runtime-specific acceptance; host/device recovery remains open** |
 | 4. Department collaboration | Commander planning/readiness, specialist handoffs, Risk review and Evolution learning paths are implemented in selected workflows. | **Partial; synthetic mission acceptance is not full department autonomy** |
 | 5. Real-world business capabilities | Public-source capture, provenance, deterministic quantitative work, UX/news triage, source chronology, candidate comparisons and Node owner-disposition records are implemented. | **Partial; claim truth, publisher/source independence, reuse rights, cross-runtime disposition parity and live-work quality remain open** |
@@ -137,7 +137,7 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 - PR #451 proves a **synthetic Node Agent OS six-role mission**, not all six roles performing real permitted work.
 - PR #454 adds an append-only Node Agent OS owner-disposition ledger with exact Data Scout source/artifact and invocation-bound Risk lineage, idempotency and optimistic revision checks. It records an authenticated human disposition, not factual truth, publisher independence or quantitative approval; Browser and Entity Core parity remain open.
-- PR #453 is an **open Browser Agent OS acceptance PR** using synthetic source, news, UX and model fixtures; its latest observed full CI run failed. It must pass on the current main base before it is merge-ready.
+- PR #460 is the **current Browser Agent OS six-role Risk-gated acceptance PR**, using synthetic source, news, UX and model fixtures. Its exact-head CI is pending; successful synthetic acceptance will prove bounded runtime paths and receipt lineage, not live-source truth or real model quality.
 - Entity Core, Node Agent OS and Browser Agent OS continue to maintain separate authoritative ledgers and private memory.
 - Workspace recovery evidence is scoped to tested SQLite process restart, IndexedDB reload/fresh Worker and Entity Core test-process recovery. It is not proof of host power loss, cross-device recovery or hosted-worker restart.
 - Search/page capture, hashes, provenance and Risk integrity receipts are not proof that a publisher is authentic, a claim is true, sources are editorially independent or content can legally be reused.
@@ -146,8 +146,8 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 
 ## 10. Immediate implementation order
 
-1. Restore a green full CI baseline. The current main checkpoint is 5d1333aad87edf1511969604ed573c9401d0bd8d. PR #458 contains the main-based correction for the 32 KiB worker-artifact and 8 KiB Risk-result regressions; merge only after exact-head full tests, build, browser regression and required packaging checks pass.
-2. Complete the Browser six-role Risk-gated mission on the current main base, resolve its test failures and verify all checks before merge. Do not merge PR #453 on a stale base or failed CI.
+1. Maintain the green CI baseline. PR #458 is merged as ff1a00e08485b59323f70f07ab1681b1abb5fe39 after full application, browser and isolated Function package validation. Track post-merge main CI separately; do not equate PR-head success with mainline checks.
+2. Complete PR #460's Browser six-role Risk-gated mission on current main. Resolve any failing test or packaging checks, verify full CI and only then merge. Its synthetic inputs must remain clearly distinguished from live permitted-source acceptance.
 3. Extend the append-only owner-disposition workflow accepted in Node Agent OS by PR #454 to Browser Agent OS and Entity Core. Continue claim-level work on source identity, chronology, reuse-rights declarations, source-independence assessment and candidate checks. The owner disposition is a human record bound to the exact source and invocation-bound Risk receipt; it is not proof of claim truth or independence. The manual docket itself is not Risk dispatch or automated claim verification.
 4. Run end-to-end acceptance on permitted real sources with publisher-date, event-date and retrieval-time separation; keep unknowns explicit and do not infer claim truth from source integrity alone.
 5. Establish all-six-role L2 acceptance by role, task type and runtime, with separate independent receipts and clear synthetic-vs-real evidence labels.
