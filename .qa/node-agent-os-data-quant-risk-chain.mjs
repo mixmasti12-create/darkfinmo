@@ -7,9 +7,9 @@ import { createAgentOS } from "../agent-os/core.mjs";
 import { createAgentRuntime } from "../agent-os/runtime.mjs";
 import { createTrustedToolExecutors } from "../agent-os/tool-adapters.mjs";
 
-const RBI_MINUTES_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
+const RBI_RELEASE_URL = "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64162";
 const RESEARCH_QUERY = "RBI Payments Regulatory Board press release December 2026 digital payments official";
-const MISSION_OBJECTIVE = "Research official RBI monetary-policy material, preserve source provenance, run an owner-supplied illustrative sensitivity, and independently verify each specialist deliverable. No trading or investment recommendation is requested.";
+const MISSION_OBJECTIVE = "Research an official RBI Payments Regulatory Board release, preserve source provenance, run an owner-supplied illustrative sensitivity, and independently verify each specialist deliverable. No trading or investment recommendation is requested.";
 const SCENARIO_INPUT = Object.freeze({
   baseValue: 1000,
   bullChangePercent: 8,
@@ -69,7 +69,7 @@ const testActionModelCentre = {
         return { output: action("call_tool", {
           actionSummary: "Retrieve the original RBI Payments Regulatory Board press-release page through the guarded official-source reader.",
           toolId: "finance.source_fetch",
-          toolInput: { url: RBI_MINUTES_URL },
+          toolInput: { url: RBI_RELEASE_URL },
         }) };
       }
       const evidenceFactIds = [...new Set(
@@ -104,7 +104,7 @@ const testActionModelCentre = {
         assert.deepEqual(approvedCalculation?.toolInput, SCENARIO_INPUT,
           "The test action model may not change the Commander-supplied numeric assumptions.");
         const sourceFact = (payload.eligibleEvidence ?? []).find((item) =>
-          item.sourceLocation === RBI_MINUTES_URL
+          item.sourceLocation === RBI_RELEASE_URL
           && item.claim.startsWith("Official-source page retrieved:"));
         assert.ok(sourceFact, "The Risk-reviewed Data Scout source must be available as contextual evidence.");
         return { output: action("call_tool", {
@@ -115,7 +115,7 @@ const testActionModelCentre = {
         }) };
       }
       const sourceFact = (payload.eligibleEvidence ?? []).find((item) =>
-        item.sourceLocation === RBI_MINUTES_URL
+        item.sourceLocation === RBI_RELEASE_URL
         && item.claim.startsWith("Official-source page retrieved:"));
       return { output: action("complete", {
         actionSummary: "Completed the deterministic hypothetical sensitivity and retained the exact RBI source reference as contextual research provenance.",
@@ -146,8 +146,8 @@ const fixedSearchLeadAdapter = {
         resultCount: 1,
       }],
       results: [{
-        title: "Reserve Bank of India — Minutes of the Monetary Policy Committee Meeting, October 5 to 7, 2026",
-        url: RBI_MINUTES_URL,
+        title: "Reserve Bank of India — Second Meeting of Payments Regulatory Board",
+        url: RBI_RELEASE_URL,
         snippet: "Fixed test lead only. Data Scout must retrieve the original page before using any of its text.",
         engine: "fixed_acceptance_input",
         publishedDate: null,
@@ -213,11 +213,11 @@ try {
   assert.deepEqual(searchCalls, [RESEARCH_QUERY],
     "Search discovery is a fixed lead, not a live-provider quality claim.");
   assert.equal(pageFetches.length, 1, "The trusted adapter must retrieve one real public RBI page.");
-  assert.equal(pageFetches[0].url, RBI_MINUTES_URL);
+  assert.equal(pageFetches[0].url, RBI_RELEASE_URL);
 
   const dataScoutEvidence = core.listEvidence(mission.missionId, 100);
   const officialFact = dataScoutEvidence.find((item) =>
-    item.sourceLocation === RBI_MINUTES_URL
+    item.sourceLocation === RBI_RELEASE_URL
     && item.claim.startsWith("Official-source page retrieved:"));
   assert.ok(officialFact, "Data Scout must persist the actual official-source page capture.");
   assert.equal(officialFact.recordedByAgentId, "data-scout");
@@ -226,7 +226,7 @@ try {
   assert.match(officialFact.contentSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
   const sourcePayload = JSON.parse(officialFact.content);
   assert.equal(sourcePayload.evidenceStatus, "official_domain_source_retrieved_but_claims_not_independently_verified");
-  assert.equal(sourcePayload.sourceUrl, RBI_MINUTES_URL);
+  assert.equal(sourcePayload.sourceUrl, RBI_RELEASE_URL);
   assert.equal(sourcePayload.retrievedAtUtc, officialFact.retrievedAtUtc);
   assert.match(sourcePayload.contentType, /text\/html/i);
   assert.ok(typeof sourcePayload.title === "string" && sourcePayload.title.length > 0);
