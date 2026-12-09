@@ -532,6 +532,9 @@ export interface EntityCoreExecutionClaimDisposition {
     retrievedAt: string;
     pageStatus: "retrieved-unverified" | "search-snippet-only" | "unknown";
     pageExcerptSha256: string | null;
+    memoryId: string;
+    memoryHash: string;
+    memoryRecordedAt: string;
   }>;
   disposition: "supported_after_review" | "rejected_after_review" | "more_evidence_required";
   rationale: string;
