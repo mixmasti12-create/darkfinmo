@@ -347,9 +347,27 @@ try {
       taskIds[spec.key] = task.taskId;
     }
 
+    const queuedMission = (await api("/missions?limit=120")).missions
+      .find((item) => item.missionId === mission.missionId);
+    const assignedTaskIds = specs.map((spec) => taskIds[spec.key]);
+    if (assignedTaskIds.some((taskId) => typeof taskId !== "string")
+      || new Set(assignedTaskIds).size !== 4
+      || queuedMission?.tasks?.length !== 4
+      || !specs.every((spec) => queuedMission.tasks.some((item) =>
+        item.taskId === taskIds[spec.key] && item.agentId === spec.agentId && item.taskType === spec.taskType
+          && item.status === "queued"
+      ))) {
+      throw new Error("Commander must persist four distinct exact specialist assignments before execution: "
+        + JSON.stringify({ assignedTaskIds, queuedTasks: queuedMission?.tasks?.map((item) => ({
+          taskId: item.taskId, agentId: item.agentId, taskType: item.taskType, status: item.status,
+        })) }));
+    }
     const deliverableIds = [taskIds.dataScout, taskIds.quant, taskIds.uxAudit, taskIds.uxNews];
     for (const spec of specs) {
-      const run = await runtime.runBrowserAgentTask(api, modelKernel, spec.agentId, undefined, mission.missionId, async () => null);
+      const run = await runtime.runBrowserAgentTask(
+        api, modelKernel, spec.agentId, undefined, mission.missionId, async () => null,
+        { taskId: taskIds[spec.key] },
+      );
       if (run.status !== "completed" || !run.taskId || !run.runId || run.workspaceSaved !== true) {
         throw new Error(spec.agentId + "/" + spec.taskType + " did not complete with private workspace writeback: " + JSON.stringify(run));
       }
@@ -370,7 +388,10 @@ try {
         priority: 3,
       });
       reviewerTasks.push(reviewTask);
-      const result = await runtime.runBrowserAgentTask(api, modelKernel, "risk-auditor", undefined, mission.missionId, async () => null);
+      const result = await runtime.runBrowserAgentTask(
+        api, modelKernel, "risk-auditor", undefined, mission.missionId, async () => null,
+        { taskId: reviewTask.taskId },
+      );
       if (result.status !== "completed" || result.verification?.passed !== true || result.workspaceSaved !== true) {
         throw new Error("Risk Auditor did not pass the exact task review for " + targetTaskId + ": " + JSON.stringify(result));
       }
@@ -394,7 +415,16 @@ try {
       throw new Error("All four deliverables and four independent Risk review tasks must complete: " + JSON.stringify(tasks.map((item) => [item.agentId, item.taskType, item.status])));
     }
     if (artifacts.length !== 8 || runs.length !== 8 || checkpoints.length !== 8 || toolInvocations.length !== 8) {
-      throw new Error("Expected eight task artifacts, runs, checkpoints and registered tool invocations for the four specialist/Risk pairs.");
+      throw new Error("Expected eight task artifacts, runs, checkpoints and registered tool invocations for the four specialist/Risk pairs: "
+        + JSON.stringify({
+          tasks: tasks.map((item) => ({ taskId: item.taskId, agentId: item.agentId, taskType: item.taskType, status: item.status })),
+          artifactCount: artifacts.length,
+          runCount: runs.length,
+          checkpointCount: checkpoints.length,
+          toolInvocationCount: toolInvocations.length,
+          deliverableIds,
+          reviewerTaskIds: reviewerTasks.map((item) => item.taskId),
+        }));
     }
     if (verifications.length !== 4 || verifications.some((item) => item.passed !== true)) {
       throw new Error("Each completed specialist deliverable must have its own passing Risk verification.");
