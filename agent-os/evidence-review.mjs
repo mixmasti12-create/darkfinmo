@@ -505,6 +505,63 @@ export function extractCandidateFinancialClaims(text, source = {}) {
   return candidates;
 }
 
+/**
+ * Build a bounded manual-review docket from unverified claim candidates.
+ * This does not create an assignment, invoke a reviewer or make a decision.
+ */
+export function buildEvidenceReviewDocket(candidates) {
+  const boundedCandidates = Array.isArray(candidates) ? candidates.slice(0, 6) : [];
+  const items = boundedCandidates.map(candidate => {
+    const context = candidate?.contextNormalization ?? {};
+    const entity = context.entity ?? {};
+    const metric = context.metric ?? {};
+    const period = context.reportingPeriod ?? {};
+    const numeric = context.numericValue ?? {};
+    return {
+      candidateId: candidate?.candidateId ?? null,
+      sourceIndex: Number.isInteger(candidate?.sourceIndex) ? candidate.sourceIndex : null,
+      checkStatusCodes: [
+        0,
+        entity.key ? 1 : 3,
+        metric.phrase ? 1 : 3,
+        period.key ? 1 : 3,
+        numeric.status === "comparable_candidate_value_unverified" ? 2 : 3,
+        4,
+      ],
+      disposition: null,
+    };
+  });
+
+  return {
+    version: "evidence_review_docket_v1",
+    status: items.length ? "awaiting_manual_review" : "no_candidates",
+    itemCount: items.length,
+    intendedReviewerRole: "risk-auditor",
+    assignmentStatus: "not_dispatched",
+    automatedVerification: "not_performed",
+    reviewerDispatch: "not_requested",
+    dispositionAuthority: "human_review_only",
+    checkDefinitions: [
+      { checkId: "source_and_publication", instruction: "Confirm the canonical page and independently check publication date versus modification date." },
+      { checkId: "entity_identity", instruction: "Confirm the exact legal entity, regulator or institution and verify any abbreviation or alias against the source." },
+      { checkId: "metric_definition", instruction: "Confirm the exact metric definition and reporting basis, including gross/net or nominal/real qualifications." },
+      { checkId: "reporting_period", instruction: "Confirm the fiscal/calendar convention, exact dates and point-in-time versus period-flow basis." },
+      { checkId: "numeric_value_and_units", instruction: "Re-read the source and independently confirm the number, sign, currency, scale and unit." },
+      { checkId: "source_independence", instruction: "Determine whether the source reports independently or repeats, syndicates or derives from another publication." },
+    ],
+    checkStatusLegend: [
+      "pending_manual_confirmation",
+      "candidate_extracted_unverified",
+      "candidate_normalized_unverified",
+      "unresolved",
+      "not_assessed",
+    ],
+    dispositionOptions: ["supported_after_review", "rejected_after_review", "more_evidence_required"],
+    items,
+    interpretation: "Candidate extraction is not claim verification or source-independence assessment.",
+  };
+}
+
 export function buildEvidenceReview(sources) {
   const boundedSources = Array.isArray(sources) ? sources.slice(0, 3) : [];
   const extractedBySource = boundedSources.map((source, sourceIndex) =>
@@ -529,6 +586,7 @@ export function buildEvidenceReview(sources) {
     } = candidate;
     return compactCandidate;
   });
+  const reviewDocket = buildEvidenceReviewDocket(candidates);
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
     status: candidates.length > 0 ? "candidate_claims_extracted_unverified" : "no_candidate_numeric_financial_statements_detected",
@@ -537,6 +595,7 @@ export function buildEvidenceReview(sources) {
     candidateExtractionTruncated,
     candidates,
     candidateComparisons,
+    reviewDocket,
     crossSourceAgreement: candidateComparisons.length === 0
       ? "not_assessed"
       : (candidateComparisons.some(item => item.result === "different_numeric_values_candidate_unverified")

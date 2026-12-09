@@ -261,8 +261,10 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl, context = {})
       provenance: {
         kind: "allowlisted_public_finance_source_bundle",
         sourceCount: sourceRecords.length,
-        sources: sources.map(source => ({
-          url: source.url,
+        // The source record already holds the canonical URL. Link provenance by index
+        // instead of serializing each potentially long URL a second time.
+        sources: sources.map((source, sourceIndex) => ({
+          sourceIndex,
           retrievedAt: source.retrievedAt,
           contentSha256: source.sourceSha256,
         })),

@@ -356,6 +356,12 @@ test("Data Scout bundles up to three distinct official sources with bounded exce
   assert.equal(artifact.sourceCount, 3);
   assert.equal(artifact.sources.length, 3);
   assert.equal(artifact.provenance.kind, "allowlisted_public_finance_source_bundle");
+  assert.deepEqual(artifact.provenance.sources.map(source => source.sourceIndex), [0, 1, 2]);
+  assert.ok(artifact.provenance.sources.every(source => !Object.hasOwn(source, "url")));
+  for (const provenance of artifact.provenance.sources) {
+    assert.equal(artifact.sources[provenance.sourceIndex].url.startsWith("https://"), true);
+    assert.equal(artifact.sources[provenance.sourceIndex].sha256, provenance.contentSha256);
+  }
   assert.equal(artifact.provenance.externalModelUsed, false);
   assert.equal(artifact.reviewStatus, "source_collected_not_ai_summarized");
   assert.equal(artifact.evidenceReview.crossSourceAgreement, "not_assessed");

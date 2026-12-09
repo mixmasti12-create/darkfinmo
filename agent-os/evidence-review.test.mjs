@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildEvidenceReview,
+  buildEvidenceReviewDocket,
   extractCandidateFinancialClaims,
   extractPublicationDateMetadata,
 } from "./evidence-review.mjs";
@@ -147,6 +148,141 @@ test("evidence review keeps agreement and contradiction checks explicitly unasse
   assert.equal(evidence.crossSourceConflicts, "not_assessed");
   assert.equal(evidence.humanReviewRequired, true);
   assert.ok(evidence.limitations.some(item => item.includes("not independently verified")));
+});
+
+test("builds a bounded, manual-only review docket without claiming Risk Auditor dispatch", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/press-release",
+      title: "RBI monetary policy",
+      text: "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+      retrievedAt: "2026-12-02T09:00:00.000Z",
+      publicationDate: "2026-12-01",
+    },
+    {
+      url: "https://www.bis.org/review",
+      title: "BIS policy review",
+      text: "RBI kept the repo rate unchanged at 650 basis points in December 2026.",
+      retrievedAt: "2026-12-02T09:01:00.000Z",
+      publicationDate: null,
+    },
+  ]);
+  const docket = review.reviewDocket;
+  assert.equal(docket.version, "evidence_review_docket_v1");
+  assert.equal(docket.status, "awaiting_manual_review");
+  assert.equal(docket.itemCount, review.candidateCount);
+  assert.equal(docket.automatedVerification, "not_performed");
+  assert.equal(docket.reviewerDispatch, "not_requested");
+  assert.equal(docket.dispositionAuthority, "human_review_only");
+  assert.equal(docket.intendedReviewerRole, "risk-auditor");
+  assert.equal(docket.assignmentStatus, "not_dispatched");
+  assert.equal(docket.checkDefinitions.length, 6);
+  assert.equal(docket.checkStatusLegend[4], "not_assessed");
+  assert.ok(docket.items.every(item => item.checkStatusCodes.length === 6));
+  assert.ok(docket.items.every(item => item.disposition === null));
+  assert.deepEqual(docket.items.map(item => item.sourceIndex), [0, 1]);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
+  assert.match(docket.interpretation, /not claim verification/);
+  assert.ok(Buffer.byteLength(JSON.stringify(review), "utf8") < 16_000);
+});
+
+test("maximum bounded three-source research artifact stays below the worker 32 KiB limit", () => {
+  const filler = "This page provides explanatory background without an additional numerical financial claim. ";
+  const statements = [
+    "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+    "The Reserve Bank of India stated the repo rate remained at 6.5% in December 2026.",
+  ];
+  const sources = ["rbi.org.in", "bis.org", "imf.org"].map((host, index) => {
+    const text = (statements.join(" ") + " " + filler.repeat(90)).slice(0, 6000);
+    return {
+      url: "https://" + host + "/publication/" + String(index) + "/" + "x".repeat(480),
+      contentType: "text/html",
+      title: ("Official finance publication " + index + " ").padEnd(240, "t"),
+      retrievedAt: "2026-12-02T10:00:00.000Z",
+      publicationDate: "2026-12-01",
+      publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: "meta:article:published_time",
+      text,
+      extractedTextChars: 7000,
+      textTruncated: true,
+      sha256: "a".repeat(64),
+    };
+  });
+  const evidenceReview = buildEvidenceReview(sources.map(source => ({
+    url: source.url,
+    title: source.title,
+    text: source.text,
+    retrievedAt: source.retrievedAt,
+    publicationDate: source.publicationDate,
+  })));
+  const artifact = {
+    schemaVersion: 2,
+    taskType: "finance_research",
+    requestedAgentId: "data-scout",
+    executionMode: "public_sources_only",
+    providerClass: "public_sources_only",
+    researchedAt: "2026-12-02T10:00:00.000Z",
+    query: "central bank monetary policy",
+    sourceCount: sources.length,
+    sources,
+    evidenceReview,
+    reviewStatus: "source_collected_not_ai_summarized",
+    provenance: {
+      kind: "allowlisted_public_finance_source_bundle",
+      sourceCount: sources.length,
+      sources: sources.map((source, sourceIndex) => ({
+        sourceIndex,
+        retrievedAt: source.retrievedAt,
+        contentSha256: source.sha256,
+      })),
+      externalModelUsed: false,
+    },
+    limitations: [
+      "This result is bounded source collection and text extraction, not an AI summary or independent factual verification.",
+      "Every URL must use HTTPS on the built-in official finance-source allowlist, and bundle entries must use distinct hosts.",
+      "At most three sources are collected per task; each saved excerpt is capped at 6,000 characters while its SHA-256 digest covers the complete extracted text.",
+      "No price forecast, probability, investment recommendation or trading action is generated.",
+    ],
+  };
+  assert.equal(evidenceReview.candidateCount, 6);
+  const bytes = Buffer.byteLength(JSON.stringify(artifact), "utf8");
+  assert.ok(bytes < 32 * 1024, "worker artifact must stay below 32 KiB; actual bytes: " + bytes);
+});
+
+test("empty and ambiguous evidence reviews retain a non-decision docket state", () => {
+  const empty = buildEvidenceReview([]);
+  assert.equal(empty.reviewDocket.status, "no_candidates");
+  assert.equal(empty.reviewDocket.itemCount, 0);
+  assert.deepEqual(empty.reviewDocket.items, []);
+  const ambiguous = buildEvidenceReview([{
+    url: "https://rbi.org.in/mixed",
+    text: "RBI and SEBI discussed the repo rate at 6.5% in December 2026.",
+  }]);
+  const item = ambiguous.reviewDocket.items[0];
+  const entityIndex = ambiguous.reviewDocket.checkDefinitions.findIndex(check => check.checkId === "entity_identity");
+  assert.equal(ambiguous.reviewDocket.checkStatusLegend[item.checkStatusCodes[entityIndex]], "unresolved");
+  assert.equal(item.disposition, null);
+  assert.equal(ambiguous.reviewDocket.status, "awaiting_manual_review");
+});
+
+test("standalone review docket caps candidates and comparison references", () => {
+  const docket = buildEvidenceReviewDocket(
+    Array.from({ length: 10 }, (_, index) => ({
+      candidateId: "claim_" + String(index).padStart(20, "0"),
+      sourceIndex: index % 3,
+      contextNormalization: {},
+    })),
+    Array.from({ length: 10 }, (_, index) => ({
+      comparisonId: "cmp_" + String(index).padStart(20, "0"),
+      candidateIds: ["claim_" + String(index).padStart(20, "0"), "claim_" + String(index + 1).padStart(20, "0")],
+      result: "different_numeric_values_candidate_unverified",
+    })),
+  );
+  assert.equal(docket.itemCount, 6);
+  assert.equal(docket.assignmentStatus, "not_dispatched");
+  assert.ok(docket.items.every(item => item.checkStatusCodes.length === 6));
+  assert.ok(docket.items.every(item => item.disposition === null));
 });
 
 test("normalizes RBI aliases and basis points before a cross-source numeric candidate comparison", () => {
