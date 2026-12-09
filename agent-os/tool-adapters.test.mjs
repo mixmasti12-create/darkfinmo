@@ -1298,3 +1298,207 @@ test("Risk Auditor issues a critical veto when an artifact references missing ev
   assert.equal(result.result.verificationStatus, "pending");
   assert.equal(core.hasCriticalVeto(mission.missionId), false);
 });
+
+
+function enableRegisteredTestTool(core, agentId, toolId, permissionKey) {
+  const existing = core.listTools().find(item => item.toolId === toolId);
+  if (!existing) {
+    core.registerTool({
+      createdByAgentId: "commander",
+      toolId,
+      name: toolId,
+      description: "Test-only binding for exact Risk Auditor invocation receipts.",
+      permissionKey,
+      domain: "finance",
+    });
+  }
+  core.setToolEnabled({ updatedByAgentId: "commander", toolId, enabled: true });
+  core.bindTool({ updatedByAgentId: "commander", agentId, toolId, enabled: true });
+}
+
+async function completeUxNewsResearchFixture(core, mission, tools, options = {}) {
+  enableRegisteredTestTool(core, "ux-intelligence", "news.source.triage", "news.intelligence.readonly");
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "ux-intelligence",
+    taskType: "news_research",
+    objective: "Triage user-supplied financial news with explicit source chronology.",
+    input: { sourceMode: "user_supplied_only" },
+  });
+  assert.ok(core.claimNextTask("ux-intelligence", task.taskId));
+  const targetRun = core.listRuns({ agentId: "ux-intelligence", limit: 20 }).find(item => item.taskId === task.taskId);
+  assert.ok(targetRun);
+  const retrievedAtUtc = new Date().toISOString();
+  const sourceInput = [
+    {
+      sourceName: "Reuters",
+      title: "User-supplied report about financial policy",
+      claim: "The user supplied a report describing a policy announcement.",
+      sourceLocation: "https://www.reuters.com/markets/",
+      publicationDate: "2026-12-08",
+      eventDate: "2026-12-07",
+      retrievedAtUtc,
+      ttlSeconds: 3600,
+      content: "User-supplied excerpt: the report describes a financial policy update. No independent fetch or corroboration is performed.",
+    },
+    {
+      sourceName: "Reserve Bank of India",
+      title: "User-supplied central bank release excerpt",
+      claim: "The user supplied an excerpt attributed to a central bank release.",
+      sourceLocation: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+      publicationDate: null,
+      eventDate: null,
+      retrievedAtUtc,
+      ttlSeconds: 3600,
+      content: "User-supplied excerpt: the release discusses financial conditions and market operations. No independent fetch or corroboration is performed.",
+    },
+  ];
+  const triage = await tools["news.source.triage"](
+    { sources: sourceInput },
+    { agentId: "ux-intelligence", missionId: mission.missionId, taskId: task.taskId, taskType: "news_research" },
+  );
+  const toolInvocationOutput = {
+    summary: triage.summary,
+    result: triage.result,
+    evidenceFactIds: triage.evidenceFactIds,
+    calculationIds: [],
+  };
+  const invocation = core.startToolInvocation({
+    agentId: "ux-intelligence",
+    missionId: mission.missionId,
+    taskId: task.taskId,
+    runId: targetRun.runId,
+    toolId: "news.source.triage",
+    stepNumber: 1,
+    input: { sources: sourceInput },
+  });
+  core.completeToolInvocation({
+    agentId: "ux-intelligence",
+    invocationId: invocation.invocationId,
+    output: toolInvocationOutput,
+  });
+  const artifactResult = structuredClone(toolInvocationOutput);
+  if (options.tamperPublicationDate) {
+    artifactResult.result.sources[0].publicationDate = "2026-12-06";
+  }
+  const toolResult = {
+    stepNumber: 1,
+    toolId: "news.source.triage",
+    toolInvocationId: invocation.invocationId,
+    resultSummary: triage.summary,
+    result: artifactResult.result,
+    evidenceFactIds: triage.evidenceFactIds,
+    calculationIds: [],
+  };
+  core.completeTask({
+    agentId: "ux-intelligence",
+    taskId: task.taskId,
+    output: {
+      summary: "UX Intelligence preserved user-supplied source metadata and chronology.",
+      runId: targetRun.runId,
+      evidenceFactIds: triage.evidenceFactIds,
+      calculationIds: [],
+      toolResults: [toolResult],
+    },
+  });
+  return { task, targetRun, toolResult, triage, invocation };
+}
+
+test("Risk Auditor independently checks UX news source provenance and binds the exact triage invocation", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core });
+  const target = await completeUxNewsResearchFixture(core, mission, tools);
+  enableRegisteredTestTool(core, "risk-auditor", "risk.artifact.verify", "audit.verify");
+  const reviewerTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify the UX Intelligence source-capture lineage.",
+    input: { targetTaskId: target.task.taskId },
+  });
+  assert.ok(core.claimNextTask("risk-auditor", reviewerTask.taskId));
+  const reviewerRun = core.listRuns({ agentId: "risk-auditor", limit: 20 }).find(item => item.taskId === reviewerTask.taskId);
+  assert.ok(reviewerRun);
+  const riskResult = await tools["risk.artifact.verify"](
+    { targetTaskId: target.task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId, taskId: reviewerTask.taskId },
+  );
+  assert.equal(riskResult.result.checks.uxNewsSourceEvidenceIntegrity, true);
+  assert.equal(riskResult.result.checks.uxNewsToolInvocationBound, true);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.sourceCount, 2);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.remoteFetchPerformed, false);
+  assert.equal(riskResult.result.uxNewsSourceAssessment.claimTruthStatus, "not_assessed");
+  assert.equal(riskResult.result.uxNewsSourceAssessment.sourceIndependenceStatus, "not_assessed");
+  assert.equal(riskResult.result.uxNewsSourceAssessment.eventDateSemanticsStatus, "not_classified");
+  assert.equal(riskResult.result.verificationPassed, true);
+  assert.equal(riskResult.result.shouldRecordVerification, true);
+
+  const reviewerOutput = {
+    summary: riskResult.summary,
+    result: riskResult.result,
+    evidenceFactIds: riskResult.evidenceFactIds ?? [],
+    calculationIds: riskResult.calculationIds ?? [],
+  };
+  const reviewerInvocation = core.startToolInvocation({
+    agentId: "risk-auditor",
+    missionId: mission.missionId,
+    taskId: reviewerTask.taskId,
+    runId: reviewerRun.runId,
+    toolId: "risk.artifact.verify",
+    stepNumber: 1,
+    input: { targetTaskId: target.task.taskId },
+  });
+  core.completeToolInvocation({
+    agentId: "risk-auditor",
+    invocationId: reviewerInvocation.invocationId,
+    output: reviewerOutput,
+  });
+  const reviewerOutputHash = "sha256:" + createHash("sha256")
+    .update(JSON.stringify(reviewerOutput), "utf8").digest("hex");
+  const targetArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === target.task.taskId);
+  assert.ok(targetArtifact);
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: target.task.taskId,
+    passed: true,
+    reason: riskResult.result.verificationReason,
+    receipt: {
+      reviewerTaskId: reviewerTask.taskId,
+      reviewerRunId: reviewerRun.runId,
+      reviewerInvocationId: reviewerInvocation.invocationId,
+      targetRunId: target.targetRun.runId,
+      targetArtifactId: targetArtifact.artifactId,
+      targetArtifactHash: targetArtifact.contentHash,
+      reviewerOutputHash,
+      reviewerOutput,
+      checks: riskResult.result.checks,
+    },
+  });
+  assert.equal(verification.verificationStatus, "passed");
+  assert.equal(core.listTaskVerificationReceipts({ taskId: target.task.taskId, limit: 5 })[0].passed, true);
+  core.completeTask({
+    agentId: "risk-auditor",
+    taskId: reviewerTask.taskId,
+    output: { summary: "UX news source-capture lineage verified; content remains unverified.", runId: reviewerRun.runId, toolResults: [{
+      stepNumber: 1, toolId: "risk.artifact.verify", toolInvocationId: reviewerInvocation.invocationId,
+      resultSummary: riskResult.summary, result: riskResult.result,
+      evidenceFactIds: reviewerOutput.evidenceFactIds, calculationIds: [],
+    }] },
+  });
+});
+
+test("Risk Auditor rejects UX news evidence when the Risk-visible publication date differs from its hashed capture", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core });
+  const target = await completeUxNewsResearchFixture(core, mission, tools, { tamperPublicationDate: true });
+  const risk = await tools["risk.artifact.verify"](
+    { targetTaskId: target.task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(risk.result.checks.uxNewsSourceEvidenceIntegrity, false);
+  assert.equal(risk.result.checks.uxNewsToolInvocationBound, false);
+  assert.equal(risk.result.verificationPassed, false);
+  assert.equal(risk.result.shouldRecordVerification, true);
+  assert.equal(risk.result.uxNewsSourceAssessment.publicationEventRetrievalFieldsPreserved, false);
+});
+
