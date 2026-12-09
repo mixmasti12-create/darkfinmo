@@ -315,12 +315,15 @@ export function createAgentRuntime(options = {}) {
       // and evidence boundaries without repeating the full contract envelope.
       availableToolContracts: context.toolContracts.map(contract => ({
         toolId: contract.toolId,
+        ownerAgentIds: contract.ownerAgentIds,
+        executableAgentIds: contract.executableAgentIds,
         permissionKeys: contract.permissionKeys,
         executionMode: contract.executionMode,
         dataBoundary: contract.dataBoundary,
         approvalGate: contract.approvalGate,
         evidencePolicy: contract.evidencePolicy,
         registrationStatus: contract.registrationStatus,
+        executable: contract.executable,
       })),
       availableSkills: context.skills,
       eligibleEvidence: context.evidence,
