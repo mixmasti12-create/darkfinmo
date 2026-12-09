@@ -122,7 +122,10 @@ function normalizeSourcePageUrlMetadata(source) {
     finalUrlStatus = "invalid";
     valid = false;
   }
-  if (finalUrlStatus === "invalid" && rawFinalUrl !== null) finalUrl = null;
+  if (finalUrlStatus === "invalid") {
+    finalUrl = null;
+    valid = false;
+  }
 
   const rawCanonicalUrl = source?.pageCanonicalUrl ?? null;
   const rawCanonicalStatus = source?.pageCanonicalUrlStatus
@@ -145,9 +148,12 @@ function normalizeSourcePageUrlMetadata(source) {
     canonicalUrlStatus = "invalid";
     valid = false;
   }
-  if (canonicalUrlStatus === "invalid" && rawCanonicalUrl !== null) canonicalUrl = null;
+  if (canonicalUrlStatus === "invalid") {
+    canonicalUrl = null;
+    valid = false;
+  }
 
-  return { valid, finalUrl, finalUrlStatus, canonicalUrl, canonicalUrlStatus };
+  return { valid, shapeValid: true, finalUrl, finalUrlStatus, canonicalUrl, canonicalUrlStatus };
 }
 
 function isCanonicalLineageDate(value, status) {
@@ -172,7 +178,7 @@ function normalizeSourceDateLineage(value) {
       : typeof item.sourcePageHash === "string" && /^sha256:[a-f0-9]{64}$/.test(item.sourcePageHash)
         ? item.sourcePageHash : undefined;
     const pageUrls = normalizeSourcePageUrlMetadata(item);
-    if (!sourceUrl || sourcePageHash === undefined || !pageUrls.valid
+    if (!sourceUrl || sourcePageHash === undefined || !pageUrls.shapeValid
       || !isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
       || !isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
       || !isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus)
@@ -671,6 +677,8 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     item.eventDate === null
     && item.eventDateStatus === "not_extracted"
     && item.sourceRightsStatus === "not_assessed"
+    && ["reported_unverified", "not_reported", "invalid"].includes(item.pageFinalUrlStatus)
+    && ["declared_unverified", "not_reported", "declared_unusable", "invalid"].includes(item.pageCanonicalUrlStatus)
     && isCanonicalLineageDate(item.searchProviderPublicationDate, item.searchProviderPublicationDateStatus)
     && isCanonicalLineageDate(item.publisherPagePublicationDate, item.publisherPagePublicationDateStatus)
     && isCanonicalLineageDate(item.retrievalTimestamp, item.retrievalTimestampStatus));
