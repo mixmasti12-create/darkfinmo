@@ -95,9 +95,12 @@ async function readFinanceTask() {
         sources: sources.map((source) => ({
           title: source.title,
           url: source.url,
+          publishedAt: source.publishedAt ?? null,
+          retrievedAt: source.retrievedAt ?? null,
           pageStatus: source.pageStatus,
           pageRetrievedAt: source.pageRetrievedAt ?? null,
           pageFinalUrl: source.pageFinalUrl ?? null,
+          pageCanonicalUrlStatus: source.pageCanonicalUrlStatus ?? null,
           pageExcerpt: source.pageExcerpt ?? null,
           pageExcerptLength: typeof source.pageExcerpt === "string" ? source.pageExcerpt.length : 0,
           pageExcerptSha256: source.pageExcerptSha256 ?? null,
