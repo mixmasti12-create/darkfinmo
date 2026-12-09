@@ -58,6 +58,7 @@ jobs:
           node --check .qa/entity-core-execution-lock-browser.mjs
           node --check .qa/browser-agent-quant-sensitivity-reload-browser.mjs
           node --check .qa/browser-agent-workspace-reload-browser.mjs
+          node --check .qa/agent-os-six-role-browser.mjs
       - name: Generate or verify dependency lockfile
         run: |
           set -o pipefail
