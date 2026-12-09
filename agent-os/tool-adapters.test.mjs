@@ -1551,3 +1551,48 @@ test("UX news publisher label must match the allowlisted hostname", () => {
   );
 
 });
+
+
+test("private workspace tools derive identity from runtime context for all six employees", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core });
+  const agents = core.listAgents();
+  assert.equal(agents.length, 6);
+
+  for (const agent of agents) {
+    const context = { agentId: agent.agentId, missionId: mission.missionId };
+    const note = "private working note for " + agent.agentId;
+    const write = await tools["agent.workspace.write"]({
+      key: "work/identity", expectedVersion: 0,
+      value: { owner: agent.agentId, note },
+    }, context);
+    assert.equal(write.result.item.agentId, agent.agentId);
+    assert.equal(write.result.item.version, 1);
+
+    const listed = await tools["agent.workspace.list"]({ keyPrefix: "work/", limit: 10 }, context);
+    assert.equal(listed.result.itemCount, 1);
+    assert.equal(listed.result.items[0].key, "work/identity");
+
+    const read = await tools["agent.workspace.read"]({ key: "work/identity" }, context);
+    assert.equal(read.result.item.agentId, agent.agentId);
+    assert.equal(read.result.item.value.owner, agent.agentId);
+    assert.equal(read.result.item.value.note, note);
+    assert.match(read.result.item.valueHash, /^sha256:[a-f0-9]{64}$/);
+  }
+
+  // A forged agentId in model-supplied input cannot change the namespace used by the executor.
+  const quantRead = await tools["agent.workspace.read"](
+    { key: "work/identity", agentId: "data-scout" },
+    { agentId: "quant-strategist", missionId: mission.missionId },
+  );
+  assert.equal(quantRead.result.agentId, "quant-strategist");
+  assert.equal(quantRead.result.item.value.owner, "quant-strategist");
+  assert.notEqual(quantRead.result.item.value.note, "private working note for data-scout");
+
+  const evolution = agents.find(agent => agent.agentId === "evolution-agent");
+  assert.ok(evolution);
+  assert.ok(!evolution.permissions.includes("tasks.execute"),
+    "Evolution can maintain its private review workspace without ordinary task execution.");
+  assert.ok(!JSON.stringify(core.listTrace({ limit: 50 })).includes("private working note"),
+    "workspace content is not copied into the shared trace ledger");
+});

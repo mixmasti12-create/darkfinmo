@@ -311,7 +311,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
     objective: "Find an allowlisted official-domain finance publication, retrieve its readable page and label the result without asserting current policy values.",
   });
   const dataResult = await api("/agents/data-scout/run-next", "POST", {});
-  assert.equal(dataResult.status, "completed");
+  assert.equal(dataResult.status, "completed", "Data Scout execution failed: " + JSON.stringify(dataResult));
   assert.equal(dataResult.taskId, dataTask.taskId);
   assert.ok(dataResult.outputHash.startsWith("sha256:"));
   const officialFactId = dataResult.artifact.evidenceFactIds.find(factId =>

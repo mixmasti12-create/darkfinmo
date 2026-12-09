@@ -111,6 +111,9 @@ test("Commander coordinates missions and does not own a specialist execution too
   const browserTools = getBrowserAgentToolContracts("commander").map((tool) => tool.toolId);
 
   assert.deepEqual(nodeTools, [
+    "agent.workspace.list",
+    "agent.workspace.read",
+    "agent.workspace.write",
     "commander.assign.specialist",
     "commander.mission.create",
     "commander.mission.inspect",
@@ -131,6 +134,9 @@ test("Data Scout, Quant Strategist and Risk Auditor own distinct bounded executi
   assert.deepEqual(nodeTools("data-scout"), [
     "agent.task.children.inspect",
     "agent.task.request",
+    "agent.workspace.list",
+    "agent.workspace.read",
+    "agent.workspace.write",
     "finance.evidence.record",
     "finance.public_search",
     "finance.source_fetch",
@@ -150,6 +156,9 @@ test("Data Scout, Quant Strategist and Risk Auditor own distinct bounded executi
   assert.deepEqual(nodeTools("quant-strategist"), [
     "agent.task.children.inspect",
     "agent.task.request",
+    "agent.workspace.list",
+    "agent.workspace.read",
+    "agent.workspace.write",
     "quant.decimal.calculate",
     "quant.scenario.create",
   ]);
@@ -163,6 +172,9 @@ test("Data Scout, Quant Strategist and Risk Auditor own distinct bounded executi
   assert.deepEqual(nodeTools("risk-auditor"), [
     "agent.task.children.inspect",
     "agent.task.request",
+    "agent.workspace.list",
+    "agent.workspace.read",
+    "agent.workspace.write",
     "risk.artifact.verify",
   ]);
   assert.deepEqual(
@@ -184,7 +196,7 @@ test("UX Intelligence capabilities are runtime-specific and legacy telemetry too
 
   assert.deepEqual(
     nodeTools.filter((tool) => tool.enabled).map((tool) => tool.toolId),
-    ["agent.task.children.inspect", "agent.task.request", "news.source.triage", "ux.observation.review"],
+    ["agent.task.children.inspect", "agent.task.request", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write", "news.source.triage", "ux.observation.review"],
   );
   assert.deepEqual(browserTools, ["news-source-triage", "ux-experience-review"]);
   assert.ok(ENTITY_CORE_AGENT_PROFILES["ux-intelligence"].permissions.includes("entity.experience.review"));
@@ -204,7 +216,11 @@ test("Evolution Agent remains advisory-only and has no task-execution tools in e
   assert.ok(node.permissions.includes("learning.review"));
   assert.ok(node.permissions.includes("learning.model.invoke"));
   assert.ok(!node.permissions.includes("tasks.execute"));
-  assert.deepEqual(core.listTools("evolution-agent"), []);
+  assert.deepEqual(core.listTools("evolution-agent").map((tool) => tool.toolId).sort(), [
+    "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
+  ]);
+  assert.ok(!core.listTools("evolution-agent").some((tool) => tool.toolId.startsWith("agent.task.")),
+    "Evolution has no Node task-execution tools; its only callable tools are private workspace operations");
 
   assert.ok(workspace, "Evolution Agent must have an explicit browser workspace record");
   assert.equal(workspace.executionEnabled, false);

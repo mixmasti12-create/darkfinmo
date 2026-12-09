@@ -177,6 +177,13 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
     taskInput: { type: "object", additionalProperties: true },
   }, ["agentId", "objective"]),
   "agent.task.children.inspect": object({}),
+  "agent.workspace.list": object({ keyPrefix: string(120), limit: integer(1, 20) }),
+  "agent.workspace.read": object({ key: string(120) }, ["key"]),
+  "agent.workspace.write": object({
+    key: string(120),
+    expectedVersion: integer(0, 1_000_000),
+    value: { type: "object", additionalProperties: true },
+  }, ["key", "expectedVersion", "value"]),
   "finance.public_search": object({
     query: string(220),
     limit: integer(1, 5),

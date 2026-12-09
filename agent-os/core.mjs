@@ -5,16 +5,16 @@ import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
 
-export const AGENT_OS_SCHEMA_VERSION = 3;
+export const AGENT_OS_SCHEMA_VERSION = 4;
 export const AGENT_OS_SCOPE = "finance_only";
 export const DEFAULT_AGENT_PROFILES = Object.freeze([
-  { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
-  { agentId: "data-scout", displayName: "Data Scout", role: "finance_research", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "messages.send", "memory.write"] },
-  { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
-  { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
+  { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare", "workspace.read", "workspace.write"] },
+  { agentId: "data-scout", displayName: "Data Scout", role: "finance_research", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "messages.send", "memory.write", "workspace.read", "workspace.write"] },
+  { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write", "workspace.read", "workspace.write"] },
+  { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write", "workspace.read", "workspace.write"] },
   // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
-  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "ux.observations.readonly", "messages.send", "memory.write"] },
-  { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "learning.model.invoke", "memory.write"] },
+  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "ux.observations.readonly", "messages.send", "memory.write", "workspace.read", "workspace.write"] },
+  { agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement", permissions: ["learning.review", "learning.model.invoke", "memory.write", "workspace.read", "workspace.write"] },
 ]);
 
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
@@ -159,6 +159,8 @@ export function createAgentOS(options = {}) {
 
 
   ].join("\n"));
+  db.exec("CREATE TABLE IF NOT EXISTS agent_workspace_items (workspace_item_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), item_key TEXT NOT NULL CHECK(length(item_key) BETWEEN 1 AND 120), value_json TEXT NOT NULL, value_hash TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(agent_id,item_key));");
+  db.exec("CREATE INDEX IF NOT EXISTS agent_workspace_items_agent_updated_idx ON agent_workspace_items(agent_id,updated_at DESC,item_key)");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_handoff_dispatch_key_idx ON agent_tasks(mission_id,json_extract(input_json, '$.handoffDispatchKey')) WHERE json_type(input_json, '$.handoffDispatchKey')='text'");
 
   const modelInvocationColumns = new Set(db.prepare("PRAGMA table_info(model_inference_runs)").all().map(column => column.name));
@@ -212,6 +214,16 @@ export function createAgentOS(options = {}) {
     const permissions = [...new Set([...agent.permissions, ...(agent.agentId === "evolution-agent" ? [] : ["skills.propose"]), ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
     insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
   }
+  // Add only private-workspace permissions to existing identities; this grants no task-execution or external-action authority.
+  for (const agent of DEFAULT_AGENT_PROFILES) {
+    const existing = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id=?").get(agent.agentId);
+    const current = json(existing?.permissions_json) ?? [];
+    const permissions = [...new Set([...current, "workspace.read", "workspace.write"])];
+    if (JSON.stringify(permissions) !== JSON.stringify(current)) {
+      db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id=?")
+        .run(JSON.stringify(permissions), now, agent.agentId);
+    }
+  }
   const newsProfile = DEFAULT_AGENT_PROFILES.find(agent => agent.agentId === "ux-intelligence");
   const existingNewsAgent = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='ux-intelligence'").get();
   if (newsProfile && existingNewsAgent) {
@@ -225,7 +237,7 @@ export function createAgentOS(options = {}) {
   const evolutionPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='evolution-agent'").get();
   if (evolutionPermissions) {
     const current = json(evolutionPermissions.permissions_json) ?? [];
-    const permissions = ["learning.review", "learning.model.invoke", "memory.write"];
+    const permissions = ["learning.review", "learning.model.invoke", "memory.write", "workspace.read", "workspace.write"];
     if (JSON.stringify(permissions) !== JSON.stringify(current)) {
       db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id='evolution-agent'")
         .run(JSON.stringify(permissions), now);
@@ -254,7 +266,10 @@ export function createAgentOS(options = {}) {
     ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
     ["ux.observation.review", "UX observation review", "Triage owner-supplied financial-product UX observations against a fixed checklist; records local evidence and never inspects live pages or telemetry.", "ux.observations.readonly", "website"],
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
-    ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"]
+    ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
+    ["agent.workspace.list", "Private workspace index", "List keys and version metadata from the calling agent's private workspace.", "workspace.read", "finance"],
+    ["agent.workspace.read", "Private workspace read", "Read one item from the calling agent's private workspace.", "workspace.read", "finance"],
+    ["agent.workspace.write", "Private workspace write", "Create or update one bounded item in the calling agent's private workspace using optimistic version checks.", "workspace.write", "finance"]
   ];
   const builtinToolVersion = "1.2.0";
   const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
@@ -266,11 +281,12 @@ export function createAgentOS(options = {}) {
     upgradeTool.run(JSON.stringify(inputSchema), builtinToolVersion, now, toolId);
   }
   const builtinBindings = {
-    "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist"],
-    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect"],
-    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect"],
-    "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect"],
-    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect"]
+    "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "evolution-agent": ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
@@ -2032,6 +2048,100 @@ export function createAgentOS(options = {}) {
       title: row.title, content: row.content, evidenceIds: json(row.evidence_ids_json) ?? [], createdAt: row.created_at,
     }));
   }
+  function normalizeWorkspaceKey(value, allowEmpty = false) {
+    if (allowEmpty && (value === undefined || value === null || value === "")) return "";
+    const key = clean(value, 120, "workspace_key").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._/-]{0,119}$/.test(key) || key.includes("..")) {
+      throw fail("invalid_workspace_key", "Workspace keys must use lowercase letters, digits, dots, underscores, slashes or hyphens.");
+    }
+    return key;
+  }
+  function assertWorkspaceOwner(ownerAgentId, accessingAgentId) {
+    const owner = clean(ownerAgentId, 80, "agent_id");
+    const accessor = clean(accessingAgentId ?? ownerAgentId, 80, "accessing_agent_id");
+    if (owner !== accessor) throw fail("workspace_owner_mismatch", "An agent can access only its own private workspace.", 403);
+    return owner;
+  }
+  function inspectWorkspaceValue(value, depth = 0) {
+    if (depth > 8) throw fail("workspace_nesting_too_deep", "Workspace values may not exceed eight nested object or array levels.");
+    if (Array.isArray(value)) {
+      for (const item of value) inspectWorkspaceValue(item, depth + 1);
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        if (/(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|private[_-]?key|credential|bearer)/i.test(key)) {
+          throw fail("workspace_sensitive_field_blocked", "Credentials and secret-like fields must not be stored in an agent workspace.", 403);
+        }
+        inspectWorkspaceValue(child, depth + 1);
+      }
+    }
+  }
+  function parseWorkspaceItem(row, includeValue = false) {
+    const item = {
+      workspaceItemId: row.workspace_item_id, agentId: row.agent_id, key: row.item_key,
+      valueHash: row.value_hash, version: row.version,
+      byteLength: Buffer.byteLength(row.value_json, "utf8"),
+      createdAt: row.created_at, updatedAt: row.updated_at,
+    };
+    if (includeValue) item.value = json(row.value_json) ?? {};
+    return item;
+  }
+  function listWorkspace(agentId, keyPrefix = "", limit = 20, accessingAgentId = agentId) {
+    const owner = assertWorkspaceOwner(agentId, accessingAgentId);
+    hasPermission(owner, "workspace.read");
+    const prefix = normalizeWorkspaceKey(keyPrefix, true);
+    const bounded = Math.max(1, Math.min(20, Number.isInteger(limit) ? limit : 20));
+    return db.prepare("SELECT workspace_item_id,agent_id,item_key,value_json,value_hash,version,created_at,updated_at FROM agent_workspace_items WHERE agent_id=? AND substr(item_key,1,length(?))=? ORDER BY updated_at DESC,item_key ASC LIMIT ?")
+      .all(owner, prefix, prefix, bounded).map(row => parseWorkspaceItem(row, false));
+  }
+  function readWorkspace(agentId, keyValue, accessingAgentId = agentId) {
+    const owner = assertWorkspaceOwner(agentId, accessingAgentId);
+    hasPermission(owner, "workspace.read");
+    const key = normalizeWorkspaceKey(keyValue);
+    const row = db.prepare("SELECT * FROM agent_workspace_items WHERE agent_id=? AND item_key=?").get(owner, key);
+    return row ? parseWorkspaceItem(row, true) : null;
+  }
+  function writeWorkspace(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "workspace.write");
+    const key = normalizeWorkspaceKey(input.key);
+    const expectedVersion = input.expectedVersion;
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion > 1_000_000) {
+      throw fail("invalid_workspace_version", "expectedVersion must be an integer between zero and one million.");
+    }
+    const valueJson = objectJson(input.value, "workspace_value", 7_500);
+    inspectWorkspaceValue(json(valueJson));
+    const valueHash = sha256(valueJson);
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const current = db.prepare("SELECT * FROM agent_workspace_items WHERE agent_id=? AND item_key=?").get(agentId, key);
+      const currentVersion = current?.version ?? 0;
+      if (currentVersion !== expectedVersion) {
+        throw fail("workspace_version_conflict", "The workspace item changed. Read the latest version before retrying.", 409);
+      }
+      let workspaceItemId;
+      if (current) {
+        workspaceItemId = current.workspace_item_id;
+        db.prepare("UPDATE agent_workspace_items SET value_json=?,value_hash=?,version=version+1,updated_at=? WHERE workspace_item_id=? AND version=?")
+          .run(valueJson, valueHash, now, workspaceItemId, expectedVersion);
+      } else {
+        const count = db.prepare("SELECT COUNT(*) AS count FROM agent_workspace_items WHERE agent_id=?").get(agentId).count;
+        if (count >= 100) throw fail("workspace_item_limit", "An agent workspace is limited to one hundred items.", 413);
+        workspaceItemId = id("wsi");
+        db.prepare("INSERT INTO agent_workspace_items(workspace_item_id,agent_id,item_key,value_json,value_hash,version,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)")
+          .run(workspaceItemId, agentId, key, valueJson, valueHash, now, now);
+      }
+      const row = db.prepare("SELECT * FROM agent_workspace_items WHERE workspace_item_id=?").get(workspaceItemId);
+      writeTrace({
+        agentId, eventType: "agent.workspace_saved",
+        summary: "Saved a versioned item in the agent's private workspace.",
+        details: { workspaceItemId, key, version: row.version, valueHash, byteLength: Buffer.byteLength(valueJson, "utf8") },
+        createdAt: now,
+      });
+      return parseWorkspaceItem(row, false);
+    });
+  }
   function getWorkerControl() {
     const row = db.prepare("SELECT * FROM agent_os_control WHERE singleton=1").get();
     return {
@@ -2538,7 +2648,7 @@ export function createAgentOS(options = {}) {
         missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), toolInvocations: count("agent_tool_invocations"), tools: count("agent_tools"), skills: count("agent_skills"), skillTestAttestations: count("skill_test_attestations"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), verificationReceipts: count("task_verification_receipts"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         waitingChildTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='waiting_children'").get().count,
-        messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
+        messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"), workspaceItems: count("agent_workspace_items"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
       },
       schedules: listSchedules(), lastTrace: listTrace({ limit: 1 })[0] ?? null,
@@ -2547,7 +2657,7 @@ export function createAgentOS(options = {}) {
   return {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
-    sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
+    sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory, listWorkspace, readWorkspace, writeWorkspace,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
     close() { db.close(); },
   };

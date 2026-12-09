@@ -124,7 +124,7 @@ function attestSkill(core, skillId) {
 test("initialises six separate agent identities with role-specific permissions and WAL storage", (t) => {
   const { core } = fixture(t);
   const snapshot = core.getSnapshot();
-  assert.equal(snapshot.schemaVersion, 3);
+  assert.equal(snapshot.schemaVersion, 4);
   assert.equal(snapshot.scope, "finance_only");
   assert.equal(snapshot.storage.backend, "sqlite");
   assert.equal(snapshot.storage.journalMode, "wal");
@@ -143,7 +143,11 @@ test("initialises six separate agent identities with role-specific permissions a
   assert.ok(!evolution.permissions.includes("tasks.execute"));
   assert.ok(!evolution.permissions.includes("tools.manage"));
   assert.ok(!evolution.permissions.includes("skills.approve"));
-  assert.equal(core.listTools("evolution-agent").length, 0, "Evolution starts without task-execution tools");
+  assert.deepEqual(
+    core.listTools("evolution-agent").map(tool => tool.toolId).sort(),
+    ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "Evolution receives only its private-workspace tools, not ordinary task-execution tools",
+  );
 });
 
 test("Evolution permission migration grants only scoped learning inference", (t) => {
@@ -161,7 +165,7 @@ test("Evolution permission migration grants only scoped learning inference", (t)
   assert.ok(evolution.permissions.includes("learning.review"));
   assert.ok(evolution.permissions.includes("learning.model.invoke"));
   assert.ok(evolution.permissions.includes("memory.write"));
-  assert.deepEqual(evolution.permissions, ["learning.review", "learning.model.invoke", "memory.write"]);
+  assert.deepEqual(evolution.permissions, ["learning.review", "learning.model.invoke", "memory.write", "workspace.read", "workspace.write"]);
   core.close();
 });
 
@@ -1088,6 +1092,69 @@ test("private memory namespaces cannot be read through another agent identity", 
   assert.equal(core.listMemory("quant-strategist")[0].title, "Rate model");
 });
 
+test("private agent workspaces enforce identity, bounded values and optimistic version checks", (t) => {
+  const { core } = fixture(t);
+  const first = core.writeWorkspace({
+    agentId: "data-scout", key: "research/company-a",
+    expectedVersion: 0, value: { findings: ["Unverified lead"], evidenceStatus: "unverified" },
+  });
+  assert.equal(first.version, 1);
+  assert.match(first.valueHash, /^sha256:[a-f0-9]{64}$/);
+  const update = core.writeWorkspace({
+    agentId: "data-scout", key: "research/company-a",
+    expectedVersion: 1, value: { findings: ["Updated after retrieval"], sourceCount: 2 },
+  });
+  assert.equal(update.version, 2);
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/company-a", expectedVersion: 1, value: { findings: [] } }),
+    error => error.code === "workspace_version_conflict" && error.statusCode === 409,
+  );
+  assert.throws(
+    () => core.readWorkspace("data-scout", "research/company-a", "quant-strategist"),
+    error => error.code === "workspace_owner_mismatch" && error.statusCode === 403,
+  );
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/company-a", expectedVersion: 2, value: { api_key: "must-not-persist" } }),
+    error => error.code === "workspace_sensitive_field_blocked",
+  );
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/../other", expectedVersion: 2, value: {} }),
+    error => error.code === "invalid_workspace_key",
+  );
+  const read = core.readWorkspace("data-scout", "research/company-a");
+  assert.equal(read.version, 2);
+  assert.deepEqual(read.value, { findings: ["Updated after retrieval"], sourceCount: 2 });
+  assert.equal(core.listWorkspace("data-scout", "research/", 20).length, 1);
+  assert.equal(core.listWorkspace("quant-strategist", "", 20).length, 0);
+  assert.equal(core.getSnapshot().metrics.workspaceItems, 1);
+  for (const agent of core.listAgents()) {
+    const roleTools = core.listTools(agent.agentId);
+    assert.ok(["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"].every(id => roleTools.some(tool => tool.toolId === id && tool.enabled)));
+    assert.ok(agent.permissions.includes("workspace.read"));
+    assert.ok(agent.permissions.includes("workspace.write"));
+  }
+  const evolution = core.listAgents().find(agent => agent.agentId === "evolution-agent");
+  assert.ok(evolution);
+  assert.ok(!evolution.permissions.includes("tasks.execute"), "Evolution must remain outside ordinary task execution.");
+});
+
+test("agent workspace items persist across a SQLite process restart", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-workspace-restart-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const first = createAgentOS({ dbPath });
+  const saved = first.writeWorkspace({
+    agentId: "evolution-agent", key: "learning/failure-patterns",
+    expectedVersion: 0, value: { pattern: "repeated executor timeout", reviewOnly: true },
+  });
+  first.close();
+  const second = createAgentOS({ dbPath });
+  t.after(() => { second.close(); rmSync(dir, { recursive: true, force: true }); });
+  const restored = second.readWorkspace("evolution-agent", "learning/failure-patterns");
+  assert.equal(restored.workspaceItemId, saved.workspaceItemId);
+  assert.equal(restored.version, 1);
+  assert.deepEqual(restored.value, { pattern: "repeated executor timeout", reviewOnly: true });
+});
+
 test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
   const { core } = fixture(t);
   const schedule = core.createSchedule({
@@ -1201,6 +1268,7 @@ test("tool registry is role-bound and permission checks prevent tool access esca
   const scoutTools = core.listTools("data-scout");
   assert.deepEqual(scoutTools.map(tool => tool.toolId).sort(), [
     "agent.task.children.inspect", "agent.task.request",
+    "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
     "finance.evidence.record", "finance.public_search", "finance.source_fetch",
   ]);
   assert.ok(core.listTools("quant-strategist").some(tool => tool.toolId === "agent.task.request"));

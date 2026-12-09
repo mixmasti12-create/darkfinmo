@@ -108,18 +108,21 @@ export function createAgentRuntime(options = {}) {
             : undefined;
       const deterministic = tool.toolId.startsWith("quant.") || tool.toolId === "risk.artifact.verify";
       const coordination = tool.toolId.startsWith("commander.") || tool.toolId.startsWith("agent.task.");
+      const privateWorkspace = tool.toolId.startsWith("agent.workspace.");
       const evidenceWrite = tool.toolId === "finance.evidence.record";
-      const evidencePolicy = tool.toolId === "finance.evidence.record"
-        ? "timestamped-evidence-ledger"
-        : tool.toolId === "risk.artifact.verify"
-          ? "independent-audit"
-          : tool.toolId.startsWith("quant.")
-            ? "reproducible-calculation"
-            : tool.toolId.startsWith("finance.") || tool.toolId.startsWith("news.")
-              ? "source-linked"
-              : tool.toolId.startsWith("agent.task.")
-                ? "task-ledger-handoff"
-                : "mission-ledger";
+      const evidencePolicy = privateWorkspace
+        ? "agent-private-workspace"
+        : tool.toolId === "finance.evidence.record"
+          ? "timestamped-evidence-ledger"
+          : tool.toolId === "risk.artifact.verify"
+            ? "independent-audit"
+            : tool.toolId.startsWith("quant.")
+              ? "reproducible-calculation"
+              : tool.toolId.startsWith("finance.") || tool.toolId.startsWith("news.")
+                ? "source-linked"
+                : tool.toolId.startsWith("agent.task.")
+                  ? "task-ledger-handoff"
+                  : "mission-ledger";
       return {
         runtime: "node-agent-os",
         toolId: tool.toolId,
@@ -132,9 +135,9 @@ export function createAgentRuntime(options = {}) {
         inputContractId: "node-agent-os." + tool.toolId + ".input.v" + tool.version,
         outputContractId: "node-agent-os." + tool.toolId + ".output.v1",
         executorId: tool.toolId,
-        executionMode: deterministic ? "deterministic" : coordination ? "coordination" : evidenceWrite ? "local-evidence-write" : "read-only",
-        dataBoundary: tool.domain === "finance" ? "finance-only" : "first-party-website",
-        approvalGate: coordination ? "user-action" : "approved-task",
+        executionMode: privateWorkspace ? "private-workspace" : deterministic ? "deterministic" : coordination ? "coordination" : evidenceWrite ? "local-evidence-write" : "read-only",
+        dataBoundary: privateWorkspace ? "agent-private" : tool.domain === "finance" ? "finance-only" : "first-party-website",
+        approvalGate: privateWorkspace ? "none" : coordination ? "user-action" : "approved-task",
         evidencePolicy,
         registrationStatus,
         executable: executableAgentIds.length > 0,
@@ -258,7 +261,7 @@ export function createAgentRuntime(options = {}) {
       }));
     const memory = core.listMemory(agentId, 4).map(item => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
-      content: item.content.slice(0, 360), evidenceIds: item.evidenceIds,
+      content: item.content.slice(0, 220), evidenceIds: item.evidenceIds,
     }));
     const inboxMessages = typeof core.listMessages === "function"
       ? core.listMessages(agentId, 40)
@@ -287,16 +290,16 @@ export function createAgentRuntime(options = {}) {
       }))
       : [];
     const evidence = core.listEvidence(task.missionId, 8).map(item => ({
-      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 220), sourceLocation: item.sourceLocation,
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180), sourceLocation: item.sourceLocation,
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
-      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 300),
+      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 180),
     }));
     return { agent, mission, tools, toolContracts, skills, memory, inboxMessages, delegatedChildren, evidence, state };
   }
 
   async function askNextAction(agentId, task, context, state) {
     const availableTools = context.tools.map(tool => ({
-      toolId: tool.toolId, name: tool.name, description: tool.description, inputSchema: tool.inputSchema, domain: tool.domain,
+      toolId: tool.toolId, description: tool.description, inputSchema: tool.inputSchema,
     }));
     const payload = {
       agent: { agentId: context.agent.agentId, displayName: context.agent.displayName, role: context.agent.role, permissions: context.agent.permissions },
@@ -307,7 +310,21 @@ export function createAgentRuntime(options = {}) {
         objective: task.objective, input: task.input,
       },
       availableTools,
-      availableToolContracts: context.toolContracts,
+      // Keep the model-facing metadata compact: availableTools already contains names,
+      // descriptions and input schemas, while this projection retains the authority
+      // and evidence boundaries without repeating the full contract envelope.
+      availableToolContracts: context.toolContracts.map(contract => ({
+        toolId: contract.toolId,
+        ownerAgentIds: contract.ownerAgentIds,
+        executableAgentIds: contract.executableAgentIds,
+        permissionKeys: contract.permissionKeys,
+        executionMode: contract.executionMode,
+        dataBoundary: contract.dataBoundary,
+        approvalGate: contract.approvalGate,
+        evidencePolicy: contract.evidencePolicy,
+        registrationStatus: contract.registrationStatus,
+        executable: contract.executable,
+      })),
       availableSkills: context.skills,
       eligibleEvidence: context.evidence,
       eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
@@ -320,7 +337,7 @@ export function createAgentRuntime(options = {}) {
       delegatedChildren: context.delegatedChildren,
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
-        resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 700),
+        resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 360),
         evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds ?? [],
       })),
       currentStep: state.stepCount + 1,
