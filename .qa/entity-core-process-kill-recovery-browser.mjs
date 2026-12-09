@@ -25,6 +25,66 @@ const calls = { publicSearch: 0, instrumentSearch: 0, pageRead: 0 };
 const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(error.message));
 
+async function seedPreKillWorkspaceArtifact(task) {
+  return page.evaluate(async ({ taskId, traceId, recordedAt }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const row = await new Promise((resolve, reject) => {
+        const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      if (!row?.state || row.state.schemaVersion !== 1) {
+        throw new Error("The Entity Core primary state must exist before seeding the recovery fixture.");
+      }
+      const existing = (row.state.agentWorkspaces ?? []).find((item) =>
+        item.agentId === "data-scout" && item.taskId === taskId
+      );
+      if (existing && existing.traceId !== traceId) {
+        throw new Error("The pre-kill workspace fixture found a task/trace ownership mismatch.");
+      }
+      const artifact = {
+        id: "pre-kill-workspace-" + taskId,
+        stepId: "process-recovery-fixture",
+        title: "Pre-SIGKILL private workspace artifact",
+        content: "Synthetic recovery fixture persisted before SIGKILL; this note is not market evidence.",
+        evidenceRefs: [],
+        recordedAt,
+      };
+      const workspace = {
+        agentId: "data-scout",
+        taskId,
+        traceId,
+        artifacts: [...(existing?.artifacts ?? []).filter((item) => item.id !== artifact.id), artifact].slice(-12),
+        updatedAt: recordedAt,
+      };
+      const nextState = {
+        ...row.state,
+        agentWorkspaces: [
+          ...(row.state.agentWorkspaces ?? []).filter((item) =>
+            !(item.agentId === "data-scout" && item.taskId === taskId)
+          ),
+          workspace,
+        ],
+      };
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction("entity-state", "readwrite");
+        transaction.objectStore("entity-state").put({ key: "primary", state: nextState });
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error("Pre-kill workspace fixture write failed."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Pre-kill workspace fixture write aborted."));
+      });
+      return { artifact, workspace };
+    } finally {
+      db.close();
+    }
+  }, { taskId: task.taskId, traceId: task.traceId, recordedAt: now() });
+}
+
 async function readFinanceTask() {
   return page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
@@ -230,6 +290,14 @@ try {
         assert.ok(task.agentCheckpoints.some((item) =>
           item.agentId === "data-scout" && item.phase === "started" && item.executionRunId === task.executionRunId),
           "Data Scout's started checkpoint must be persisted while page capture is in flight.");
+        const preKillWorkspace = await seedPreKillWorkspaceArtifact(task);
+        const stateWithWorkspace = await readFinanceTask();
+        const preKillWorkspaceEntry = stateWithWorkspace.agentWorkspaces
+          .find((workspace) => workspace.agentId === "data-scout" && workspace.taskId === task.taskId)
+          ?.artifacts.find((artifact) => artifact.id === preKillWorkspace.artifact.id);
+        assert.ok(preKillWorkspaceEntry, "The pre-kill private workspace artifact must be durably readable before SIGKILL.");
+        assert.equal(preKillWorkspaceEntry.content, preKillWorkspace.artifact.content);
+        assert.equal(preKillWorkspaceEntry.stepId, "process-recovery-fixture");
         const heartbeat = Date.parse(task.executionHeartbeatAt ?? "");
         assert.ok(Number.isFinite(heartbeat) && Date.now() - heartbeat < 120_000,
           "The task heartbeat must still be fresh when the browser process is killed.");
@@ -242,6 +310,8 @@ try {
               executionRunId: task.executionRunId,
               status: task.status,
               publicSearchStatus: task.checkpoints.find((item) => item.stageId === "public-search")?.status,
+              workspaceArtifactId: preKillWorkspace.artifact.id,
+              workspaceArtifactContent: preKillWorkspace.artifact.content,
             },
             calls: { ...calls },
           },
@@ -287,6 +357,17 @@ try {
       item.agentId === "data-scout" && item.phase === "started"
         && item.executionRunId === interruptedBeforeResume.executionRunId),
       "The prior Data Scout started checkpoint must be retained for audit.");
+    const restoredWorkspace = interruptedBeforeResume.agentWorkspaces
+      .find((workspace) => workspace.agentId === "data-scout"
+        && workspace.taskId === interruptedBeforeResume.taskId
+        && workspace.traceId === interruptedBeforeResume.traceId);
+    const restoredArtifact = restoredWorkspace?.artifacts.find((artifact) =>
+      artifact.id === process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID
+    );
+    assert.ok(restoredArtifact,
+      "The exact Data Scout private workspace artifact written before SIGKILL must survive fresh-process recovery.");
+    assert.equal(restoredArtifact.content, process.env.DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT);
+    assert.equal(restoredArtifact.stepId, "process-recovery-fixture");
     await recovery.getByRole("button", { name: "Resume task", exact: true }).click();
   } else {
     const request = "Research AAPL stock source-bound sensitivity from the captured FY 2025 issuer page.";
@@ -549,6 +630,8 @@ function startWorker(mode, profileDir, expectedTask = null) {
         DARKFINMO_EXPECTED_TASK_ID: expectedTask.taskId,
         DARKFINMO_EXPECTED_TRACE_ID: expectedTask.traceId,
         DARKFINMO_EXPECTED_RUN_ID: expectedTask.executionRunId,
+        DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_ID: expectedTask.workspaceArtifactId,
+        DARKFINMO_EXPECTED_WORKSPACE_ARTIFACT_CONTENT: expectedTask.workspaceArtifactContent,
       } : {}),
     },
     stdio: ["ignore", "inherit", "inherit", "ipc"],
@@ -635,6 +718,9 @@ async function runParent() {
     const prepared = await waitForWorkerMessage(prepareWorker, "checkpoint-ready");
     assert.equal(prepared.task.status, "running");
     assert.equal(prepared.task.publicSearchStatus, "completed");
+    assert.ok(prepared.task.workspaceArtifactId);
+    assert.equal(prepared.task.workspaceArtifactContent,
+      "Synthetic recovery fixture persisted before SIGKILL; this note is not market evidence.");
     assert.equal(prepared.calls.publicSearch, 1);
     assert.equal(prepared.calls.instrumentSearch, 1);
     assert.equal(prepared.calls.pageRead, 1);
@@ -654,7 +740,7 @@ async function runParent() {
     assert.equal(completed.calls.publicSearch, 0);
     assert.equal(completed.calls.instrumentSearch, 1);
     assert.equal(completed.calls.pageRead, 1);
-    console.log("PASS: Entity Core recovered the same task after Chromium and its Node worker were SIGKILLed, created a new execution run, and reused the durable completed public-search checkpoint.");
+    console.log("PASS: Entity Core recovered the same task after Chromium and its Node worker were SIGKILLed, restored a pre-existing Data Scout private workspace artifact, created a new execution run, and reused the durable completed public-search checkpoint.");
   } finally {
     if (prepareWorker && prepareWorker.exitCode === null) await killWorkerProcessTree(prepareWorker).catch(() => undefined);
     if (resumeWorker && resumeWorker.exitCode === null) await killWorkerProcessTree(resumeWorker).catch(() => undefined);
