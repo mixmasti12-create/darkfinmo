@@ -98,7 +98,7 @@ test("catalogue reads are detached copies and reject unsupported fields", () => 
   assert.throws(() => validateBusinessCapabilityAssignment({
     capabilityId: "finance.research-intelligence", runtime: "node-agent-os",
     workUnitType: "finance_research", agentId: "data-scout", permission: "admin"
-  }), /unsupported field/i);
+  }), /unsupported business capability assignment field/i);
 });
 
 test("Node and Browser mappings use each runtime's supported task and learning operations", () => {
