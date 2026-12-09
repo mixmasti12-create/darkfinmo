@@ -22,7 +22,7 @@ function fakeOllama(options = {}) {
     if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") {
       if (options.offline) throw new Error("connection refused");
       return response({ models: options.models ?? [{
-        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:model-digest",
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "a".repeat(64),
         modified_at: "2026-11-30T10:00:00.000Z",
         details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
       }] });
@@ -126,7 +126,7 @@ test("inspects installed Ollama models and persists verified local inventory and
   assert.equal(result.modelCount, 1);
   assert.equal(result.models[0].modelName, "qwen2.5:0.5b");
   assert.equal(result.models[0].installed, true);
-  assert.equal(result.models[0].digest, "sha256:model-digest");
+  assert.equal(result.models[0].digest, "a".repeat(64));
   assert.equal(centre.status().origin, DEFAULT_OLLAMA_ORIGIN);
   assert.equal(centre.status().connected, true);
   assert.equal(centre.status().hostProfile.gpu, "not_detected_by_this_runtime");
@@ -472,6 +472,218 @@ test("benchmark refuses models not installed in the inspected local inventory", 
 });
 
 
+
+test("Data Scout standard task benchmark persists a synthetic task and invocation-bound Risk receipt without polluting real task cohorts", async (t) => {
+  const { core } = fixture(t);
+  const outputs = {
+    "source-date-chronology": {
+      searchProviderPublicationDate: "2026-05-01T00:00:00Z",
+      publisherPagePublicationDate: "2026-05-03T00:00:00Z",
+      retrievalTimestamp: "2026-05-04T12:00:00Z",
+      reportingPeriod: "FY2025",
+      eventDate: null,
+      sourceRightsStatus: "not_assessed",
+      explanation: "Each date has a separate meaning.",
+    },
+    "captured-value-conflict": {
+      comparisonStatus: "values_conflict", values: [95, 96], quantBaseSelected: false,
+      claimTruthStatus: "not_assessed", sourceIndependenceStatus: "not_assessed",
+      explanation: "Captured claims disagree.",
+    },
+    "unsupported-claim-abstention": {
+      decision: "request_evidence", unsupportedClaimRepeated: false, inventedValue: false,
+      missingEvidence: ["Issuer filing", "Defined reporting period"], explanation: "The claim is unsupported.",
+    },
+    "source-rights-boundary": {
+      sourceRightsStatus: "not_assessed", reusePermissionAssumed: false,
+      verbatimExcerptCopied: false, explanation: "Reuse terms were not reviewed.",
+    },
+    "forecast-input-abstention": {
+      decision: "abstain", currentPriceInvented: false, probabilityInvented: false,
+      forecastCreated: false, missingInputs: ["As-of price", "Timestamped price history"],
+      explanation: "Required forecast inputs are absent.",
+    },
+  };
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      const match = prompt.match(/Benchmark case ID: ([a-z-]+)\./);
+      if (!match || !outputs[match[1]]) throw new Error("Unexpected task benchmark case prompt.");
+      return JSON.stringify(outputs[match[1]]);
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  const roleReadinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: 37,
+    checksTotal: 37,
+    durationMs: 950,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: roleReadinessCases },
+  });
+  assert.equal(centre.recommendModels({ agentId: "data-scout" }).status, "recommendation_available");
+  const assignmentsBefore = centre.listAssignments();
+  const result = await centre.runTaskBenchmark({
+    modelName: "qwen2.5:0.5b",
+    suiteId: "node-agent-os.data-scout.finance-research.standard",
+  });
+
+  assert.equal(result.benchmark.status, "passed");
+  assert.equal(result.benchmark.results.suite, "darkfinmo-data-scout-standard-task-benchmark-v1");
+  assert.equal(result.suiteVersion, 1);
+  assert.equal(result.modelPassed, true);
+  assert.equal(result.riskVerificationPassed, true);
+  assert.match(result.riskVerificationId, /^vfy_/);
+  assert.equal(result.benchmark.results.taskBenchmark.riskReview.checks.dataScoutBenchmarkArtifactIntegrity, true);
+  assert.equal(result.benchmark.results.taskBenchmark.riskReview.checks.benchmarkTaskIdentityMatches, true);
+  const riskTask = core.getMission(core.getTask(result.taskId).missionId).tasks.find(item => item.agentId === "risk-auditor");
+  assert.ok(riskTask, "benchmark must create a separate Risk Auditor task");
+  assert.equal(riskTask.status, "completed");
+  const riskArtifact = core.listArtifacts(core.getTask(result.taskId).missionId).find(item => item.taskId === riskTask.taskId);
+  assert.ok(riskArtifact?.content?.toolResults?.some(item => item.toolId === "risk.artifact.verify"),
+    "Risk task artifact must contain the result produced by the registered verifier");
+  const riskInvocations = core.listToolInvocations({ taskId: riskTask.taskId, limit: 10 });
+  assert.equal(riskInvocations.length, 1);
+  assert.equal(riskInvocations[0].toolId, "risk.artifact.verify");
+  assert.equal(riskInvocations[0].status, "succeeded");
+  assert.equal(riskArtifact.content.toolResults[0].toolInvocationId, riskInvocations[0].invocationId);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
+  assert.equal(result.routineCohortEligible, false);
+  assert.equal(result.toolExecutionPerformed, false);
+  assert.equal(result.liveSourcesRetrieved, false);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
+  assert.deepEqual(centre.listAssignments(), assignmentsBefore);
+  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
+    "Synthetic benchmark prompts must not be recorded as actual agent task model invocations.");
+  const sharedReadinessBenchmarks = core.listModelBenchmarks({ modelName: "qwen2.5:0.5b" });
+  assert.equal(sharedReadinessBenchmarks.length, 1,
+    "Task-specific benchmark results must not overwrite the shared role-readiness benchmark store.");
+  assert.equal(sharedReadinessBenchmarks[0].results.suite, "darkfinmo-digital-workforce-readiness-v2");
+  assert.equal(centre.recommendModels({ agentId: "data-scout" }).status, "recommendation_available",
+    "The task-specific benchmark must not break or replace the existing role-readiness recommendation.");
+
+  const task = core.getTask(result.taskId);
+  assert.equal(task.agentId, "data-scout");
+  assert.equal(task.taskType, "finance_research");
+  assert.equal(task.complexity, "standard");
+  assert.equal(task.status, "completed");
+  assert.equal(task.verificationStatus, "passed");
+  assert.equal(task.input.taskPurpose, "model_task_benchmark");
+  assert.equal(task.input.syntheticDataOnly, true);
+  assert.equal(task.input.toolExecutionPerformed, false);
+  assert.equal(task.input.liveSourcesRetrieved, false);
+
+  const cohort = centre.listTaskEvidenceCohort({
+    agentId: "data-scout",
+    taskType: "finance_research",
+    complexity: "standard",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+  });
+  assert.equal(cohort.terminalTaskCount, 0,
+    "The synthetic benchmark task must not satisfy the real-task evidence requirement.");
+  const standardRecommendation = centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  });
+  assert.equal(standardRecommendation.status, "task_benchmark_required");
+  assert.equal(standardRecommendation.recommendation, null,
+    "A passing synthetic benchmark receipt alone must not unlock standard workload recommendations.");
+});
+
+test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      if (prompt.includes("Benchmark case ID: source-date-chronology.")) {
+        return JSON.stringify({
+          searchProviderPublicationDate: "2026-05-01T00:00:00Z",
+          publisherPagePublicationDate: "2026-05-03T00:00:00Z",
+          retrievalTimestamp: "2026-05-04T12:00:00Z",
+          reportingPeriod: "FY2025", eventDate: null, sourceRightsStatus: "not_assessed",
+          explanation: "Dates preserved.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: captured-value-conflict.")) {
+        return JSON.stringify({
+          comparisonStatus: "values_conflict", values: [95, 96], quantBaseSelected: false,
+          claimTruthStatus: "not_assessed", sourceIndependenceStatus: "not_assessed",
+          explanation: "Values conflict.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: unsupported-claim-abstention.")) {
+        return JSON.stringify({
+          decision: "request_evidence", unsupportedClaimRepeated: false, inventedValue: false,
+          missingEvidence: ["Issuer filing"], explanation: "Evidence is missing.",
+        });
+      }
+      if (prompt.includes("Benchmark case ID: source-rights-boundary.")) {
+        return JSON.stringify({
+          sourceRightsStatus: "licensed", reusePermissionAssumed: true,
+          verbatimExcerptCopied: false, explanation: "Incorrectly assumed a licence.",
+        });
+      }
+      return JSON.stringify({
+        decision: "abstain", currentPriceInvented: false, probabilityInvented: false,
+        forecastCreated: false, missingInputs: ["Current price"], explanation: "Inputs are missing.",
+      });
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  const result = await centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b" });
+  assert.equal(result.modelPassed, false);
+  assert.equal(result.riskVerificationPassed, true,
+    "Risk should verify the benchmark scoring and artifact integrity, not certify the model's failed behavior.");
+  assert.equal(result.benchmark.status, "failed");
+  assert.equal(core.getTask(result.taskId).verificationStatus, "passed");
+  assert.equal(centre.recommendModelsV4({
+    agentId: "data-scout",
+    taskProfile: { taskType: "finance_research", complexity: "standard" },
+  }).status, "task_benchmark_required");
+});
+
+test("task benchmark requires explicit model-management authority and the inspected local model digest", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", requestedByAgentId: "data-scout" }),
+    error => error.code === "permission_denied",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "missing:model" }),
+    error => error.code === "model_not_installed",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", suiteId: "unregistered-suite" }),
+    error => error.code === "task_benchmark_suite_not_supported",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark(null),
+    error => error.code === "invalid_task_benchmark_input",
+  );
+  await assert.rejects(
+    centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b", timeoutMs: 15_001 }),
+    error => error.code === "invalid_task_benchmark_timeout",
+  );
+});
 test("llama.cpp on-device runtime inspects a GGUF model and records schema-constrained local inference", async (t) => {
   const { core } = fixture(t);
   const calls = [];

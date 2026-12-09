@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
 import { buildEvidenceReview, extractPublicationDateMetadata } from "./evidence-review.mjs";
 import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
+import { reviewDataScoutStandardBenchmarkArtifact } from "./task-benchmark-suite.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
   hashFirstPartyExperienceObservation,
@@ -1268,7 +1269,35 @@ export function createTrustedToolExecutors(options = {}) {
         verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
-      const isDataScoutFinanceResearchTask = task.agentId === "data-scout" && task.taskType === "finance_research";
+      const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
+      const targetRun = targetRunId
+        ? core.listRuns({ taskId: targetTaskId, limit: 20 }).find(item => item.runId === targetRunId)
+        : null;
+      const isDataScoutBenchmarkTask = task.agentId === "data-scout"
+        && task.taskType === "finance_research"
+        && task.input?.taskPurpose === "model_task_benchmark";
+      const dataScoutBenchmarkArtifactReview = isDataScoutBenchmarkTask
+        ? reviewDataScoutStandardBenchmarkArtifact(artifact?.content)
+        : null;
+      const benchmarkTaskIdentityMatches = !isDataScoutBenchmarkTask || Boolean(
+        artifact?.content?.artifactType === "data_scout_standard_task_benchmark"
+        && artifact.content.taskPurpose === task.input.taskPurpose
+        && artifact.content.suiteId === task.input.benchmarkSuiteId
+        && artifact.content.suiteVersion === task.input.benchmarkSuiteVersion
+        && artifact.content.modelName === task.input.modelName
+        && artifact.content.modelDigest === task.input.modelDigest
+        && artifact.content.syntheticDataOnly === true
+        && task.input.syntheticDataOnly === true
+        && artifact.content.toolExecutionPerformed === false
+        && task.input.toolExecutionPerformed === false
+        && artifact.content.liveSourcesRetrieved === false
+        && task.input.liveSourcesRetrieved === false
+        && targetRun?.taskId === task.taskId
+        && targetRun?.agentId === "data-scout"
+        && targetRun?.status === "completed"
+      );
+      const isDataScoutFinanceResearchTask = task.agentId === "data-scout"
+        && task.taskType === "finance_research" && !isDataScoutBenchmarkTask;
       const isQuantitativeReviewTask = task.agentId === "quant-strategist" && task.taskType === "quantitative_review";
       const missionEvidence = core.listEvidence(context.missionId);
       const sourceEvidenceAssessment = isDataScoutFinanceResearchTask
@@ -1327,7 +1356,6 @@ export function createTrustedToolExecutors(options = {}) {
         && dataScoutFinancialClaimReview.sourceIndependenceStatus === "not_assessed"
         && dataScoutFinancialClaimReview.crossSourceConflicts === "not_assessed"
       );
-      const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
       const isUxObservationTask = task.agentId === "ux-intelligence"
         && task.taskType === "first_party_experience_review";
       const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
@@ -1354,6 +1382,8 @@ export function createTrustedToolExecutors(options = {}) {
         independentRecalculationsPass,
         dataScoutSourceEvidenceIntegrity: !isDataScoutFinanceResearchTask || sourceEvidenceAssessment.passed,
         dataScoutClaimCandidateReviewBound,
+        dataScoutBenchmarkArtifactIntegrity: !isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed,
+        benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
         uxObservationHashBound,
         uxDimensionSetComplete,
@@ -1364,22 +1394,27 @@ export function createTrustedToolExecutors(options = {}) {
       const verificationReason = passed
         ? isUxObservationTask
           ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
-          : isDataScoutFinanceResearchTask
-            ? "Data Scout integrity passed for " + sourceEvidenceAssessment.sourceFactCount + " source record(s): content hashes, URL/timestamp binding, ownership, allowlist and freshness passed. Risk extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page(s). Candidate comparisons are not verified; claim truth, source independence and conflicts remain unassessed."
-            : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
+          : isDataScoutBenchmarkTask
+            ? "Risk Auditor independently replayed the registered synthetic Data Scout benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic scores. This does not establish live-source quality or model accuracy."
+            : isDataScoutFinanceResearchTask
+              ? "Data Scout integrity passed for " + sourceEvidenceAssessment.sourceFactCount + " source record(s): content hashes, URL/timestamp binding, ownership, allowlist and freshness passed. Risk extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page(s). Candidate comparisons are not verified; claim truth, source independence and conflicts remain unassessed."
+              : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
         : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", ");
       return {
         summary: passed
           ? isUxObservationTask
             ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
-            : isDataScoutFinanceResearchTask
-              ? "Data Scout source-capture integrity passed (" + sourceEvidenceAssessment.sourceCaptureStatus + "). Risk also extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric claim candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page capture(s). Candidate comparisons remain unverified; claim truth, source independence and cross-source conflicts are not assessed."
-              : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
+            : isDataScoutBenchmarkTask
+              ? "Risk independently replayed the five-case synthetic Data Scout benchmark artifact. The receipt verifies deterministic scoring and lineage only, not model factual accuracy or live research quality."
+              : isDataScoutFinanceResearchTask
+                ? "Data Scout source-capture integrity passed (" + sourceEvidenceAssessment.sourceCaptureStatus + "). Risk also extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric claim candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page capture(s). Candidate comparisons remain unverified; claim truth, source independence and cross-source conflicts are not assessed."
+                : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
           : "Artifact integrity review failed; a critical risk veto will be recorded after the reviewer invocation succeeds.",
         result: {
           targetTaskId, targetRunId, targetArtifactId: artifact?.artifactId ?? null,
           targetArtifactHash: artifact?.contentHash ?? null,
           checks, calculationReviews,
+          ...(dataScoutBenchmarkArtifactReview ? { benchmarkArtifactReview: dataScoutBenchmarkArtifactReview } : {}),
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),

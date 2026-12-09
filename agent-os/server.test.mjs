@@ -374,7 +374,7 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
     calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
     if (url === "http://127.0.0.1:11434/api/tags") return {
       ok: true, status: 200, json: async () => ({ models: [{
-        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:test-model",
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "b".repeat(64),
         modified_at: "2026-11-30T10:00:00.000Z",
         details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
       }] }),
@@ -432,6 +432,25 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
   assert.equal(history.invocations[0].runId, output.runId);
   assert.equal(history.invocations[0].status, "succeeded");
   assert.equal(history.invocations[0].outputHash, output.outputHash);
+
+  const taskBenchmark = await fetch(base + "/models/task-benchmark", {
+    method: "POST", headers, body: JSON.stringify({ modelName: "qwen2.5:0.5b" }),
+  });
+  assert.equal(taskBenchmark.status, 200);
+  const benchmarkResult = await taskBenchmark.json();
+  assert.equal(benchmarkResult.benchmark.status, "failed",
+    "The generic test response must fail the stricter task workload cases rather than pass on a role-level readiness reply.");
+  assert.equal(benchmarkResult.riskVerificationPassed, true,
+    "Risk should verify that the failed model result was scored and persisted faithfully.");
+  assert.equal(benchmarkResult.autoAssignmentPerformed, false);
+  assert.equal(benchmarkResult.routineCohortEligible, false);
+
+  const invocationsAfterBenchmark = await fetch(base + "/models/invocations?agentId=data-scout", { headers });
+  assert.equal(invocationsAfterBenchmark.status, 200);
+  const historyAfterBenchmark = await invocationsAfterBenchmark.json();
+  assert.equal(historyAfterBenchmark.invocations.length, 1,
+    "Synthetic task benchmark prompts must not be added to actual Data Scout model invocation history.");
+
   assert.ok(calls.every(call => call.url.startsWith("http://127.0.0.1:11434/")));
 });
 

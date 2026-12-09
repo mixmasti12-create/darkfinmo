@@ -467,6 +467,7 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/models/task-benchmark") { send(res, 200, await modelCentre.runTaskBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/recommend") { send(res, 200, modelCentre.recommendModels(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/recommend/v4") { send(res, 200, modelCentre.recommendModelsV4(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }

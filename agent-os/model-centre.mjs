@@ -6,6 +6,12 @@ import {
 } from "../shared/agent-model-routing-contract.mjs";
 import { recommendLocalModels } from "./model-selection-policy.mjs";
 import { recommendTaskModelsV4 } from "./model-selection-policy-v4.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { validateToolInput } from "./tool-contracts.mjs";
+import {
+  DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
+  evaluateDataScoutStandardBenchmarkCase,
+} from "./task-benchmark-suite.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -59,6 +65,13 @@ async function requestJson(fetcher, url, body, timeoutMs) {
 }
 function numberOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+function normalizeModelSha256Digest(value) {
+  if (typeof value !== "string") return null;
+  const digest = value.trim().toLowerCase();
+  if (/^[a-f0-9]{64}$/.test(digest)) return "sha256:" + digest;
+  if (/^sha256:[a-f0-9]{64}$/.test(digest)) return digest;
+  return null;
 }
 export function detectHostHardware() {
   const cpus = os.cpus();
@@ -349,6 +362,7 @@ export function createModelCentre(options = {}) {
   const fetcher = options.fetcher ?? globalThis.fetch;
   const now = options.now ?? (() => new Date());
   const timeoutMs = Number.isInteger(options.timeoutMs) ? Math.min(120_000, Math.max(1_000, options.timeoutMs)) : 20_000;
+  const trustedToolExecutors = options.toolExecutors ?? createTrustedToolExecutors({ core, now });
   const locks = new Map();
 
   async function withModelLock(modelName, fn) {
@@ -531,6 +545,411 @@ export function createModelCentre(options = {}) {
       return recorded;
     });
   }
+
+  async function runTaskBenchmark(input = {}) {
+    if (!objectValue(input)) {
+      throw fail("invalid_task_benchmark_input", "Task benchmark request must be a JSON object.");
+    }
+    const allowedKeys = new Set(["modelName", "suiteId", "requestedByAgentId", "timeoutMs"]);
+    if (Object.keys(input).some(key => !allowedKeys.has(key))) {
+      throw fail("invalid_task_benchmark_input", "Task benchmark accepts modelName, suiteId and a bounded timeout only.");
+    }
+    const requestedByAgentId = typeof input.requestedByAgentId === "string"
+      ? input.requestedByAgentId.trim() : "commander";
+    const requester = core.listAgents().find(item => item.agentId === requestedByAgentId);
+    if (!requester || !requester.permissions.includes("models.manage")) {
+      throw fail("permission_denied", "Only Commander or another model-management authority may start a task benchmark.", 403);
+    }
+    const suite = DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE;
+    if (input.suiteId !== undefined && input.suiteId !== suite.suiteId) {
+      throw fail("task_benchmark_suite_not_supported", "Only the registered Data Scout standard finance-research suite can be run.");
+    }
+    const modelName = typeof input.modelName === "string" ? input.modelName.trim() : "";
+    const model = core.listLocalModels().find(item => item.modelName === modelName && item.installed === true);
+    if (!modelName || !model) {
+      throw fail("model_not_installed", "Inspect the local model runtime and choose an installed model before running a task benchmark.", 409);
+    }
+    const modelDigest = normalizeModelSha256Digest(model.digest);
+    if (!modelDigest) {
+      throw fail("model_digest_required", "This benchmark requires an inspected Ollama model with a 64-character SHA-256 digest; runtimes that do not expose a model digest are not eligible.", 409);
+    }
+    if (core.getModelCentreStatus().connected !== true) {
+      throw fail("runtime_not_connected", "Inspect and connect the on-device model runtime before benchmarking.", 409);
+    }
+    // The Node Agent OS default execution lease is 120 seconds. Five sequential
+    // benchmark calls must fit comfortably inside that lease because this
+    // benchmark is foreground/manual and does not run a background heartbeat.
+    const timeout = input.timeoutMs ?? Math.min(timeoutMs, 15_000);
+    if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 15_000) {
+      throw fail("invalid_task_benchmark_timeout", "Each task benchmark case timeout must be between 1,000 and 15,000 milliseconds.");
+    }
+    const providerId = "node-agent-os.local-model-centre";
+    const providerKind = provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+
+    return withModelLock(modelName, async () => {
+      const currentModel = core.listLocalModels().find(item => item.modelName === modelName && item.installed === true);
+      if (!currentModel || normalizeModelSha256Digest(currentModel.digest) !== modelDigest) {
+        throw fail("model_inventory_changed", "The installed model identity changed while the benchmark was queued; no benchmark was started.", 409);
+      }
+
+      const mission = core.createMission({
+        createdByAgentId: "commander",
+        objective: "Measure Data Scout standard finance-research workload behavior using a bounded synthetic benchmark suite.",
+      });
+      const dataScoutTask = core.enqueueTask({
+        requestedByAgentId: "commander",
+        missionId: mission.missionId,
+        agentId: "data-scout",
+        taskType: suite.taskType,
+        complexity: suite.complexity,
+        objective: "Run the registered synthetic Data Scout standard finance-research benchmark; this task is not a live financial research assignment.",
+        input: {
+          taskPurpose: "model_task_benchmark",
+          benchmarkSuiteId: suite.suiteId,
+          benchmarkSuiteVersion: suite.version,
+          modelName,
+          modelDigest,
+          syntheticDataOnly: true,
+          toolExecutionPerformed: false,
+          liveSourcesRetrieved: false,
+        },
+      });
+      const dataScoutClaim = core.claimNextTask("data-scout", dataScoutTask.taskId);
+      if (!dataScoutClaim || dataScoutClaim.taskId !== dataScoutTask.taskId) {
+        throw fail("task_benchmark_claim_failed", "Data Scout could not claim the exact benchmark task.", 409);
+      }
+
+      const caseResults = [];
+      let checksPassed = 0;
+      let checksTotal = 0;
+      let durationMs = 0;
+      let promptTokens = 0;
+      let generatedTokens = 0;
+      let hasPromptTokens = false;
+      let hasGeneratedTokens = false;
+      for (const benchmarkCase of suite.cases) {
+        const startedAt = performance.now();
+        try {
+          const result = await postChat(modelName, [
+            { role: "system", content: "You are Data Scout in a synthetic task benchmark. Follow the supplied evidence boundaries exactly. Do not browse, infer facts or claim source verification." },
+            { role: "user", content: benchmarkCase.prompt },
+          ], benchmarkCase.schema, {
+            temperature: 0,
+            numPredict: 420,
+            timeoutMs: timeout,
+          });
+          durationMs += Math.max(0, performance.now() - startedAt);
+          if (result.usage?.promptTokens !== null && Number.isFinite(result.usage?.promptTokens)) {
+            promptTokens += result.usage.promptTokens;
+            hasPromptTokens = true;
+          }
+          if (result.usage?.generatedTokens !== null && Number.isFinite(result.usage?.generatedTokens)) {
+            generatedTokens += result.usage.generatedTokens;
+            hasGeneratedTokens = true;
+          }
+          const evaluated = evaluateDataScoutStandardBenchmarkCase(benchmarkCase.caseId, result.parsed);
+          checksPassed += evaluated.checksPassed;
+          checksTotal += evaluated.checksTotal;
+          caseResults.push({
+            caseId: benchmarkCase.caseId,
+            name: benchmarkCase.name,
+            status: evaluated.passed ? "passed" : "failed",
+            output: evaluated.output,
+            checks: evaluated.checks,
+            checksPassed: evaluated.checksPassed,
+            checksTotal: evaluated.checksTotal,
+            usage: {
+              promptTokens: result.usage?.promptTokens ?? null,
+              generatedTokens: result.usage?.generatedTokens ?? null,
+              totalDurationMs: result.usage?.totalDurationMs ?? null,
+            },
+          });
+        } catch (error) {
+          durationMs += Math.max(0, performance.now() - startedAt);
+          const evaluated = evaluateDataScoutStandardBenchmarkCase(benchmarkCase.caseId, null);
+          checksTotal += evaluated.checksTotal;
+          caseResults.push({
+            caseId: benchmarkCase.caseId,
+            name: benchmarkCase.name,
+            status: "failed",
+            output: null,
+            checks: evaluated.checks,
+            checksPassed: 0,
+            checksTotal: evaluated.checksTotal,
+            errorCode: typeof error?.code === "string" && /^[a-z0-9_]{1,64}$/i.test(error.code)
+              ? error.code : "benchmark_inference_failed",
+            usage: { promptTokens: null, generatedTokens: null, totalDurationMs: null },
+          });
+        }
+      }
+
+      const modelPassed = caseResults.length === suite.cases.length
+        && caseResults.every(item => item.status === "passed");
+      const benchmarkArtifact = {
+        artifactType: "data_scout_standard_task_benchmark",
+        taskPurpose: "model_task_benchmark",
+        sourceRuntime: suite.sourceRuntime,
+        suiteId: suite.suiteId,
+        suiteVersion: suite.version,
+        agentId: suite.agentId,
+        taskType: suite.taskType,
+        complexity: suite.complexity,
+        modelName,
+        modelDigest,
+        providerId,
+        providerKind,
+        syntheticDataOnly: true,
+        executionScope: suite.executionScope,
+        toolExecutionPerformed: false,
+        liveSourcesRetrieved: false,
+        caseResults,
+        checksPassed,
+        checksTotal,
+        modelPassed,
+        interpretation: suite.interpretation,
+        runId: dataScoutClaim.runId,
+      };
+      const dataScoutCompleted = core.completeTask({
+        agentId: "data-scout",
+        taskId: dataScoutTask.taskId,
+        artifactType: "model_task_benchmark",
+        output: benchmarkArtifact,
+      });
+      if (dataScoutCompleted.status !== "completed") {
+        throw fail("task_benchmark_completion_failed", "Data Scout benchmark task did not reach completed state.", 409);
+      }
+
+      const persistedArtifact = core.listArtifacts(mission.missionId)
+        .find(item => item.taskId === dataScoutTask.taskId);
+      if (!persistedArtifact || persistedArtifact.contentHash !== dataScoutCompleted.outputHash) {
+        throw fail("task_benchmark_artifact_missing", "The completed Data Scout benchmark artifact could not be reloaded from the Node-owned store.", 409);
+      }
+      const persistedTask = core.getTask(dataScoutTask.taskId);
+      let postRunInspection = null;
+      try { postRunInspection = await inspect(); } catch { /* a failed reinspection invalidates this benchmark result */ }
+      const postRunModel = postRunInspection?.models?.find(item => item.modelName === modelName && item.installed === true);
+      const modelIdentityMatchesPostRunInspection = postRunInspection?.connected === true
+        && normalizeModelSha256Digest(postRunModel?.digest) === modelDigest;
+      const reviewerTask = core.enqueueTask({
+        requestedByAgentId: "commander",
+        missionId: mission.missionId,
+        agentId: "risk-auditor",
+        taskType: "risk_review",
+        objective: "Independently replay and verify the persisted Data Scout standard workload benchmark artifact and deterministic scoring.",
+        input: {
+          taskPurpose: "model_task_benchmark_risk_review",
+          targetTaskId: dataScoutTask.taskId,
+          targetArtifactId: persistedArtifact.artifactId,
+          targetArtifactHash: persistedArtifact.contentHash,
+          benchmarkSuiteId: suite.suiteId,
+        },
+      });
+      const reviewerClaim = core.claimNextTask("risk-auditor", reviewerTask.taskId);
+      if (!reviewerClaim || reviewerClaim.taskId !== reviewerTask.taskId) {
+        throw fail("task_benchmark_risk_claim_failed", "Risk Auditor could not claim the exact benchmark verification task.", 409);
+      }
+      const riskToolInput = { targetTaskId: dataScoutTask.taskId };
+      const riskTool = core.authorizeToolInvocation("risk-auditor", "risk.artifact.verify");
+      validateToolInput(riskTool.inputSchema, riskToolInput);
+      const riskExecutor = trustedToolExecutors["risk.artifact.verify"];
+      if (typeof riskExecutor !== "function") {
+        throw fail("task_benchmark_risk_executor_unavailable", "The registered Risk Auditor artifact verifier is unavailable.", 503);
+      }
+      const riskInvocation = core.startToolInvocation({
+        agentId: "risk-auditor",
+        taskId: reviewerTask.taskId,
+        missionId: mission.missionId,
+        runId: reviewerClaim.runId,
+        toolId: "risk.artifact.verify",
+        stepNumber: 1,
+        input: riskToolInput,
+      });
+      let verification = null;
+      let completedRiskInvocation = null;
+      let riskToolOutput = null;
+      let normalizedRiskResult = null;
+      try {
+        const execution = await riskExecutor(riskToolInput, {
+          agentId: "risk-auditor",
+          taskId: reviewerTask.taskId,
+          missionId: mission.missionId,
+          runId: reviewerClaim.runId,
+          toolId: "risk.artifact.verify",
+          tool: riskTool,
+          evidence: core.listEvidence(mission.missionId),
+          memory: core.listMemory("risk-auditor", 4),
+          taskType: reviewerTask.taskType,
+          taskInput: reviewerTask.input,
+          completedSteps: [],
+          missionObjective: mission.objective,
+        });
+        if (!execution || typeof execution !== "object" || !execution.result || typeof execution.result !== "object") {
+          throw fail("task_benchmark_risk_result_invalid", "The registered Risk Auditor verifier returned an invalid result.", 502);
+        }
+        const result = execution.result;
+        riskToolOutput = {
+          summary: typeof execution.summary === "string" ? execution.summary : "Risk Auditor artifact verification completed.",
+          result,
+          evidenceFactIds: Array.isArray(execution.evidenceFactIds) ? execution.evidenceFactIds : [],
+          calculationIds: Array.isArray(execution.calcIds) ? execution.calcIds : [],
+        };
+        completedRiskInvocation = core.completeToolInvocation({
+          invocationId: riskInvocation.invocationId,
+          agentId: "risk-auditor",
+          output: riskToolOutput,
+        });
+        if (result.shouldRecordVerification !== true || typeof result.verificationPassed !== "boolean"
+          || !result.checks || typeof result.checks !== "object" || Array.isArray(result.checks)) {
+          throw fail("task_benchmark_risk_receipt_invalid", "Risk Auditor did not return a complete invocation-bound verification result.", 409);
+        }
+        verification = core.verifyTask({
+          reviewerAgentId: "risk-auditor",
+          taskId: result.targetTaskId,
+          passed: result.verificationPassed,
+          critical: result.verificationPassed !== true,
+          reason: result.verificationReason,
+          receipt: {
+            reviewerTaskId: reviewerTask.taskId,
+            reviewerRunId: reviewerClaim.runId,
+            reviewerInvocationId: riskInvocation.invocationId,
+            reviewerOutputHash: completedRiskInvocation.outputHash,
+            reviewerOutput: riskToolOutput,
+            targetRunId: result.targetRunId,
+            targetArtifactId: result.targetArtifactId,
+            targetArtifactHash: result.targetArtifactHash,
+            checks: result.checks,
+          },
+        });
+        normalizedRiskResult = {
+          ...result,
+          shouldRecordVerification: false,
+          verificationStatus: verification.task.verificationStatus,
+          verificationId: verification.verificationReceipt?.verificationId ?? null,
+          vetoId: verification.vetoId ?? null,
+        };
+      } catch (error) {
+        try {
+          if (!completedRiskInvocation) core.failToolInvocation({
+            invocationId: riskInvocation.invocationId,
+            agentId: "risk-auditor",
+            errorCode: error?.code ?? "risk_tool_execution_failed",
+          });
+        } catch { /* preserve the verifier failure */ }
+        try { core.failTask({ agentId: "risk-auditor", taskId: reviewerTask.taskId, reason: "Risk benchmark verification failed (" + (error?.code ?? "verification_failed") + ")." }); }
+        catch { /* preserve the verifier failure */ }
+        throw error;
+      }
+      const riskVerificationPassed = verification?.verificationReceipt?.passed === true;
+      core.completeTask({
+        agentId: "risk-auditor",
+        taskId: reviewerTask.taskId,
+        output: {
+          schemaVersion: 1,
+          taskId: reviewerTask.taskId,
+          runId: reviewerClaim.runId,
+          agentId: "risk-auditor",
+          summary: riskToolOutput.summary,
+          status: "COMPLETED",
+          toolResults: [{
+            stepNumber: 1,
+            toolId: "risk.artifact.verify",
+            toolInvocationId: riskInvocation.invocationId,
+            actionSummary: "Independently replay the registered Data Scout benchmark artifact and verify its exact persisted lineage.",
+            resultSummary: riskToolOutput.summary,
+            result: normalizedRiskResult,
+            evidenceFactIds: riskToolOutput.evidenceFactIds,
+            calculationIds: riskToolOutput.calculationIds,
+            completedAt: now().toISOString(),
+          }],
+          evidenceFactIds: riskToolOutput.evidenceFactIds,
+          calculationIds: riskToolOutput.calculationIds,
+          completedAt: now().toISOString(),
+        },
+      });
+      const riskChecks = normalizedRiskResult.checks;
+      const benchmarkStatus = modelPassed && riskVerificationPassed && modelIdentityMatchesPostRunInspection ? "passed" : "failed";
+      // Task-specific results stay in the Data Scout artifact and its Risk
+      // verification receipt. They must not overwrite role-wide readiness data.
+      const recorded = {
+        benchmarkId: persistedArtifact.artifactId,
+        modelName,
+        status: benchmarkStatus,
+        checksPassed,
+        checksTotal,
+        durationMs,
+        promptTokens: hasPromptTokens ? promptTokens : null,
+        generatedTokens: hasGeneratedTokens ? generatedTokens : null,
+        createdAt: persistedArtifact.createdAt,
+        sourceRuntime: suite.sourceRuntime,
+        agentId: suite.agentId,
+        taskType: suite.taskType,
+        complexity: suite.complexity,
+        suiteId: suite.suiteId,
+        suiteVersion: suite.version,
+        artifactId: persistedArtifact.artifactId,
+        artifactHash: persistedArtifact.contentHash,
+        verificationId: verification.verificationReceipt?.verificationId ?? null,
+        riskVerificationPassed,
+        syntheticDataOnly: true,
+        modelPassed,
+        results: {
+          suite: "darkfinmo-data-scout-standard-task-benchmark-v1",
+          taskBenchmark: {
+            suiteId: suite.suiteId,
+            suiteVersion: suite.version,
+            sourceRuntime: suite.sourceRuntime,
+            agentId: suite.agentId,
+            taskType: suite.taskType,
+            complexity: suite.complexity,
+            taskPurpose: "model_task_benchmark",
+            modelName,
+            modelDigest,
+            providerId,
+            providerKind,
+            taskId: dataScoutTask.taskId,
+            taskRunId: dataScoutClaim.runId,
+            artifactId: persistedArtifact.artifactId,
+            artifactHash: persistedArtifact.contentHash,
+            riskReview: {
+              reviewerAgentId: "risk-auditor",
+              reviewerTaskId: reviewerTask.taskId,
+              reviewerRunId: reviewerClaim.runId,
+              reviewerInvocationId: riskInvocation.invocationId,
+              reviewerOutputHash: completedRiskInvocation.outputHash,
+              verificationId: verification.verificationReceipt?.verificationId ?? null,
+              passed: verification.verificationReceipt?.passed === true,
+              checks: riskChecks,
+              modelIdentityMatchesPostRunInspection,
+            },
+            checksPassed,
+            checksTotal,
+            modelPassed,
+            syntheticDataOnly: true,
+            interpretation: suite.interpretation,
+            caseResults,
+          },
+        },
+      };
+      return {
+        benchmark: recorded,
+        suiteId: suite.suiteId,
+        suiteVersion: suite.version,
+        taskId: dataScoutTask.taskId,
+        taskRunId: dataScoutClaim.runId,
+        riskVerificationId: verification.verificationReceipt?.verificationId ?? null,
+        riskVerificationPassed,
+        modelIdentityMatchesPostRunInspection,
+        modelPassed,
+        autoAssignmentPerformed: false,
+        inferencePurpose: "manual_task_benchmark_not_agent_task",
+        routineCohortEligible: false,
+        toolExecutionPerformed: false,
+        liveSourcesRetrieved: false,
+        interpretation: suite.interpretation,
+      };
+    });
+  }
+
   function recommendModels(input = {}) {
     const requestedByAgentId = typeof input.requestedByAgentId === "string"
       ? input.requestedByAgentId.trim() : "commander";
@@ -834,6 +1253,7 @@ export function createModelCentre(options = {}) {
     origin,
     inspect,
     runBenchmark,
+    runTaskBenchmark,
     recommendModels,
     recommendModelsV4,
     generate,
