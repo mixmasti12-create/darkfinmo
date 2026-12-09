@@ -244,11 +244,13 @@ try {
   assert.equal(sourceRisk.reviewerToolInvocationId, riskInvocation.invocationId);
   assert.equal(sourceRisk.reviewerToolOutputHash, riskInvocation.outputHash);
 
-  assert.ok(result.memoryIds.length >= 1, "Risk must persist source-linked evidence memory.");
+  assert.ok(result.evidenceLedgerMemoryIds.length >= 1,
+    "Risk must link at least one persisted source-memory ID into its evidence-ledger checkpoint.");
+  assert.ok(result.memoryIds.length >= 1, "The completed task must retain source-linked evidence memory.");
   assert.ok(result.memories.some((memory) =>
     memory.kind === "research" && memory.sourceUrl === secIndexUrl
       && memory.content.includes(secIndex.pageExcerptSha256)),
-  "The memory record must bind the issuer URL and exact page hash, not only the search snippet.");
+  "The bounded persisted memory record must bind the SEC URL and exact page hash, not only the search snippet.");
   assert.ok(result.traceEvents.some((event) => event.agentId === "data-scout" && event.stepId === "collect-finance-evidence"));
   assert.ok(result.traceEvents.some((event) => event.agentId === "risk-auditor" && event.stepId === "audit-finance-evidence"));
   assert.ok(!result.invocations.some((item) => item.agentId === "quant-strategist"),
