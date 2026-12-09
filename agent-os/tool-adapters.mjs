@@ -621,6 +621,7 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
 }
 export function buildCommanderMissionReadiness(mission, {
   artifacts = [],
+  evidence = [],
   verificationReceipts = [],
   toolInvocations = [],
   criticalVetoOpen = false,
@@ -630,9 +631,22 @@ export function buildCommanderMissionReadiness(mission, {
   const riskReviewTasks = tasks.filter(task => task.agentId === "risk-auditor");
   const artifactByTask = new Map(artifacts.map(artifact => [artifact.taskId, artifact]));
   const invocationById = new Map(toolInvocations.map(invocation => [invocation.invocationId, invocation]));
+  const evidenceFreshnessById = new Map(evidence.map(item => [
+    item.factId,
+    item.freshness?.status ?? "unknown",
+  ]));
+  const staleEvidenceTaskIds = deliverables.filter(task => {
+    const artifact = artifactByTask.get(task.taskId);
+    const evidenceFactIds = Array.isArray(artifact?.content?.evidenceFactIds)
+      ? artifact.content.evidenceFactIds
+      : [];
+    return evidenceFactIds.some(factId => evidenceFreshnessById.get(factId) !== "fresh");
+  }).map(task => task.taskId);
+  const staleEvidenceTaskIdSet = new Set(staleEvidenceTaskIds);
 
   const hasInvocationBoundRiskReceipt = task => {
-    if (task.status !== "completed" || task.verificationStatus !== "passed") return false;
+    if (task.status !== "completed" || task.verificationStatus !== "passed"
+      || staleEvidenceTaskIdSet.has(task.taskId)) return false;
     const targetArtifact = artifactByTask.get(task.taskId);
     if (!targetArtifact || targetArtifact.contentHash !== task.outputHash
       || !verifyStoredHash(targetArtifact.content, targetArtifact.contentHash)
@@ -651,7 +665,8 @@ export function buildCommanderMissionReadiness(mission, {
 
       const reviewerTask = tasks.find(item => item.taskId === receipt.reviewerTaskId);
       if (!reviewerTask || reviewerTask.agentId !== "risk-auditor"
-        || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed") return false;
+        || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed"
+        || reviewerTask.input?.targetTaskId !== task.taskId) return false;
       const reviewerArtifact = artifactByTask.get(reviewerTask.taskId);
       if (!reviewerArtifact || reviewerArtifact.contentHash !== reviewerTask.outputHash
         || !verifyStoredHash(reviewerArtifact.content, reviewerArtifact.contentHash)
@@ -713,6 +728,7 @@ export function buildCommanderMissionReadiness(mission, {
   else if (failedTaskCount > 0) status = "blocked_failed_task";
   else if (tasks.length === 0 || deliverables.length === 0) status = "no_deliverables";
   else if (pendingTaskCount > 0) status = "work_in_progress";
+  else if (staleEvidenceTaskIds.length > 0) status = "blocked_stale_evidence";
   else if (unverifiedCompletedDeliverableCount > 0) status = "awaiting_independent_risk_review";
 
   return {
@@ -727,13 +743,16 @@ export function buildCommanderMissionReadiness(mission, {
     failedTaskCount,
     pendingDeliverableCount,
     unverifiedCompletedDeliverableCount,
+    staleEvidenceDeliverableCount: staleEvidenceTaskIds.length,
+    staleEvidenceTaskIds,
     riskReviewTaskCount: riskReviewTasks.length,
     completedRiskReviewTaskCount,
     criticalVetoOpen: criticalVetoOpen === true,
     staleEvidenceCount,
     limitations: [
       "This is a read-only readiness assessment; it does not complete, close or change the mission.",
-      "A deliverable counts as verified only when its exact output artifact, Risk review task, run, invocation, tool result and passed boolean checks match a persisted invocation-bound receipt.",
+      "A deliverable counts as verified only when its exact output artifact, target-specific Risk review task, run, invocation, tool result and passed boolean checks match a persisted invocation-bound receipt.",
+      "Evidence referenced by a deliverable is rechecked for freshness at closeout; an expired or unavailable referenced fact blocks readiness until the deliverable is refreshed and independently reviewed again.",
       "A ready status means the mission may be presented for Commander/owner review; it is not permission for autonomous external action.",
     ],
   };
@@ -768,7 +787,7 @@ export function createTrustedToolExecutors(options = {}) {
       const closeoutReadiness = buildCommanderMissionReadiness({
         ...mission,
         staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
-      }, { artifacts, verificationReceipts, toolInvocations, criticalVetoOpen: core.hasCriticalVeto(missionId) });
+      }, { artifacts, evidence, verificationReceipts, toolInvocations, criticalVetoOpen: core.hasCriticalVeto(missionId) });
       return {
         summary: "Inspected the selected finance-only mission and its recorded work. Task completion is not the same as independent verification.",
         result: {
