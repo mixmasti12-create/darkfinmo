@@ -258,7 +258,7 @@ test("contextual extraction requires the hinted issuer alias in the previous sen
   const absentHint = await capturedSource(issuerContext + " " + claim);
   assert.equal((await extractEntityCoreQuantSourceCandidates([absentHint])).length, 0);
 
-  const crossParagraph = await capturedSource(issuerContext + "\\n" + claim, { entityContextHint: "Apple Inc." });
+  const crossParagraph = await capturedSource(issuerContext + String.fromCharCode(10) + claim, { entityContextHint: "Apple Inc." });
   assert.equal((await extractEntityCoreQuantSourceCandidates([crossParagraph])).length, 0);
 });
 
