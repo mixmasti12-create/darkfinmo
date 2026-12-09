@@ -1175,33 +1175,85 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
   const timeline = [];
   let validationCalls = 0;
   let searchCalls = 0;
+  let pageCaptureCalls = 0;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    timeline.push("search");
-    searchCalls += 1;
-    assert.equal(url, "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update");
-    assert.equal(options?.credentials, "same-origin");
-    return {
-      ok: true,
-      json: async () => ({
-        status: "ok",
-        query: task.input.query,
-        provider: "Free public HTML search",
-        searchNode: "search.example.test (HTML)",
-        retrievedAt: "2026-12-08T10:30:00.000Z",
-        newsOnlyFallback: false,
-        warning: "Search excerpts are unverified; inspect original publisher pages.",
-        results: [{
-          title: "RBI circular update",
-          url: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
-          snippet: "An unverified excerpt from the search result.",
-          engine: "SearXNG",
-          publishedDate: "2026-12-07",
-          publicationDateStatus: "available",
+    if (url === "/api/v1/research/search?q=RBI%20policy%20circular%20official%20source%20update") {
+      timeline.push("search");
+      searchCalls += 1;
+      assert.equal(options?.credentials, "same-origin");
+      return {
+        ok: true,
+        json: async () => ({
+          status: "ok",
+          query: task.input.query,
+          provider: "Free public HTML search",
+          searchNode: "search.example.test (HTML)",
           retrievedAt: "2026-12-08T10:30:00.000Z",
-        }],
-      }),
-    };
+          newsOnlyFallback: false,
+          warning: "Search excerpts are unverified; inspect original publisher pages.",
+          results: [{
+            title: "RBI circular update",
+            url: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+            snippet: "An unverified excerpt from the search result.",
+            engine: "SearXNG",
+            publishedDate: "2026-12-07",
+            publicationDateStatus: "available",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
+          }, {
+            title: "RBI supplementary notice",
+            url: "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx",
+            snippet: "A second unverified excerpt whose public page cannot be retrieved.",
+            engine: "SearXNG",
+            publishedDate: "2026-12-06",
+            publicationDateStatus: "available",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
+          }, {
+            title: "Unapproved market commentary",
+            url: "https://unapproved.example/research-note",
+            snippet: "A third public HTTPS lead outside the approved finance/news publisher allowlist.",
+            engine: "SearXNG",
+            publishedDate: null,
+            publicationDateStatus: "not_provided_or_unverified",
+            retrievedAt: "2026-12-08T10:30:00.000Z",
+          }],
+        }),
+      };
+    }
+    if (url === "/api/v1/research/page") {
+      timeline.push("page");
+      pageCaptureCalls += 1;
+      assert.equal(options?.method, "POST");
+      assert.equal(options?.credentials, "same-origin");
+      assert.equal(options?.redirect, "error");
+      const requestBody = JSON.parse(options.body);
+      if (requestBody.url === "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx") {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({ error: "page_text_unavailable", message: "No readable publisher-page text was available." }),
+        };
+      }
+      assert.deepEqual(requestBody, { url: "https://www.rbi.org.in/scripts/NotificationUser.aspx" });
+      return {
+        ok: true,
+        json: async () => ({
+          sourceUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          finalUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          canonicalUrl: "https://www.rbi.org.in/scripts/NotificationUser.aspx",
+          title: "RBI circular update",
+          description: "Official public page metadata.",
+          publishedAt: null,
+          text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(100),
+          wordCount: 96,
+          contentType: "text/html",
+          retrievedAt: "2026-12-08T10:31:00.000Z",
+          status: "extracted_unverified_public_page",
+          limitation: "Retrieved public HTML; contents remain unverified.",
+        }),
+      };
+    }
+    throw new Error("Unexpected same-origin public research route: " + url);
   };
   const api = async (path, method = "GET", body) => {
     apiCalls.push({ path, method, body });
@@ -1222,7 +1274,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     if (path === "/runtime/evidence") {
       evidenceWrites.push(body);
       return {
-        factId: "fact-research-result-1",
+        factId: "fact-research-result-" + evidenceWrites.length,
         sourceName: body.sourceName,
         publicationDate: body.publicationDate,
         eventDate: body.eventDate,
@@ -1236,7 +1288,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     }
     if (path === "/runtime/invocations" || path === "/runtime/checkpoint"
       || path === "/runtime/model-invocations" || path === "/runtime/complete" || path === "/memory") {
-      return { saved: true, summary: "Follow-up completed with unverified search leads." };
+      return { saved: true, summary: "Follow-up completed with one unverified page capture and one search-only lead." };
     }
     if (path === "/runtime/wait-children") return { waiting: false, blocked: false };
     throw new Error("Unexpected targeted follow-up API route: " + path);
@@ -1246,10 +1298,12 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     generate: async (messages) => {
       assert.match(messages[1].content, /targetedResearchFollowup/);
       assert.match(messages[1].content, /fact-stale-1/);
+      assert.match(messages[1].content, /The public page describes an official circular/,
+        "Data Scout's bounded model context must include actual captured page text, not only search snippets");
       return { content: JSON.stringify({
-        summary: "Data Scout found one new public search lead.",
-        findings: ["An RBI result is available for original-page inspection."],
-        limitations: ["Search snippet is not a verified publisher claim; the original page was not fetched."],
+        summary: "Data Scout captured one public page and retained a second result as a search-only lead.",
+        findings: ["The captured RBI page text is available for separate Risk review; a second result remains search-only."],
+        limitations: ["Captured public page text remains unverified; the supplementary search result page could not be captured."],
         openQuestions: ["Does the original page substantiate the expected evidence?"],
         confidence: 0.35,
         evidenceFactIds: ["fact-research-result-1"],
@@ -1265,17 +1319,42 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(result.status, "completed");
     assert.equal(validationCalls, 1);
     assert.equal(searchCalls, 1);
-    assert.deepEqual(timeline, ["validate", "search"], "stored approval validation must happen before public search");
-    assert.equal(evidenceWrites.length, 1);
+    assert.equal(pageCaptureCalls, 2, "the off-allowlist lead must not be sent to the page reader");
+    assert.deepEqual(timeline, ["validate", "search", "page", "page"], "stored approval validation must precede search and every bounded page capture");
+    assert.equal(evidenceWrites.length, 2, "off-allowlist results are not persisted as finance evidence");
     assert.equal(evidenceWrites[0].sourceLocation, "https://www.rbi.org.in/scripts/NotificationUser.aspx");
-    assert.equal(evidenceWrites[0].publicationDate, "2026-12-07");
+    assert.equal(evidenceWrites[0].publicationDate, null,
+      "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
-    assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:30:00.000Z");
+    assert.match(evidenceWrites[0].content, /Retrieved page canonical URL \(reader-reported; may default to the fetched URL\)/);
+    assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
+    assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
+    assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
+    assert.match(evidenceWrites[0].claim, /^Unverified public-page capture:/);
+    assert.match(evidenceWrites[0].content, /Captured public page text \(unverified\)/);
+    assert.match(evidenceWrites[0].content, /Search retrieval timestamp: 2026-12-08T10:30:00.000Z/);
+    assert.ok(evidenceWrites[0].content.length <= 8_000, "stored page evidence must respect the core ledger content limit");
+    assert.equal(evidenceWrites[1].sourceLocation, "https://www.rbi.org.in/scripts/SupplementaryNotice.aspx");
+    assert.match(evidenceWrites[1].claim, /^Unverified search lead:/,
+      "a failed page capture must preserve the original lead without inventing page text");
+    assert.equal(evidenceWrites[1].retrievedAtUtc, "2026-12-08T10:30:00.000Z");
+    assert.match(evidenceWrites[1].content, /Page text was not captured/);
     const invocation = apiCalls.find((call) => call.path === "/runtime/invocations");
     assert.equal(invocation.body.toolId, "public-web-search");
-    assert.equal(invocation.body.output.retrievalMode, "free_public_web_search");
+    assert.equal(invocation.body.output.retrievalMode, "free_public_search_with_bounded_page_capture");
     assert.equal(invocation.body.output.sourceClaimsVerified, false);
-    assert.equal(invocation.body.output.originalPublisherPagesFetched, false);
+    assert.equal(invocation.body.output.pageCaptureCount, 1);
+    assert.equal(invocation.body.output.snippetOnlyCount, 1);
+    assert.equal(invocation.body.output.publicPagesCaptured, 1);
+    assert.equal(invocation.body.output.pageCaptureFailureReasons[0], "page_text_unavailable");
+    assert.equal(invocation.body.output.excludedSourceCount, 1);
+    assert.equal(invocation.body.output.excludedSourceLeads[0].reason, "source_not_on_finance_news_allowlist");
+    assert.equal(invocation.body.output.excludedSourceLeads[0].sourceUrl, "https://unapproved.example/research-note");
+    assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
+    assert.equal(invocation.body.output.evidence[0].pageTextTruncated, true);
+    assert.ok(invocation.body.output.evidence[0].pageTextCapturedCharacters < 8_600);
+    assert.equal(invocation.body.output.evidence[1].captureStatus, "search_snippet_only");
+    assert.equal(invocation.body.output.evidence[1].pageCaptureFailureReason, "page_text_unavailable");
     const claim = apiCalls.find((call) => call.path === "/runtime/claim-next");
     assert.equal(claim.body.autoDispatchOnly, undefined);
     assert.equal(task.input.autoDispatch, false);
