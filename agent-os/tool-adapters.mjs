@@ -1269,6 +1269,10 @@ export function createTrustedToolExecutors(options = {}) {
         verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
       const calculationReviews = linkedCalculations.map(independentCalculationCheck);
       const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
+      const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
+      const targetRun = targetRunId
+        ? core.listRuns({ taskId: targetTaskId, limit: 20 }).find(item => item.runId === targetRunId)
+        : null;
       const isDataScoutBenchmarkTask = task.agentId === "data-scout"
         && task.taskType === "finance_research"
         && task.input?.taskPurpose === "model_task_benchmark";
@@ -1288,6 +1292,9 @@ export function createTrustedToolExecutors(options = {}) {
         && task.input.toolExecutionPerformed === false
         && artifact.content.liveSourcesRetrieved === false
         && task.input.liveSourcesRetrieved === false
+        && targetRun?.taskId === task.taskId
+        && targetRun?.agentId === "data-scout"
+        && targetRun?.status === "completed"
       );
       const isDataScoutFinanceResearchTask = task.agentId === "data-scout"
         && task.taskType === "finance_research" && !isDataScoutBenchmarkTask;
@@ -1349,7 +1356,6 @@ export function createTrustedToolExecutors(options = {}) {
         && dataScoutFinancialClaimReview.sourceIndependenceStatus === "not_assessed"
         && dataScoutFinancialClaimReview.crossSourceConflicts === "not_assessed"
       );
-      const targetRunId = typeof artifact?.content?.runId === "string" ? artifact.content.runId : null;
       const isUxObservationTask = task.agentId === "ux-intelligence"
         && task.taskType === "first_party_experience_review";
       const uxToolResults = (Array.isArray(artifact?.content?.toolResults) ? artifact.content.toolResults : [])
