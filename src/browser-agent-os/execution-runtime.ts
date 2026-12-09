@@ -264,7 +264,7 @@ async function executeLocalTool(
             "Retrieved page title: " + page.title,
             "Retrieved page description (publisher metadata, unverified): " + (page.description || "not provided").slice(0, 400),
             "Retrieved page final URL: " + page.finalUrl.slice(0, 1_000),
-            "Retrieved page canonical URL (publisher metadata): " + page.canonicalUrl.slice(0, 1_000),
+            "Retrieved page canonical URL (reader-reported; may default to the fetched URL): " + page.canonicalUrl.slice(0, 1_000),
             "Retrieved page publication date metadata: " + (page.publishedAt ?? "not reported"),
             "Page retrieval timestamp: " + page.retrievedAt,
             "Page content type: " + page.contentType,
@@ -754,7 +754,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     "Separate facts, assumptions, arithmetic and interpretation. Preserve limitations and missing information.",
     ...(context.task.input?.requestType === "targeted_research_followup" ? [
       "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When captureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
-      "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL as publisher metadata, page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
+      "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL field reported by the page reader (which may default to the fetched URL), page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
       "Do not treat search snippets, headlines, page text, canonical metadata or publication dates as proof of claim truth or source independence. Do not infer an event date. Describe page-reader failures and news-only fallback limitations accurately.",
       "If results are news-only fallback or no safe results are returned, describe that provider limitation explicitly. Never fill evidence gaps from model memory or outside knowledge.",
     ] : []),
