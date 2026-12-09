@@ -73,17 +73,19 @@ test("returns bounded page-reader errors so Data Scout can retain the search lea
 });
 
 test("rejects mismatched source URLs, invalid timestamps and unverified response shapes", async () => {
-  const invalid = [
+  const invalidMetadata = [
     { ...publicPage(), sourceUrl: "https://other.example/filing" },
     { ...publicPage(), retrievedAt: "not-a-utc-date" },
-    { ...publicPage(), status: "ok" },
     { ...publicPage(), text: "too short" },
     { ...publicPage(), canonicalUrl: "http://issuer.example/filing" },
   ];
-  for (const payload of invalid) {
+  for (const payload of invalidMetadata) {
     const result = await capturePublicResearchPage("https://issuer.example/filing", async () => fakeResponse(payload));
     assert.deepEqual(result, { outcome: "unavailable", reason: "invalid_page_capture_metadata" });
   }
+  const wrongStatus = await capturePublicResearchPage("https://issuer.example/filing", async () =>
+    fakeResponse({ ...publicPage(), status: "ok" }));
+  assert.deepEqual(wrongStatus, { outcome: "unavailable", reason: "invalid_page_reader_response" });
 });
 
 test("caps publisher metadata and page text before returning source content to the agent", async () => {
