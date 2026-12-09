@@ -286,7 +286,7 @@ async function executeLocalTool(
         // The final URL reached after any server-side redirect remains separately recorded below.
         const evidenceSourceUrl = result.url;
         const evidenceRetrievedAt = page?.retrievedAt ?? result.retrievedAt;
-        const evidenceSourceName = page ? "Public page capture (" + result.engine + ")" : result.engine;
+        const evidenceSourceName = page ? "Public page capture" : result.engine;
         const record = await api<JsonObject>("/runtime/evidence", "POST", {
           agentId,
           taskId: task.taskId,
