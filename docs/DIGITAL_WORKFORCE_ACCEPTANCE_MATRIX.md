@@ -6,7 +6,9 @@
 
 **PR #410 — captured numeric source-value comparison [OPEN, VALIDATION RUNNING]:** Entity Core compares up to three hash-matched candidates by entity/metric/reporting-period/unit, shows captured-value agreement/conflict and distinguishes repeated values within one source from differences across URLs. Multiple candidates remain ambiguous and no Quant base is auto-selected. URL/hostname diversity does not establish source independence; claim truth and source independence remain unassessed. Do not count this work as accepted until exact-head CI, browser checks and CircleCI pass.
 
-**Node Agent OS recovery (PR #392):** source-candidate-derived sensitivity and its separate Risk output survive SQLite companion/core close and reopen against the same file within one OS process. This is not process-kill recovery.
+**Node Agent OS recovery (PR #407):** a bounded Data Scout task, completed search checkpoint and unfinished tool invocation survive an actual worker-process SIGKILL followed by a fresh Node process reopening the same SQLite database after lease expiry. The original task/checkpoint remain, the old run becomes recovered, the unfinished invocation becomes interrupted and a new run is created. This is a local Node process-recovery acceptance with synthetic evidence; it is not host power-loss, cross-device or hosted-worker proof.
+
+**Node source-bound Quant recovery (PR #392):** source-candidate-derived sensitivity and its separate Risk output survive SQLite companion/core close and reopen against the same file within one OS process. This is not process-kill recovery.
 
 **Browser Agent OS recovery (PR #394):** source capture, invocation-bound Risk review, candidate-derived Quant sensitivity and separate Quant-output Risk survive IndexedDB page reload in Browser Agent OS's own ledger. This is not cross-device recovery.
 
