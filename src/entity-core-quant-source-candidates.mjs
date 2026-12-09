@@ -880,7 +880,8 @@ export async function createEntityCoreQuantSourceSensitivity(candidate, assumpti
       && candidate.contextMode !== "previous_sentence_same_paragraph")
     || (candidate.contextMode === "previous_sentence_same_paragraph"
       && (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
-        || !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash ?? "")))
+        || (candidate.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash))))
     || !isFreshSourceCapture(candidate.sourcePageRetrievedAt)
     || typeof candidate.unitKey !== "string" || !/^(?:currency:(?:INR|USD|EUR|GBP)|percent)$/.test(candidate.unitKey)
     || typeof candidate.metricKey !== "string" || !/^[a-z_]{1,60}$/.test(candidate.metricKey)
@@ -1116,11 +1117,12 @@ export function normalizeEntityCoreQuantSourceCandidateReview(value) {
     const contextMode = candidate.contextMode ?? "same_sentence";
     if (contextMode === "previous_sentence_same_paragraph") {
       if (!/^sha256:[a-f0-9]{64}$/.test(candidate.contextSentenceHash ?? "")
-        || !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash ?? "")) return null;
+        || (candidate.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(candidate.entityHintHash))) return null;
       candidateContext = {
         contextMode,
         contextSentenceHash: candidate.contextSentenceHash,
-        entityHintHash: candidate.entityHintHash,
+        entityHintHash: candidate.entityHintHash ?? null,
       };
     } else if (contextMode !== "same_sentence"
       || (candidate.contextSentenceHash != null && candidate.contextSentenceHash !== "")
@@ -1222,7 +1224,8 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     || (value.contextMode !== undefined && value.contextMode !== "previous_sentence_same_paragraph")
     || (value.contextMode === "previous_sentence_same_paragraph"
       && (!/^sha256:[a-f0-9]{64}$/.test(value.contextSentenceHash ?? "")
-        || !/^sha256:[a-f0-9]{64}$/.test(value.entityHintHash ?? "")))
+        || (value.entityHintHash != null
+          && !/^sha256:[a-f0-9]{64}$/.test(value.entityHintHash))))
     || !Number.isFinite(Date.parse(value.sourcePageRetrievedAt ?? ""))
     || !normalizeSourcePageUrlMetadata({
       pageFinalUrl: value.sourcePageFinalUrl,
@@ -1278,7 +1281,7 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     ...(value.contextMode === "previous_sentence_same_paragraph" ? {
       contextMode: value.contextMode,
       contextSentenceHash: value.contextSentenceHash,
-      entityHintHash: value.entityHintHash,
+      entityHintHash: value.entityHintHash ?? null,
     } : {}),
     entityKey: value.entityKey,
     entityLabel: value.entityLabel,
