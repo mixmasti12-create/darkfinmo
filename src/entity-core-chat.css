@@ -322,3 +322,26 @@
 .entity-model-recommendation-candidate small{grid-column:1/-1}
 @media(max-width:900px){.entity-model-recommendation-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.entity-model-recommendation-fields{grid-template-columns:1fr}}
+
+
+.entity-core-owner-review{display:grid;gap:10px;min-width:0;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.entity-core-owner-review-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.entity-core-owner-review-head strong{color:var(--text);font-size:11px}
+.entity-core-owner-review-head span,.entity-core-owner-review>small{color:var(--muted);font-size:9px}
+.entity-core-owner-review>p{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.entity-core-owner-review-notice{margin:0;padding:8px 9px;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:10px;line-height:1.45}
+.entity-core-owner-review-claim{display:grid;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.entity-core-owner-review-claim>strong{color:var(--text);font-size:11px;line-height:1.5}
+.entity-core-owner-review-sources{display:grid;gap:6px;min-width:0}
+.entity-core-owner-review-sources>div,.entity-core-owner-review-history>div{display:grid;gap:3px;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+.entity-core-owner-review-sources a{color:var(--text);font-size:10px;font-weight:700;overflow-wrap:anywhere}
+.entity-core-owner-review-sources small,.entity-core-owner-review-history small{color:var(--muted);font-size:9px;line-height:1.4;overflow-wrap:anywhere}
+.entity-core-owner-review-history{display:grid;gap:5px}
+.entity-core-owner-review-history>strong{color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.04em}
+.entity-core-owner-review-history span{color:var(--text);font-size:9px;font-weight:700}
+.entity-core-owner-review-claim label{display:grid;gap:5px;color:var(--muted);font-size:9px}
+.entity-core-owner-review-claim textarea{width:100%;min-width:0;resize:vertical;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit;font-size:10px;line-height:1.45}
+.entity-core-owner-review-actions{display:flex;gap:6px;flex-wrap:wrap}
+.entity-core-owner-review-actions button{padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit;font-size:9px;font-weight:700;cursor:pointer}
+.entity-core-owner-review-actions button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:560px){.entity-core-owner-review{padding:9px}.entity-core-owner-review-actions{display:grid;grid-template-columns:1fr}.entity-core-owner-review-actions button{width:100%}}
