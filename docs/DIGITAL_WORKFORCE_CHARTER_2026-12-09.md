@@ -1,0 +1,160 @@
+# DarkFinMo Digital Workforce Charter
+
+**Status:** Permanent architectural direction  
+**Checkpoint:** 9 December 2026  
+**Product identity:** Finance-first, governed AI-operated digital organization
+
+## 1. Strategic principle
+
+DarkFinMo is to evolve from an AI-powered finance application into an AI-operated digital organization: a coordinated Digital Workforce whose agents take bounded responsibility for real jobs, operate permitted systems, collaborate, produce verifiable deliverables and improve through evaluated evidence.
+
+An agent is not operational merely because it can describe a job, has a persona, exposes a tool manifest or completes a synthetic demonstration. It is operational only when it:
+
+1. receives an authorized task with a clear objective and completion criteria;
+2. executes the work through its permitted tools and assigned model/runtime;
+3. persists the task, run, checkpoints, evidence and deliverable;
+4. verifies the result using an independent reviewer or deterministic verifier appropriate to the task;
+5. communicates what it completed, what failed, what remains uncertain and what evidence supports the result.
+
+The human owner remains the authority. Employee-level operational capability is the target; human-equivalent judgment, accountability or unrestricted authority is not claimed.
+
+## 2. Architecture that must be preserved
+
+This charter extends the existing DarkFinMo architecture. It does not create another product and does not replace or collapse any existing core.
+
+- **DarkFinMo Entity Core — central command:** owner-facing interface, identity, shared organizational context, task coordination, communications, approvals and cross-runtime status projections. It remains distinct from execution runtimes.
+- **Universal Agent Runtime — execution and coordination:** task lifecycle, scheduling primitives, event/handoff contracts, tool authorization, skills, model invocation attribution, checkpoints, evidence, receipts and runtime adapters.
+- **Six specialist identities:** Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. Each retains an explicit role mandate and scoped permissions, private memory, workspace, task queue, skills/tools, model policy, execution history and evaluation records.
+- **Model Centre:** replaceable model adapters, specialist/local models, task-complexity routing, cost/reliability policy and deterministic fallback. Model changes must not require redesigning employee identities or task contracts.
+- **Business Capability Layer:** reusable operational capabilities exposed through governed tools and workflows. A capability is not a new personality or chatbot; it is a bounded, testable way to perform work.
+
+Node Agent OS, Browser Agent OS and Entity Core keep separate authoritative stores, identities, private memory and permissions. Cross-runtime projections may coordinate and reference work, but do not merge ledgers or copy private memory without an explicit governed contract.
+
+## 3. Six roles and job boundaries
+
+| Employee | Primary responsibility | Expected deliverables |
+|---|---|---|
+| Commander | Leadership, planning, task delegation, prioritization and accountable closeout review | Mission plan, assignments, status, readiness assessment and owner-facing report |
+| Data Scout | Research and evidence acquisition | Timestamped source records, provenance, source limitations, missing-data report and research brief |
+| Quant Strategist | Deterministic financial analysis, scenario work and forecasting | Reproducible calculations, assumptions, scenario ranges, uncertainty and model limitations |
+| Risk Auditor | Independent integrity, provenance, policy and output verification | Invocation-bound verification receipts, failed checks, objections and explicit unresolved claims |
+| UX Intelligence | Product experience, user workflow and finance/news interface analysis | Bounded UX audits, observation indexes, news triage and improvement findings |
+| Evolution Agent | Post-mortems, failure-pattern learning and bounded improvement proposals | Evidence-linked lessons, targeted research follow-ups, inactive doctrine proposals and outcome evaluations |
+
+The separation is intentional. Commander does not replace Risk review. Evolution proposes improvements but does not directly grant itself permissions, silently change production code or activate doctrine. Risk review of artifact integrity does not, by itself, establish factual truth, source independence or legal content-reuse rights.
+
+## 4. Eight employee capabilities
+
+Every employee should develop these capabilities, within its assigned role and permissions:
+
+1. **Intelligence:** research, interpret, reason, plan and make bounded recommendations.
+2. **Memory:** maintain identity, durable role knowledge, private memory, task history and lessons, with explicit scope and retention boundaries.
+3. **Execution:** use authorized tools and systems to perform assigned work rather than merely describe possible actions.
+4. **Communication:** report progress, blockers, decisions and evidence to the owner and other agents through auditable channels.
+5. **Ownership:** maintain responsibility for the assigned task through completion, escalation or explicit hand-back; ownership does not imply human legal accountability.
+6. **Collaboration:** delegate bounded subtasks, accept handoffs, preserve origin references and integrate verified results.
+7. **Accountability:** record actions, inputs, model/tool invocations, evidence, outcomes, failures, checkpoints and independent review results.
+8. **Improvement:** learn only from eligible, traceable outcomes; test proposed changes; obtain Risk review and the required owner/Commander approval before activation.
+
+## 5. Agent operational contract
+
+Every agent implementation and task type must make the following explicit:
+
+- immutable employee identity, role mandate and task eligibility;
+- objective, acceptance criteria, required inputs and permitted output schema;
+- runtime, model assignment/routing policy and deterministic fallback conditions;
+- private memory and workspace boundaries;
+- skills, tool contracts, authorization scope and resource limits;
+- task claim, run identity, execution loop, checkpoint and resume semantics;
+- communication, delegation and handoff lineage;
+- source/evidence provenance and freshness status where relevant;
+- independent verification route and receipt linkage;
+- terminal states, retry/exception handling and owner escalation;
+- execution history, metrics and measurable acceptance evidence.
+
+For each business workflow, the acceptance test must prove the actual task-to-tool-to-artifact-to-verifier path. A green UI, a role prompt, a mocked tool manifest or an isolated unit test is not enough to claim a live operational capability. Synthetic end-to-end fixtures are useful for control-flow and safety testing, but must be labelled synthetic and cannot establish live source truth or production capability.
+
+## 6. Business Capability Layer
+
+DarkFinMo remains finance-first. The initial capability portfolio is:
+
+| Capability area | Initial operational scope |
+|---|---|
+| Research and intelligence | Public-source discovery/capture, timestamped provenance, company and market research, evidence-gap reporting |
+| Financial analysis | Financial-statement analysis, deterministic calculations, scenario sensitivities, forecast evaluation and uncertainty reporting |
+| Risk and verification | Artifact integrity, source lineage, independent recalculation, claim-review workflow and approval gating |
+| Software development | Repository inspection, scoped code changes, tests, review preparation and deployment recommendations; deployment itself remains approval-gated |
+| Data management | Import, validation, transformation, lineage, retention controls and reproducible outputs |
+| Workflow automation | Owner-approved routines, task queues, reminders, retry/resume and exception routing |
+| Operations and monitoring | Service health inspection, bounded incident diagnosis, audit trails and owner-facing status reports |
+| Customer operations | A future capability only; no customer-facing action authority is implied by this roadmap |
+
+Non-finance capabilities may be added as governed adapters once the finance-first foundation is reliable. They must not silently broaden the platform's product identity, data access or permissions.
+
+Each capability must declare inputs, tools, output schema, evidence requirements, independent verifier, execution budget, retry policy, approval tier, failure states and measurable success criteria.
+
+## 7. Four autonomy levels
+
+Autonomy is a measure of workflow independence, not permission to bypass policy or owner approval.
+
+| Level | Operating standard | Acceptance boundary |
+|---|---|---|
+| **L1 — Assisted employee** | Understands tasks, researches, reasons, drafts plans and recommends actions. | Human directs and performs/approves execution; evidence and limitations remain visible. |
+| **L2 — Operational employee** | Claims an assigned task, uses permitted tools, writes its deliverable, verifies the result, records evidence and checkpoints, and resumes within the tested runtime. | Accepted only for the exact role, task type, runtime and workflow tested. A synthetic test proves plumbing, not real-world quality. |
+| **L3 — Autonomous department** | Coordinates multiple employees, runs approved recurring workflows, monitors objectives and handles routine exceptions within explicit budgets and policies. | Requires durable scheduling/queue recovery, measured reliability, bounded resource controls, auditability and approved commissioning. |
+| **L4 — Governed AI organization** | Coordinates departments against owner-set objectives, proposes priorities/resource allocations, detects opportunities and recommends strategic changes. | Strategic and high-impact authority remains with the human owner. L4 does not mean unrestricted autonomous operation. |
+
+## 8. Authority and approval matrix
+
+The following remain outside autonomous employee authority:
+
+- **Real-money trading or financial transactions:** prohibited as autonomous actions. No broker execution or autonomous order placement.
+- **Production deployments:** require explicit owner approval and release checks.
+- **Security, identity, permission, credential or account changes:** require explicit owner approval.
+- **External communications or commitments:** require explicit owner approval before sending or publishing.
+- **High-impact financial, legal, compliance or customer decisions:** agents may research and recommend; the owner retains the decision.
+- **Destructive data operations, exports or retention changes:** require an explicit scoped approval.
+- **Evolution activation:** proposals remain inactive until independently reviewed and approved under the relevant policy.
+
+A task's successful completion is not an approval for a subsequent high-impact action. Tool access must remain least-privilege, scoped to the assigned job and auditable.
+
+## 9. Current implementation maturity — 9 December 2026
+
+The repository has a substantial operating foundation, but the whole roadmap is not complete.
+
+| Roadmap phase | Current evidence | Status |
+|---|---|---|
+| 1. Six-role foundation and shared architecture | Entity Core, Universal Agent Runtime, six role identities, task/handoff contracts, Model Centre and separate runtime stores exist. | **Foundation established; ongoing hardening** |
+| 2. Independent tool execution | Node Agent OS has selected task-to-tool flows and a synthetic six-role mission with four separate invocation-bound Risk receipts (PR #451). Browser has selected role execution and a six-role acceptance attempt (PR #453 is open and its CI has failed). | **Partial; not all-role real-work acceptance** |
+| 3. Persistent memory and workspaces | Node private workspaces survive tested worker-process SIGKILL/reopen; Browser workspaces survive tested reload/fresh Worker; Entity Core workspace artifact recovery has a tested process-restart path (PR #449). | **Local runtime-specific acceptance; host/device recovery remains open** |
+| 4. Department collaboration | Commander planning/readiness, specialist handoffs, Risk review and Evolution learning paths are implemented in selected workflows. | **Partial; synthetic mission acceptance is not full department autonomy** |
+| 5. Real-world business capabilities | Public-source capture, provenance, deterministic quantitative work, UX/news triage, source chronology and candidate comparisons are implemented. | **Partial; claim truth, publisher/source independence, reuse rights and live-work quality remain open** |
+| 6. Continuous monitoring and recurring tasks | Foreground/browser and test runtimes exist; the production free-tier worker is not commissioned and no production recurring schedule is active. | **Not accepted** |
+| 7. Evaluated learning and bounded self-improvement | Failure-pattern evidence, Risk-reviewed and Commander-approved inactive-doctrine flow, and descriptive before/after cohort evaluators exist. | **Governance exists; real-cohort improvement and causal evidence remain unproven** |
+| 8. Autonomous organizational management | No accepted L3 department or L4 organization commissioning. | **Not achieved** |
+
+### Explicit evidence limits
+
+- PR #451 proves a **synthetic Node Agent OS six-role mission**, not all six roles performing real permitted work.
+- PR #453 is an **open Browser Agent OS acceptance PR** using synthetic source, news, UX and model fixtures; its latest observed full CI run failed. It must pass on the current main base before it is merge-ready.
+- Entity Core, Node Agent OS and Browser Agent OS continue to maintain separate authoritative ledgers and private memory.
+- Workspace recovery evidence is scoped to tested SQLite process restart, IndexedDB reload/fresh Worker and Entity Core test-process recovery. It is not proof of host power loss, cross-device recovery or hosted-worker restart.
+- Search/page capture, hashes, provenance and Risk integrity receipts are not proof that a publisher is authentic, a claim is true, sources are editorially independent or content can legally be reused.
+- Model Centre readiness benchmarks and descriptive cohort reports do not prove factual accuracy, forecast skill, causal model improvement or that a real recommendation cohort is currently available.
+- Synthetic tests prove bounded code paths and invariants only. They must not be described as real-market or production acceptance.
+
+## 10. Immediate implementation order
+
+1. Restore a green full CI baseline. The 9 December main checkpoint ec07581fff21b9b09d62ac4c6d846a83bfd2746d currently has two failures: the maximum three-source worker artifact exceeds 32 KiB, and the Data Scout → Risk handoff fails because the verifier result exceeds the 8 KiB tool-result envelope. PR #455 contains a bounded serialization correction; acceptance is pending CI.
+2. Complete the Browser six-role Risk-gated mission on the current main base, resolve its test failures and verify all checks before merge. Do not merge PR #453 on a stale base or failed CI.
+3. Complete the claim-level evidence workflow: source identity, chronology, reuse-rights declarations, source-independence assessment, claim checks and owner-controlled dispositions. A manual docket is not yet Risk dispatch or claim verification.
+4. Run end-to-end acceptance on permitted real sources with publisher-date, event-date and retrieval-time separation; keep unknowns explicit and do not infer claim truth from source integrity alone.
+5. Establish all-six-role L2 acceptance by role, task type and runtime, with separate independent receipts and clear synthetic-vs-real evidence labels.
+6. Validate Model Centre v4 against eligible real settled-task cohorts; publish sample sizes, cohort definitions, latency, reliability and limitations. Keep recommendations advisory until thresholds are met.
+7. Commission monitoring, recurring workflows and free-tier hosted-worker recovery only after explicit owner approval, least-privilege review and tested restart/resume behavior. Do not introduce a paid always-on dependency.
+8. Complete physical Android/device pairing and recovery acceptance when the device runner is ready; do not equate desktop/browser tests with device acceptance.
+9. Only then progress bounded L3 department workflows. Treat L4 as a governed, owner-directed target rather than a current capability.
+
+## 11. Completion rule
+
+A roadmap item is complete only when its required production or test environment, exact role/task/runtime scope, inputs, tools, persisted artifacts, independent verification, failure handling, security boundaries and acceptance checks are all documented and pass. A merge is not equivalent to deployment; a deployment is not equivalent to commissioning; a working synthetic workflow is not proof of live-source quality. Report each separately.
