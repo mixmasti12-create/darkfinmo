@@ -151,7 +151,8 @@ export function createLearningEngine(options = {}) {
     const index = new Map();
     const terminalTaskStatuses = new Set(["completed", "failed", "blocked", "cancelled", "expired"]);
     const eligibleTasks = new Map(context.tasks
-      .filter(task => terminalTaskStatuses.has(task.status))
+      .filter(task => terminalTaskStatuses.has(task.status)
+        && (task.status !== "completed" || ["passed", "failed"].includes(task.verificationStatus)))
       .map(task => [task.taskId, task]));
     for (const fact of context.evidence) index.set(sourceKey("fact", fact.factId), {
       type: "fact", id: fact.factId, claim: fact.claim, freshness: fact.freshness, evidenceStatus: fact.evidenceStatus,
@@ -163,7 +164,7 @@ export function createLearningEngine(options = {}) {
       type: "task", id: task.taskId, status: task.status, verificationStatus: task.verificationStatus,
       deliverableTrust: task.status === "completed" && task.verificationStatus === "passed"
         ? "independently_risk_verified"
-        : task.status === "completed" ? "completed_but_not_risk_verified" : "terminal_failure_or_interruption",
+        : task.status === "completed" ? "completed_risk_review_failed" : "terminal_failure_or_interruption",
     });
     for (const run of context.runs) {
       if (eligibleTasks.has(run.taskId) && run.finishedAt && ["completed", "failed", "recovered"].includes(run.status)) {
