@@ -1,6 +1,6 @@
 # DarkFinMo Android companion — Phase 2
 
-Status: source for the native Android shell, account/device pairing, foreground-only task execution and the optional Termux local Model Centre bridge is under review in PR #173. GitHub Android shell tests and the debug APK build have passed on the current reviewed revision; the full application/browser and CircleCI gates are still being verified. No physical-device test is claimed. Background execution remains **disabled**.
+Status: the native Android shell, account/device pairing, foreground-only device runner and optional Termux local Model Centre bridge are merged into `main` (foreground executor PR #171; Termux bridge PR #173; canonical lease-heartbeat/fencing PR #189). The Android Companion workflow runs native security regression checks and builds a debug APK. The Android build passed on the main source baseline in GitHub Actions run [48323934985](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48323934985). This is a debug build, not a Play-signed release or a physical-device test. The app remains candidate-pinned; matching candidate website/database configuration and physical-device acceptance are release gates. Background execution remains **disabled**.
 
 ## What this phase adds
 
@@ -26,7 +26,7 @@ The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compi
 
 On the same PR head, full GitHub CI (typecheck, all tests, production build, built-server smoke and full browser regression), the expanded Mission Control/Entity Core and authenticated mock-account browser workflow, CircleCI, and the isolated Agent OS Function bundle/standalone-entry test all passed. The Agent OS bundle was published to its dedicated build-artifact branch; this did not activate a worker.
 
-The APK points at the isolated release-candidate URL. It does not point at production. The candidate website is currently deployed from the previous approved source snapshot; PR #173 has not been mirrored or deployed. A physical-device run is required to verify that the new UI, exact-origin bridge, Android network policy and Termux service work together.
+The Android app is pinned to the isolated release-candidate origin and candidate Neon Data API; it does not point at production. A code merge or successful debug APK build does not prove that the candidate website and the exact Neon branch bound to that candidate are running matching versions. Confirm the candidate origin, trusted origin, Data API host and device-runner migration/RPC availability before pairing. A physical-device run is still required to verify the UI, exact-origin bridge, Android network policy, foreground runner and Termux service together.
 
 ## Phase 3 pairing UI — source implementation added
 
@@ -38,7 +38,7 @@ The Android companion now exposes an account-owned pairing panel inside Entity C
 - Revocation calls the owner-scoped database RPC first, then clears the local Keystore credentials. Account mismatch blocks both pairing and revocation until the original account signs in.
 - Failed or incomplete pairing attempts best-effort revoke the server record and clear local credentials.
 
-Source and Android verification for the prior pairing release passed. PR #173 extends the native pairing with the local Termux model bridge; its new APK and website integration are not a production release, and candidate deployment remains a separate gate. The device-runner tables and account-owned RPCs are present on isolated Neon validation branches, but the exact Neon branch currently bound to the Render candidate has not yet been independently confirmed. Pairing must fail closed if its RPCs are missing. No migration has been applied to production.
+Source for the prior pairing release and PR #173's optional Termux local Model Centre bridge is merged. The account/device pairing and foreground queue remain explicitly user-initiated. Migration `0016_device_runner_protocol.sql` has been applied and verified on an isolated Neon validation branch only; no production migration is authorized or implied. Independently confirm the exact Neon branch and RPC availability for the candidate Render origin before device pairing. Pairing must fail closed when required RPCs or trusted-origin configuration are absent.
 
 ## Phase 4 — bounded foreground task executor (source implementation)
 
@@ -49,7 +49,7 @@ The new feature branch adds:
 - Explicit Entity Core task approval, supplied-context validation, and local model execution through the explicitly selected browser WebLLM or account-paired Termux provider. Termux model assignment is per registered Agent OS identity; no automatic model load or cloud fallback.
 - Structured, bounded result normalization and explicit paused-task discovery/resume.
 
-The source does not yet send periodic checkpoint RPCs. The first tranche relies on the four-minute task ceiling under the five-minute lease. Only user-supplied context is analyzed; the executor does not independently fetch web pages, repository contents or local files. The current PR #173 Android debug APK includes the foreground bridge and Termux Model Centre source after the Android build passes; it remains a debug artifact and has not been installed or tested on a physical phone.
+The native runner renews its canonical task lease every 30 seconds through `heartbeat_device_runner_task` (PR #189) and enforces a four-minute task ceiling beneath the five-minute lease. This heartbeat is lease ownership/fencing, not a resumable progress checkpoint: the current native executor does not emit the separate ordered `checkpoint_device_runner_task` progress RPC. Work that is interrupted is released/paused and must be explicitly resumed; the heartbeat does not make an in-flight model operation recoverable from arbitrary process loss. Only user-supplied context is analyzed; the executor does not independently fetch web pages, repository contents or local files. The Android debug APK is built by CI but has not been accepted on a physical device.
 
 ## Remaining release gates
 
