@@ -30,6 +30,7 @@ function fixture(t) {
 }
 function fakeModels(options = {}) {
   const calls = [];
+  const requests = [];
   const modelCentre = {
     listAssignments: () => [
       { agentId: "evolution-agent", modelName: "local-evolution", modelAvailable: options.evolutionAvailable !== false },
@@ -37,6 +38,7 @@ function fakeModels(options = {}) {
     ],
     async generate(input) {
       calls.push(input.agentId);
+      requests.push(input);
       if (input.agentId === "evolution-agent") {
         return { output: {
           summary: "A repeated source-freshness issue suggests a narrow research operating rule.",
@@ -46,9 +48,9 @@ function fakeModels(options = {}) {
             scope: "data_scout",
             agentIds: ["data-scout"],
             reason: "One recent mission records an official-source retrieval and the task asks for primary-source freshness review.",
-            sourceReferences: options.invalidReference
+            sourceReferences: options.sourceReferences ?? (options.invalidReference
               ? [{ type: "fact", id: "fact_not_in_ledger" }]
-              : [{ type: "fact", id: options.factId }, { type: "task", id: options.taskId }],
+              : [{ type: "fact", id: options.factId }, { type: "task", id: options.taskId }]),
           }],
         } };
       }
@@ -63,7 +65,7 @@ function fakeModels(options = {}) {
       return modelCentre.generate({ ...input, agentId: "evolution-agent" });
     },
   };
-  return { modelCentre, calls };
+  return { modelCentre, calls, requests };
 }
 
 test("Evolution Agent proposes a doctrine rule, Risk Auditor reviews it and Commander approval stays explicit", async (t) => {
@@ -126,6 +128,85 @@ test("learning engine rejects source IDs not present in its bounded review windo
   assert.equal(result.status, "no_candidates");
   assert.equal(result.rejectedByValidation.length, 1);
   assert.equal(result.rejectedByValidation[0].reason.includes("missing"), true);
+});
+
+
+function createFailedToolTask(core, mission, { errorCode = "public_search_unavailable", toolId = "finance.public_search", attempts = 1 } = {}) {
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "data-scout",
+    requestedByAgentId: "commander", taskType: "finance_research",
+    objective: "Retry an official public-source search task.",
+  });
+  assert.ok(core.claimTask("data-scout", task.taskId));
+  const run = core.listRuns({ taskId: task.taskId, limit: 1 })[0];
+  const invocations = [];
+  for (let stepNumber = 1; stepNumber <= attempts; stepNumber += 1) {
+    const invocation = core.startToolInvocation({
+      agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId,
+      runId: run.runId, toolId, stepNumber, input: { query: "synthetic query" },
+    });
+    invocations.push(core.failToolInvocation({
+      invocationId: invocation.invocationId, agentId: "data-scout", errorCode,
+    }));
+  }
+  core.failTask({ agentId: "data-scout", taskId: task.taskId, reason: "Synthetic public search task failed." });
+  return { task: core.getTask(task.taskId), invocation: invocations[0], invocations };
+}
+
+test("Evolution Agent detects repeated tool failures only across two distinct terminal tasks and cites exact invocations", async (t) => {
+  const { core, mission } = fixture(t);
+  const first = createFailedToolTask(core, mission, { attempts: 3 });
+  const second = createFailedToolTask(core, mission);
+  const sourceReferences = [
+    { type: "invocation", id: first.invocation.invocationId },
+    { type: "invocation", id: second.invocation.invocationId },
+  ];
+  const { modelCentre, calls, requests } = fakeModels({ sourceReferences });
+  const engine = createLearningEngine({ core, modelCentre, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidateCount, 1);
+  assert.deepEqual(calls, ["evolution-agent", "risk-auditor"]);
+  const prompt = JSON.parse(requests[0].messages[1].content);
+  const patterns = prompt.observations.repeatedToolFailurePatterns;
+  assert.equal(patterns.length, 1);
+  assert.equal(patterns[0].distinctTaskCount, 2);
+  assert.equal(new Set(patterns[0].taskIds).size, 2);
+  assert.equal(new Set(patterns[0].invocations.map(item => item.taskId)).size, 2,
+    "the bounded evidence sample must include at least one failed invocation from each distinct task");
+  assert.equal(patterns[0].toolId, "finance.public_search");
+  assert.equal(patterns[0].errorCode, "public_search_unavailable");
+  assert.equal(JSON.stringify(prompt).includes("synthetic query"), false);
+  assert.equal(result.candidates[0].riskStatus, "passed");
+  assert.deepEqual(result.candidates[0].sourceReferences, sourceReferences);
+});
+
+test("Evolution Agent rejects a single failed tool invocation as a recurring failure pattern", async (t) => {
+  const { core, mission } = fixture(t);
+  const onlyFailure = createFailedToolTask(core, mission);
+  const { modelCentre, calls } = fakeModels({
+    sourceReferences: [{ type: "invocation", id: onlyFailure.invocation.invocationId }],
+  });
+  const engine = createLearningEngine({ core, modelCentre, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidateCount, 0);
+  assert.equal(result.status, "no_candidates");
+  assert.equal(result.rejectedByValidation.length, 1);
+  assert.match(result.rejectedByValidation[0].reason, /two distinct terminal tasks/i);
+  assert.deepEqual(calls, ["evolution-agent"], "Risk Auditor must not review a one-task recurrence claim");
+});
+
+test("Evolution Agent does not count multiple failed invocations in one task as recurrence", async (t) => {
+  const { core, mission } = fixture(t);
+  const retries = createFailedToolTask(core, mission, { attempts: 2 });
+  const { modelCentre, calls } = fakeModels({
+    sourceReferences: retries.invocations.map(item => ({ type: "invocation", id: item.invocationId })),
+  });
+  const engine = createLearningEngine({ core, modelCentre, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidateCount, 0);
+  assert.equal(result.rejectedByValidation.length, 1);
+  assert.match(result.rejectedByValidation[0].reason, /two distinct terminal tasks/i);
+  assert.deepEqual(calls, ["evolution-agent"], "Risk Auditor must not review retries mislabelled as independent recurrence");
 });
 
 test("automatic learning review respects the 24-hour cadence after a completed review", async (t) => {

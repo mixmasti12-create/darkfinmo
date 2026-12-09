@@ -1613,6 +1613,41 @@ test("doctrine approval rejects unknown, stale or hash-invalid sources and risk-
   }), error => error.code === "learning_fact_not_found");
 });
 
+test("Evolution invocation references require a terminal failed invocation and recurrence across distinct tasks", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  const run = core.claimNextTask("data-scout");
+  const invocation = core.startToolInvocation({
+    agentId: "data-scout", taskId: task.taskId, missionId: mission.missionId,
+    runId: run.runId, toolId: "finance.public_search", stepNumber: 1, input: { query: "synthetic" },
+  });
+  core.failToolInvocation({ invocationId: invocation.invocationId, agentId: "data-scout", errorCode: "source_timeout" });
+  const candidate = sourceReferences => ({
+    title: "Require explicit source-adapter health checks",
+    ruleText: "Before retrying an official-source search, verify the public-search adapter is available and report a bounded unavailable result when it is not.",
+    scope: "data_scout",
+    agentIds: ["data-scout"],
+    sourceReferences,
+    riskStatus: "passed",
+    riskReview: { decision: "passed", explanation: "Synthetic bounded verifier result." },
+  });
+  assert.throws(
+    () => core.recordLearningReview({
+      reviewedByAgentId: "evolution-agent", status: "completed", summary: "Check nonterminal invocation exclusion.",
+      candidates: [candidate([{ type: "invocation", id: invocation.invocationId }])],
+    }),
+    error => error.code === "learning_invocation_not_terminal",
+  );
+  core.failTask({ agentId: "data-scout", taskId: task.taskId, reason: "Synthetic task failure." });
+  assert.throws(
+    () => core.recordLearningReview({
+      reviewedByAgentId: "evolution-agent", status: "completed", summary: "Check single-task recurrence exclusion.",
+      candidates: [candidate([{ type: "invocation", id: invocation.invocationId }])],
+    }),
+    error => error.code === "learning_invocation_recurrence_required",
+  );
+});
+
 test("doctrine approval blocks rule text that requests privileged or production actions", (t) => {
   const { core } = fixture(t);
   const mission = core.createMission({ objective: "Review safe operational doctrine." });
