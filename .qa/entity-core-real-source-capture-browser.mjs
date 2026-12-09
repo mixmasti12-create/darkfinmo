@@ -113,6 +113,7 @@ async function readFinanceTask() {
           pageExcerptSha256: source.pageExcerptSha256 ?? null,
         })),
         sourceRiskCheckpoint: sourceRiskCheckpoint?.output ?? null,
+        quantSourceCandidateReview: sourceRiskCheckpoint?.output?.quantSourceCandidateReview ?? null,
         sourceRiskEvidenceMemoryIds: sourceRiskCheckpoint?.evidenceMemoryIds ?? [],
         evidenceCheckpoint: evidenceCheckpoint?.output ?? null,
         evidenceLedgerMemoryIds: evidenceCheckpoint?.evidenceMemoryIds ?? [],
@@ -347,6 +348,57 @@ try {
   assert.equal(quantRisk.reviewerToolOutputHash, quantRiskInvocation.outputHash);
   assert.equal(result.quantitativeReviewMaterial?.forecast?.status, "abstain");
   assert.equal(result.quantitativeReviewMaterial?.marketData?.status, "disabled_or_unavailable");
+
+  // Prove the source-derived Quant path is either fully hash-bound and Risk-recomputed,
+  // or explicitly withheld when no single unambiguous numeric claim can be extracted.
+  const candidateReview = result.quantSourceCandidateReview;
+  assert.ok(candidateReview && candidateReview.version === 1,
+    "Risk must persist a versioned source-candidate review from the captured SEC page.");
+  assert.ok(["passed", "not_available", "ambiguous"].includes(candidateReview.status),
+    "A completed report cannot conceal an invalid page capture or failed source-candidate review.");
+  assert.ok(Array.isArray(candidateReview.checks));
+  assert.ok(candidateReview.checks.some((item) =>
+    item.checkId === "captured_page_excerpt_hash_matches" && item.status === "passed"));
+  assert.ok(candidateReview.checks.some((item) =>
+    item.checkId === "resolved_page_url_lineage_is_well_formed" && item.status === "passed"));
+  assert.equal(candidateReview.claimTruthStatus, "not_assessed");
+  assert.equal(candidateReview.sourceIndependenceStatus, "not_assessed");
+  assert.equal(candidateReview.crossSourceComparison?.claimTruthStatus, "not_assessed");
+  assert.equal(candidateReview.crossSourceComparison?.sourceIndependenceStatus, "not_assessed");
+  assert.equal(result.quantitativeRiskReview?.verificationStatus, "passed");
+  const riskChecks = result.quantitativeRiskReview.checks ?? [];
+  const riskCheck = (checkId) => riskChecks.find((item) => item.checkId === checkId)?.status;
+  assert.equal(riskCheck("risk_candidate_review_matches_independent_reextraction"), "passed",
+    "Risk must independently re-extract the source candidate review from the exact captured page.");
+  assert.equal(riskCheck("source_date_lineage_matches_independent_reextraction"), "passed");
+  assert.equal(riskCheck("cross_source_value_comparison_matches_independent_reextraction"), "passed");
+  if (candidateReview.status === "passed") {
+    assert.ok(candidateReview.candidate && typeof candidateReview.candidate.candidateId === "string");
+    assert.equal(candidateReview.candidate.claimTruthStatus, "not_assessed");
+    assert.equal(candidateReview.candidate.sourceIndependenceStatus, "not_assessed");
+    assert.equal(candidateReview.candidate.sourcePageHash, secRelease.pageExcerptSha256);
+    assert.ok(result.quantitativeSensitivity,
+      "One Risk-approved exact numeric candidate must produce its bounded source-derived sensitivity.");
+    assert.equal(result.quantitativeSensitivity.candidateId, candidateReview.candidate.candidateId);
+    assert.equal(result.quantitativeSensitivity.sourcePageHash, secRelease.pageExcerptSha256);
+    assert.equal(result.quantitativeSensitivity.claimTruthStatus, "not_assessed");
+    assert.equal(result.quantitativeSensitivity.sourceIndependenceStatus, "not_assessed");
+    assert.equal(result.quantitativeSensitivity.interpretation, "illustrative_sensitivity_not_forecast");
+    assert.match(result.quantitativeSensitivity.resultHash ?? "", /^sha256:[a-f0-9]{64}$/);
+    assert.equal(riskCheck("quant_source_candidate_matches_risk_receipt"), "passed");
+    assert.equal(riskCheck("source_candidate_sensitivity_formula_and_hash_match"), "passed",
+      "Risk must independently recompute every scenario and the sensitivity result hash.");
+    assert.equal(riskCheck("source_candidate_sensitivity_is_not_a_forecast"), "passed");
+    assert.equal(riskCheck("source_candidate_sensitivity_not_fabricated_when_unavailable"), undefined);
+  } else {
+    assert.equal(candidateReview.candidate, null,
+      "Ambiguous or unavailable source extraction must not select a numeric claim.");
+    assert.equal(result.quantitativeSensitivity, null,
+      "Quant must not manufacture a source-derived sensitivity without one unambiguous candidate.");
+    assert.equal(riskCheck("source_candidate_sensitivity_not_fabricated_when_unavailable"), "passed",
+      "Risk must independently confirm that unavailable/ambiguous source data was not fabricated into a sensitivity.");
+    assert.equal(riskCheck("source_candidate_sensitivity_formula_and_hash_match"), "not_applicable");
+  }
   assert.ok(result.traceEvents.some((event) => event.agentId === "quant-strategist" && event.stepId === "analyze-finance-instrument"));
   assert.ok(result.traceEvents.some((event) => event.agentId === "risk-auditor" && event.stepId === "audit-finance-quantitative-output"));
   assert.match(reportText, /Source rights\/licence assessment: not assessed/i);
@@ -369,6 +421,12 @@ try {
   const restoredQuantRisk = afterReload.verifications.find((item) => item.verificationId === quantRisk.verificationId);
   assert.equal(restoredQuantRisk?.reviewOutputHash, quantRisk.reviewOutputHash);
   assert.equal(afterReload.quantitativeReviewMaterial?.forecast?.status, "abstain");
+  assert.deepEqual(afterReload.quantSourceCandidateReview, beforeReload.quantSourceCandidateReview,
+    "The exact Risk-reviewed numeric-candidate decision and comparison lineage must survive reload.");
+  assert.deepEqual(afterReload.quantitativeSensitivity, beforeReload.quantitativeSensitivity,
+    "The exact source-bound Quant sensitivity or its explicit absence must survive reload.");
+  assert.deepEqual(afterReload.quantitativeRiskReview, beforeReload.quantitativeRiskReview,
+    "The independent Risk review checks for candidate extraction and sensitivity must survive reload.");
   const restoredRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
   assert.equal(restoredRisk.reviewOutputHash, sourceRisk.reviewOutputHash);
   assert.deepEqual(
@@ -378,7 +436,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "The real-source browser run must not emit uncaught application errors.");
 
-  console.log("PASS: Entity Core executed a real SEC EDGAR Form 8-K page capture through the production reader, completed Data Scout source Risk, Quant quantitative review and a separate Risk integrity review, persisted exact tool receipts, and recovered the same source/task lineage after reload. Search discovery was a fixed test input; source truth, publisher authenticity, source independence, forecast quality and content-reuse rights remain unassessed; market data and validated forecasting inputs were deliberately unavailable.");
+  console.log("PASS: Entity Core executed the real SEC EDGAR Form 8-K page capture, persisted Data Scout and source Risk lineage, and exercised Risk-reviewed numeric candidate extraction. Quant either produced an exact candidate-bound illustrative sensitivity that a separate Risk review independently recomputed, or withheld sensitivity and received an explicit no-fabrication check. Forecast generation remained abstained because live market data/validated forecast inputs were unavailable. Candidate and Risk decisions survived same-profile reload. Search discovery was fixed test input; claim truth, publisher authenticity, source independence, forecast quality and reuse rights remain unassessed.");
 } finally {
   await context.close();
   await browser.close();
