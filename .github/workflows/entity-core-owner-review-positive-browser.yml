@@ -29,6 +29,9 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.62.0-noble
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     env:
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
