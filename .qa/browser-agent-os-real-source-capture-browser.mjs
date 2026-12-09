@@ -150,7 +150,7 @@ try {
     // The outer Playwright timeline is reported by request interception; this
     // in-page list records that the approved proposal was revalidated first.
 
-    await api("/models/register", "POST", { modelName });
+    await api("/models/register", "POST", { modelName: modelId });
     for (const agentId of ["commander", "data-scout", "risk-auditor"]) {
       await api("/models/assign", "POST", { agentId, modelName: modelId });
     }
