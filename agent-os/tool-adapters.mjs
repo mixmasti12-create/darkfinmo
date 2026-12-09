@@ -1610,9 +1610,8 @@ export function createTrustedToolExecutors(options = {}) {
         dataScoutBenchmarkArtifactIntegrity: !isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed,
         benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
-        uxObservationHashBound,
-        uxDimensionSetComplete,
-        uxRawTextExcluded,
+        uxObservationArtifactIntegrity: !isUxObservationTask
+          || (uxObservationHashBound && uxDimensionSetComplete && uxRawTextExcluded),
         uxNewsSourceEvidenceIntegrity: !isUxNewsResearchTask || uxNewsSourceAssessment.passed,
         uxNewsToolInvocationBound,
       };
@@ -1650,6 +1649,13 @@ export function createTrustedToolExecutors(options = {}) {
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
           ...(uxNewsSourceAssessment ? { uxNewsSourceAssessment } : {}),
+          ...(isUxObservationTask ? {
+            uxObservationCheckDetails: {
+              observationHashBound: uxObservationHashBound,
+              dimensionSetComplete: uxDimensionSetComplete,
+              rawTextExcluded: uxRawTextExcluded,
+            },
+          } : {}),
           verificationPassed: passed,
           shouldRecordVerification, verificationReason,
           verificationStatus: task.verificationStatus,
