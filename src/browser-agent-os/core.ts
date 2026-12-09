@@ -7,6 +7,7 @@ import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
+import { createBrowserLearningImpactReport } from "./learning-impact.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -4642,6 +4643,17 @@ export class BrowserAgentOSCore {
         pendingResearchFollowups: researchFollowups.filter((item) => ["candidate", "needs_review", "approved", "queueing"].includes(String(item.status))).length,
         queuedResearchFollowups: researchFollowups.filter((item) => item.status === "queued").length,
       };
+    }
+    if (method === "GET" && route === "/learning/impact") {
+      const [tasks, runs, traces, evidence, calculations, doctrine] = await Promise.all([
+        this.getAll<Record<string, unknown>>("tasks"),
+        this.getAll<Record<string, unknown>>("runs"),
+        this.getAll<Record<string, unknown>>("trace"),
+        this.getAll<Record<string, unknown>>("evidence"),
+        this.getAll<Record<string, unknown>>("calculations"),
+        this.getAll<Record<string, unknown>>("doctrine"),
+      ]);
+      return createBrowserLearningImpactReport({ tasks, runs, traces, evidence, calculations, doctrine });
     }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
