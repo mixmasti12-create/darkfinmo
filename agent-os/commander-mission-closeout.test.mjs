@@ -1,0 +1,268 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
+import { createAgentRuntime } from "./runtime.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+
+const NOW = "2026-12-09T01:00:00.000Z";
+const SOURCE_URL = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=synthetic";
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-commander-closeout-"));
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: () => new Date(NOW),
+  });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  return { core, dir };
+}
+
+function parseRuntimePayload(input) {
+  const prompt = input.messages.at(-1)?.content ?? "";
+  const start = prompt.indexOf("{");
+  if (start < 0) throw new Error("Runtime did not provide its structured task payload.");
+  return JSON.parse(prompt.slice(start));
+}
+
+function action(decision, fields = {}) {
+  return {
+    decision,
+    actionSummary: fields.actionSummary ?? "Complete the next bounded employee responsibility.",
+    toolId: fields.toolId ?? "",
+    toolInput: fields.toolInput ?? {},
+    resultSummary: fields.resultSummary ?? (decision === "complete" ? "The assigned work is complete." : ""),
+    evidenceFactIds: fields.evidenceFactIds ?? [],
+  };
+}
+
+test("Commander withholds mission review until the exact Data Scout deliverable has a persisted independent Risk receipt", async (t) => {
+  const { core } = fixture(t);
+  const businessMission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Research official central-bank policy and financial-market information for a finance briefing.",
+  });
+  const commandMission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Coordinate and review the finance mission using read-only closeout evidence.",
+  });
+  const planningTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: commandMission.missionId,
+    agentId: "commander",
+    taskType: "mission_planning",
+    complexity: "standard",
+    objective: "Inspect the target finance mission and assign the exact Data Scout research dependency.",
+    input: { targetMissionId: businessMission.missionId },
+  });
+
+  const modelCalls = [];
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "commander", modelName: "local-commander-test", modelAvailable: true },
+      { agentId: "data-scout", modelName: "local-data-scout-test", modelAvailable: true },
+      { agentId: "risk-auditor", modelName: "local-risk-test", modelAvailable: true },
+    ],
+    async generate(input) {
+      const payload = parseRuntimePayload(input);
+      const agentId = input.agentId;
+      const taskType = payload.task?.type;
+      const step = payload.currentStep;
+      modelCalls.push({ agentId, taskType, step, taskId: payload.task?.taskId });
+
+      if (agentId === "commander" && taskType === "mission_planning") {
+        if (step === 1) return { output: action("call_tool", {
+          actionSummary: "Inspect the exact target finance mission before assigning work.",
+          toolId: "commander.mission.inspect",
+          toolInput: { missionId: businessMission.missionId },
+        }) };
+        if (step === 2) return { output: action("call_tool", {
+          actionSummary: "Assign one bounded official-source research task to Data Scout.",
+          toolId: "commander.assign.specialist",
+          toolInput: {
+            agentId: "data-scout",
+            missionId: businessMission.missionId,
+            taskType: "finance_research",
+            objective: "Capture an official central-bank policy source lead with its retrieval timestamp.",
+            priority: 3,
+            taskInput: { query: "RBI policy rate official financial release" },
+          },
+        }) };
+        return { output: action("complete", {
+          resultSummary: "Assigned the Data Scout dependency. Specialist execution and independent review remain separate stages.",
+        }) };
+      }
+
+      if (agentId === "data-scout" && taskType === "finance_research") {
+        if (step === 1) return { output: action("call_tool", {
+          actionSummary: "Search the approved official finance-source domain for the requested policy release.",
+          toolId: "finance.public_search",
+          toolInput: { query: "RBI policy rate official financial release", limit: 1 },
+        }) };
+        return { output: action("complete", {
+          resultSummary: "Captured one synthetic official-domain search lead with source URL and retrieval metadata. Its claim remains unverified.",
+        }) };
+      }
+
+      if (agentId === "risk-auditor" && taskType === "risk_review") {
+        if (step === 1) return { output: action("call_tool", {
+          actionSummary: "Independently verify the exact completed target task and persisted artifact lineage.",
+          toolId: "risk.artifact.verify",
+          toolInput: { targetTaskId: payload.task.input.targetTaskId },
+        }) };
+        return { output: action("complete", {
+          resultSummary: "Completed the independent artifact-integrity review using the registered Risk verifier.",
+        }) };
+      }
+
+      if (agentId === "commander" && taskType === "mission_closeout_review") {
+        if (step === 1) return { output: action("call_tool", {
+          actionSummary: "Reinspect the finance mission after specialist execution and Risk review.",
+          toolId: "commander.mission.inspect",
+          toolInput: { missionId: businessMission.missionId },
+        }) };
+        return { output: action("complete", {
+          resultSummary: "Reviewed the persisted closeout-readiness result. The mission remains open for explicit Commander/owner disposition.",
+        }) };
+      }
+
+      throw new Error("Unexpected model request: " + agentId + " / " + taskType + " / step " + step);
+    },
+  };
+
+  const trustedToolExecutors = createTrustedToolExecutors({
+    core,
+    now: () => new Date(NOW),
+    webSearch: {
+      async search(query) {
+        assert.match(query, /RBI|policy|financial/i);
+        return {
+          provider: "synthetic-public-search",
+          searchNode: "synthetic-official-finance",
+          searchStrategy: "fixture_only",
+          searchSourceCount: 1,
+          searchSources: [{ name: "synthetic-public-search", type: "search", status: "ok", resultCount: 1 }],
+          retrievedAt: NOW,
+          results: [{
+            title: "Synthetic Reserve Bank policy release",
+            url: SOURCE_URL,
+            snippet: "Synthetic fixture only; no factual claim is made.",
+            engine: "fixture",
+            retrievedAt: NOW,
+            searchProviders: ["synthetic-public-search"],
+          }],
+        };
+      },
+    },
+  });
+  const runtime = createAgentRuntime({ core, modelCentre, toolExecutors: trustedToolExecutors });
+
+  const planningResult = await runtime.runTask("commander", planningTask.taskId);
+  assert.equal(planningResult.status, "completed");
+  assert.deepEqual(
+    planningResult.artifact.toolResults.map(item => item.toolId),
+    ["commander.mission.inspect", "commander.assign.specialist"],
+  );
+
+  const assignedTask = core.getMission(businessMission.missionId).tasks.find(item => item.agentId === "data-scout");
+  assert.ok(assignedTask);
+  assert.equal(assignedTask.status, "queued");
+
+  const inspectContext = {
+    agentId: "commander",
+    missionId: commandMission.missionId,
+    missionObjective: commandMission.objective,
+  };
+  const inspect = trustedToolExecutors["commander.mission.inspect"];
+  const queuedReadiness = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(queuedReadiness.status, "work_in_progress");
+  assert.equal(queuedReadiness.pendingTaskCount, 1);
+  assert.equal(queuedReadiness.missionCompletionChanged, false);
+
+  const scoutResult = await runtime.runTask("data-scout", assignedTask.taskId);
+  assert.equal(scoutResult.status, "completed");
+  assert.equal(scoutResult.artifact.agentId, "data-scout");
+  assert.equal(scoutResult.artifact.evidenceFactIds.length, 1);
+  assert.equal(scoutResult.artifact.toolResults[0].toolId, "finance.public_search");
+  assert.equal(core.getTask(assignedTask.taskId).verificationStatus, "pending");
+
+  const awaitingRisk = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(awaitingRisk.status, "awaiting_independent_risk_review");
+  assert.equal(awaitingRisk.pendingTaskCount, 0);
+  assert.equal(awaitingRisk.unverifiedCompletedDeliverableCount, 1);
+  assert.equal(awaitingRisk.readyForCommanderReview, false);
+  assert.equal(awaitingRisk.missionCompletionChanged, false);
+
+  const sourceRiskTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: businessMission.missionId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify Data Scout's completed finance-research source-capture artifact.",
+    input: { targetTaskId: assignedTask.taskId },
+  });
+  const sourceRiskResult = await runtime.runTask("risk-auditor", sourceRiskTask.taskId);
+  assert.equal(sourceRiskResult.status, "completed");
+  assert.equal(core.getTask(assignedTask.taskId).verificationStatus, "passed");
+  const sourceRiskInvocation = core.listToolInvocations({ taskId: sourceRiskTask.taskId, limit: 5 })
+    .find(item => item.toolId === "risk.artifact.verify");
+  assert.ok(sourceRiskInvocation);
+  assert.equal(sourceRiskInvocation.status, "succeeded");
+  assert.equal(sourceRiskResult.artifact.toolResults[0].toolInvocationId, sourceRiskInvocation.invocationId);
+
+  const ready = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(ready.status, "ready_for_commander_review");
+  assert.equal(ready.readyForCommanderReview, true);
+  assert.deepEqual(ready.verifiedDeliverableTaskIds, [assignedTask.taskId]);
+  assert.equal(ready.verifiedDeliverableCount, 1);
+  assert.equal(ready.unverifiedCompletedDeliverableCount, 0);
+  assert.equal(ready.completedRiskReviewTaskCount, 1);
+  assert.equal(ready.missionCompletionChanged, false);
+  assert.equal(core.getMission(businessMission.missionId).status, "running",
+    "readiness is a read-only gate and must not close the target mission");
+
+  const closeoutTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: commandMission.missionId,
+    agentId: "commander",
+    taskType: "mission_closeout_review",
+    complexity: "standard",
+    objective: "Review the target mission's invocation-bound Risk closeout readiness without closing it.",
+    input: { targetMissionId: businessMission.missionId },
+  });
+  const closeoutResult = await runtime.runTask("commander", closeoutTask.taskId);
+  assert.equal(closeoutResult.status, "completed");
+  const closeoutToolResult = closeoutResult.artifact.toolResults.find(item => item.toolId === "commander.mission.inspect");
+  assert.ok(closeoutToolResult);
+  assert.equal(closeoutToolResult.result.closeoutReadiness.status, "ready_for_commander_review");
+  assert.deepEqual(closeoutToolResult.result.closeoutReadiness.verifiedDeliverableTaskIds, [assignedTask.taskId]);
+  assert.equal(closeoutResult.artifact.runId, core.getTask(closeoutTask.taskId).outputHash
+    ? core.listRuns({ taskId: closeoutTask.taskId, limit: 1 })[0].runId : null);
+
+  const closeoutRiskTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: commandMission.missionId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify the Commander closeout-readiness deliverable.",
+    input: { targetTaskId: closeoutTask.taskId },
+  });
+  const closeoutRiskResult = await runtime.runTask("risk-auditor", closeoutRiskTask.taskId);
+  assert.equal(closeoutRiskResult.status, "completed");
+  assert.equal(core.getTask(closeoutTask.taskId).verificationStatus, "passed");
+
+  const targetReceipt = core.listTaskVerificationReceipts({ missionId: businessMission.missionId, limit: 20 })
+    .find(item => item.targetTaskId === assignedTask.taskId);
+  const closeoutReceipt = core.listTaskVerificationReceipts({ missionId: commandMission.missionId, limit: 20 })
+    .find(item => item.targetTaskId === closeoutTask.taskId);
+  assert.ok(targetReceipt?.passed);
+  assert.ok(closeoutReceipt?.passed);
+  assert.equal(targetReceipt.reviewerInvocationId, sourceRiskInvocation.invocationId);
+  assert.equal(closeoutReceipt.reviewerAgentId, "risk-auditor");
+  assert.ok(closeoutReceipt.reviewerInvocationId);
+  assert.deepEqual(modelCalls.filter(item => item.agentId === "risk-auditor").map(item => item.taskId), [
+    sourceRiskTask.taskId, sourceRiskTask.taskId, closeoutRiskTask.taskId, closeoutRiskTask.taskId,
+  ]);
+});
