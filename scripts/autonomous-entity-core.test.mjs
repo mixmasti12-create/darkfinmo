@@ -1144,7 +1144,7 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   const failureDiagnostics = {
     missionId: "finance-mission-1",
     sourceRuntime: "browser-agent-os",
-    targetTaskIds: ["browser-task-failed", "browser-task-risk-rejected"],
+    targetTaskIds: ["browser-task-failed", "browser-task-risk-rejected", "browser-task-active"],
     failedTaskCount: 1,
     riskRejectedDeliverableCount: 1,
     itemCount: 2,
