@@ -1,0 +1,49 @@
+name: Node Agent OS real-source Data Scout and Risk qualification
+
+on:
+  push:
+    branches:
+      - test/node-agent-os-real-source-capture
+    paths:
+      - ".qa/node-agent-os-real-source-capture.mjs"
+      - ".github/workflows/node-agent-os-real-source-capture.yml"
+      - "agent-os/**"
+      - "shared/**"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-node-agent-os-real-source-capture
+  cancel-in-progress: true
+
+jobs:
+  real-source-capture:
+    name: Real SEC page, Data Scout execution, Risk receipt and SQLite restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Syntax-check the Node Agent OS acceptance
+        run: node --check .qa/node-agent-os-real-source-capture.mjs
+
+      - name: Run real-source Data Scout and independent Risk workflow
+        run: node .qa/node-agent-os-real-source-capture.mjs
