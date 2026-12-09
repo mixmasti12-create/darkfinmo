@@ -254,7 +254,8 @@ try {
   assert.ok(sourceFetchResult);
   assert.equal(sourceFetchResult.result.sourceUrl, SEC_INDEX_URL);
   assert.ok(sourceFetchResult.result.excerpt.length >= 80);
-  assert.match(sourceFetchResult.result.title, /Apple|SEC|10-K/i);
+  assert.match(sourceFetchResult.result.title, /EDGAR Filing Documents/i,
+    "SEC's archive index title identifies the accession; issuer and form identifiers are checked in the captured body.");
   assert.ok(Number.isFinite(Date.parse(sourceFetchResult.result.retrievedAtUtc)));
 
   const sourceFacts = companion.core.listEvidence(mission.missionId).filter(item =>
