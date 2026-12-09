@@ -11,7 +11,7 @@ function safePublicHttpsUrl(raw) {
     if (url.protocol !== "https:" || !host || url.username || url.password
       || (url.port && url.port !== "443")
       || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")
-      || host.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host)) return null;
+      || host.endsWith(".internal") || host.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host)) return null;
     url.hash = "";
     return url.toString();
   } catch {
