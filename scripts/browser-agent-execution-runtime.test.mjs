@@ -1290,6 +1290,8 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     generate: async (messages) => {
       assert.match(messages[1].content, /targetedResearchFollowup/);
       assert.match(messages[1].content, /fact-stale-1/);
+      assert.match(messages[1].content, /The public page describes an official circular/,
+        "Data Scout's bounded model context must include actual captured page text, not only search snippets");
       return { content: JSON.stringify({
         summary: "Data Scout found one new public search lead.",
         findings: ["An RBI result is available for original-page inspection."],
