@@ -1088,6 +1088,69 @@ test("private memory namespaces cannot be read through another agent identity", 
   assert.equal(core.listMemory("quant-strategist")[0].title, "Rate model");
 });
 
+test("private agent workspaces enforce identity, bounded values and optimistic version checks", (t) => {
+  const { core } = fixture(t);
+  const first = core.writeWorkspace({
+    agentId: "data-scout", key: "research/company-a",
+    expectedVersion: 0, value: { findings: ["Unverified lead"], evidenceStatus: "unverified" },
+  });
+  assert.equal(first.version, 1);
+  assert.match(first.valueHash, /^sha256:[a-f0-9]{64}$/);
+  const update = core.writeWorkspace({
+    agentId: "data-scout", key: "research/company-a",
+    expectedVersion: 1, value: { findings: ["Updated after retrieval"], sourceCount: 2 },
+  });
+  assert.equal(update.version, 2);
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/company-a", expectedVersion: 1, value: { findings: [] } }),
+    error => error.code === "workspace_version_conflict" && error.statusCode === 409,
+  );
+  assert.throws(
+    () => core.readWorkspace("data-scout", "research/company-a", "quant-strategist"),
+    error => error.code === "workspace_owner_mismatch" && error.statusCode === 403,
+  );
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/company-a", expectedVersion: 2, value: { api_key: "must-not-persist" } }),
+    error => error.code === "workspace_sensitive_field_blocked",
+  );
+  assert.throws(
+    () => core.writeWorkspace({ agentId: "data-scout", key: "research/../other", expectedVersion: 2, value: {} }),
+    error => error.code === "invalid_workspace_key",
+  );
+  const read = core.readWorkspace("data-scout", "research/company-a");
+  assert.equal(read.version, 2);
+  assert.deepEqual(read.value, { findings: ["Updated after retrieval"], sourceCount: 2 });
+  assert.equal(core.listWorkspace("data-scout", "research/", 20).length, 1);
+  assert.equal(core.listWorkspace("quant-strategist", "", 20).length, 0);
+  assert.equal(core.getSnapshot().metrics.workspaceItems, 1);
+  for (const agent of core.listAgents()) {
+    const roleTools = core.listTools(agent.agentId);
+    assert.ok(["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"].every(id => roleTools.some(tool => tool.toolId === id && tool.enabled)));
+    assert.ok(agent.permissions.includes("workspace.read"));
+    assert.ok(agent.permissions.includes("workspace.write"));
+  }
+  const evolution = core.listAgents().find(agent => agent.agentId === "evolution-agent");
+  assert.ok(evolution);
+  assert.ok(!evolution.permissions.includes("tasks.execute"), "Evolution must remain outside ordinary task execution.");
+});
+
+test("agent workspace items persist across a SQLite process restart", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-workspace-restart-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const first = createAgentOS({ dbPath });
+  const saved = first.writeWorkspace({
+    agentId: "evolution-agent", key: "learning/failure-patterns",
+    expectedVersion: 0, value: { pattern: "repeated executor timeout", reviewOnly: true },
+  });
+  first.close();
+  const second = createAgentOS({ dbPath });
+  t.after(() => { second.close(); rmSync(dir, { recursive: true, force: true }); });
+  const restored = second.readWorkspace("evolution-agent", "learning/failure-patterns");
+  assert.equal(restored.workspaceItemId, saved.workspaceItemId);
+  assert.equal(restored.version, 1);
+  assert.deepEqual(restored.value, { pattern: "repeated executor timeout", reviewOnly: true });
+});
+
 test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
   const { core } = fixture(t);
   const schedule = core.createSchedule({

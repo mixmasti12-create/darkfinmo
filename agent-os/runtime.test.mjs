@@ -54,8 +54,14 @@ test("Node Agent Runtime exposes shared contracts without replacing runtime auth
   assert.ok(dataScoutContracts.length > 0);
   assert.ok(dataScoutContracts.every(item => item.ownerAgentIds.includes("data-scout")));
   assert.ok(dataScoutContracts.every(item => item.executableAgentIds.every(owner => owner === "data-scout")));
-  assert.equal(runtime.listToolContracts("evolution-agent").length, 0,
-    "Evolution has no Node tool ownership or task-execution grants");
+  const evolutionWorkspaceTools = runtime.listToolContracts("evolution-agent");
+  assert.deepEqual(evolutionWorkspaceTools.map(item => item.toolId).sort(), [
+    "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
+  ]);
+  assert.ok(evolutionWorkspaceTools.every(item => item.executable === false),
+    "Evolution's workspace tools remain unavailable in a runtime without their registered executors.");
+  assert.ok(!core.listAgents().find(item => item.agentId === "evolution-agent").permissions.includes("tasks.execute"),
+    "Private workspace access must not grant Evolution ordinary task execution.");
   const sourceSearch = contracts.find(item => item.toolId === "finance.public_search");
   const sourceFetch = contracts.find(item => item.toolId === "finance.source_fetch");
 

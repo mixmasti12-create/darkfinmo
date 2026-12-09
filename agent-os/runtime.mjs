@@ -108,18 +108,21 @@ export function createAgentRuntime(options = {}) {
             : undefined;
       const deterministic = tool.toolId.startsWith("quant.") || tool.toolId === "risk.artifact.verify";
       const coordination = tool.toolId.startsWith("commander.") || tool.toolId.startsWith("agent.task.");
+      const privateWorkspace = tool.toolId.startsWith("agent.workspace.");
       const evidenceWrite = tool.toolId === "finance.evidence.record";
-      const evidencePolicy = tool.toolId === "finance.evidence.record"
-        ? "timestamped-evidence-ledger"
-        : tool.toolId === "risk.artifact.verify"
-          ? "independent-audit"
-          : tool.toolId.startsWith("quant.")
-            ? "reproducible-calculation"
-            : tool.toolId.startsWith("finance.") || tool.toolId.startsWith("news.")
-              ? "source-linked"
-              : tool.toolId.startsWith("agent.task.")
-                ? "task-ledger-handoff"
-                : "mission-ledger";
+      const evidencePolicy = privateWorkspace
+        ? "agent-private-workspace"
+        : tool.toolId === "finance.evidence.record"
+          ? "timestamped-evidence-ledger"
+          : tool.toolId === "risk.artifact.verify"
+            ? "independent-audit"
+            : tool.toolId.startsWith("quant.")
+              ? "reproducible-calculation"
+              : tool.toolId.startsWith("finance.") || tool.toolId.startsWith("news.")
+                ? "source-linked"
+                : tool.toolId.startsWith("agent.task.")
+                  ? "task-ledger-handoff"
+                  : "mission-ledger";
       return {
         runtime: "node-agent-os",
         toolId: tool.toolId,
@@ -132,9 +135,9 @@ export function createAgentRuntime(options = {}) {
         inputContractId: "node-agent-os." + tool.toolId + ".input.v" + tool.version,
         outputContractId: "node-agent-os." + tool.toolId + ".output.v1",
         executorId: tool.toolId,
-        executionMode: deterministic ? "deterministic" : coordination ? "coordination" : evidenceWrite ? "local-evidence-write" : "read-only",
-        dataBoundary: tool.domain === "finance" ? "finance-only" : "first-party-website",
-        approvalGate: coordination ? "user-action" : "approved-task",
+        executionMode: privateWorkspace ? "private-workspace" : deterministic ? "deterministic" : coordination ? "coordination" : evidenceWrite ? "local-evidence-write" : "read-only",
+        dataBoundary: privateWorkspace ? "agent-private" : tool.domain === "finance" ? "finance-only" : "first-party-website",
+        approvalGate: privateWorkspace ? "agent-permission" : coordination ? "user-action" : "approved-task",
         evidencePolicy,
         registrationStatus,
         executable: executableAgentIds.length > 0,

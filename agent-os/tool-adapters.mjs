@@ -1033,6 +1033,38 @@ export function createTrustedToolExecutors(options = {}) {
         evidenceFactIds: [],
       };
     },
+    "agent.workspace.list": async (input, context) => {
+      validMissionContext(context);
+      const items = core.listWorkspace(context.agentId, input.keyPrefix ?? "", input.limit ?? 20, context.agentId);
+      return {
+        summary: "Listed key and version metadata from this employee's private workspace; other agents' workspaces are not visible.",
+        result: { agentId: context.agentId, itemCount: items.length, items },
+        evidenceFactIds: [],
+      };
+    },
+    "agent.workspace.read": async (input, context) => {
+      validMissionContext(context);
+      const item = core.readWorkspace(context.agentId, input.key, context.agentId);
+      return {
+        summary: item
+          ? "Read one versioned item from this employee's private workspace. It is internal working context, not independently verified evidence."
+          : "No item exists at this key in this employee's private workspace.",
+        result: { agentId: context.agentId, item },
+        evidenceFactIds: [],
+      };
+    },
+    "agent.workspace.write": async (input, context) => {
+      validMissionContext(context);
+      const item = core.writeWorkspace({
+        agentId: context.agentId, key: input.key,
+        expectedVersion: input.expectedVersion, value: input.value,
+      });
+      return {
+        summary: "Saved a versioned item in this employee's private workspace. Only this agent identity can read or update it.",
+        result: { agentId: context.agentId, item },
+        evidenceFactIds: [],
+      };
+    },
     "commander.mission.create": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can create missions.", 403);
