@@ -645,7 +645,7 @@ export function createAgentOS(options = {}) {
     // Completed tasks count only after independent Risk Auditor verification.
     // Failed/cancelled/expired work remains visible as a terminal outcome.
     const taskRows = db.prepare(
-      "SELECT * FROM agent_tasks WHERE agent_id=? AND task_type=? AND COALESCE(complexity,'unclassified')=? AND status IN ('completed','failed','cancelled','expired') AND (status<>'completed' OR (verification_status='passed' AND EXISTS (SELECT 1 FROM task_verification_receipts receipt WHERE receipt.target_task_id=agent_tasks.task_id AND receipt.target_artifact_hash=agent_tasks.output_hash AND receipt.passed=1 AND receipt.created_at>=? AND receipt.created_at<=?))) AND COALESCE(completed_at,updated_at)>=? AND COALESCE(completed_at,updated_at)<=? ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
+      "SELECT * FROM agent_tasks WHERE agent_id=? AND task_type=? AND COALESCE(complexity,'unclassified')=? AND COALESCE(json_extract(input_json,'$.taskPurpose'),'')<>'model_task_benchmark' AND status IN ('completed','failed','cancelled','expired') AND (status<>'completed' OR (verification_status='passed' AND EXISTS (SELECT 1 FROM task_verification_receipts receipt WHERE receipt.target_task_id=agent_tasks.task_id AND receipt.target_artifact_hash=agent_tasks.output_hash AND receipt.passed=1 AND receipt.created_at>=? AND receipt.created_at<=?))) AND COALESCE(completed_at,updated_at)>=? AND COALESCE(completed_at,updated_at)<=? ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
     ).all(agentId, taskType, complexity, cutoff, now, cutoff, now, taskLimit);
 
     const invocationQuery = db.prepare(
