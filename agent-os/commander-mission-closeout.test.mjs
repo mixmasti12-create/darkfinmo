@@ -5,19 +5,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
-import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
 
 const NOW = "2026-12-09T01:00:00.000Z";
 const SOURCE_URL = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=synthetic";
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-commander-closeout-"));
+  let currentNow = NOW;
+  const clock = () => new Date(currentNow);
   const core = createAgentOS({
     dbPath: join(dir, "agent-os.sqlite"),
-    now: () => new Date(NOW),
+    now: clock,
   });
   t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { core, dir };
+  return {
+    core,
+    dir,
+    clock,
+    setNow(value) {
+      const parsed = new Date(value);
+      if (!Number.isFinite(parsed.getTime())) throw new Error("Test clock requires a valid timestamp.");
+      currentNow = parsed.toISOString();
+    },
+  };
 }
 
 function parseRuntimePayload(input) {
@@ -39,7 +50,7 @@ function action(decision, fields = {}) {
 }
 
 test("Commander withholds mission review until the exact Data Scout deliverable has a persisted independent Risk receipt", async (t) => {
-  const { core } = fixture(t);
+  const { core, clock, setNow } = fixture(t);
   const businessMission = core.createMission({
     createdByAgentId: "commander",
     objective: "Research official central-bank policy and financial-market information for a finance briefing.",
@@ -63,6 +74,7 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
     listAssignments: () => [
       { agentId: "commander", modelName: "local-commander-test", modelAvailable: true },
       { agentId: "data-scout", modelName: "local-data-scout-test", modelAvailable: true },
+      { agentId: "quant-strategist", modelName: "local-quant-test", modelAvailable: true },
       { agentId: "risk-auditor", modelName: "local-risk-test", modelAvailable: true },
     ],
     async generate(input) {
@@ -106,6 +118,17 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
         }) };
       }
 
+      if (agentId === "quant-strategist" && taskType === "finance_calculation") {
+        if (step === 1) return { output: action("call_tool", {
+          actionSummary: "Calculate the bounded hypothetical percentage change using Quant's deterministic calculator.",
+          toolId: "quant.decimal.calculate",
+          toolInput: { operation: "percent_change", fromValue: 100, toValue: 105 },
+        }) };
+        return { output: action("complete", {
+          resultSummary: "Stored the reproducible 5% hypothetical calculation. This is arithmetic only, not a market observation or forecast.",
+        }) };
+      }
+
       if (agentId === "risk-auditor" && taskType === "risk_review") {
         if (step === 1) return { output: action("call_tool", {
           actionSummary: "Independently verify the exact completed target task and persisted artifact lineage.",
@@ -134,7 +157,7 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
 
   const trustedToolExecutors = createTrustedToolExecutors({
     core,
-    now: () => new Date(NOW),
+    now: clock,
     webSearch: {
       async search(query) {
         assert.match(query, /RBI|policy|financial/i);
@@ -212,13 +235,54 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
   assert.equal(sourceRiskInvocation.status, "succeeded");
   assert.equal(sourceRiskResult.artifact.toolResults[0].toolInvocationId, sourceRiskInvocation.invocationId);
 
+  const quantTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: businessMission.missionId,
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    objective: "Calculate a reproducible hypothetical percentage change for the finance briefing.",
+    input: { operation: "percent_change", fromValue: 100, toValue: 105 },
+  });
+  const queuedQuant = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(queuedQuant.status, "work_in_progress");
+  assert.equal(queuedQuant.pendingTaskCount, 1);
+  assert.equal(queuedQuant.verifiedDeliverableCount, 1);
+
+  const quantResult = await runtime.runTask("quant-strategist", quantTask.taskId);
+  assert.equal(quantResult.status, "completed");
+  assert.equal(quantResult.taskId, quantTask.taskId);
+  assert.equal(quantResult.artifact.toolResults[0].toolId, "quant.decimal.calculate");
+  assert.equal(quantResult.artifact.calculationIds.length, 1);
+  const awaitingQuantRisk = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(awaitingQuantRisk.status, "awaiting_independent_risk_review");
+  assert.equal(awaitingQuantRisk.unverifiedCompletedDeliverableCount, 1);
+  assert.equal(awaitingQuantRisk.verifiedDeliverableCount, 1);
+
+  const quantRiskTask = core.enqueueTask({
+    requestedByAgentId: "commander",
+    missionId: businessMission.missionId,
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify Quant's deterministic calculation artifact and stored arithmetic.",
+    input: { targetTaskId: quantTask.taskId },
+  });
+  const quantRiskResult = await runtime.runTask("risk-auditor", quantRiskTask.taskId);
+  assert.equal(quantRiskResult.status, "completed");
+  assert.equal(core.getTask(quantTask.taskId).verificationStatus, "passed");
+  const quantRiskInvocation = core.listToolInvocations({ taskId: quantRiskTask.taskId, limit: 5 })
+    .find(item => item.toolId === "risk.artifact.verify");
+  assert.ok(quantRiskInvocation);
+  assert.equal(quantRiskInvocation.status, "succeeded");
+  assert.equal(quantRiskResult.artifact.toolResults[0].toolInvocationId, quantRiskInvocation.invocationId);
+
   const ready = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
   assert.equal(ready.status, "ready_for_commander_review");
   assert.equal(ready.readyForCommanderReview, true);
-  assert.deepEqual(ready.verifiedDeliverableTaskIds, [assignedTask.taskId]);
-  assert.equal(ready.verifiedDeliverableCount, 1);
+  assert.deepEqual([...ready.verifiedDeliverableTaskIds].sort(), [assignedTask.taskId, quantTask.taskId].sort());
+  assert.equal(ready.verifiedDeliverableCount, 2);
+  assert.equal(ready.deliverableCount, 2);
   assert.equal(ready.unverifiedCompletedDeliverableCount, 0);
-  assert.equal(ready.completedRiskReviewTaskCount, 1);
+  assert.equal(ready.completedRiskReviewTaskCount, 2);
   assert.equal(ready.missionCompletionChanged, false);
   assert.equal(core.getMission(businessMission.missionId).status, "running",
     "readiness is a read-only gate and must not close the target mission");
@@ -263,6 +327,39 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
   assert.equal(closeoutReceipt.reviewerAgentId, "risk-auditor");
   assert.ok(closeoutReceipt.reviewerInvocationId);
   assert.deepEqual(modelCalls.filter(item => item.agentId === "risk-auditor").map(item => item.taskId), [
-    sourceRiskTask.taskId, sourceRiskTask.taskId, closeoutRiskTask.taskId, closeoutRiskTask.taskId,
+    sourceRiskTask.taskId, sourceRiskTask.taskId,
+    quantRiskTask.taskId, quantRiskTask.taskId,
+    closeoutRiskTask.taskId, closeoutRiskTask.taskId,
   ]);
+
+  const missionSnapshot = structuredClone(core.getMission(businessMission.missionId));
+  const mismatchedReviewerTask = missionSnapshot.tasks.find(item => item.taskId === quantRiskTask.taskId);
+  assert.ok(mismatchedReviewerTask);
+  mismatchedReviewerTask.input.targetTaskId = assignedTask.taskId;
+  const reviewBoundInvocations = [
+    ...core.listToolInvocations({ taskId: sourceRiskTask.taskId, limit: 10 }),
+    ...core.listToolInvocations({ taskId: quantRiskTask.taskId, limit: 10 }),
+  ];
+  const mismatchedReadiness = buildCommanderMissionReadiness(missionSnapshot, {
+    artifacts: core.listArtifacts(businessMission.missionId),
+    evidence: core.listEvidence(businessMission.missionId, 200),
+    verificationReceipts: core.listTaskVerificationReceipts({ missionId: businessMission.missionId, limit: 20 }),
+    toolInvocations: reviewBoundInvocations,
+  });
+  assert.equal(mismatchedReadiness.status, "awaiting_independent_risk_review",
+    "A passing verifier invocation does not qualify when its own Risk task was assigned a different target.");
+  assert.deepEqual(mismatchedReadiness.verifiedDeliverableTaskIds, [assignedTask.taskId]);
+  assert.equal(mismatchedReadiness.unverifiedCompletedDeliverableCount, 1);
+
+  setNow(new Date(Date.parse(NOW) + 3_600_001).toISOString());
+  const staleReadiness = (await inspect({ missionId: businessMission.missionId }, inspectContext)).result.closeoutReadiness;
+  assert.equal(staleReadiness.status, "blocked_stale_evidence",
+    "A previously passed receipt must not keep a source-dependent deliverable ready after its evidence TTL expires.");
+  assert.deepEqual(staleReadiness.staleEvidenceTaskIds, [assignedTask.taskId]);
+  assert.equal(staleReadiness.staleEvidenceDeliverableCount, 1);
+  assert.deepEqual(staleReadiness.verifiedDeliverableTaskIds, [quantTask.taskId]);
+  assert.equal(staleReadiness.unverifiedCompletedDeliverableCount, 1);
+  assert.equal(staleReadiness.missionCompletionChanged, false);
+  assert.equal(core.getMission(businessMission.missionId).status, "running",
+    "Stale evidence blocks closeout readiness without mutating the mission lifecycle.");
 });
