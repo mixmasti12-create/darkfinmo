@@ -716,6 +716,15 @@ export function buildCommanderMissionReadiness(mission, {
     if (task.verificationStatus === "failed") failedTaskIds.add(task.taskId);
   }
   const failedTaskCount = failedTaskIds.size;
+  const failedTasks = tasks
+    .filter(task => failedTaskIds.has(task.taskId))
+    .map(task => ({
+      taskId: task.taskId,
+      agentId: task.agentId,
+      taskType: task.taskType,
+      status: task.status,
+      verificationStatus: task.verificationStatus,
+    }));
   const pendingDeliverableCount = deliverables.filter(task =>
     !["completed", "failed", "cancelled"].includes(task.status)).length;
   const unverifiedCompletedDeliverableCount = deliverables.filter(task =>
@@ -743,6 +752,8 @@ export function buildCommanderMissionReadiness(mission, {
     verifiedDeliverableTaskIdsTruncated: verifiedDeliverableTaskIds.length > closeoutDetailLimit,
     pendingTaskCount,
     failedTaskCount,
+    failedTasks: failedTasks.slice(0, closeoutDetailLimit),
+    failedTasksTruncated: failedTasks.length > closeoutDetailLimit,
     pendingDeliverableCount,
     unverifiedCompletedDeliverableCount,
     staleEvidenceDeliverableCount: staleEvidenceTaskIds.length,
