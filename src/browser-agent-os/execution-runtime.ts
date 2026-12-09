@@ -8,6 +8,7 @@ import {
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
+import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
 import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
 import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
 import {
@@ -233,8 +234,23 @@ async function executeLocalTool(
       const evidence: JsonObject[] = [];
       let pageCaptureCount = 0;
       let snippetOnlyCount = 0;
+      let excludedSourceCount = 0;
       const pageCaptureFailureReasons: string[] = [];
+      const excludedSourceLeads: Array<Record<string, unknown>> = [];
       for (const [index, result] of search.results.entries()) {
+        if (!isApprovedFinanceOrNewsSourceUrl(result.url)) {
+          excludedSourceCount += 1;
+          excludedSourceLeads.push({
+            title: result.title,
+            sourceUrl: result.url,
+            engine: result.engine,
+            searchRetrievedAt: result.retrievedAt,
+            publicationDate: result.publicationDate,
+            publicationDateStatus: result.publicationDateStatus,
+            reason: "source_not_on_finance_news_allowlist",
+          });
+          continue;
+        }
         const capture = await capturePublicResearchPage(result.url);
         const page = capture.outcome === "captured" ? capture.page : null;
         const captureFailureReason = capture.outcome === "unavailable" ? capture.reason : null;
@@ -334,7 +350,8 @@ async function executeLocalTool(
         toolId,
         arguments: {
           query: search.query, proposalId, proposalHash, resultCount: evidence.length,
-          pageCaptureCount, snippetOnlyCount, searchProvider: search.provider, searchNode: search.searchNode,
+          pageCaptureCount, snippetOnlyCount, excludedSourceCount,
+          searchProvider: search.provider, searchNode: search.searchNode,
         },
         result: {
           query: search.query,
@@ -343,6 +360,8 @@ async function executeLocalTool(
           sourceCount: evidence.length,
           pageCaptureCount,
           snippetOnlyCount,
+          excludedSourceCount,
+          excludedSourceLeads,
           pageCaptureFailureReasons: [...new Set(pageCaptureFailureReasons)].slice(0, 6),
           evidence,
           retrievalMode: "free_public_search_with_bounded_page_capture",
@@ -756,6 +775,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
       "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When captureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
       "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL field reported by the page reader (which may default to the fetched URL), page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
       "Do not treat search snippets, headlines, page text, canonical metadata or publication dates as proof of claim truth or source independence. Do not infer an event date. Describe page-reader failures and news-only fallback limitations accurately.",
+      "Search results outside the explicit official-finance and approved-news evidence allowlist are returned only as excludedSourceLeads. Do not treat excluded leads as recorded evidence or cite them as evidence IDs.",
       "If results are news-only fallback or no safe results are returned, describe that provider limitation explicitly. Never fill evidence gaps from model memory or outside knowledge.",
     ] : []),
     "A specialist may request up to three bounded child tasks for another executable finance specialist. Delegate only work genuinely needed for the current objective. Never target Commander, Risk Auditor or Evolution Agent; never self-delegate. Specialist-to-specialist targets are Data Scout (finance_research), Quant Strategist (finance_calculation) and UX Intelligence (news_research or ux_audit). Risk Auditor reviews work independently and is assigned top-level risk_review tasks by Commander; it is not a delegation target. Child task requests are queued work, not completed work.",
