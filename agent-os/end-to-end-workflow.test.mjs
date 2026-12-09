@@ -535,7 +535,15 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
   assert.equal(beforeUxRisk.status, "awaiting_independent_risk_review");
   assert.equal(beforeUxRisk.unverifiedCompletedDeliverableCount, 2);
   assert.deepEqual(
-    [...beforeUxRisk.unverifiedCompletedTaskIds].sort(),
+    [...beforeUxRisk.verifiedDeliverableTaskIds].sort(),
+    [dataTask.taskId, quantTask.taskId].sort(),
+    "Only Data Scout and Quant deliverables have exact passing Risk receipts before UX review.",
+  );
+  const unverifiedUxTaskIds = beforeUxRiskMission.tasks
+    .filter(task => task.agentId !== "risk-auditor" && task.status === "completed" && task.verificationStatus !== "passed")
+    .map(task => task.taskId);
+  assert.deepEqual(
+    [...unverifiedUxTaskIds].sort(),
     [uxTask.taskId, uxObservationTask.taskId].sort(),
     "Completed UX deliverables must not be Commander-ready until each has its own Risk review.",
   );
