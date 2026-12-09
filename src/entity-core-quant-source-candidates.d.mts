@@ -6,6 +6,10 @@ export interface EntityCoreQuantSourceDateLineage {
   sourceIndex: number;
   sourceUrl: string;
   sourcePageHash: string | null;
+  pageFinalUrl: string | null;
+  pageFinalUrlStatus: "reported_unverified" | "not_reported" | "invalid";
+  pageCanonicalUrl: string | null;
+  pageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable" | "invalid";
   searchProviderPublicationDate: string | null;
   searchProviderPublicationDateStatus: EntityCoreSourceDateStatus;
   publisherPagePublicationDate: string | null;
@@ -26,6 +30,10 @@ export interface EntityCoreQuantSourceCandidate {
   sourceTitle: string;
   sourcePageHash: string;
   sourcePageRetrievedAt: string;
+  sourcePageFinalUrl: string | null;
+  sourcePageFinalUrlStatus: "reported_unverified" | "not_reported";
+  sourcePageCanonicalUrl: string | null;
+  sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
   entityKey: string;
   entityLabel: string;
@@ -106,6 +114,10 @@ export interface EntityCoreQuantSourceSensitivity {
   sourceUrl: string;
   sourcePageHash: string;
   sourcePageRetrievedAt: string;
+  sourcePageFinalUrl: string | null;
+  sourcePageFinalUrlStatus: "reported_unverified" | "not_reported";
+  sourcePageCanonicalUrl: string | null;
+  sourcePageCanonicalUrlStatus: "declared_unverified" | "not_reported" | "declared_unusable";
   sentenceHash: string;
   entityKey: string;
   entityLabel: string;
