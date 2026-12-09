@@ -806,7 +806,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
       content: String(item.content ?? "").slice(0, 280), evidenceIds: item.evidenceIds ?? [],
     })),
-    privateWorkspace: context.workspaceEntries.slice(0, 6).map((item) => ({
+    privateWorkspace: (Array.isArray(context.workspaceEntries) ? context.workspaceEntries : []).slice(0, 6).map((item) => ({
       entryId: item.entryId, entryType: item.entryType, title: item.title,
       content: String(item.content ?? "").slice(0, 1000),
       missionId: item.missionId ?? null, sourceTaskId: item.sourceTaskId ?? null, createdAt: item.createdAt,
