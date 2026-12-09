@@ -751,6 +751,25 @@ function buildFinanceResearchAnswer(
   } else if (research.quantitativeSynthesis?.status === "failed") {
     sections.push("", "Quant Strategist model synthesis", research.quantitativeSynthesis.message);
   }
+
+  const sourceComparison = research.quantSourceCandidateReview?.crossSourceComparison;
+  if (sourceComparison && sourceComparison.groups.length) {
+    sections.push(
+      "",
+      "Captured source-value comparison (not claim verification)",
+      sourceComparison.summary,
+      ...sourceComparison.groups.map((group, index) =>
+        (index + 1) + ". " + group.entityLabel + " / " + group.metricKey + " / " + group.reportingPeriodKey
+        + " (" + group.unitKey + "): " + group.status
+        + "; " + group.sourceCount + " distinct URL(s), " + group.distinctHostCount + " hostname(s)"
+        + "; normalized values: " + group.values.join(", ")),
+      ...sourceComparison.groups.flatMap((group, groupIndex) => group.sources.map((source) =>
+        "Scope " + (groupIndex + 1) + " source: " + source.sourceUrl
+        + " — candidate value(s): " + source.normalizedValues.join(", "))),
+      "Matching values do not establish factual truth or independent corroboration. Different URLs or hostnames do not prove separate publisher ownership or editorial independence.",
+      sourceComparison.coverageLimited ? "Comparison coverage is partial: the three-candidate extraction limit was reached." : "",
+    );
+  }
   if (research.quantSourceSensitivity) {
     const sensitivity = research.quantSourceSensitivity;
     const displayScale = sensitivity.baseValue / sensitivity.displayValue;
