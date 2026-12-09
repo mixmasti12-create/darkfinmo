@@ -252,7 +252,11 @@ try {
   assert.equal(calls.instrumentSearch, 1);
   assert.equal(calls.actualPageReader.length, 1,
     "The app must call its production same-origin page reader for the fixed SEC filing exhibit.");
-  assert.equal(result.checkpoints.find((item) => item.stageId === "data-scout-agent-output")?.status, "completed");
+  const sourceCaptureCheckpoint = result.checkpoints.find((item) => item.stageId === "instrument-research");
+  assert.equal(sourceCaptureCheckpoint?.status, "completed",
+    "The instrument-research stage must persist the bounded SEC page-capture manifest.");
+  assert.equal(sourceCaptureCheckpoint?.agentId, "data-scout",
+    "Data Scout must own the actual public-source capture stage.");
   assert.ok(Array.isArray(result.dataScoutOutput.sources));
   assert.equal(result.sources.length, 1);
 
