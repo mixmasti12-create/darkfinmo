@@ -1078,11 +1078,11 @@ The acceptance checks the incomplete state first: after Data Scout and Quant hav
 
 ### Immediate implementation sequence
 
-1. Complete production-authenticated owner review on permitted real financial sources in Entity Core, Browser and Node; preserve each runtime's own owner-authority model, evidence lineage, append-only history and storage.
-2. Qualify claim-level corroboration, publisher/domain binding, conflicting sources, source authenticity/independence and content-reuse rights independently from structural integrity receipts.
-3. Add a read-only cross-runtime owner view only after the three source-owned projections exist; never create a shared mutable database or merge private memory.
-4. Validate the full source-review path on permitted real financial sources, including publication/event/retrieval date distinction, source rights, identity, source independence, changed/stale pages and independent corroboration. Human dispositions remain distinct from factual truth.
-5. Qualify real settled-task Model Centre cohorts and measured learning outcomes.
-6. Keep free-tier worker commissioning, recurring schedules, L3/L4 autonomy and any production deployment behind separate explicit approval gates.
+1. Complete production-authenticated owner review against permitted real financial sources in Entity Core, Browser and Node; preserve each runtime's owner-authority model, evidence lineage, append-only history and storage.
+2. Qualify live discovery and claim-level corroboration, including publisher/domain binding, conflicting sources, source authenticity, source independence, publication/event/retrieval date separation and content-reuse rights. Keep structural integrity receipts and human dispositions separate from factual truth.
+3. Broaden real-work L2 acceptance across all six roles, their registered task types and all three runtimes; test failure, cancellation, retry, exception escalation and restart/resume rather than relying only on successful single-path demonstrations.
+4. Add a read-only cross-runtime owner view only after the three source-owned projections exist; never create a shared mutable database or merge private memory.
+5. Qualify Model Centre v4 on real settled-task cohorts and publish measured latency, reliability, sample size and before/after learning limitations.
+6. Prove host/device-loss and cross-device recovery, then test free-tier worker lifecycle, monitoring, quotas and recurring schedules in isolation. Hosted workers and L3/L4 commissioning still require separate explicit owner approval.
 
 **Boundaries:** DarkFinMo remains finance-first. The human owner remains the final authority. Autonomous real-money trading is prohibited. No paid always-on worker, worker activation, production deployment, permission expansion or external action is authorized by these merges.
