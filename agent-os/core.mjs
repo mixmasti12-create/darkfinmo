@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, isModelEvidenceTaskAssignment, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 4;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -23,6 +24,33 @@ const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a
 const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const MAX_TASK_DELEGATION_DEPTH = 2;
 const MAX_CHILD_TASKS_PER_PARENT = 3;
+const DEFAULT_TASK_TYPES_BY_AGENT = Object.freeze({
+  commander: "mission_planning",
+  "data-scout": "finance_research",
+  "quant-strategist": "finance_calculation",
+  "risk-auditor": "risk_review",
+  "ux-intelligence": "ux_audit",
+  // Evolution reviews are advisory and are not ordinary queued execution tasks.
+  "evolution-agent": "learning-review",
+});
+
+function resolveScheduledTaskType(agentId) {
+  if (!DELEGABLE_SPECIALIST_IDS.has(agentId)) {
+    throw fail("business_capability_assignment_denied",
+      "Recurring schedules may target only executable finance specialists; Commander coordinates and Evolution remains advisory.", 403);
+  }
+  const taskType = DEFAULT_TASK_TYPES_BY_AGENT[agentId];
+  const assignment = taskType ? resolveBusinessCapabilityTaskAssignment({
+    runtime: "node-agent-os",
+    workUnitType: taskType,
+    agentId,
+  }) : { allowed: false, reasonCode: "work_unit_not_supported", executionMode: "disabled" };
+  if (!assignment.allowed || assignment.executionMode === "advisory" || assignment.executionMode === "disabled") {
+    throw fail("business_capability_assignment_denied",
+      "The recurring schedule was rejected by the Business Capability Layer (" + assignment.reasonCode + ").", 403);
+  }
+  return taskType;
+}
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -1392,7 +1420,18 @@ export function createAgentOS(options = {}) {
     }
 
     const objective = clean(input.objective, 500, "objective");
-    const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
+    const taskType = clean(input.taskType ?? DEFAULT_TASK_TYPES_BY_AGENT[targetAgentId] ?? "analysis", 64, "task_type");
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "node-agent-os",
+      workUnitType: taskType,
+      agentId: targetAgentId,
+    });
+    if (!businessAssignment.allowed
+      || businessAssignment.executionMode === "advisory"
+      || businessAssignment.executionMode === "disabled") {
+      throw fail("business_capability_assignment_denied",
+        "Node Agent OS refused to queue this task because the Business Capability Layer mapping is missing, mismatched or advisory-only (" + businessAssignment.reasonCode + ").", 403);
+    }
     const complexity = input.complexity == null || input.complexity === "" || input.complexity === "unclassified" ? null : input.complexity;
     if (complexity !== null && !["routine", "standard", "complex"].includes(complexity)) {
       throw fail("invalid_task_complexity", "Task complexity must be routine, standard or complex.");
@@ -2501,6 +2540,9 @@ export function createAgentOS(options = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     const target = agentRow(agentId);
     if (target.status === "paused") throw fail("agent_paused", "Cannot schedule work for a paused agent.", 409);
+    // Scheduling is another task-intake boundary: only role-owned executable
+    // specialist work may be persisted as a recurring trigger.
+    resolveScheduledTaskType(agentId);
     const objective = clean(input.objective, 500, "objective");
     const intervalSeconds = Number(input.intervalSeconds);
     if (!Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 86400) throw fail("invalid_interval", "Schedules must repeat every 60 to 86,400 seconds.");
@@ -2538,12 +2580,15 @@ export function createAgentOS(options = {}) {
       const due = db.prepare("SELECT * FROM agent_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at LIMIT 20").all(now);
       const created = [];
       for (const schedule of due) {
+        // Recheck ownership at tick time as persisted schedules may outlive a
+        // deployment or be changed by a legacy writer outside createSchedule.
+        const taskType = resolveScheduledTaskType(schedule.agent_id);
         const missionId = id("mis"), taskId = id("tsk");
         const objective = schedule.objective;
         db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
           .run(missionId, objective, AGENT_OS_SCOPE, "running", 3, "commander", now, now);
         db.prepare("INSERT INTO agent_tasks(task_id,mission_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-          .run(taskId, missionId, schedule.agent_id, "commander", "scheduled_mission", objective, "queued", 3, "{}", now, now);
+          .run(taskId, missionId, schedule.agent_id, "commander", taskType, objective, "queued", 3, "{}", now, now);
         const nextRun = new Date(new Date(now).getTime() + schedule.interval_seconds * 1000).toISOString();
         db.prepare("UPDATE agent_schedules SET next_run_at=?,last_mission_id=?,updated_at=? WHERE schedule_id=?")
           .run(nextRun, missionId, now, schedule.schedule_id);
