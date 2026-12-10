@@ -6,7 +6,8 @@ import {
   validateTaskInputs,
 } from "./runtime-contract.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
-import { collectPublicNewsEvidence } from "./news-search-workflow.mjs";
+import { executePublicNewsResearch } from "./news-research-execution.mjs";
+import { consumeVerifiedDataScoutBrief } from "./verified-news-consumption.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
 import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
@@ -121,8 +122,11 @@ async function sha256Text(value: string): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-function getToolId(agentId: RuntimeAgentId, taskType: string): string {
+function getToolId(agentId: RuntimeAgentId, taskType: string, input: JsonObject = {}): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
+  if (agentId === "ux-intelligence" && taskType === "news_research" && input.requestType === "public_news_search") {
+    return "news-source-triage";
+  }
   return expectedToolForAgent(agentId, taskType);
 }
 function assertBrowserAgentModelRoute(
@@ -216,6 +220,40 @@ async function executeLocalTool(
   const toolId = checked.toolId;
 
   if (agentId === "data-scout") {
+    if (input.requestType === "owner_public_news_research") {
+      const query = safeSummary(input.query, "Owner-requested public-news query", 240);
+      const parentTaskId = typeof task.parentTaskId === "string" ? task.parentTaskId : "";
+      if (!parentTaskId || input.targetAgentId !== "data-scout" || input.autoDispatch !== false) {
+        throw new Error("Data Scout public-news research requires one direct UX Intelligence parent and an explicit manual-only request.");
+      }
+      const missionData = await api<MissionList>("/missions?limit=120");
+      const parentTask = missionData.missions.flatMap(mission => mission.tasks ?? [])
+        .find(item => item.taskId === parentTaskId && item.missionId === task.missionId);
+      const parentInput = parentTask?.input && typeof parentTask.input === "object" ? parentTask.input : {};
+      const ownerQuery = typeof parentInput.query === "string" ? parentInput.query.trim() : "";
+      const requestedLimit: number = typeof parentInput.limit === "number" ? parentInput.limit : parentInput.limit === undefined ? 3 : Number.NaN;
+      if (!parentTask
+        || parentTask.agentId !== "ux-intelligence"
+        || parentTask.taskType !== "news_research"
+        || parentTask.requestedByAgentId !== "commander"
+        || !["running", "waiting_children"].includes(parentTask.status)
+        || parentInput.requestType !== "public_news_search"
+        || parentInput.autoDispatch !== false
+        || ownerQuery !== query
+        || (input.limit === undefined ? 3 : input.limit) !== requestedLimit
+        || !Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 3) {
+        throw new Error("Data Scout rejected this request because it does not match the exact owner-created UX Intelligence parent task.");
+      }
+      return executePublicNewsResearch({
+        api,
+        agentId,
+        missionId: task.missionId,
+        taskId: task.taskId,
+        runId,
+        query,
+        limit: requestedLimit,
+      });
+    }
     if (input.requestType === "targeted_research_followup") {
       const query = safeSummary(input.query, "Targeted research query", 220);
       const proposalId = safeSummary(input.researchFollowupId, "Research follow-up ID", 120);
@@ -546,27 +584,54 @@ async function executeLocalTool(
 
   if (agentId === "ux-intelligence") {
     if (task.taskType === "news_research" && input.requestType === "public_news_search") {
-      const query = safeSummary(input.query, "Public news search query", 220);
-      const collected = await collectPublicNewsEvidence(query, {
-        taskId: task.taskId,
-        runId,
-        recordEvidence: (record) => api<JsonObject>("/runtime/evidence", "POST", {
-          agentId, ...record,
-        }),
+      const query = safeSummary(input.query, "Public news search query", 240);
+      const children = context.delegatedChildren.filter(child =>
+        child.agentId === "data-scout" && child.taskType === "finance_research");
+      if (children.length > 1) {
+        throw new Error("UX Intelligence requires exactly one Data Scout research child for this news brief.");
+      }
+      if (children.length === 0) {
+        return {
+          toolId,
+          arguments: { query, limit: input.limit === undefined ? 3 : input.limit },
+          result: {
+            status: "awaiting_data_scout",
+            query,
+            sourceCount: 0,
+            sourcesConsumed: false,
+            note: "No Data Scout child exists yet. Delegate the exact parent query to Data Scout and yield.",
+          },
+          evidenceFactIds: [],
+          calculationIds: [],
+        };
+      }
+      const child = children[0];
+      if (child.status !== "completed" || child.verificationStatus !== "passed" || !child.verifiedArtifact) {
+        return {
+          toolId,
+          arguments: { query, dataScoutTaskId: child.taskId },
+          result: {
+            status: "awaiting_risk_review",
+            query,
+            dataScoutTaskId: child.taskId,
+            childStatus: child.status,
+            childVerificationStatus: child.verificationStatus,
+            sourceCount: 0,
+            sourcesConsumed: false,
+            note: "Data Scout evidence cannot be consumed until the exact child task has completed and passed independent Risk Auditor review.",
+          },
+          evidenceFactIds: [],
+          calculationIds: [],
+        };
+      }
+      return consumeVerifiedDataScoutBrief({
+        api,
+        agentId,
+        missionId: task.missionId,
+        parentTaskId: task.taskId,
+        dataScoutTaskId: String(child.taskId),
+        query,
       });
-      return {
-        toolId,
-        arguments: {
-          query: collected.query,
-          articleCount: collected.articleCount,
-          pageCaptureCount: collected.pageCaptureCount,
-          snippetOnlyCount: collected.snippetOnlyCount,
-          excludedSourceCount: collected.excludedSourceCount,
-        },
-        result: collected as unknown as JsonObject,
-        evidenceFactIds: collected.evidence.map((item) => String(item.factId)),
-        calculationIds: [],
-      };
     }
     // Preserve user-supplied UX audit tasks and user-supplied news captures.
     if (task.taskType === "ux_audit" && (Array.isArray(input.uxObservations) || Array.isArray(input.uiFindings))) {
@@ -800,7 +865,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   const roleInstructions = typeof context.agent.operatingInstructions === "string"
     ? context.agent.operatingInstructions.slice(0, 1800)
     : "Follow the assigned finance-only specialist role.";
-  const localToolResultExcerptLimit = context.task.input?.requestType === "targeted_research_followup" ? 6_500 : 3_500;
+  const localToolResultExcerptLimit = ["targeted_research_followup", "owner_public_news_research", "public_news_search"].includes(String(context.task.input?.requestType ?? "")) ? 6_500 : 3_500;
   const system = [
     "You are " + AGENT_NAMES[agentId] + ", an independently operating finance-only specialist in DarkFinMo.",
     roleInstructions,
@@ -810,6 +875,16 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     "Never invent market prices, dates, filings, evidence IDs, calculations, tool results or citations.",
     "Do not place or recommend a live order, claim guaranteed returns, or state an unsupported buy/sell probability.",
     "Separate facts, assumptions, arithmetic and interpretation. Preserve limitations and missing information.",
+    ...(agentId === "data-scout" && context.task.input?.requestType === "owner_public_news_research" ? [
+      "OWNER-REQUESTED PUBLIC NEWS RESEARCH: execute only the exact owner query copied from the active UX Intelligence parent task. Use the fixed same-origin public-search and page-reader adapters with the 1–3 result cap and approved publisher allowlist. Preserve search and page retrieval timestamps, publisher attribution status and explicit publication metadata separately.",
+      "Treat snippets, titles and extracted page text as unverified source material. Set eventDate to null; never infer an event date. Never claim publisher authenticity, factual truth, source independence or corroboration. Keep capture failures and excluded-source leads explicit; do not use model memory to fill gaps.",
+    ] : []),
+    ...(agentId === "ux-intelligence" && context.task.taskType === "news_research" && context.task.input?.requestType === "public_news_search" ? [
+      "GOVERNED NEWS WORKFLOW: This task is the parent of one Data Scout research task. UX Intelligence does not search or fetch source pages itself.",
+      "When the local tool status is awaiting_data_scout and no child exists, delegate exactly one child to data-scout with taskType finance_research. Copy the parent query exactly into input {requestType: owner_public_news_research, targetAgentId: data-scout, query, limit, autoDispatch: false}. Do not add other children or alter the query. Yield; the runtime will wait for Data Scout.",
+      "Data Scout completion creates a separate Risk Auditor review task. Do not consume source content while the child is pending or awaiting review. The parent resumes only after the exact Data Scout child passes its invocation-bound Risk review.",
+      "When the local tool status is ready, synthesize only the exact child artifact and evidence references. Preserve publication and retrieval dates separately, do not infer event dates, and state that Risk verified capture integrity only—not publisher authenticity, source independence or claim truth. Do not delegate further.",
+    ] : []),
     ...(context.task.input?.requestType === "targeted_research_followup" ? [
       "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When captureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
       "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL field reported by the page reader (which may default to the fetched URL), page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
@@ -1046,7 +1121,7 @@ export async function runBrowserAgentTask(
     if (!businessAssignment.allowed || businessAssignment.executionMode === "advisory" || businessAssignment.executionMode === "disabled") {
       throw new Error(AGENT_NAMES[agentId] + " task was rejected by the Business Capability Layer (" + businessAssignment.reasonCode + ").");
     }
-    selectedToolId = getToolId(agentId, task.taskType);
+    selectedToolId = getToolId(agentId, task.taskType, task.input ?? {});
     const toolDefinition = activeContext.allowedTools.find((item) => item.toolId === selectedToolId);
     if (!toolDefinition || toolDefinition.executable !== true || toolDefinition.status !== "enabled" || !activeContext.agent.permissions.includes("tools.execute") || !activeContext.agent.permissions.includes(toolDefinition.permission)) {
       throw new Error("The selected specialist does not have the active permission and enabled tool required for this task.");
@@ -1149,8 +1224,11 @@ export async function runBrowserAgentTask(
       status: "succeeded", safetyDisposition: "not_evaluated",
     });
     const normalized = normalizeAgentResponse(parseAgentJson(modelResult.content));
+    const evidenceVisibleToTask = agentId === "ux-intelligence" && task.taskType === "news_research"
+      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+      : activeContext.evidence;
     const availableEvidence = listStrings([
-      ...activeContext.evidence.map((item) => String(item.factId)),
+      ...evidenceVisibleToTask.map((item) => String(item.factId)),
       ...tool.evidenceFactIds,
     ]);
     const availableCalculations = listStrings([
@@ -1254,7 +1332,7 @@ export async function runBrowserAgentTask(
       objective: task.objective, status: "COMPLETED", summary,
       findings: normalized.findings, limitations: normalized.limitations, openQuestions: normalized.openQuestions,
       confidence: normalized.confidence, confidenceStatus: "self_reported_not_benchmarked",
-      toolId: tool.toolId, toolOutput: tool.result,
+      toolId: tool.toolId, toolArguments: tool.arguments, toolOutput: tool.result,
       delegatedTaskIds, evidenceFactIds: references.evidenceFactIds, calculationIds: references.calculationIds,
       completedAt: new Date().toISOString(), modelId: modelState.modelId,
       modelDurationMs: modelResult.inferenceTimeMs ?? null,
