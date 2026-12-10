@@ -1,5 +1,6 @@
 import { validateToolInput, validateToolSchema } from "./tool-contracts.mjs";
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 export const AGENT_RUNTIME_VERSION = 1;
 export const AGENT_RUNTIME_MAX_STEPS = 6;
@@ -382,6 +383,13 @@ export function createAgentRuntime(options = {}) {
     };
     const summaries = [];
     try {
+      const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+        runtime: "node-agent-os", workUnitType: task.taskType, agentId,
+      });
+      if (!businessAssignment.allowed) {
+        throw fail("business_capability_assignment_denied",
+          "Node Agent OS rejected this task because the accountable business capability mapping is missing or mismatched (" + businessAssignment.reasonCode + ").", 403);
+      }
       while (state.stepCount < maxSteps) {
         const context = taskContext(agentId, task, state);
         const action = await askNextAction(agentId, task, context, state);
