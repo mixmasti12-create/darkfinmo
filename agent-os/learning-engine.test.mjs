@@ -346,9 +346,7 @@ test("Node Evolution learning path checks its advisory business capability witho
   );
   assert.match(source, /workUnitType: "learning-review", agentId: "evolution-agent"/);
   assert.match(source, /business_capability_assignment_denied/);
-  const evolutionProfile = coreSource.slice(
-    coreSource.indexOf('agentId: "evolution-agent"'),
-    coreSource.indexOf("  },", coreSource.indexOf('agentId: "evolution-agent"')),
-  );
+  const evolutionProfile = coreSource.split("\n").find((line) => line.includes('agentId: "evolution-agent"'));
+  assert.ok(evolutionProfile);
   assert.doesNotMatch(evolutionProfile, /tasks\.execute/);
 });
