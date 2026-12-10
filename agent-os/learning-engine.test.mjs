@@ -336,3 +336,21 @@ test("Evolution Agent cannot cite queued or running tasks, active runs or their 
     error => error.code === "learning_trace_not_terminal",
   );
 });
+
+test("Node Evolution learning is accountable to the separate advisory business capability", async () => {
+  const { core } = fixture({ after() {} });
+  const engine = createLearningEngine({
+    core,
+    modelCentre: {
+      listAssignments: () => [],
+      generate: async () => { throw new Error("The learning models must not be invoked in this contract-only test."); },
+      generateLearningReview: async () => { throw new Error("The learning models must not be invoked in this contract-only test."); },
+    },
+  });
+  assert.equal(engine.status().due, false);
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("./learning-engine.mjs", import.meta.url), "utf8",
+  );
+  assert.match(source, /workUnitType: "learning-review", agentId: "evolution-agent"/);
+  assert.match(source, /business_capability_assignment_denied/);
+});
