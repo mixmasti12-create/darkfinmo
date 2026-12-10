@@ -156,6 +156,17 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
     if (!Array.isArray(findings) || findings.length < 1 || findings.length > 20 || !findings.every(validFinding)) {
       throw new Error("UX Intelligence requires 1–20 bounded user-supplied UX observations with a non-empty observation field.");
     }
+  } else if (agentId === "ux-intelligence" && taskType === "news_research" && taskInput.requestType === "public_news_search") {
+    const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+    const limit = taskInput.limit === undefined ? 3 : taskInput.limit;
+    const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
+    if (taskInput.autoDispatch !== false) {
+      throw new Error("Public-news search tasks must remain excluded from automatic dispatch.");
+    }
+    if (query.length < 2 || query.length > 240 || !Number.isInteger(limit) || limit < 1 || limit > 3
+      || prohibited.test(query)) {
+      throw new Error("Public-news search requires a bounded query and a result limit from 1 to 3.");
+    }
   } else if (agentId === "ux-intelligence") {
     const articles = taskInput.newsArticles;
     const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
@@ -166,7 +177,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
         && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
         && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
     if (!isNewsInput) {
-      throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+      throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt, or one bounded public-news search request.");
     }
   }
   return { toolId };
