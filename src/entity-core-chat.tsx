@@ -1946,7 +1946,7 @@ export function EntityCoreChat() {
         return;
       }
       const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
-      const localCanonicalIds = new Set((state?.tasks ?? [])
+      const localCanonicalIds = new Set((state?.tasks ?? []).slice(-80)
         .filter(task => typeof task.canonicalTaskId === "string"
           && typeof task.canonicalAccountId === "string"
           && task.canonicalAccountId.toLowerCase() === accountId.toLowerCase())
