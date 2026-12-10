@@ -768,7 +768,8 @@ test("UX Intelligence receives only the registered tools and contracts for its a
       },
     },
     toolExecutors: {
-      "news.source.triage": async () => ({ summary: "news fixture", result: {}, evidenceFactIds: [] }),
+      "news.source.triage": async () => ({ summary: "legacy news fixture", result: {}, evidenceFactIds: [] }),
+      "ux.news.consume_verified_scout": async () => ({ summary: "verified Data Scout brief fixture", result: { status: "ready" }, evidenceFactIds: [] }),
       "ux.observation.review": async () => ({ summary: "ux fixture", result: {}, evidenceFactIds: [] }),
       "agent.task.request": async () => ({ summary: "delegation fixture", result: {}, evidenceFactIds: [] }),
       "agent.task.children.inspect": async () => ({ summary: "child inspection fixture", result: {}, evidenceFactIds: [] }),
@@ -793,11 +794,11 @@ test("UX Intelligence receives only the registered tools and contracts for its a
 
   assert.deepEqual(
     promptPayloads[0].availableTools.map(item => item.toolId).sort(),
-    ["agent.task.children.inspect", "agent.task.request", "news.source.triage"],
+    ["agent.task.children.inspect", "agent.task.request", "ux.news.consume_verified_scout"],
   );
   assert.deepEqual(
     promptPayloads[0].availableToolContracts.map(item => item.toolId).sort(),
-    ["agent.task.children.inspect", "agent.task.request", "news.source.triage"],
+    ["agent.task.children.inspect", "agent.task.request", "ux.news.consume_verified_scout"],
   );
   assert.deepEqual(
     promptPayloads[1].availableTools.map(item => item.toolId).sort(),
