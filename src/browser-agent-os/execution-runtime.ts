@@ -883,9 +883,12 @@ async function restoreToolFromCheckpoint(
   context: RuntimeContext,
   expectedToolId: string,
 ): Promise<LocalToolResult | null> {
-  // A source-bound sensitivity must resolve the exact current candidate again.
-  // Never reuse a cached tool result when source freshness or Risk status may have changed.
+  // Source-bound Quant work and delegated UX news research must be reconstructed
+  // from the current Browser ledger. Never reuse a parent placeholder or an older
+  // Risk receipt after a child completes or evidence freshness changes.
   if (agentId === "quant-strategist" && isObject(task.input?.sourceBinding)) return null;
+  if (agentId === "ux-intelligence" && task.taskType === "news_research"
+    && task.input?.newsResearchMode === "verified_data_scout") return null;
   if (!isObject(value)
     || value.taskId !== task.taskId
     || value.agentId !== agentId
