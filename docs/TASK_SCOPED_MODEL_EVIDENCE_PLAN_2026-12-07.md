@@ -1,9 +1,9 @@
 # Task-Scoped Model Evidence and Complexity Benchmarks
 
-**Status:** Stages 0–3 implemented on `main`; benchmark commissioning and real-cohort qualification remain open  
+**Status:** Stages 0–3 implemented on `main`; standard-suite definitions and the shared Risk-receipt contract are present; runtime commissioning, policy receipt consumption and real-cohort qualification remain open  
 **Original plan:** 7 December 2026  
 **Last verified:** 11 December 2026  
-**Main checkpoint:** `e55c39abe15965bd01b9292a9b0da84894918c09`
+**Main checkpoint:** `d76821071b609449b2e1e9f2076336b09d8577a6`
 
 ## Objective
 
@@ -87,9 +87,9 @@ Entity Core task records carry explicit complexity while retaining `capabilityId
 
 ### Stage 4 — Workload benchmark commissioning and policy v4 [PARTIALLY IMPLEMENTED]
 
-The v4 advisory policy is implemented in `agent-os/model-selection-policy-v4.mjs`. Routine selection requires at least five distinct recent settled tasks in the exact runtime/role/profile/complexity/provider/model cohort, fresh role-readiness evidence, at least 80% equal-weight per-task invocation reliability and finite measured latency. Standard and complex workloads remain blocked until exact profile-specific benchmark suites and Risk Auditor-reviewed receipts are commissioned. V4 cannot assign a model, load/download a model, start inference or enable fallback.
+The v4 advisory policy is implemented in `agent-os/model-selection-policy-v4.mjs`. Routine selection requires at least five distinct recent settled tasks in the exact runtime/role/profile/complexity/provider/model cohort, fresh role-readiness evidence, at least 80% equal-weight per-task invocation reliability and finite measured latency. The Node Data Scout standard suite is executable (#413). Standard Quant suite definitions now exist for Node, Browser Agent OS and Entity Core (#540–#542); the shared suite-profile/Risk-receipt contract registers four exact profiles (#544). Definitions and contract fixtures are not commissioned model runs. Node Quant execution plus an independent Risk artifact-replay and receipt-qualification path is under review in PR #547; no physical/on-device model was executed during this audit. Browser and Entity Core runtime execution must be commissioned separately. The Node v4 entry point still returns `task_benchmark_required` for every standard/complex profile; consuming qualified receipts in the selection policy remains open. V4 cannot assign a model, load/download a model, start inference or enable fallback.
 
-**Remaining exit evidence:** qualifying real routine cohorts; pre-registered standard/complex suites; independent Risk-reviewed receipts; measured quality and latency on the exact workload profile.
+**Remaining exit evidence:** qualifying real routine cohorts; merge and validate the Node Quant runner; commission the Browser and Entity Core standard Quant suites in their own runtimes; wire exact, fresh, qualified receipts into the v4 advisory policy without borrowing across runtime/profile/model identity; define complex suites; measure quality and latency on the exact workload profile.
 
 ### Stage 5 — Cross-runtime acceptance [PARTIALLY IMPLEMENTED]
 
@@ -118,19 +118,19 @@ The original stages 0–3 are implemented across the three runtime-owned stores 
 - **Stage 1 — Node Agent OS:** its SQLite task evidence projection and task-scoped v4 recommendation path are implemented. The authoritative Node task record supplies task type and explicit complexity; historical rows are not backfilled.
 - **Stage 2 — Browser Agent OS:** its IndexedDB task/run/invocation evidence projection and v4 recommendation path are implemented in its own store. Mission-only planning calls do not become task evidence.
 - **Stage 3 — Entity Core:** its account-bound task and private model/tool/Risk evidence projection and v4 recommendation path are implemented in the Entity Core namespace. Entity Core capability IDs remain separate from Agent OS task types. PR #478 corrected missing/invalid complexity to `unclassified` rather than silently treating it as routine.
-- **Task-specific v4 policy:** present in `agent-os/model-selection-policy-v4.mjs`. It remains advisory and cannot assign models, load/download a model, start inference, or enable cloud fallback.
+- **Task-specific v4 policy:** present in `agent-os/model-selection-policy-v4.mjs`. It remains advisory and cannot assign models, load/download a model, start inference, or enable cloud fallback. Its current Node standard/complex branch fails closed before inventory/evidence evaluation; it does not yet consume the new receipt-contract output.
 
 ### Current v4 acceptance gates
 
 - Routine selection requires at least five distinct settled tasks in the exact runtime/role/task-profile-or-capability/complexity/provider/model cohort within the 30-day freshness window, valid role-readiness evidence, at least 80% equal-weight per-task invocation reliability and finite measured latency.
-- Standard and complex profiles remain blocked with `task_benchmark_required` until an exact profile-specific versioned benchmark suite and independent Risk Auditor-reviewed receipt exist.
+- Standard and complex profiles currently remain blocked with `task_benchmark_required`. A registered suite or a passing synthetic fixture alone is insufficient; Node Quant runner/receipt commissioning is under PR #547, and v4 receipt consumption is not implemented. Complex workload suites are still absent.
 - Synthetic benchmark fixtures qualify contract and plumbing behavior only. They do not qualify a real cohort, establish factual accuracy or prove that a model caused an outcome.
 - The evidence projection remains privacy-minimized; Node, Browser Agent OS and Entity Core keep separate task, invocation and benchmark stores.
 
 ### Remaining implementation and qualification work
 
 1. Qualify at least five permitted real settled tasks per relevant exact routine cohort and inspect data quality, sample freshness, task outcomes and latency before treating a recommendation as eligible.
-2. Define, version and Risk-review task-specific benchmark suites for standard and complex work. Do not let a role-wide readiness result substitute for an exact task-profile benchmark.
+2. Execute and commission the exact registered standard suites for every runtime/profile. The Node Data Scout path exists (#413); Node Quant execution is in PR #547; Browser and Entity Core Quant suite definitions exist (#541/#542) but still need runtime-specific commissioning. Add exact invocation-bound Risk receipts and integrate their validation into v4. Define separate complex suites; never let role-wide readiness substitute for an exact profile benchmark.
 3. Measure model quality and before/after outcomes on eligible cohorts; Evolution remains advisory until an independent evaluation supports a measured improvement claim.
 4. Complete cross-runtime acceptance of isolation, history migration, restart/reload and host/device-loss behavior. Local-store persistence is not cross-device durability.
 
