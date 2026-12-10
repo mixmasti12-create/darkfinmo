@@ -19,6 +19,7 @@ test("capabilities describe business outcomes separately from the six employee i
   const research = getBusinessCapabilityDefinition("finance.research-intelligence");
   assert.equal(research.name, "Finance research and intelligence");
   assert.equal(research.assignments["node-agent-os"].finance_research[0], "data-scout");
+  assert.deepEqual(research.assignments["node-agent-os"].news_research, ["ux-intelligence"]);
   assert.equal(research.assignments["browser-agent-os"].news_research[0], "ux-intelligence");
   assert.ok(research.expectedDeliverables.includes("missing-data-report"));
   assert.ok(research.requiredEvidence.includes("risk-review-receipt"));

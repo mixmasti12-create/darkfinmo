@@ -299,6 +299,7 @@ export function createAgentOS(options = {}) {
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
     ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
+    ["ux.news.consume_verified_scout", "Consume Risk-reviewed Data Scout research", "Build a bounded finance-news brief only from an exact Data Scout child task with a passing invocation-bound Risk receipt.", "finance.research", "finance"],
     ["ux.observation.review", "UX observation review", "Triage owner-supplied financial-product UX observations against a fixed checklist; records local evidence and never inspects live pages or telemetry.", "ux.observations.readonly", "website"],
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
@@ -320,7 +321,7 @@ export function createAgentOS(options = {}) {
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
-    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "ux-intelligence": ["news.source.triage", "ux.news.consume_verified_scout", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "evolution-agent": ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
@@ -1455,6 +1456,43 @@ export function createAgentOS(options = {}) {
         return task;
       }
     }
+    if (parentTaskId) {
+      const parentTask = taskRow(parentTaskId);
+      if (parentTask.agent_id === "ux-intelligence" && parentTask.task_type === "news_research") {
+        if (targetAgentId === "data-scout" && taskType === "finance_research") {
+          const query = typeof parsedTaskInput.query === "string" ? parsedTaskInput.query.trim() : "";
+          if (!query || query.length > 240) {
+            throw fail("news_research_query_required", "UX Intelligence must provide one bounded finance-news research query for its Data Scout child.", 400);
+          }
+          const existingScout = db.prepare(
+            "SELECT task_id FROM agent_tasks WHERE parent_task_id=? AND agent_id='data-scout' AND task_type='finance_research' LIMIT 1",
+          ).get(parentTaskId);
+          if (existingScout) {
+            throw fail("news_research_scout_already_assigned", "This UX news-research task already has a Data Scout child; inspect and recover that exact child.", 409);
+          }
+        } else if (targetAgentId === "risk-auditor" && taskType === "risk_review") {
+          const targetTaskId = typeof parsedTaskInput.targetTaskId === "string" ? parsedTaskInput.targetTaskId : "";
+          if (!/^[A-Za-z0-9_-]{1,100}$/.test(targetTaskId)) {
+            throw fail("news_research_risk_target_required", "The Risk Auditor child must reference the exact Data Scout child task.", 400);
+          }
+          const targetTask = taskRow(targetTaskId);
+          if (targetTask.parent_task_id !== parentTaskId || targetTask.mission_id !== missionId
+            || targetTask.agent_id !== "data-scout" || targetTask.task_type !== "finance_research"
+            || targetTask.status !== "completed" || targetTask.verification_status !== "pending"
+            || !/^sha256:[a-f0-9]{64}$/.test(targetTask.output_hash ?? "")) {
+            throw fail("news_research_risk_target_not_reviewable", "The Risk Auditor child can review only the exact completed, pending-verification Data Scout sibling deliverable.", 409);
+          }
+          const existingRisk = db.prepare(
+            "SELECT task_id FROM agent_tasks WHERE parent_task_id=? AND agent_id='risk-auditor' AND task_type='risk_review' AND json_extract(input_json,'$.targetTaskId')=? LIMIT 1",
+          ).get(parentTaskId, targetTaskId);
+          if (existingRisk) {
+            throw fail("news_research_risk_already_assigned", "This Data Scout child already has a Risk Auditor sibling; inspect and recover that exact review task.", 409);
+          }
+        } else {
+          throw fail("news_research_child_role_invalid", "A UX news-research parent may delegate only one Data Scout research child and its exact Risk Auditor review child.", 403);
+        }
+      }
+    }
     const taskId = id("tsk");
     const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
     let handoffMessage = null;
@@ -1498,6 +1536,25 @@ export function createAgentOS(options = {}) {
     const queuedTask = parseTask(taskRow(taskId));
     return handoffMessage ? { ...queuedTask, handoffMessageId: handoffMessage.messageId } : queuedTask;
   }
+  function delegatedReviewTargetTaskIds(reviewerTaskId, missionId, parentTaskId) {
+    return db.prepare(
+      "SELECT target.task_id FROM task_verification_receipts receipt "
+      + "JOIN agent_tasks target ON target.task_id=receipt.target_task_id "
+      + "WHERE receipt.reviewer_task_id=? AND receipt.mission_id=? AND receipt.passed=1 "
+      + "AND target.parent_task_id=? AND target.agent_id='data-scout' "
+      + "AND target.task_type='finance_research' AND target.status='completed' "
+      + "AND target.verification_status='passed' ORDER BY receipt.created_at,target.task_id",
+    ).all(reviewerTaskId, missionId, parentTaskId).map(row => row.task_id);
+  }
+  function delegatedChildSatisfied(child, parentTaskId) {
+    if (child.status !== "completed") return false;
+    const parent = taskRow(parentTaskId);
+    if (parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+      && child.agent_id === "risk-auditor" && child.task_type === "risk_review") {
+      return delegatedReviewTargetTaskIds(child.task_id, child.mission_id, parentTaskId).length === 1;
+    }
+    return child.verification_status === "passed";
+  }
   function listChildTasks(parentTaskId, requestedByAgentId) {
     const viewerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
     const parent = taskRow(clean(parentTaskId, 100, "parent_task_id"));
@@ -1526,6 +1583,9 @@ export function createAgentOS(options = {}) {
         verificationStatus: row.verification_status, outputHash: row.output_hash,
         attempts: row.attempts, createdAt: row.created_at, updatedAt: row.updated_at,
         completedAt: row.completed_at, verifiedArtifact,
+        ...(row.agent_id === "risk-auditor" && row.task_type === "risk_review"
+          ? { reviewedTargetTaskIds: delegatedReviewTargetTaskIds(row.task_id, row.mission_id, parent.task_id) }
+          : {}),
       };
     });
   }
@@ -1668,7 +1728,7 @@ export function createAgentOS(options = {}) {
         };
       }
 
-      const pending = children.filter(child => child.status !== "completed" || child.verification_status !== "passed");
+      const pending = children.filter(child => !delegatedChildSatisfied(child, taskId));
       if (pending.length) {
         interruptOpenToolInvocations(runId, now, "task_yielded_for_children");
         db.prepare("UPDATE agent_tasks SET status='waiting_children',lease_until=NULL,updated_at=? WHERE task_id=?")
@@ -1707,9 +1767,9 @@ export function createAgentOS(options = {}) {
       const task = taskRow(taskId);
       if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can complete this task.", 403);
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
-      const children = db.prepare("SELECT task_id,status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(taskId);
-      if (children.some(child => child.status !== "completed" || child.verification_status !== "passed")) {
-        throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is completed and independently verified.", 409);
+      const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(taskId);
+      if (children.some(child => !delegatedChildSatisfied(child, taskId))) {
+        throw fail("child_tasks_unverified", "A parent task cannot complete until each delegated specialist is complete and each required Risk-review child records a passed receipt for its exact Data Scout sibling.", 409);
       }
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
@@ -1723,6 +1783,24 @@ export function createAgentOS(options = {}) {
       db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
         .run(artifactId, task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id, artifactId }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children"
+          && parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+          && !hasCriticalVeto(task.mission_id)) {
+          db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
+            .run(now, parent.task_id);
+          db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'")
+            .run(now, task.mission_id);
+          writeTrace({
+            missionId: task.mission_id, taskId: parent.task_id, agentId,
+            eventType: "task.parent_requeued_after_child_completion",
+            summary: "A delegated child completed; its parent was requeued to inspect the result and determine the next governed step. Parent completion remains blocked by any missing Risk receipt.",
+            details: { parentTaskId: parent.task_id, childTaskId: taskId, childAgentId: agentId },
+            createdAt: now,
+          });
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
@@ -1954,8 +2032,8 @@ export function createAgentOS(options = {}) {
         if (!input.passed && parent.status === "waiting_children") {
           blockParentForChildFailure(task.parent_task_id, taskRow(taskId), reviewerAgentId, reason, now);
         } else if (input.passed && parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
-          const children = db.prepare("SELECT status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
-          if (children.length > 0 && children.every(child => child.status === "completed" && child.verification_status === "passed")) {
+          const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
+          if (children.length > 0 && children.every(child => delegatedChildSatisfied(child, parent.task_id))) {
             db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
               .run(now, parent.task_id);
             db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'").run(now, task.mission_id);

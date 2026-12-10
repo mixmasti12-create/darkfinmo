@@ -229,6 +229,9 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
       }),
     },
   }),
+  "ux.news.consume_verified_scout": object({
+    dataScoutTaskId: string(100),
+  }, ["dataScoutTaskId"]),
   "ux.observation.review": object({
     // Legacy task families submit bounded owner observations; the new
     // first_party_experience_review handoff submits only observationHash.
