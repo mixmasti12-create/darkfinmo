@@ -201,3 +201,16 @@ PR #502 is merged to `main` as `ce159f75f35a0fcfced0adce998a15a60779aced`. The s
 This resolver enforces organizational accountability, not permission. It does not authorize models or tools, bypass runtime permissions, change Entity Core's registered-executor role checks, merge private memories or enable external actions. PR-head GitHub Actions and CircleCI passed; post-merge checks on the current main head are recorded as pending until complete.
 
 **Updated acceptance boundary:** this closes a bounded BCL accountability gap in Node and Browser; it does not establish general all-six-role L2, real-work department autonomy or recurring operation.
+
+
+## Owner claim-disposition acceptance boundary — 10 December 2026
+
+The owner-disposition workflow now exists independently in Node Agent OS, Browser Agent OS and Entity Core. Node uses its own SQLite ledger (PR #454); Browser Agent OS uses its own append-only IndexedDB ledger and Mission Control panel (PRs #462, #468 and #471); Entity Core uses its own current-account-checked, Risk-lineage-bound append-only service and owner panel in local IndexedDB (PRs #463, #466 and #477).
+
+These ledgers are not shared. Browser and Entity Core owner history is local to the current browser profile and is not synced across devices. Entity Core's positive owner-review browser acceptance exercises a synthetic authenticated session and synthetic evidence; this does not establish production Neon Auth acceptance. Node's SQLite ledger is owned by its runtime and must not be mistaken for a central account ledger.
+
+An owner disposition records a human review position only. It does not establish claim truth, source independence, publisher authenticity, document authorship, reuse rights or Quant approval. Those evidence dimensions remain independently assessed or not_assessed. Cross-device durability, account portability and any server-backed owner-history persistence require separate design, security review and acceptance; no cross-runtime ledger merge is authorized.
+
+## PR #505 — Entity Core BCL executable-handler accountability — 10 December 2026
+
+PR #505 extends the shared Business Capability Layer to the currently executable Entity Core handlers. The catalogue contains thirteen versioned business capabilities and now rejects duplicate runtime/work-unit assignments or more than one accountable owner for a work unit. Entity Core's executable owner-assistance, code-assistance and local task-history handlers have explicit Commander assignments; an unassigned future executable handler fails closed. This is organizational accountability only; runtime permissions and user-opt-in gates remain authoritative.

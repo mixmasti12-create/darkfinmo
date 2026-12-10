@@ -991,7 +991,7 @@ The acceptance checks the incomplete state first: after Data Scout and Quant hav
 | Independent tool execution | **Selected L2 workflows accepted; broad L2 partial** | Validate permitted real jobs and measured outcome quality across all six roles and all three runtimes. |
 | Memory, workspaces and recovery | **Strong bounded acceptance** | Host power-loss, cross-device and commissioned hosted-worker recovery remain unproven. |
 | Department collaboration | **One bounded six-role Node mission accepted on synthetic fixtures** | Real mixed-workload department, recurring operations and exception handling remain open. |
-| Financial claim review | **Manual docket + durable Node owner dispositions accepted** | Mission Control UI, Browser Agent OS and Entity Core equivalents, independent claim corroboration and demonstrated real-source review outcomes remain open. |
+| Financial claim review | **Separate owner-disposition workflows accepted in Node, Browser Agent OS and Entity Core, each with runtime-specific storage and lineage checks** | Node SQLite is local to Node Agent OS; Browser and Entity Core history is IndexedDB-local. Server-backed/cross-device durability, profile-loss recovery, production Neon Auth positive path and independent claim corroboration remain open. |
 | Monitoring and recurring work | **Partial / owner-controlled** | Free-tier worker, quotas, leases, restart/resume and recurring schedules need separate acceptance and approval. |
 | Evaluated learning | **Advisory / partial** | Real settled cohorts and measured before/after improvement remain open. |
 | Autonomous departments / organization | **L3/L4 not released** | Requires proven real-work L2, bounded department reliability, resource controls, monitoring and owner governance. |
@@ -1087,3 +1087,33 @@ Entity Core tool-contract construction now fails closed when an actually executa
 Acceptance adds a fully enabled Entity Core profile covering every executable registered handler and checks exact agreement between handler owner and BCL owner, including the previously unmapped chat, code-assistance and task-history handlers. A negative test proves a future executable handler without a mapping is refused. Exact-head and post-merge checks must be recorded only after their results complete.
 
 **Authority boundaries remain unchanged:** role accountability is not a permission grant; existing registered-executor, Core permission, tool-adapter, user-opt-in and approval checks remain authoritative. No repository write, code execution, external action, recurring schedule, hosted worker, deployment or trading capability is introduced.
+
+
+## PR #505 — Entity Core Business Capability Layer executable-handler coverage — 10 December 2026
+
+PR #505 is merged to main as 7bd78e24ce39cc4ee57da2f85031182a56e2e97a. The Business Capability Layer now contains thirteen capabilities and validates that each runtime/work-unit tuple has exactly one accountable role. Entity Core tool-contract construction fails closed if an actually executable handler has no BCL assignment. This adds explicit Commander accountability for owner communication/task clarification, local code assistance and local task-history/evidence-memory access. The connected-app comparison handler remains unassigned and is not exposed as executable until its mapping is added.
+
+The new mappings document responsibility and expected outputs only. They do not grant model, tool, repository, network, privileged or external-action permissions. Existing registered-executor checks, live permissions, user opt-in and approval gates remain authoritative.
+
+Exact PR-head checks passed: GitHub CI 48542071067, authenticated browser regression 48542170262, and CircleCI. Post-merge mainline GitHub CI 48542911618, browser regression 48542911771, and CircleCI also passed.
+
+## Claim-disposition runtime acceptance correction — 10 December 2026
+
+The earlier statement that Browser Agent OS and Entity Core owner-disposition equivalents were still unimplemented is superseded. Node Agent OS, Browser Agent OS and Entity Core each have their own accepted owner-review path:
+
+- Node Agent OS stores owner decisions in its own append-only SQLite ledger (PR #454).
+- Browser Agent OS has a separate append-only IndexedDB ledger and Mission Control UI (PRs #462, #468, #471). Owner decisions are excluded from Browser cloud snapshots.
+- Entity Core has a separate signed-in-account-checked, Risk-lineage-bound append-only service and owner panel (PRs #463, #466, #477). Its history is stored in darkfinmo-entity-memory IndexedDB in the local browser profile. Positive browser acceptance uses synthetic auth and synthetic evidence.
+
+Page-reload persistence is not cross-device durability. Browser and Entity Core owner history is not uploaded or synced between devices. Node's SQLite history is owned by its Node runtime and is not a central account ledger. No cross-runtime ledger merge is authorized.
+
+**Remaining:** account/device portability, profile-clear recovery, server-backed persistence where justified, production Neon Auth positive-path acceptance, and real-source owner outcomes plus independent factual corroboration. Human disposition remains a review position only; claim truth and source independence remain separate evidence questions.
+
+
+## Browser Agent OS task accountability alignment — PR #508 — 10 December 2026
+
+PR #508 is merged to main as af808acc513e37ec2f620a53475cf9b92741667d. Browser Agent OS now resolves the shared Business Capability Layer's exact runtime/work-unit/agent assignment before it persists root or delegated tasks, uses the same source for task-evidence cohort selection, and rechecks accountability immediately before local tool execution. This removes duplicate Browser task-type allowlists while retaining the independent permission, schema, tool-adapter and checkpoint checks. The accepted task families are Data Scout finance_research, Quant Strategist finance_calculation, Risk Auditor risk_review, and UX Intelligence news_research / ux_audit. Commander remains a coordinator; Evolution remains advisory-only.
+
+Exact-head GitHub CI [48544856976](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544856976), browser regression [48544857116](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544857116), and CircleCI [workflow/job](https://app.circleci.com/workflow/3a818c8e-dc34-4086-bb80-1d2556060b8a/job/71f591eb-d0e1-4194-9c0c-b4bda5b57307) passed before merge. Post-merge mainline GitHub CI, browser regression and CircleCI are tracked separately; do not treat the PR-head result as post-merge validation.
+
+This is task-accountability enforcement, not a permission grant. No automatic workers, recurring schedules, external writes, deployments or trading capability were enabled.
