@@ -25,6 +25,8 @@ export interface EntityCoreOutcomeReport {
   scope: "authenticated_account_local_state";
   generatedAt: string;
   sampledTaskCount: number;
+  locallyLinkedTaskCount: number;
+  localExecutionContextMissingTaskCount: number;
   completedParentTaskCount: number;
   failedParentTaskCount: number;
   completedStepDeliverableCount: number;
@@ -39,10 +41,12 @@ export interface EntityCoreOutcomeReport {
   riskReviewerInvocationCount: number;
   riskVerificationCoverageRatio: number | null;
   sampling: {
+    canonicalTaskLimit: number;
     taskLimit: number;
     traceEventLimit: number;
     toolInvocationLimit: number;
     verificationLimit: number;
+    canonicalTaskSampleMayBeTruncated: boolean;
     taskSampleMayBeTruncated: boolean;
     traceSampleMayBeTruncated: boolean;
     toolInvocationSampleMayBeTruncated: boolean;
@@ -54,10 +58,11 @@ export interface EntityCoreOutcomeReport {
   interpretation: string;
 }
 export type EntityCoreOutcomeReportResult = EntityCoreOutcomeReport
-  | { status: "unavailable"; reason: "signed_in_account_required" | "entity_state_unavailable" };
+  | { status: "unavailable"; reason: "signed_in_account_required" | "entity_state_unavailable" | "canonical_task_ledger_unavailable" };
 
 export function createEntityCoreOutcomeReport(input?: {
   state?: unknown;
   accountId?: string | null;
+  canonicalTasks?: ReadonlyArray<Record<string, unknown>>;
   now?: Date | string;
 }): EntityCoreOutcomeReportResult;
