@@ -228,8 +228,8 @@ test('Entity Core skill registry maps skills to registered executors and honest 
   });
   const skills = getEntityCoreSkills(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 13);
-  assert.equal(skills.filter((skill) => skill.registered).length, 11);
+  assert.equal(skills.length, 14);
+  assert.equal(skills.filter((skill) => skill.registered).length, 12);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
@@ -243,6 +243,9 @@ test('Entity Core skill registry maps skills to registered executors and honest 
   assert.equal(byId.get('general.first-party-experience-review').status, 'available');
   assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
   assert.equal(byId.get('general.first-party-experience-review').approvalGate, 'user-action');
+  assert.equal(byId.get('general.evolution-review').status, 'user-opt-in');
+  assert.equal(byId.get('general.evolution-review').handlerId, 'reviewEvolution');
+  assert.equal(byId.get('general.evolution-review').approvalGate, 'commander-human-review');
   assert.equal(byId.get('finance-news.direct-research').status, 'available');
   assert.equal(byId.get('finance-news.direct-research').approvalGate, 'user-action');
   assert.equal(byId.get('finance-news.direct-research').handlerId, 'submitEntityTask');

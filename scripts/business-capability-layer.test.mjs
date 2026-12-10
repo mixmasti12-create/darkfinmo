@@ -129,8 +129,23 @@ test("Node and Browser mappings use each runtime's supported task and learning o
   assert.ok(!browser.some((item) => item.workUnitType === "scenario_sensitivity"));
   assert.ok(node.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
   assert.ok(browser.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
-  assert.ok(!listBusinessCapabilityAssignments({ runtime: "entity-core" }).some((item) => item.agentId === "evolution-agent"),
-    "No standalone Evolution executor is exposed by the Entity Core capability dispatcher yet.");
+  const entityCore = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  const evolution = entityCore.find((item) => item.workUnitType === "entity-core-evolution-review");
+  assert.ok(evolution, "Entity Core must expose the owner-initiated Evolution review work unit.");
+  assert.equal(evolution.capabilityId, "organization.performance-improvement");
+  assert.equal(evolution.agentId, "evolution-agent");
+  assert.equal(evolution.executionMode, "advisory");
+  assert.equal(evolution.approvalGate, "commander-human-review");
+  const validated = validateBusinessCapabilityAssignment({
+    capabilityId: "organization.performance-improvement",
+    runtime: "entity-core",
+    workUnitType: "entity-core-evolution-review",
+    agentId: "evolution-agent",
+  });
+  assert.equal(validated.allowed, true);
+  assert.equal(validated.executionMode, "advisory");
+  assert.equal(validated.externalWriteAllowed, false);
+  assert.ok(validated.authorityBoundary.some((item) => /no follow-up task creation/i.test(item)));
 });
 
 test("Entity Core quality review uses capability-specific registered verifier executors", () => {
@@ -153,6 +168,7 @@ test("runtime work units resolve to one accountable capability without granting 
     ["browser-agent-os", "mission-planning", "commander", "organization.mission-coordination"],
     ["node-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
     ["browser-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
+    ["entity-core", "entity-core-evolution-review", "evolution-agent", "organization.performance-improvement"],
     ["entity-core", "entity-core-general-assistance", "commander", "organization.owner-assistance"],
     ["entity-core", "entity-core-coding-assistance", "commander", "technology.code-assistance"],
     ["entity-core", "entity-core-task-history", "commander", "data.local-evidence-memory"],

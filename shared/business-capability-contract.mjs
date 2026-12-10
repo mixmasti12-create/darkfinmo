@@ -95,13 +95,14 @@ const definitions = [
     objective: "Investigate eligible terminal outcomes, propose evidence-linked improvements, evaluate measured results and keep doctrine inactive until review and approval pass.",
     assignments: {
       "node-agent-os": { "learning-review": ["evolution-agent"] },
-      "browser-agent-os": { "learning-review": ["evolution-agent"] }
+      "browser-agent-os": { "learning-review": ["evolution-agent"] },
+      "entity-core": { "entity-core-evolution-review": ["evolution-agent"] }
     },
     supportingAgentIds: ["commander", "risk-auditor"], reviewerAgentId: "risk-auditor",
     executionMode: "advisory", approvalGate: "commander-human-review",
     expectedDeliverables: ["eligible-evidence-index", "post-mortem", "targeted-research-follow-up", "inactive-doctrine-proposal", "outcome-evaluation"],
     requiredEvidence: ["terminal-task-outcomes", "risk-dispositions", "model-and-tool-lineage", "proposal-artifact", "risk-review-receipt", "commander-approval"],
-    authorityBoundary: ["No self-granted permission", "No direct production code or configuration change", "No model-weight update", "No doctrine activation without independent review and explicit approval"]
+    authorityBoundary: ["No self-granted permission", "No follow-up task creation; targeted research remains a human-approved suggestion", "No direct production code or configuration change", "No model-weight update", "No doctrine activation without independent review and explicit owner approval"]
   },
   {
     capabilityId: "organization.mission-coordination", version: "1.0.0", domain: "operations",

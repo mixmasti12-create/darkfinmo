@@ -197,6 +197,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
   },
+  {
+    capabilityId: "general.evolution-review",
+    executorId: "entity-core-evolution-review",
+    agentId: "evolution-agent",
+    executionMode: "advisory",
+  },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
@@ -296,11 +302,14 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
         throw new Error("Entity Core capability " + executor.capabilityId + " has an unsupported availability state.");
       }
       const executableAgentIds = ["available", "session-only"].includes(capability.status) ? [executor.agentId] : [];
-      const approvalGate = capability.executionMode === "user-opt-in"
-        ? "model-opt-in"
-        : capability.executionMode === "handoff-only"
-          ? "commander-human-review"
-          : "user-action";
+      const assignment = ENTITY_CORE_BCL_ASSIGNMENTS.get(executor.executorId);
+      const approvalGate = assignment?.approvalGate === "commander-human-review"
+        ? "commander-human-review"
+        : capability.executionMode === "user-opt-in"
+          ? "model-opt-in"
+          : capability.executionMode === "handoff-only"
+            ? "commander-human-review"
+            : "user-action";
       return {
         runtime: "entity-core",
         toolId: executor.executorId,
