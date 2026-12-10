@@ -538,7 +538,7 @@ export class BrowserAgentOSCore {
   ): Promise<T[]> {
     const tx = this.db().transaction([storeName], "readonly");
     const done = transactionDone(tx);
-    const maximum = Math.max(1, Math.min(2_000, Math.floor(limit)));
+    const maximum = Math.max(1, Math.min(4_000, Math.floor(limit)));
     const rows = await new Promise<T[]>((resolve, reject) => {
       const values: T[] = [];
       const request = tx.objectStore(storeName).index(indexName).openCursor(null, "prev");
@@ -612,33 +612,19 @@ export class BrowserAgentOSCore {
     const verifications = missionGroups.flatMap((group) => group.verifications);
     const traces = missionGroups.flatMap((group) => group.traces);
     const riskVetoes = missionGroups.flatMap((group) => group.riskVetoes);
-    const taskIds = [...new Set(tasks.map((task) => task.taskId).filter((id): id is string => typeof id === "string"))];
-    const reviewerTaskIds = [...new Set(tasks
-      .filter((task) => task.agentId === "risk-auditor" && task.taskType === "risk_review")
+    const taskIds = new Set(tasks
       .map((task) => task.taskId)
-      .filter((id): id is string => typeof id === "string"))];
-    const runBudget = Math.max(1, Math.ceil(limits.runs / Math.max(1, taskIds.length)));
-    const toolInvocationBudget = Math.max(1, Math.ceil(limits.toolInvocations / Math.max(1, reviewerTaskIds.length)));
-
-    let runReadTruncated = false;
-    let toolInvocationReadTruncated = false;
-    const executionRecords = taskIds.length === 0 ? { runs: [], toolInvocations: [] } : await (async () => {
-      const tx = this.db().transaction(["runs", "toolInvocations"], "readonly");
-      const done = transactionDone(tx);
-      const readByTask = (storeName: "runs" | "toolInvocations", taskId: string, maximum: number) =>
-        requestValue(tx.objectStore(storeName).index("taskId")
-          .getAll(IDBKeyRange.only(taskId), maximum + 1)) as Promise<Array<Record<string, unknown>>>;
-      const runReads = taskIds.map((taskId) => readByTask("runs", taskId, runBudget));
-      const toolReads = reviewerTaskIds.map((taskId) => readByTask("toolInvocations", taskId, toolInvocationBudget));
-      const [runGroups, toolGroups] = await Promise.all([Promise.all(runReads), Promise.all(toolReads)]);
-      await done;
-      runReadTruncated = runGroups.some((rows) => rows.length > runBudget);
-      toolInvocationReadTruncated = toolGroups.some((rows) => rows.length > toolInvocationBudget);
-      return {
-        runs: runGroups.flat(),
-        toolInvocations: toolGroups.flat(),
-      };
-    })();
+      .filter((id): id is string => typeof id === "string"));
+    const [runCandidates, toolInvocationCandidates] = await Promise.all([
+      this.getLatestFromIndex<Record<string, unknown>>("runs", "startedAt", limits.runs + 1),
+      this.getLatestFromIndex<Record<string, unknown>>("toolInvocations", "createdAt", limits.toolInvocations + 1),
+    ]);
+    const runs = runCandidates.filter((row) => taskIds.has(String(row.taskId)));
+    const toolInvocations = toolInvocationCandidates.filter((row) =>
+      taskIds.has(String(row.taskId)) && row.agentId === "risk-auditor"
+    );
+    const runReadTruncated = runCandidates.length > limits.runs;
+    const toolInvocationReadTruncated = toolInvocationCandidates.length > limits.toolInvocations;
 
     const sourceReadSampleMayBeTruncated = missionReadTruncated
       || runReadTruncated || toolInvocationReadTruncated
