@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, isModelEvidenceTaskAssignment, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 4;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -23,6 +24,15 @@ const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a
 const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const MAX_TASK_DELEGATION_DEPTH = 2;
 const MAX_CHILD_TASKS_PER_PARENT = 3;
+const DEFAULT_TASK_TYPES_BY_AGENT = Object.freeze({
+  commander: "mission_planning",
+  "data-scout": "finance_research",
+  "quant-strategist": "finance_calculation",
+  "risk-auditor": "risk_review",
+  "ux-intelligence": "ux_audit",
+  // Evolution reviews are advisory and are not ordinary queued execution tasks.
+  "evolution-agent": "learning-review",
+});
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -1392,7 +1402,18 @@ export function createAgentOS(options = {}) {
     }
 
     const objective = clean(input.objective, 500, "objective");
-    const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
+    const taskType = clean(input.taskType ?? DEFAULT_TASK_TYPES_BY_AGENT[targetAgentId] ?? "analysis", 64, "task_type");
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "node-agent-os",
+      workUnitType: taskType,
+      agentId: targetAgentId,
+    });
+    if (!businessAssignment.allowed
+      || businessAssignment.executionMode === "advisory"
+      || businessAssignment.executionMode === "disabled") {
+      throw fail("business_capability_assignment_denied",
+        "Node Agent OS refused to queue this task because the Business Capability Layer mapping is missing, mismatched or advisory-only (" + businessAssignment.reasonCode + ").", 403);
+    }
     const complexity = input.complexity == null || input.complexity === "" || input.complexity === "unclassified" ? null : input.complexity;
     if (complexity !== null && !["routine", "standard", "complex"].includes(complexity)) {
       throw fail("invalid_task_complexity", "Task complexity must be routine, standard or complex.");
