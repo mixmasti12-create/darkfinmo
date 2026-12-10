@@ -9,6 +9,11 @@ import {
   requestNativeLocalAgentOS,
 } from "./device-runner-native";
 import "./digital-workforce-outcomes.css";
+import {
+  normalizeBrowserAgentOutcomeReport,
+  normalizeEntityCoreOutcomeReport,
+  normalizeNodeAgentPerformanceReport,
+} from "./digital-workforce-outcomes.mjs";
 
 type AgentMetric = {
   agentId: string;
@@ -44,157 +49,6 @@ type RuntimeLoad =
 
 type JsonRecord = Record<string, unknown>;
 
-const ROLE_NAMES: Record<string, string> = {
-  commander: "Commander",
-  "data-scout": "Data Scout",
-  "quant-strategist": "Quant Strategist",
-  "risk-auditor": "Risk Auditor",
-  "ux-intelligence": "UX Intelligence",
-  "evolution-agent": "Evolution Agent",
-};
-
-function isRecord(value: unknown): value is JsonRecord {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function numberValue(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : 0;
-}
-
-function textValue(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
-
-function metricRows(
-  rows: unknown,
-  fields: {
-    completed: string;
-    verified: string;
-    unverified: string;
-    reviewsPassed: string;
-    reviewsFailed: string;
-  },
-): AgentMetric[] {
-  if (!Array.isArray(rows)) return [];
-  return rows.flatMap((value) => {
-    if (!isRecord(value) || typeof value.agentId !== "string") return [];
-    const agentId = value.agentId;
-    return [{
-      agentId,
-      displayName: textValue(value.displayName, ROLE_NAMES[agentId] ?? agentId),
-      completed: numberValue(value[fields.completed]),
-      riskVerified: numberValue(value[fields.verified]),
-      unverified: numberValue(value[fields.unverified]),
-      reviewsPassed: numberValue(value[fields.reviewsPassed]),
-      reviewsFailed: numberValue(value[fields.reviewsFailed]),
-      sampleMayBeTruncated: value.sampleMayBeTruncated === true,
-    }];
-  });
-}
-
-function total(rows: AgentMetric[], key: keyof AgentMetric): number {
-  return rows.reduce((sum, row) => sum + numberValue(row[key]), 0);
-}
-
-function nodeOutcome(value: unknown): RuntimeOutcome {
-  if (!isRecord(value) || value.scope !== "finance_only" || !isRecord(value.operationalOutcomeSample)) {
-    throw new Error("Node Agent OS did not return its finance-only outcome report.");
-  }
-  const sample = value.operationalOutcomeSample;
-  const sampling = isRecord(sample.sampling) ? sample.sampling : {};
-  const outerSampling = isRecord(value.sampling) ? value.sampling : {};
-  const rows = metricRows(sample.agentMetrics, {
-    completed: "completedDeliverableCount",
-    verified: "invocationBoundRiskVerifiedDeliverableCount",
-    unverified: "unverifiedCompletedDeliverableCount",
-    reviewsPassed: "riskReviewPassedReceiptCount",
-    reviewsFailed: "riskReviewFailedReceiptCount",
-  });
-  if (!rows.length) throw new Error("Node Agent OS returned no agent outcome rows.");
-  return {
-    runtime: "node-agent-os",
-    title: "Node Agent OS · Termux",
-    scope: "Finance-only · Node SQLite ledger",
-    unitLabel: "completed deliverables",
-    generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(sample.sampledMissionCount),
-    completed: total(rows, "completed"),
-    riskVerified: total(rows, "riskVerified"),
-    unverified: total(rows, "unverified"),
-    reviewsPassed: total(rows, "reviewsPassed"),
-    reviewsFailed: total(rows, "reviewsFailed"),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true
-      || outerSampling.sampleMayBeTruncated === true,
-    agents: rows,
-    interpretation: textValue(value.interpretation, "Node Agent OS reports only its own bounded local ledger."),
-  };
-}
-
-function browserOutcome(value: unknown): RuntimeOutcome {
-  if (!isRecord(value) || value.runtime !== "browser-agent-os" || value.scope !== "finance_only") {
-    throw new Error("Browser Agent OS did not return its finance-only outcome report.");
-  }
-  const sampling = isRecord(value.sampling) ? value.sampling : {};
-  const rows = metricRows(value.agentMetrics, {
-    completed: "completedDeliverableCount",
-    verified: "invocationBoundRiskVerifiedDeliverableCount",
-    unverified: "unverifiedCompletedDeliverableCount",
-    reviewsPassed: "riskReviewPassedReceiptCount",
-    reviewsFailed: "riskReviewFailedReceiptCount",
-  });
-  if (!rows.length) throw new Error("Browser Agent OS returned no agent outcome rows.");
-  return {
-    runtime: "browser-agent-os",
-    title: "Browser Agent OS",
-    scope: "Finance-only · this browser profile's IndexedDB",
-    unitLabel: "completed deliverables",
-    generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(value.sampledMissionCount),
-    completed: total(rows, "completed"),
-    riskVerified: total(rows, "riskVerified"),
-    unverified: total(rows, "unverified"),
-    reviewsPassed: total(rows, "reviewsPassed"),
-    reviewsFailed: total(rows, "reviewsFailed"),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true,
-    agents: rows,
-    interpretation: textValue(value.interpretation, "Browser Agent OS reports only its own IndexedDB ledger."),
-  };
-}
-
-function entityOutcome(value: unknown): RuntimeOutcome {
-  if (!isRecord(value) || value.status !== "available" || value.runtime !== "entity-core") {
-    const reason = isRecord(value) && typeof value.reason === "string" ? value.reason : "report_unavailable";
-    throw new Error("Entity Core outcome report unavailable: " + reason.replace(/_/g, " ") + ".");
-  }
-  const sampling = isRecord(value.sampling) ? value.sampling : {};
-  const rows = metricRows(value.agentMetrics, {
-    completed: "completedStepCount",
-    verified: "riskVerifiedStepCount",
-    unverified: "unverifiedCompletedStepCount",
-    reviewsPassed: "passedReviewCount",
-    reviewsFailed: "failedReviewCount",
-  });
-  if (!rows.length) throw new Error("Entity Core returned no agent outcome rows.");
-  return {
-    runtime: "entity-core",
-    title: "Entity Core",
-    scope: "Authenticated account · local browser state",
-    unitLabel: "completed specialist steps",
-    generatedAt: typeof value.generatedAt === "string" ? value.generatedAt : null,
-    sampled: numberValue(value.sampledTaskCount),
-    completed: numberValue(value.completedStepDeliverableCount),
-    riskVerified: numberValue(value.riskVerifiedStepCount),
-    unverified: numberValue(value.unverifiedCompletedStepCount),
-    reviewsPassed: numberValue(value.riskReviewPassedCount),
-    reviewsFailed: numberValue(value.riskReviewFailedCount),
-    sampleMayBeTruncated: sampling.sampleMayBeTruncated === true,
-    agents: rows,
-    interpretation: textValue(value.interpretation, "Entity Core reports only account-linked records in this browser profile."),
-  };
-}
-
 function formatDate(value: string | null): string {
   if (!value || !Number.isFinite(Date.parse(value))) return "Timestamp not reported";
   return new Date(value).toLocaleString();
@@ -211,7 +65,7 @@ async function loadNodeOutcome(): Promise<RuntimeLoad> {
   }
   try {
     const report = await requestNativeLocalAgentOS("/performance", "GET");
-    return { status: "available", outcome: nodeOutcome(report) };
+    return { status: "available", outcome: normalizeNodeAgentPerformanceReport(report) };
   } catch (error) {
     return {
       status: "unavailable",
@@ -225,7 +79,7 @@ async function loadNodeOutcome(): Promise<RuntimeLoad> {
 async function loadBrowserOutcome(): Promise<RuntimeLoad> {
   try {
     const report = await getBrowserAgentOSClient().request<JsonRecord>("/performance/outcomes", "GET");
-    return { status: "available", outcome: browserOutcome(report) };
+    return { status: "available", outcome: normalizeBrowserAgentOutcomeReport(report) };
   } catch (error) {
     return {
       status: "unavailable",
@@ -263,7 +117,7 @@ async function loadEntityOutcome(): Promise<RuntimeLoad> {
       accountId,
       canonicalTasks: ledger.tasks,
     });
-    return { status: "available", outcome: entityOutcome(report) };
+    return { status: "available", outcome: normalizeEntityCoreOutcomeReport(report) };
   } catch (error) {
     return {
       status: "unavailable",
