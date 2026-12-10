@@ -368,6 +368,57 @@ interface BrowserLearningImpactReport {
   };
   interpretation: string;
 }
+interface BrowserAgentOutcomeMetric {
+  agentId: string;
+  displayName: string;
+  role: string;
+  sampledMissionCount: number;
+  completedDeliverableCount: number;
+  invocationBoundRiskVerifiedDeliverableCount: number;
+  unverifiedCompletedDeliverableCount: number;
+  invocationBoundRiskVerificationRatio: number | null;
+  riskReviewTaskCount: number;
+  completedRiskReviewTaskCount: number;
+  riskReviewTaskCompletionRatio: number | null;
+  riskVerifierToolInvocationCount: number;
+  riskReviewPassedReceiptCount: number;
+  riskReviewFailedReceiptCount: number;
+  riskReviewReceiptPassRatio: number | null;
+  ambiguousReviewReceiptCount: number;
+  invalidReviewReceiptCount: number;
+  sampleMayBeTruncated: boolean;
+}
+interface BrowserAgentOutcomeReport {
+  schemaVersion: number;
+  runtime: "browser-agent-os";
+  scope: "finance_only";
+  method: string;
+  generatedAt: string;
+  sampledMissionCount: number;
+  sampling: {
+    missionLimit: number;
+    taskLimit: number;
+    runLimit: number;
+    artifactLimit: number;
+    verificationLimit: number;
+    toolInvocationLimit: number;
+    traceLimit: number;
+    riskVetoLimit: number;
+    missionSampleMayBeTruncated: boolean;
+    taskSampleMayBeTruncated: boolean;
+    runSampleMayBeTruncated: boolean;
+    artifactSampleMayBeTruncated: boolean;
+    verificationSampleMayBeTruncated: boolean;
+    toolInvocationSampleMayBeTruncated: boolean;
+    traceSampleMayBeTruncated: boolean;
+    riskVetoSampleMayBeTruncated: boolean;
+    sampleMayBeTruncated: boolean;
+    allTimeTotals: false;
+  };
+  agentMetrics: BrowserAgentOutcomeMetric[];
+  interpretation: string;
+}
+
 
 interface DoctrineRule {
   ruleId: string;
@@ -531,6 +582,7 @@ export function MissionControl() {
   const [debates, setDebates] = useState<Debate[]>([]);
   const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
   const [learningImpact, setLearningImpact] = useState<BrowserLearningImpactReport | null>(null);
+  const [browserOutcomeReport, setBrowserOutcomeReport] = useState<BrowserAgentOutcomeReport | null>(null);
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [researchFollowups, setResearchFollowups] = useState<ResearchFollowup[]>([]);
@@ -783,7 +835,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, learningImpactData, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, learningImpactData, browserOutcomeData, reviewData, doctrineData, researchData, commissioningData, evolutionMemoryData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -793,6 +845,7 @@ export function MissionControl() {
         api<{ messages: AgentMessage[] }>("/messages?limit=100"),
         api<LearningStatus>("/learning/status"),
         api<BrowserLearningImpactReport>("/learning/impact"),
+        api<BrowserAgentOutcomeReport>("/performance/outcomes"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
         api<{ proposals: ResearchFollowup[] }>("/learning/research-followups?limit=80"),
@@ -814,6 +867,7 @@ export function MissionControl() {
       setMessages(asArray<AgentMessage>(messageData.messages));
       setLearningStatus(learningState);
       setLearningImpact(learningImpactData);
+      setBrowserOutcomeReport(browserOutcomeData);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setResearchFollowups(asArray<ResearchFollowup>(researchData.proposals));
@@ -2223,6 +2277,32 @@ export function MissionControl() {
                       {Array.isArray(memory.evidenceIds) && memory.evidenceIds.length > 0 && <small>Evidence: {(memory.evidenceIds as string[]).map(shortId).join(", ")}</small>}
                     </div>)}
                   </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Browser Agent OS · verified workforce outcomes</h2>
+                    <p className="tiny muted">Read-only outcome counts from this browser profile's IndexedDB ledger. A deliverable counts as Risk-verified only when its exact task, run, artifact, Risk reviewer run, artifact, tool invocation and terminal trace are bound. This is integrity lineage, not factual-truth assessment.</p>
+                  </div>
+                  <span className="mc-pill is-neutral">Browser ledger only</span>
+                </div>
+                {!browserOutcomeReport || browserOutcomeReport.agentMetrics.length === 0
+                  ? <Empty text="No Browser Agent OS outcome sample is available yet."/>
+                  : <>
+                    <div className="mc-learning-facts">
+                      {browserOutcomeReport.agentMetrics.map((metric) => <div key={metric.agentId}>
+                        <span>{metric.displayName} · {metric.role}</span>
+                        <strong>{metric.invocationBoundRiskVerifiedDeliverableCount} / {metric.completedDeliverableCount} Risk-verified</strong>
+                        <small>{metric.unverifiedCompletedDeliverableCount} unverified · Risk tasks {metric.completedRiskReviewTaskCount}/{metric.riskReviewTaskCount} · receipts {metric.riskReviewPassedReceiptCount} passed / {metric.riskReviewFailedReceiptCount} failed</small>
+                        <small>{metric.riskVerifierToolInvocationCount} verified tool invocation(s) · {metric.invalidReviewReceiptCount} invalid · {metric.ambiguousReviewReceiptCount} ambiguous</small>
+                      </div>)}
+                    </div>
+                    <small className="tiny muted">Generated {formatDate(browserOutcomeReport.generatedAt)} · {browserOutcomeReport.sampledMissionCount} sampled finance mission(s) · bounded recent sample, not all-time totals.</small>
+                    <small className="tiny muted">{browserOutcomeReport.interpretation}</small>
+                    {browserOutcomeReport.sampling.sampleMayBeTruncated
+                      && <small className="tiny muted">The source ledger reached at least one report limit. Counts may omit older records; do not interpret this sample as complete.</small>}
+                  </>}
               </section>
 
               <section className="card">
