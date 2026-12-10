@@ -1548,7 +1548,9 @@ export function createAgentOS(options = {}) {
   }
   function delegatedChildSatisfied(child, parentTaskId) {
     if (child.status !== "completed") return false;
-    if (child.agent_id === "risk-auditor" && child.task_type === "risk_review") {
+    const parent = taskRow(parentTaskId);
+    if (parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+      && child.agent_id === "risk-auditor" && child.task_type === "risk_review") {
       return delegatedReviewTargetTaskIds(child.task_id, child.mission_id, parentTaskId).length === 1;
     }
     return child.verification_status === "passed";
