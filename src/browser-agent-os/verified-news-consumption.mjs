@@ -527,6 +527,12 @@ export async function verifyDataScoutNewsIntegrity({
     const checks = expectedReceipt?.checks && typeof expectedReceipt.checks === "object"
       ? Object.values(expectedReceipt.checks).every(value => value === true)
       : false;
+    const reviewerTaskInput = reviewerTask?.input && typeof reviewerTask.input === "object"
+      ? reviewerTask.input
+      : {};
+    const reviewerArtifactContent = reviewerArtifact?.content && typeof reviewerArtifact.content === "object"
+      ? reviewerArtifact.content
+      : {};
     const receiptIsExact = Boolean(
       expectedReceipt
         && expectedReceipt.targetRunId === expectedSourceRun?.runId
@@ -538,16 +544,16 @@ export async function verifyDataScoutNewsIntegrity({
         && reviewerTask.taskType === "risk_review"
         && reviewerTask.status === "completed"
         && (reviewerTask.input && typeof reviewerTask.input === "object"
-          ? (reviewerTask.input as Record<string, unknown>).targetTaskId === expectedSourceTaskId : false)
+          ? reviewerTaskInput.targetTaskId === expectedSourceTaskId : false)
         && reviewerRun
         && reviewerArtifact?.contentHash === expectedReceipt.reviewerOutputHash
         && reviewerArtifact.contentHash === reviewerTask.outputHash
         && reviewerArtifact.createdAt === reviewerTask.completedAt
         && reviewerArtifact.contentHash === await sha256Json(reviewerArtifact.content)
-        && (reviewerArtifact.content as Record<string, unknown>)?.verificationId === expectedReceipt.verificationId
-        && (reviewerArtifact.content as Record<string, unknown>)?.targetTaskId === expectedSourceTaskId
-        && (reviewerArtifact.content as Record<string, unknown>)?.passed === true
-        && (reviewerArtifact.content as Record<string, unknown>)?.critical === false
+        && reviewerArtifactContent.verificationId === expectedReceipt.verificationId
+        && reviewerArtifactContent.targetTaskId === expectedSourceTaskId
+        && reviewerArtifactContent.passed === true
+        && reviewerArtifactContent.critical === false
         && reviewerInvocation.length === 1);
     const parentToolSourceIds = Array.isArray(toolOutput.sourceFactIds)
       ? toolOutput.sourceFactIds.filter(value => typeof value === "string") : [];
