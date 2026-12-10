@@ -1117,3 +1117,33 @@ PR #508 is merged to main as af808acc513e37ec2f620a53475cf9b92741667d. Browser A
 Exact-head GitHub CI [48544856976](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544856976), browser regression [48544857116](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544857116), and CircleCI [workflow/job](https://app.circleci.com/workflow/3a818c8e-dc34-4086-bb80-1d2556060b8a/job/71f591eb-d0e1-4194-9c0c-b4bda5b57307) passed before merge. Post-merge mainline GitHub CI, browser regression and CircleCI are tracked separately; do not treat the PR-head result as post-merge validation.
 
 This is task-accountability enforcement, not a permission grant. No automatic workers, recurring schedules, external writes, deployments or trading capability were enabled.
+
+## Continuation checkpoint — PR #510/#511/#512 merged — 10 December 2026
+
+**Verified main:** `12d32204fe9d52e51bfd010412c87aecb5d768f7`. This checkpoint records the integrated Node outcome-reporting increment. It does not replace Entity Core, Universal Agent Runtime, the six canonical roles, Model Centre, or the distinct Node Agent OS, Browser Agent OS and Entity Core runtime-owned stores.
+
+### Completed on main
+
+- **PR #510 — Node Business Capability Layer enforcement:** runtime/work-unit/accountable-agent ownership is resolved before Node task intake and rechecked when recurring Node schedules fire. This is a responsibility mapping only; permissions, registered tools, Risk checks and owner approvals remain independent authorities. It does not commission a recurring worker or create L3 autonomy.
+- **PR #511 — publisher attribution provenance:** public-page readers retain bounded page-declared author and publisher/site metadata across Node and Browser capture paths. Attribution remains explicitly self-declared and unverified; it does not establish author identity, publisher authenticity, editorial independence or claim truth. Risk retains `publisherAuthenticityStatus: not_authenticated`.
+- **PR #512 — Node invocation-bound workforce outcome metrics:** the Node performance report now distinguishes completed deliverables from deliverables whose exact artifact/reviewer task/run/tool invocation/receipt lineage passes the existing read-only Commander closeout verifier. Risk task completion, successful verifier invocations and passed/failed receipts are separate indicators. The regression covers a task-level passed disposition without an exact receipt and the accepted Data Scout→Risk / Quant→Risk path. The reporting sample is bounded and states when source or mission caps may truncate it. This is a source-owned Node SQLite report, not a combined ledger or a claim about truth, source independence, investment merit or model quality.
+
+PR #512 exact-head GitHub CI passed **1,749/1,749 tests**, TypeScript, build and built-server smoke; the isolated Agent OS Function package check and CircleCI also passed. It is merged as `12d32204fe9d52e51bfd010412c87aecb5d768f7`. Post-merge validation of that exact main commit is a separate gate and must not be inferred from PR-head checks.
+
+### Current maturity assessment
+
+- **L1 — Assisted employee:** substantially present across planning, research and model-assisted workflows, with quality and task coverage varying by role.
+- **L2 — Bounded operational employee:** demonstrated for selected jobs and source/runtime combinations only. It is not accepted for all six agents, all registered task types or all three runtimes. The Node metrics report measures recorded outcomes; it is not a substitute for execution coverage.
+- **L3 — Autonomous department:** not commissioned. Schedule code, foreground execution or a packaged worker artifact is not an always-running department.
+- **L4 — Governed AI organization:** not achieved; remains a future owner-governed objective.
+
+### Next implementation sequence
+
+1. Build separate, source-owned operational outcome reporting for Browser Agent OS and Entity Core using their own task, artifact, evidence and Risk receipt records. Keep only bounded read-only projections; do not merge private memories or create a shared mutable ledger.
+2. Expand real permitted L2 acceptance across six roles and all supported work units in each runtime, including role mismatch, missing permissions, blocked/rejected, cancellation, stale evidence, retry, process/host loss and resume paths.
+3. Continue claim-level corroboration and real-source discovery qualification. Keep publisher-declared attribution, publisher authentication, authorship, editorial independence, source independence, factual truth and reuse rights as distinct assessed dimensions; unknown remains unknown.
+4. Qualify Model Centre v4 on sufficient real settled-task cohorts and publish sample sizes, calibration/reliability and uncertainty. Evolution remains advisory until measurable improvement is independently evaluated.
+5. Prove host/device-loss and cross-device recovery, then validate free-tier worker quotas, lease fencing, retry limits, monitoring, escalation and stop controls. Hosted workers, triggers and recurring schedule activation require separate explicit owner approval.
+6. Commission L3 departments only after real-work L2 and reliability gates pass. L4 organizational coordination follows later governance acceptance.
+
+**Non-negotiable boundaries:** finance-first product identity; the human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployment. An agent is operational only for the specific job/runtime whose authorized execution, independent verification, persisted deliverable and measurable outcome have been demonstrated.
