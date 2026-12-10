@@ -58,6 +58,26 @@ export interface EntityCoreQuantSourceCandidate {
 export type EntityCoreQuantSourceComparisonGroupStatus =
   | "single_source" | "values_agree" | "values_conflict" | "within_source_conflict";
 
+export type EntityCoreClaimAssessmentStatus =
+  | "single_source_only"
+  | "matching_values_unverified"
+  | "conflicting_values"
+  | "conflicting_values_within_source";
+
+export interface EntityCoreClaimAssessment {
+  version: 1;
+  status: EntityCoreClaimAssessmentStatus;
+  valueComparisonStatus: EntityCoreQuantSourceComparisonGroupStatus;
+  corroborationStatus: "not_assessed";
+  publisherAuthenticityStatus: "not_assessed";
+  documentAuthorshipStatus: "not_assessed";
+  sourceIndependenceStatus: "not_assessed";
+  claimTruthStatus: "not_assessed";
+  contentReuseRightsStatus: "not_assessed";
+  chronologyInterpretation: "publication_and_event_dates_source_reported_unverified_retrieval_timestamp_recorded";
+  uncertaintyReasons: string[];
+}
+
 export interface EntityCoreRegisteredDomainIdentity {
   category: "publisher" | "official";
   canonicalName: string;
@@ -92,6 +112,8 @@ export interface EntityCoreQuantSourceComparisonGroup {
   values: number[];
   sources: EntityCoreQuantSourceComparisonSource[];
   status: EntityCoreQuantSourceComparisonGroupStatus;
+  /** Structured evidence state; observed value agreement is not corroboration. */
+  claimAssessment?: EntityCoreClaimAssessment;
 }
 
 export interface EntityCoreQuantSourceComparison {
@@ -100,6 +122,8 @@ export interface EntityCoreQuantSourceComparison {
   identityRegistryVersion?: 1;
   /** Present when comparison sources link back to the Risk-verified sourceDateLineage manifest. */
   captureLineageVersion?: 1;
+  /** Present when each comparison scope carries a Risk-recomputable claim assessment. */
+  claimAssessmentVersion?: 1;
   status: "not_available" | EntityCoreQuantSourceComparisonGroupStatus | "multiple_scopes";
   candidateCount: number;
   coverageLimited: boolean;
