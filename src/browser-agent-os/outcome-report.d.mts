@@ -54,6 +54,8 @@ export interface BrowserAgentOutcomeReport {
     toolInvocationSampleMayBeTruncated: boolean;
     traceSampleMayBeTruncated: boolean;
     riskVetoSampleMayBeTruncated: boolean;
+    sourceReadSampleMayBeTruncated: boolean;
+    sourceReadLimits: Readonly<Record<string, number>>;
     sampleMayBeTruncated: boolean;
     allTimeTotals: false;
   };
