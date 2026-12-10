@@ -12,6 +12,8 @@ const agentMetric = (agentId, fields = {}) => ({
   displayName: agentId,
   sampleMayBeTruncated: false,
   ...fields,
+  assert.equal(activity.split('!("/performance".equals(path) && "GET".equals(method)').length - 1, 2);
+  assert.equal(activity.split("&& (body == null || body.length() == 0)").length - 1, 3);
 });
 
 test("Node report is normalized from the Node-owned invocation-bound outcome sample", () => {
@@ -143,6 +145,4 @@ test("Android bridge allows the Node report only as a bodyless GET", async () =>
   ]);
   assert.match(native, /"\/performance"/);
   assert.match(native, /path === "\/performance" && \(method !== "GET" \|\| body !== undefined\)/);
-  assert.match(activity, /!\("\/performance".equals\(path\) && "GET".equals\(method\)\s*&& \(body == null \|\| body.length\(\) == 0\)\)/);
-  assert.match(activity, /!\("\\/performance".equals\(path\) && "GET".equals\(method\)\s*&& \(body == null \|\| body.length\(\) == 0\)\)/);
 });
