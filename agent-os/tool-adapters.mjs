@@ -154,6 +154,33 @@ function decodeEntities(text) {
       try { return point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : " "; } catch { return " "; }
     });
 }
+function readHtmlAttribute(tag, name) {
+  const match = tag.match(new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+  return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? "") : "";
+}
+function extractPublisherDeclaredAttribution(html) {
+  const authors = [];
+  let publisherName = null;
+  const authorKeys = new Set(["author", "article:author", "dc.creator", "citation_author"]);
+  const publisherKeys = new Set(["publisher", "article:publisher", "dc.publisher", "og:site_name"]);
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = match[0];
+    const key = (readHtmlAttribute(tag, "property") || readHtmlAttribute(tag, "name") || readHtmlAttribute(tag, "itemprop")).toLowerCase();
+    const raw = readHtmlAttribute(tag, "content");
+    const value = decodeEntities(raw.replace(/<[^>]*>/g, " "))
+      .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+    if (!value) continue;
+    if (authorKeys.has(key) && authors.length < 5
+      && !authors.some(author => author.toLowerCase() === value.toLowerCase())) authors.push(value);
+    if (!publisherName && publisherKeys.has(key)) publisherName = value || null;
+  }
+  return {
+    publisherDeclaredAuthors: authors,
+    publisherDeclaredName: publisherName,
+    publisherAttributionStatus: authors.length || publisherName ? "self_declared_unverified" : "not_reported",
+  };
+}
+
 function htmlToText(input) {
   const titleMatch = input.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 240) : "";
@@ -163,7 +190,12 @@ function htmlToText(input) {
     .replace(/<!--([\s\S]*?)-->/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, " ");
-  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), ...extractPublicationDateMetadata(input) };
+  return {
+    title,
+    text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT),
+    ...extractPublicationDateMetadata(input),
+    ...extractPublisherDeclaredAttribution(input),
+  };
 }
 async function readBodyLimited(response) {
   const contentLength = Number(response.headers?.get?.("content-length"));
@@ -217,7 +249,11 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
       throw fail("unsupported_source_format", "Only readable HTML, plain text, JSON and XML official pages are supported.");
     }
     const body = await readBodyLimited(response);
-    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), publicationDate: null, publicationDateStatus: "not_extracted", publicationDateSource: null };
+    const extracted = contentType.includes("html") ? htmlToText(body) : {
+      title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT),
+      publicationDate: null, publicationDateStatus: "not_extracted", publicationDateSource: null,
+      publisherDeclaredAuthors: [], publisherDeclaredName: null, publisherAttributionStatus: "not_reported",
+    };
     if (extracted.text.length < 80) throw fail("source_text_too_short", "The official source did not yield enough readable text to review.", 422);
     return {
       url: url.toString(),
@@ -227,6 +263,9 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
       publicationDate: extracted.publicationDate ?? null,
       publicationDateStatus: extracted.publicationDateStatus ?? "not_extracted",
       publicationDateSource: extracted.publicationDateSource ?? null,
+      publisherDeclaredAuthors: extracted.publisherDeclaredAuthors ?? [],
+      publisherDeclaredName: extracted.publisherDeclaredName ?? null,
+      publisherAttributionStatus: extracted.publisherAttributionStatus ?? "not_reported",
       retrievedAt: new Date().toISOString(),
     };
   }
@@ -1554,16 +1593,23 @@ export function createTrustedToolExecutors(options = {}) {
           publicationDate: source.publicationDate ?? null,
           publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
           publicationDateSource: source.publicationDateSource ?? null,
+          publisherDeclaredAuthors: source.publisherDeclaredAuthors ?? [],
+          publisherDeclaredName: source.publisherDeclaredName ?? null,
+          publisherAttributionStatus: source.publisherAttributionStatus ?? "not_reported",
           evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
         }),
       });
       return {
-        summary: "Retrieved a readable page from an allowlisted official finance domain. Publication dates and individual claims were not independently verified.",
+        summary: "Retrieved a readable page from an allowlisted official finance domain. Publisher-declared authorship metadata is preserved as unverified; author identity, publication dates and individual claims are not authenticated or independently verified.",
         result: {
           title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt,
           excerpt: source.text, publicationDate: source.publicationDate ?? null,
           publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
-          publicationDateSource: source.publicationDateSource ?? null, evidenceFactId: fact.factId,
+          publicationDateSource: source.publicationDateSource ?? null,
+          publisherDeclaredAuthors: source.publisherDeclaredAuthors ?? [],
+          publisherDeclaredName: source.publisherDeclaredName ?? null,
+          publisherAttributionStatus: source.publisherAttributionStatus ?? "not_reported",
+          evidenceFactId: fact.factId,
         },
         evidenceFactIds: [fact.factId],
       };
