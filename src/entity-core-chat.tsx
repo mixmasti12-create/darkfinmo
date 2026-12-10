@@ -1592,6 +1592,7 @@ export function EntityCoreChat() {
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
   const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const entityOutcomeRefreshSequenceRef = useRef(0);
   const canonicalExecutionClaimsRef = useRef(new Map<string, { claimantId: string; generation: number; accountId: string }>());
   const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const canonicalTaskSyncDisabledRef = useRef(false);
@@ -1924,25 +1925,30 @@ export function EntityCoreChat() {
   }, [setCurrent]);
 
   const refreshEntityOutcomeReport = useCallback(async (stateOverride?: EntityState | null) => {
+    const refreshSequence = ++entityOutcomeRefreshSequenceRef.current;
+    const setCurrentReport = (report: EntityCoreOutcomeReportResult) => {
+      if (refreshSequence === entityOutcomeRefreshSequenceRef.current) setEntityOutcomeReport(report);
+    };
     if (!authConfigured || !neonClient) {
-      setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
+      setCurrentReport({ status: "unavailable", reason: "signed_in_account_required" });
       return;
     }
     try {
       const sessionResult = await neonClient.auth.getSession();
+      if (refreshSequence !== entityOutcomeRefreshSequenceRef.current) return;
       const accountId = sessionResult.data?.session?.user?.id;
       if (sessionResult.error || typeof accountId !== "string" || !accountId) {
-        setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
+        setCurrentReport({ status: "unavailable", reason: "signed_in_account_required" });
         return;
       }
       const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
-      setEntityOutcomeReport(createEntityCoreOutcomeReport({
+      setCurrentReport(createEntityCoreOutcomeReport({
         state,
         accountId,
         now: new Date(),
       }));
     } catch {
-      setEntityOutcomeReport({ status: "unavailable", reason: "entity_state_unavailable" });
+      setCurrentReport({ status: "unavailable", reason: "entity_state_unavailable" });
     }
   }, []);
 
@@ -1978,6 +1984,7 @@ export function EntityCoreChat() {
       void refreshEntityOutcomeReport();
     };
     const onSignedOut = () => {
+      entityOutcomeRefreshSequenceRef.current += 1;
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
       setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
