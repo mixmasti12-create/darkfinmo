@@ -9,6 +9,7 @@ import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createBrowserLearningImpactReport } from "./learning-impact.mjs";
+import { createBrowserOperationalOutcomeReport } from "./outcome-report.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -3832,6 +3833,32 @@ export class BrowserAgentOSCore {
     });
   }
 
+  async operationalOutcomeReport(missionLimit = 80): Promise<Record<string, unknown>> {
+    const [agents, missions, tasks, artifacts, evidence, runs, verifications, toolInvocations, riskVetoes] = await Promise.all([
+      this.listAgents(),
+      this.getAll<Record<string, unknown>>("missions"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("verifications"),
+      this.getAll<Record<string, unknown>>("toolInvocations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    return createBrowserOperationalOutcomeReport({
+      agents,
+      missions: missions.filter((mission) => mission.scope === BROWSER_AGENT_OS_SCOPE),
+      tasks,
+      artifacts,
+      evidence,
+      runs,
+      verifications,
+      toolInvocations,
+      riskVetoes,
+      missionLimit,
+    });
+  }
+
   async snapshot(): Promise<Record<string, unknown>> {
     const [agents, missions, tasks, runs, messages, traces, evidence, doctrines, riskVetoes, invocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
@@ -4824,6 +4851,10 @@ export class BrowserAgentOSCore {
     const limit = (fallback: number) => Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? fallback) || fallback));
     if (method === "GET" && route === "/health") return { service: "darkfinmo-agent-os-browser", mode: "browser_local", status: "ok", database: BROWSER_AGENT_OS_DB_NAME, schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION };
     if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/performance-report") {
+      const missionLimit = Math.max(1, Math.min(100, Number(url.searchParams.get("missionLimit") ?? 80) || 80));
+      return this.operationalOutcomeReport(missionLimit);
+    }
     if (method === "GET" && route === "/cloud-snapshot/binding") return this.cloudSnapshotBinding();
     if (method === "POST" && route === "/cloud-snapshot/bind-account") return this.bindCloudSnapshotAccount(body);
     if (method === "GET" && route === "/cloud-snapshot/export") return this.exportCloudSnapshot();
