@@ -1600,6 +1600,7 @@ export function EntityCoreChat() {
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
   const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const taskRecoveryGenerationRef = useRef(0);
   const entityOutcomeRefreshSequenceRef = useRef(0);
   const canonicalExecutionClaimsRef = useRef(new Map<string, { claimantId: string; generation: number; accountId: string }>());
   const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -2025,11 +2026,13 @@ export function EntityCoreChat() {
   }, []);
 
   const inspectCanonicalTaskRecovery = useCallback(async (taskId: string) => {
+    const generation = ++taskRecoveryGenerationRef.current;
     setTaskRecoveryLoadingId(taskId);
     setTaskRecoveryBundle(null);
     setTaskRecoveryNotice("");
     try {
       const result = await readCanonicalEntityCoreTaskRecoveryBundle(taskId, { eventLimit: 100, checkpointLimit: 100 });
+      if (generation !== taskRecoveryGenerationRef.current) return;
       if (result.status === "recovery_bundle") {
         setTaskRecoveryBundle(result);
       } else {
@@ -2038,21 +2041,25 @@ export function EntityCoreChat() {
           : "Sign in again to inspect account-owned task recovery history.");
       }
     } catch (error) {
+      if (generation !== taskRecoveryGenerationRef.current) return;
       setTaskRecoveryNotice(error instanceof Error
         ? "Recovery history could not be read: " + error.message.slice(0, 180)
         : "Recovery history could not be read.");
     } finally {
-      setTaskRecoveryLoadingId(null);
+      if (generation === taskRecoveryGenerationRef.current) setTaskRecoveryLoadingId(null);
     }
   }, []);
 
   useEffect(() => {
     const onSignedIn = () => {
+      taskRecoveryGenerationRef.current += 1;
+      setTaskRecoveryLoadingId(null);
       setTaskRecoveryBundle(null);
       setTaskRecoveryNotice("");
       void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
     };
     const onSignedOut = () => {
+      taskRecoveryGenerationRef.current += 1;
       setTaskRecoveryBundle(null);
       setTaskRecoveryLoadingId(null);
       setTaskRecoveryNotice("");
@@ -8061,7 +8068,9 @@ export function EntityCoreChat() {
                   ))}
                 </div>
               ) : <small>No canonical events are recorded for this task.</small>}
-              <p className="entity-chat-empty">Read-only account ledger view. This does not restore browser-local workspaces, private memory, original files or local model state, and it will not resume execution. Owner review and a separate explicit resume action are required.</p>
+              <p className="entity-chat-empty">{taskRecoveryBundle.resumeDisposition === "terminal_review_only"
+                ? "Terminal task: this history is inspection-only and this task cannot be resumed from the panel."
+                : "Read-only account ledger view. This does not restore browser-local workspaces, private memory, original files or local model state, and it will not resume execution. A non-terminal task still requires owner review and a separate authorization check before any future resume."}</p>
             </div>
           ) : null}
         </section>
