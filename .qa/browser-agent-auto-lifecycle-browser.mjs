@@ -138,6 +138,7 @@ try {
     if (!bundle) throw new Error("The production Browser Agent OS auto-runtime acceptance bundle was not installed.");
     const client = new bundle.BrowserAgentOSClient();
     const taskIdsByAgent = {};
+    const dataScoutTaskIds = new Set();
     const evidenceByTask = new Map();
     let activeClaim = null;
     let modelState = { loaded: true, modelId };
@@ -149,11 +150,13 @@ try {
       if (method === "POST" && path.endsWith("/tasks") && result.taskId
         && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
         taskIdsByAgent[body.agentId] = result.taskId;
+        if (body.agentId === "data-scout") dataScoutTaskIds.add(result.taskId);
       }
       if (method === "POST" && path.endsWith("/delegated-tasks") && Array.isArray(result)) {
         for (const child of result) {
           if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
             taskIdsByAgent[child.agentId] = child.taskId;
+            if (child.agentId === "data-scout") dataScoutTaskIds.add(child.taskId);
           }
         }
       }
@@ -204,7 +207,7 @@ try {
 
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isScout = dataScoutTaskIds.has(targetTaskId);
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
           if (!isScout && !isUx && !isQuant) throw new Error("Risk Auditor received a target outside the lifecycle mission's completed research or Quant tasks.");
@@ -403,20 +406,26 @@ try {
     for (let attempt = 0; attempt < 80; attempt += 1) {
       const missions = (await api("/missions?limit=120")).missions;
       researchMission = missions.find((item) => item.objective === "Research public finance sources for: " + report.query) ?? null;
-      if (researchMission?.tasks?.length === 1) break;
+      if (researchMission?.tasks?.length === 2) break;
       await wait(50);
     }
-    if (!researchMission || researchMission.tasks.length !== 1) {
-      throw new Error("A validated report did not create exactly one governed UX Intelligence parent task.");
+    if (!researchMission || researchMission.tasks.length !== 2) {
+      throw new Error("A validated report did not preserve both official-source and publisher-news work units.");
     }
     const newsTask = researchMission.tasks.find((task) => task.agentId === "ux-intelligence");
+    const officialTask = researchMission.tasks.find((task) => task.agentId === "data-scout");
     if (!newsTask || newsTask.input?.autoDispatch !== true
       || newsTask.input?.requestType !== "public_news_search"
       || newsTask.input?.query !== report.query || newsTask.input?.limit !== 3
-      || newsTask.input?.newsArticles !== undefined) {
-      throw new Error("The report did not create a bounded public-news parent with explicit opt-in and no direct source import.");
+      || newsTask.input?.newsArticles !== undefined
+      || !officialTask || officialTask.input?.autoDispatch !== true
+      || officialTask.input?.sources?.length !== 1
+      || officialTask.input.sources[0].sourceLocation !== "https://www.rbi.org.in/") {
+      throw new Error("The report must keep official Data Scout source capture separate from the governed publisher-news parent.");
     }
     taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
+    taskIdsByAgent["data-scout"] = officialTask.taskId;
+    dataScoutTaskIds.add(officialTask.taskId);
 
     // First prove a successful Quant Strategist job with a deterministic formula
     // and a separate Risk review; then retain the unsupported-operation failure case.
@@ -502,8 +511,9 @@ try {
     const afterFirstMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
     const completedCount = afterFirstMission.tasks.filter((task) => task.status === "completed").length;
     if (completedCount !== 0
-      || afterFirstMission.tasks.length !== 4
+      || afterFirstMission.tasks.length !== 5
       || afterFirstMission.tasks.filter((task) => task.status === "waiting_children").length !== 1
+      || afterFirstMission.tasks.filter((task) => task.agentId === "data-scout" && task.status === "queued").length !== 2
       || !afterFirstMission.tasks.some((task) => task.agentId === "data-scout" && task.parentTaskId && task.status === "queued")) {
       throw new Error("The first site-open tick must delegate one Data Scout child and suspend the UX parent without consuming sources: "
         + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
@@ -548,16 +558,20 @@ try {
     if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
     const client = new bundle.BrowserAgentOSClient();
     const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    if (!missionBefore || missionBefore.tasks.length !== 4
+    if (!missionBefore || missionBefore.tasks.length !== 5
       || missionBefore.tasks.filter((task) => task.status === "completed").length !== 0
       || missionBefore.tasks.filter((task) => task.status === "waiting_children").length !== 1
-      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 3) {
-      throw new Error("The delegated UX parent, queued Data Scout child and two Quant tasks did not persist across reload: "
+      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 4
+      || missionBefore.tasks.filter((task) => task.agentId === "data-scout" && task.status === "queued").length !== 2) {
+      throw new Error("The official Data Scout task, delegated news child, waiting UX parent and two Quant tasks did not persist across reload: "
         + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
       .filter((task) => ["data-scout", "ux-intelligence"].includes(task.agentId))
       .map((task) => [task.agentId, task.taskId]));
+    const dataScoutTaskIds = new Set(missionBefore.tasks
+      .filter((task) => task.agentId === "data-scout")
+      .map((task) => task.taskId));
     taskIdsByAgent["quant-strategist"] = calculationTaskId;
     const evidenceByTask = new Map();
     const storedEvidence = await client.request("/evidence?missionId=" + encodeURIComponent(missionId));
@@ -574,11 +588,15 @@ try {
       const result = await client.request(path, method, body);
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
       if (path.endsWith("/tasks") && method === "POST" && result.taskId
-        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
+        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
+        taskIdsByAgent[body.agentId] = result.taskId;
+        if (body.agentId === "data-scout") dataScoutTaskIds.add(result.taskId);
+      }
       if (path.endsWith("/delegated-tasks") && method === "POST" && Array.isArray(result)) {
         for (const child of result) {
           if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
             taskIdsByAgent[child.agentId] = child.taskId;
+            if (child.agentId === "data-scout") dataScoutTaskIds.add(child.taskId);
           }
         }
       }
@@ -622,7 +640,7 @@ try {
         const shared = { requestReview: false, reviewReason: "", delegations: [], calculationIds: [] };
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isScout = dataScoutTaskIds.has(targetTaskId);
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
           if (!isScout && !isUx && !isQuant) throw new Error("Post-reload Risk Auditor received an unknown target task.");
@@ -746,11 +764,12 @@ try {
       });
       const reviewList = await api("/learning/reviews?limit=120");
       learningReviewPersisted = reviewList.reviews.some((review) => review.missionId === missionId);
-      const sourceTask = mission.tasks.find((task) => task.agentId === "data-scout" && task.taskType === "finance_research");
+      const sourceTasks = mission.tasks.filter((task) => task.agentId === "data-scout" && task.taskType === "finance_research");
       const uxParentTask = mission.tasks.find((task) => task.agentId === "ux-intelligence" && task.taskType === "news_research");
       const quantTask = mission.tasks.find((task) => task.taskId === calculationTaskId);
-      const allPrimaryTasksRiskPassed = [sourceTask, uxParentTask, quantTask].every((task) =>
-        task?.status === "completed" && task.verificationStatus === "passed");
+      const allPrimaryTasksRiskPassed = sourceTasks.length === 2
+        && sourceTasks.every((task) => task.status === "completed" && task.verificationStatus === "passed")
+        && [uxParentTask, quantTask].every((task) => task?.status === "completed" && task.verificationStatus === "passed");
       if (learningReviewPersisted && allPrimaryTasksRiskPassed) break;
       await wait(5);
     }
@@ -771,13 +790,14 @@ try {
     const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
     const missionRules = rules.rules.filter((item) => item.missionId === missionId);
     const missionVerifications = verifications.verifications;
-    const allPrimaryTasksReviewed = ["data-scout", "ux-intelligence", "quant-strategist"].every((agentId) => {
-      const task = agentId === "quant-strategist"
-        ? finalMission.tasks.find((item) => item.taskId === calculationTaskId)
-        : finalMission.tasks.find((item) => item.agentId === agentId && item.taskType !== "risk_review");
-      return task?.status === "completed" && task.verificationStatus === "passed"
-        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true);
-    });
+    const reviewedDataScoutTasks = finalMission.tasks.filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research");
+    const uxTask = finalMission.tasks.find((item) => item.agentId === "ux-intelligence" && item.taskType !== "risk_review");
+    const quantTask = finalMission.tasks.find((item) => item.taskId === calculationTaskId);
+    const allPrimaryTasksReviewed = reviewedDataScoutTasks.length === 2
+      && reviewedDataScoutTasks.every((task) => task.status === "completed" && task.verificationStatus === "passed"
+        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true))
+      && [uxTask, quantTask].every((task) => task?.status === "completed" && task.verificationStatus === "passed"
+        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true));
     const manualTaskAfter = manualMissions.missions.find((item) => item.missionId === manualMissionId)
       ?.tasks?.find((item) => item.taskId === manualTaskId);
 
@@ -793,7 +813,7 @@ try {
       item.missionId === missionId && item.taskId === calculationTaskId
       && item.agentId === "quant-strategist" && item.status === "succeeded");
     const completedTasks = finalMission.tasks.filter((task) => task.status === "completed");
-    if (finalMission.tasks.length !== 7 || completedTasks.length !== 6
+    if (finalMission.tasks.length !== 9 || completedTasks.length !== 8
       || !failedCalculationTask || failedCalculationTask.status !== "failed"
       || !failedCalculationRun || failedCalculationRun.status !== "failed"
       || !failedToolInvocation || !String(failedToolInvocation.summary ?? "").includes("Unsupported calculation operation")
@@ -804,7 +824,7 @@ try {
       throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
         + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status, task.verificationStatus])));
     }
-    if (!allPrimaryTasksReviewed || missionVerifications.length !== 3 || missionVerifications.some((item) => item.passed !== true)) {
+    if (!allPrimaryTasksReviewed || missionVerifications.length !== 4 || missionVerifications.some((item) => item.passed !== true)) {
       throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
     }
     if (evidence.evidence.length < 1 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 6) {
@@ -847,9 +867,9 @@ try {
     manualTaskId: firstPage.manualTaskId,
   });
 
-  assert.equal(resumedPage.taskCount, 7);
-  assert.equal(resumedPage.completedTaskCount, 6);
-  assert.equal(resumedPage.independentRiskReviews, 3);
+  assert.equal(resumedPage.taskCount, 9);
+  assert.equal(resumedPage.completedTaskCount, 8);
+  assert.equal(resumedPage.independentRiskReviews, 4);
   assert.equal(resumedPage.evolutionReviewCount, 1);
   assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
   assert.equal(resumedPage.manualTaskRemainedQueued, true);
