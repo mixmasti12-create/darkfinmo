@@ -16,6 +16,8 @@ export interface DigitalWorkforceRuntimeOutcome {
   title: string;
   scope: string;
   unitLabel: string;
+  sampleLabel: string;
+  reviewsLabel: string;
   generatedAt: string | null;
   sampled: number;
   completed: number;
