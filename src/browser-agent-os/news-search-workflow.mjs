@@ -74,8 +74,14 @@ export async function collectPublicNewsEvidence(rawQuery, options = {}) {
     const rawPage = captureResult?.outcome === "captured" && captureResult.page
       && typeof captureResult.page === "object" ? captureResult.page : null;
     const pageRetrievedAt = rawPage ? validUtcTimestamp(rawPage.retrievedAt) : null;
-    const page = rawPage && pageRetrievedAt ? rawPage : null;
+    const finalUrlApproved = rawPage && typeof rawPage.finalUrl === "string"
+      && isApprovedSourceUrl(rawPage.finalUrl);
+    const page = rawPage && pageRetrievedAt && finalUrlApproved ? rawPage : null;
     const captureStatus = page ? "extracted_unverified_public_page" : "search_snippet_only";
+    const redirectRejected = Boolean(rawPage && pageRetrievedAt && !finalUrlApproved);
+    const captureFailureReason = page ? null : redirectRejected
+      ? "redirected_page_outside_finance_news_allowlist"
+      : cleanText(captureResult?.reason, 100) || "page_capture_unavailable";
     const retrievedAtUtc = page ? pageRetrievedAt : result.searchRetrievedAt;
     const publisherName = page
       ? cleanText(page.publisherDeclaredName, 160) || new URL(result.sourceUrl).hostname
@@ -88,7 +94,7 @@ export async function collectPublicNewsEvidence(rawQuery, options = {}) {
       : result.publicationDate;
     prepared.push({
       ...result, page, captureStatus,
-      captureFailureReason: page ? null : cleanText(captureResult?.reason, 100) || "page_capture_unavailable",
+      captureFailureReason,
       retrievedAtUtc, publisherName, publisherAttributionStatus, publicationDate,
     });
   }
