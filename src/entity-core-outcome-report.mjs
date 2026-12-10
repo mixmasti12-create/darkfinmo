@@ -28,7 +28,7 @@ function isRecord(value) {
 }
 function validTimestamp(value) {
   if (typeof value !== "string"
-    || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$/.test(value)) return null;
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : null;
 }
