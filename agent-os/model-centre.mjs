@@ -25,10 +25,13 @@ function fail(code, message, statusCode = 400) {
 function objectValue(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
-function safeText(value, max = 12_000) {
-  if (typeof value !== "string") throw fail("invalid_model_message", "Model messages must contain text.");
+function safeText(value, max = 12_000, label = "Model") {
+  if (typeof value !== "string") throw fail("invalid_model_message", label + " message must contain text.");
   const cleaned = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim();
-  if (!cleaned || cleaned.length > max) throw fail("invalid_model_message", "Model message is empty or exceeds its size limit.");
+  if (!cleaned || cleaned.length > max) {
+    throw fail("invalid_model_message",
+      label + " message is empty or exceeds its size limit (" + cleaned.length + " characters; maximum " + max + ").");
+  }
   return cleaned;
 }
 function validateLoopbackOrigin(rawOrigin = DEFAULT_OLLAMA_ORIGIN) {
@@ -1172,7 +1175,7 @@ export function createModelCentre(options = {}) {
     const messages = input.messages.map(message => {
       const row = objectValue(message);
       if (!row || !["system", "user", "assistant"].includes(row.role)) throw fail("invalid_model_role", "Only system, user and assistant messages are allowed in this model gateway.");
-      return { role: row.role, content: safeText(row.content) };
+      return { role: row.role, content: safeText(row.content, 12_000, row.role) };
     });
     if (!objectValue(input.format)) throw fail("structured_output_required", "The Model Gateway requires a JSON schema for every agent response.");
     const format = input.format;
