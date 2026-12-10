@@ -1,3 +1,14 @@
+export const BROWSER_OUTCOME_REPORT_LIMITS: Readonly<{
+  missions: 80;
+  tasks: 2000;
+  runs: 2500;
+  artifacts: 3000;
+  verifications: 1000;
+  toolInvocations: 3000;
+  traces: 4000;
+  riskVetoes: 1000;
+}>;
+
 export interface BrowserAgentOutcomeMetric {
   agentId: string;
   displayName: string;
@@ -60,5 +71,7 @@ export function createBrowserAgentOutcomeReport(input?: {
   toolInvocations?: Array<Record<string, unknown>>;
   traces?: Array<Record<string, unknown>>;
   riskVetoes?: Array<Record<string, unknown>>;
+  sourceReadSampleMayBeTruncated?: boolean;
+  sourceReadLimits?: Readonly<Record<string, number>>;
   now?: Date | string;
 }): Promise<BrowserAgentOutcomeReport>;
