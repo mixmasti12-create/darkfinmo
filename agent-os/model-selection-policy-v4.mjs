@@ -281,9 +281,6 @@ export function recommendTaskModelsV4(input = {}) {
   if (taskBenchmarkReceipts.length > 200) {
     throw new TypeError("Task benchmark receipts are limited to 200 records per recommendation.");
   }
-  if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > MAX_TASK_EVIDENCE_AGE_DAYS) {
-    throw new TypeError("Task evidence freshness must be an integer from 1 to 30 days.");
-  }
   if (!Array.isArray(input.models)) throw new TypeError("Installed local model inventory is required.");
   if (input.models.length > 50) throw new TypeError("Installed local model inventory must contain no more than 50 models.");
   const models = input.models
