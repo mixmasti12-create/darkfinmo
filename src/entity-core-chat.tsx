@@ -8039,7 +8039,7 @@ export function EntityCoreChat() {
             <div className="entity-chat-recovery-bundle" aria-label="Canonical task recovery inspection">
               <div className="entity-chat-sidebar-head">
                 <strong>Checkpoint inspection</strong>
-                <button type="button" className="entity-chat-new" onClick={() => setTaskRecoveryBundle(null)}>Close</button>
+                <button type="button" className="entity-chat-new" onClick={() => { taskRecoveryGenerationRef.current += 1; setTaskRecoveryBundle(null); setTaskRecoveryLoadingId(null); setTaskRecoveryNotice(""); }}>Close</button>
               </div>
               <small>{taskRecoveryBundle.task.status} · {taskRecoveryBundle.resumeDisposition.replace(/_/g, " ")}</small>
               <small>{taskRecoveryBundle.events.length} events · {taskRecoveryBundle.checkpoints.length} checkpoints</small>
