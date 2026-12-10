@@ -228,6 +228,12 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze({
         retrievedAtUtc: string(64), ttlSeconds: integer(60, 86400),
       }),
     },
+    // UX may reference only its own child Data Scout tasks after a separate
+    // Commander-assigned Risk Auditor root review has passed.
+    verifiedDataScoutTaskIds: {
+      type: "array", minItems: 1, maxItems: 3,
+      items: string(100),
+    },
   }),
   "ux.observation.review": object({
     // Legacy task families submit bounded owner observations; the new
