@@ -705,8 +705,11 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
   assert.equal(centre.listInvocations({ agentId: "quant-strategist" }).length, 0,
     "Synthetic benchmark prompts must not be recorded as actual Quant task model invocations.");
-  assert.equal(centre.listBenchmarks({ modelName: "qwen2.5:0.5b" }).length, 0,
-    "Task-specific benchmark results must not overwrite the shared role-readiness benchmark store.");
+  const storedRoleReadinessBenchmarks = centre.listBenchmarks({ modelName: "qwen2.5:0.5b" });
+  assert.equal(storedRoleReadinessBenchmarks.length, 1,
+    "The explicitly seeded role-readiness record remains the only row in the shared benchmark store.");
+  assert.equal(storedRoleReadinessBenchmarks[0].results.suite, "darkfinmo-digital-workforce-readiness-v2",
+    "The task-specific benchmark must not overwrite the shared role-readiness benchmark store.");
 
   const task = core.getTask(result.taskId);
   assert.equal(task.agentId, "quant-strategist");
