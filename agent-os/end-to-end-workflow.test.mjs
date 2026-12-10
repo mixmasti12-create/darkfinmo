@@ -174,7 +174,9 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
               });
             } else if (step === 2) {
               const scoutRequest = (payload.completedSteps ?? []).find(item => item.toolId === "agent.task.request");
-              const scoutTaskId = scoutRequest ? JSON.parse(scoutRequest.resultExcerpt ?? "{}").taskId : null;
+              const scoutTaskId = typeof scoutRequest?.resultExcerpt === "string"
+                ? scoutRequest.resultExcerpt.match(/"taskId":"([A-Za-z0-9_-]{1,100})"/)?.[1] ?? null
+                : null;
               output = runtimeAction("call_tool", {
                 actionSummary: "Assign Risk Auditor an independent review of the exact Data Scout research child.",
                 toolId: "agent.task.request",
