@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
 **Checkpoint:** 11 December 2026  
-**Verified main commit:** `e55c39abe15965bd01b9292a9b0da84894918c09`  
+**Verified main commit:** `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528`  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -21,7 +21,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 |---|---|---|
 | Commander | `mission_planning`, `mission_closeout_review` | **Selected workflow accepted.** Bounded mission planning/delegation and invocation-bound closeout measurement exist (#451, #510, #512). Commander remains the coordinator; the specialist tasks execute under their own identities. This is not autonomous department management. |
 | Data Scout | `finance_research` | **Selected workflow accepted.** Real permitted source collection is accepted in the Node Data Scout → Risk → Quant → Risk path (#485). Search discovery and some qualification inputs remain deterministic fixtures; source integrity does not prove claim truth. |
-| Quant Strategist | `finance_calculation`, `scenario_analysis`, `quantitative_review` | **Partial.** The deterministic `scenario_analysis` path is accepted in #485. The other registered work units must not be assumed to have the same end-to-end operational acceptance until separately evidenced. |
+| Quant Strategist | `finance_calculation`, `scenario_analysis`, `quantitative_review` | **Partial.** The deterministic `scenario_analysis` path is accepted in #485. PR #547 adds a five-case synthetic standard `finance_calculation` runner and independent Risk replay; PR #551 lets Node v4 consume an exact fresh qualified receipt. This does not establish live market-data analysis, forecasting quality or investment skill, and no physical model was run in this audit. Browser and Entity Core have suite definitions but no accepted runtime-specific standard runner/receipt path yet. |
 | Risk Auditor | `risk_review` | **Selected workflow accepted.** Invocation-bound independent verification is accepted in the Node source and Quant path (#485), and in the staged UX/Data Scout news path (#524/#529). Receipt integrity is not factual truth. |
 | UX Intelligence | `news_research`, `ux_audit`, `ux_observation_review`, `first_party_experience_review` | **Partial.** `news_research` is accepted for the staged Data Scout → Risk → UX sequence (#524/#529). Other UX observation/audit work units have narrower first-party scope and must be qualified separately; they do not imply site-wide telemetry or customer-data access. |
 | Evolution Agent | `learning-review` | **Advisory / owner-controlled.** Can review eligible outcomes and propose bounded improvements; it has no normal task-execution tool authority. Doctrine remains inactive until independent review and owner approval. |
@@ -48,12 +48,20 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 | UX Intelligence | `entity-core-ux-review` | **Selected workflow accepted, narrow scope.** Reviews explicitly supplied first-party UX observations and receives independent Risk output-integrity verification (#253/#314). It does not inspect private customer telemetry, arbitrary live sites or claim WCAG conformance. |
 | Evolution Agent | `entity-core-evolution-review` | **Advisory / owner-initiated.** Entity Core registers the role-bound Model Centre invocation and owner-started review path (#537/#538). It may propose findings; it cannot grant itself permissions, create follow-up tasks, change model weights, write production code or activate doctrine. |
 
+## Website-native Entity Core surface — PR #560
+
+The Entity Core website home no longer exposes the separate Native Companion Status / Device Runner / Termux setup panel. The website continues to provide Entity Core Chat, Digital Workforce Outcomes and the Autonomous Entity Console (memory, skills, Model Centre, document intake and task ledger). The underlying companion protocol, schema/migrations and Android implementation remain in the repository; removing setup controls from the website does not mean that the companion implementation was deleted. No external installation or device pairing is required for the website-native Entity Core path. This is a navigation/setup-boundary change, not evidence of additional autonomous execution capability.
+
+## Browser model artifact identity — PR #561
+
+PR #561 is merged as `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528` and live in production. Browser Agent OS model registration now rejects caller-supplied digest values and keeps the stored digest `null` until an approved loader can attest exact artifact bytes. This is a provenance fail-closed guard only: it does not yet verify model configuration, WASM, tokenizer or model-weight bytes, and it does not qualify model cohorts. The next engineering unit is a trusted browser-local artifact pipeline with immutable source revisions and cryptographic verification for every loaded file, especially each weight shard.
+
 ## Organization-wide gates
 
 1. **Work-unit evidence:** every BCL tuple still requires its own accepted execution evidence. A passing sibling workflow or a shared agent persona cannot substitute for it.
 2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cancellation, bounded retry and interruption/restart.
 3. **Persistence:** Node SQLite and the Browser/Entity Core IndexedDB or account-linked projections have runtime-specific recovery; full host-loss and cross-device workspace/checkpoint reconstruction is still open. Do not merge private stores.
-4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not yet shown as quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort; standard/complex profiles still need exact benchmark suites and Risk-reviewed receipts. No model is automatically assigned.
+4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort. Standard Quant suite definitions exist for all three runtimes (#540–#542) and the shared exact-profile/Risk-receipt contract exists (#544); Node Quant execution and independent Risk replay merged in #547, and Node v4 receipt consumption merged in #551. Browser and Entity Core execution/receipt consumption remain open. Complex suites and receipts remain open across runtimes. Synthetic suites are eligibility gates only; they do not establish real market-data accuracy, forecasting quality or investment skill. No model is automatically assigned.
 5. **Evolution:** proposals are advisory. Measure subsequent settled outcomes independently before claiming an improvement; owner approval is required before any doctrine activation.
 6. **Free-tier operation:** bounded worker code and controls exist, but recurring autonomous departments are not commissioned. Prove budgets, quotas, stop/pause, lease fencing, bounded retries, monitoring and restart behavior under free-tier constraints.
 7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific; L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
@@ -65,5 +73,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 - [Digital Workforce Execution Plan](digital-workforce-execution-plan-2026-12-06.md)
 - [Task-scoped Model Centre evidence plan](TASK_SCOPED_MODEL_EVIDENCE_PLAN_2026-12-07.md)
 - [PR #535 — Browser Agent OS owner-opted-in automatic news lifecycle](https://github.com/mixmasti12-create/darkfinmo/pull/535)
+- [PR #547 — Node Quant standard benchmark execution and independent Risk replay](https://github.com/mixmasti12-create/darkfinmo/pull/547)
+- [PR #551 — Node v4 exact Risk-qualified standard-receipt consumption](https://github.com/mixmasti12-create/darkfinmo/pull/551)
 
 This register is an engineering acceptance record, not a claim of human-equivalent judgment, general employee accountability, investment performance or unrestricted autonomy.
