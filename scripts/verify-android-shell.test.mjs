@@ -87,19 +87,15 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(nativeApi, /pairNativeDeviceRunner/);
   assert.match(nativeApi, /register_device_runner_device/);
   assert.match(nativeApi, /revoke_device_runner_device/);
-  assert.match(home, /Pair this Android device/);
-  assert.match(home, /Revoke device/);
-  assert.match(home, /Background execution is not enabled/);
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.doesNotMatch(home, /NativeCompanionStatus|device-runner-native|Pair this Android device|Revoke device/);
   assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
   assert.match(vault, /deviceId/);
   assert.match(nativeApi, /registrationAttempted/);
   assert.match(nativeApi, /Best-effort cleanup after a failed pairing attempt/);
   assert.match(nativeApi, /No device was paired/);
   assert.doesNotMatch(nativeApi, /localStorage/);
-  assert.match(home, /Account confirmation required/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
-  assert.match(home, /getNativeDeviceRunnerStatus/);
-  assert.match(home, /Background execution is not enabled/);
   assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
   assert.match(vault, /LOCAL_AGENT_USER_ID/);
   assert.match(vault, /LOCAL_AGENT_TOKEN/);
@@ -219,11 +215,9 @@ test("native runner binds claimed work to the current account and device and kee
   assert.match(activity, /onDestroy\(\)[\s\S]*deviceRunnerLoop\.close\(\)/);
 });
 
-test("Entity Core requires an explicitly loaded local model and user approval for foreground tasks", () => {
-  assert.match(home, /Approve and queue task/);
-  assert.match(home, /Resume paused task/);
-  assert.match(home, /Load an approved local model/);
-  assert.match(home, /listNativeDeviceRunnerTasks/);
+test("Entity Core website uses its own chat and keeps companion runner controls off the home surface", () => {
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.doesNotMatch(home, /Approve and queue task|Resume paused task|listNativeDeviceRunnerTasks|NativeCompanionStatus|device-runner-native/);
   assert.match(nativeApi, /enqueue_device_runner_task/);
   assert.match(nativeApi, /list_device_runner_tasks/);
   assert.match(nativeApi, /resume_device_runner_task/);
