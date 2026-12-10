@@ -95,7 +95,8 @@ const definitions = [
     objective: "Investigate eligible terminal outcomes, propose evidence-linked improvements, evaluate measured results and keep doctrine inactive until review and approval pass.",
     assignments: {
       "node-agent-os": { "learning-review": ["evolution-agent"] },
-      "browser-agent-os": { "learning-review": ["evolution-agent"] }
+      "browser-agent-os": { "learning-review": ["evolution-agent"] },
+      "entity-core": { "entity-core-evolution-review": ["evolution-agent"] }
     },
     supportingAgentIds: ["commander", "risk-auditor"], reviewerAgentId: "risk-auditor",
     executionMode: "advisory", approvalGate: "commander-human-review",
