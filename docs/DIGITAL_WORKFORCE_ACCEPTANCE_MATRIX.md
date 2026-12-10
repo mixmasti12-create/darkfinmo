@@ -1244,7 +1244,7 @@ Node and Browser capture now retain bounded page-declared author and publisher/s
 
 ### PR #512 — invocation-bound verified workforce outcomes [OPEN; PENDING]
 
-This PR adds a bounded, read-only Node Agent OS report that distinguishes completed deliverables from deliverables backed by the exact invocation-bound Risk receipt accepted by Commander closeout. It reports Risk task completion, verifier-tool invocations and passed/failed receipts separately, and flags potentially truncated samples. It does not merge Node, Browser and Entity Core ledgers and does not prove factual truth or model quality. At checkpoint time, exact-head GitHub Actions is running and CircleCI is pending; the change is not in main and is not accepted.
+This PR adds a bounded, read-only Node Agent OS report that distinguishes completed deliverables from deliverables backed by the exact invocation-bound Risk receipt accepted by Commander closeout. It reports Risk task completion, verifier-tool invocations and passed/failed receipts separately, and flags potentially truncated samples. It does not merge Node, Browser and Entity Core ledgers and does not prove factual truth or model quality. At the corrected head `143b3d26966639b23fadc5f2d019fc2955b9c75b`, GitHub Actions is running and CircleCI is pending. The first head failed one regression assertion because the test read the aggregate report from the wrong response path; the test now reads `report.operationalOutcomeSample.agentMetrics`. The change is not in main and is not accepted.
 
 ### Next acceptance gates
 
