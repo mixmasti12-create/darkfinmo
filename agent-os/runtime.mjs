@@ -302,6 +302,12 @@ export function createAgentRuntime(options = {}) {
     const availableTools = context.tools.map(tool => ({
       toolId: tool.toolId, description: tool.description, inputSchema: tool.inputSchema,
     }));
+    const isDataScoutResearch = agentId === "data-scout" && task.taskType === "finance_research";
+    const eligibleCalculations = isDataScoutResearch ? [] : core.listQuantCalculations(task.missionId, 12).map(item => ({
+      calcId: item.calcId, operation: item.operation, formula: item.formula,
+      inputs: item.inputs, result: item.result, inputHash: item.inputHash,
+      resultHash: item.resultHash, createdAt: item.createdAt,
+    }));
     const payload = {
       agent: { agentId: context.agent.agentId, displayName: context.agent.displayName, role: context.agent.role, permissions: context.agent.permissions },
       mission: { missionId: task.missionId, scope: "finance_only", objective: context.mission.objective },
@@ -327,15 +333,14 @@ export function createAgentRuntime(options = {}) {
         executable: contract.executable,
       })),
       availableSkills: context.skills,
-      eligibleEvidence: context.evidence,
-      eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
-        calcId: item.calcId, operation: item.operation, formula: item.formula,
-        inputs: item.inputs, result: item.result, inputHash: item.inputHash,
-        resultHash: item.resultHash, createdAt: item.createdAt,
-      })),
-      privateMemory: context.memory,
-      inboxMessages: context.inboxMessages,
-      delegatedChildren: context.delegatedChildren,
+      // Data Scout source-acquisition prompts do not need the mission-wide
+      // quantitative calculation ledger. Bound their context to reduce
+      // repeated facts/memory pushing local model prompts over the gateway cap.
+      eligibleEvidence: context.evidence.slice(0, isDataScoutResearch ? 4 : 8),
+      eligibleCalculations,
+      privateMemory: context.memory.slice(0, isDataScoutResearch ? 2 : 4),
+      inboxMessages: context.inboxMessages.slice(0, isDataScoutResearch ? 4 : 8),
+      delegatedChildren: context.delegatedChildren.slice(0, 4),
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
         resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 360),
