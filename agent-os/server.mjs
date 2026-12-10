@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAgentOS } from "./core.mjs";
@@ -707,22 +707,40 @@ export function createLocalAgentOsServer(options = {}) {
             handoffDispatchKey: dispatchKey,
           };
         } else if (agentId === "ux-intelligence") {
-          if (Object.keys(body).some(key => !["agentId", "observation"].includes(key))) {
-            send(res, 400, { error: "invalid_ux_handoff_request", message: "UX Intelligence accepts only one owner-supplied observation through this native handoff." });
-            return;
+          if (body.taskType === "news_research") {
+            if (Object.keys(body).some(key => !["agentId", "taskType", "query"].includes(key))) {
+              send(res, 400, { error: "invalid_ux_news_handoff_request", message: "UX Intelligence news research accepts only a task type and one bounded owner-approved finance query." });
+              return;
+            }
+            const query = typeof body.query === "string" ? body.query.trim() : "";
+            if (!query || query.length > 240 || /[\u0000-\u001f\u007f]/.test(query)) {
+              send(res, 400, { error: "invalid_ux_news_query", message: "UX finance-news query must contain 1–240 safe characters." });
+              return;
+            }
+            const queryHash = createHash("sha256").update(query, "utf8").digest("hex").slice(0, 16);
+            taskType = "news_research";
+            objective = "Coordinate Data Scout research and independent Risk review for this finance-news query: " + query;
+            if (objective.length > 500) objective = objective.slice(0, 500);
+            dispatchKey = mission.sourceCoordinationMessageId + ":ux-intelligence:news_research:" + queryHash;
+            taskInput = { query, handoffDispatchKey: dispatchKey };
+          } else {
+            if (Object.keys(body).some(key => !["agentId", "observation"].includes(key))) {
+              send(res, 400, { error: "invalid_ux_handoff_request", message: "UX Intelligence accepts only one owner-supplied observation through this native handoff." });
+              return;
+            }
+            let observationHash;
+            try {
+              ephemeralUxObservation = normalizeFirstPartyExperienceObservation(body.observation);
+              observationHash = hashFirstPartyExperienceObservation(ephemeralUxObservation);
+            } catch (error) {
+              send(res, 400, { error: "invalid_ux_observation", message: String(error?.message ?? error).slice(0, 240) });
+              return;
+            }
+            taskType = "first_party_experience_review";
+            objective = "Create a deterministic six-dimension coverage index from one owner-supplied first-party UX observation. Do not inspect live pages, telemetry, customer accounts or external systems.";
+            dispatchKey = mission.sourceCoordinationMessageId + ":ux-intelligence:first_party_experience_review:" + observationHash.slice(-16);
+            taskInput = { observationHash, handoffDispatchKey: dispatchKey };
           }
-          let observationHash;
-          try {
-            ephemeralUxObservation = normalizeFirstPartyExperienceObservation(body.observation);
-            observationHash = hashFirstPartyExperienceObservation(ephemeralUxObservation);
-          } catch (error) {
-            send(res, 400, { error: "invalid_ux_observation", message: String(error?.message ?? error).slice(0, 240) });
-            return;
-          }
-          taskType = "first_party_experience_review";
-          objective = "Create a deterministic six-dimension coverage index from one owner-supplied first-party UX observation. Do not inspect live pages, telemetry, customer accounts or external systems.";
-          dispatchKey = mission.sourceCoordinationMessageId + ":ux-intelligence:first_party_experience_review:" + observationHash.slice(-16);
-          taskInput = { observationHash, handoffDispatchKey: dispatchKey };
         } else if (agentId === "risk-auditor") {
           if (Object.keys(body).some(key => !["agentId", "targetTaskId"].includes(key))) {
             send(res, 400, { error: "invalid_handoff_task_request", message: "Risk Auditor handoff accepts only agentId and the exact targetTaskId." });
@@ -737,7 +755,8 @@ export function createLocalAgentOsServer(options = {}) {
           const supportedTarget = targetTask
             && ((targetTask.agentId === "data-scout" && targetTask.taskType === "finance_research")
               || (targetTask.agentId === "quant-strategist" && targetTask.taskType === "quantitative_review")
-              || (targetTask.agentId === "ux-intelligence" && targetTask.taskType === "first_party_experience_review"));
+              || (targetTask.agentId === "ux-intelligence"
+                && ["first_party_experience_review", "news_research"].includes(targetTask.taskType)));
           if (!supportedTarget) {
             send(res, 409, { error: "risk_target_not_supported", message: "Risk Auditor can review only an exact Data Scout, Quant Strategist or UX Intelligence deliverable in this handoff." });
             return;
@@ -758,7 +777,7 @@ export function createLocalAgentOsServer(options = {}) {
             send(res, 409, { error: "handoff_task_conflict", message: "This source handoff already owns a different task with the same dispatch key." });
             return;
           }
-          if (agentId === "ux-intelligence" && existing.status !== "completed") {
+          if (agentId === "ux-intelligence" && taskType === "first_party_experience_review" && existing.status !== "completed") {
             pruneEphemeralUxObservations();
             if (!ephemeralUxObservations.has(existing.taskId) && ephemeralUxObservations.size >= 8) {
               send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
@@ -788,7 +807,7 @@ export function createLocalAgentOsServer(options = {}) {
           send(res, 409, { error: "data_scout_task_already_exists", message: "This Node mission already has a Data Scout research task; recover that exact task instead of creating another." });
           return;
         }
-        if (agentId === "ux-intelligence") {
+        if (agentId === "ux-intelligence" && taskType === "first_party_experience_review") {
           pruneEphemeralUxObservations();
           if (ephemeralUxObservations.size >= 8) {
             send(res, 429, { error: "ux_observation_memory_full", message: "The local companion has reached its eight-observation in-memory limit. Complete or recover existing reviews before adding another." });
@@ -799,7 +818,7 @@ export function createLocalAgentOsServer(options = {}) {
           missionId: mission.missionId, agentId, requestedByAgentId: "commander",
           taskType, objective, input: taskInput,
         });
-        if (agentId === "ux-intelligence") saveEphemeralUxObservation(task.taskId, ephemeralUxObservation);
+        if (agentId === "ux-intelligence" && taskType === "first_party_experience_review") saveEphemeralUxObservation(task.taskId, ephemeralUxObservation);
         send(res, 201, {
           reused: false,
           task: {
@@ -835,7 +854,10 @@ export function createLocalAgentOsServer(options = {}) {
             ? sourceMessageId + ":quant-strategist:quantitative_review:" + targetTaskId
               + (quantCandidateId ? ":candidate:" + quantCandidateId : "")
             : body.agentId === "ux-intelligence"
-              ? sourceMessageId + ":ux-intelligence:first_party_experience_review:" + String(requestedTask.input?.observationHash ?? "").slice(-16)
+              ? requestedTask.taskType === "news_research"
+                ? sourceMessageId + ":ux-intelligence:news_research:"
+                  + createHash("sha256").update(String(requestedTask.input?.query ?? ""), "utf8").digest("hex").slice(0, 16)
+                : sourceMessageId + ":ux-intelligence:first_party_experience_review:" + String(requestedTask.input?.observationHash ?? "").slice(-16)
               : sourceMessageId + ":risk-auditor:risk_review:" + targetTaskId;
         const quantSourceReady = body.agentId === "quant-strategist"
           && sourceMission.tasks.some(task => task.taskId === targetTaskId
@@ -849,7 +871,9 @@ export function createLocalAgentOsServer(options = {}) {
               ? ["calculation", "handoffDispatchKey", "sourceCandidate", "targetTaskId"]
               : ["calculation", "handoffDispatchKey", "targetTaskId"])
             : body.agentId === "ux-intelligence"
-              ? ["handoffDispatchKey", "observationHash"]
+              ? requestedTask.taskType === "news_research"
+                ? ["handoffDispatchKey", "query"]
+                : ["handoffDispatchKey", "observationHash"]
               : ["handoffDispatchKey", "targetTaskId"];
         const actualInputKeys = Object.keys(requestedTask.input ?? {}).sort();
         const inputShapeValid = actualInputKeys.length === expectedInputKeys.length
@@ -880,12 +904,20 @@ export function createLocalAgentOsServer(options = {}) {
           && requestedTask.agentId === "ux-intelligence"
           && requestedTask.taskType === "first_party_experience_review"
           && /^sha256:[a-f0-9]{64}$/.test(requestedTask.input?.observationHash ?? "");
+        const uxNewsResearchReady = body.agentId === "ux-intelligence"
+          && requestedTask.agentId === "ux-intelligence"
+          && requestedTask.taskType === "news_research"
+          && typeof requestedTask.input?.query === "string"
+          && requestedTask.input.query.trim().length > 0
+          && requestedTask.input.query.length <= 240
+          && !/[\u0000-\u001f\u007f]/.test(requestedTask.input.query);
         const riskTargetReady = body.agentId === "risk-auditor"
           && /^[A-Za-z0-9_-]{1,180}$/.test(targetTaskId)
           && sourceMission.tasks.some(task => task.taskId === targetTaskId
             && ((task.agentId === "data-scout" && task.taskType === "finance_research")
               || (task.agentId === "quant-strategist" && task.taskType === "quantitative_review")
-              || (task.agentId === "ux-intelligence" && task.taskType === "first_party_experience_review"))
+              || (task.agentId === "ux-intelligence"
+                && ["first_party_experience_review", "news_research"].includes(task.taskType)))
             && task.status === "completed" && task.verificationStatus === "pending"
             && /^sha256:[a-f0-9]{64}$/.test(task.outputHash ?? ""));
         const exactHandoffTask = sourceMission.scope === "finance_only"
@@ -903,14 +935,14 @@ export function createLocalAgentOsServer(options = {}) {
               ? requestedTask.agentId === "quant-strategist" && requestedTask.taskType === "quantitative_review"
                 && quantSourceReady && quantCalculationValid && quantSourceCandidateReady
               : body.agentId === "ux-intelligence"
-                ? uxObservationReady
+                ? (uxObservationReady || uxNewsResearchReady)
                 : requestedTask.agentId === "risk-auditor" && requestedTask.taskType === "risk_review"
                   && riskTargetReady);
         if (!exactHandoffTask) {
           send(res, 409, { error: "task_not_owner_approved_handoff_work", message: "Exact task execution is limited to valid, source-linked Node handoff tasks." });
           return;
         }
-        if (body.agentId === "ux-intelligence") {
+        if (body.agentId === "ux-intelligence" && requestedTask.taskType === "first_party_experience_review") {
           const rawObservation = readEphemeralUxObservation(requestedTaskId);
           if (typeof rawObservation !== "string"
             || hashFirstPartyExperienceObservation(rawObservation) !== requestedTask.input?.observationHash) {
