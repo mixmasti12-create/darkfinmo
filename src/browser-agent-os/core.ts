@@ -5,6 +5,7 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
+import { rejectUnverifiedModelDigest } from "./model-artifact-identity.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { verifyDataScoutNewsIntegrity } from "./verified-news-consumption.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
@@ -3735,9 +3736,6 @@ export class BrowserAgentOSCore {
 
   async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 160);
-    if (Object.prototype.hasOwnProperty.call(input, "digest") && input.digest !== null) {
-      throw new Error("Browser Agent OS cannot accept a caller-supplied model digest. Register an attested model artifact identity only after the trusted local loader verifies its source and integrity material.");
-    }
     const modelVariants: Record<string, { family: string; parameterSize: string; quantizationLevel: string; estimatedVramMb: number; requiredFeatures: string[] }> = {
       "Llama-3.2-1B-Instruct-q4f16_1-MLC": { family: "Llama 3.2", parameterSize: "1B", quantizationLevel: "q4f16_1", estimatedVramMb: 879, requiredFeatures: [] },
       "Llama-3.2-1B-Instruct-q4f32_1-MLC": { family: "Llama 3.2", parameterSize: "1B", quantizationLevel: "q4f32_1", estimatedVramMb: 1129, requiredFeatures: [] },
@@ -3752,7 +3750,7 @@ export class BrowserAgentOSCore {
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
-      digest: null,
+      digest: rejectUnverifiedModelDigest(input.digest),
       family: variant.family,
       parameterSize: variant.parameterSize,
       quantizationLevel: variant.quantizationLevel,
