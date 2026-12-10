@@ -290,6 +290,26 @@ test("missing or invalid account identity makes the report unavailable", () => {
   });
 });
 
+test("a locally recorded step assigned to an agent outside the canonical task is rejected", () => {
+  const input = fixture();
+  input.state.taskTrace.push(
+    stepEvent("step_started", "unassigned-ux-step", "ux-intelligence", "2026-12-10T10:01:00.000Z"),
+    stepEvent("step_completed", "unassigned-ux-step", "ux-intelligence", "2026-12-10T10:02:30.000Z"),
+  );
+  input.state.executionToolInvocations.push(toolInvocation(
+    "unassigned-ux-invocation", "unassigned-ux-step", "ux-intelligence",
+    "2026-12-10T10:01:10.000Z", "2026-12-10T10:02:00.000Z",
+  ));
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  const ux = report.agentMetrics.find(item => item.agentId === "ux-intelligence");
+  assert.equal(ux.assignedTaskCount, 0);
+  assert.equal(ux.completedStepCount, 0);
+  assert.equal(ux.invalidRiskReceiptCount, 1);
+  assert.equal(report.completedStepDeliverableCount, 1);
+});
+
 test("a Risk receipt without its own completed reviewer step trace is rejected", () => {
   const input = fixture();
   input.state.taskTrace = input.state.taskTrace.filter(event =>
