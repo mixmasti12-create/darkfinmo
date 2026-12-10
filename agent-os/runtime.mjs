@@ -324,6 +324,10 @@ export function createAgentRuntime(options = {}) {
       // and evidence boundaries without repeating the full contract envelope.
       availableToolContracts: context.toolContracts.map(contract => ({
         toolId: contract.toolId,
+        ...(!isDataScoutResearch ? {
+          ownerAgentIds: contract.ownerAgentIds,
+          executableAgentIds: contract.executableAgentIds,
+        } : {}),
         permissionKeys: contract.permissionKeys,
         executionMode: contract.executionMode,
         dataBoundary: contract.dataBoundary,
