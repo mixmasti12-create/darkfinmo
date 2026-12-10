@@ -1015,12 +1015,19 @@ test("specialist task authorization fails closed on missing role, tool and evide
     { requestType: "public_news_search", query: "Latest RBI policy and banking updates", limit: 3, autoDispatch: false },
   );
   assert.deepEqual(publicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
+  const autoPublicSearchAuthorization = assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3, autoDispatch: true },
+  );
+  assert.deepEqual(autoPublicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
   assert.throws(() => assertAgentTaskAuthorization(
     profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
     "ux-intelligence",
     "news_research",
-    { requestType: "public_news_search", query: "Latest RBI policy", autoDispatch: true },
-  ), /excluded from automatic dispatch/);
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3 },
+  ), /explicit owner-selected dispatch mode/);
 
   const dataScout = inputs["data-scout"];
   const basePermissions = ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"];
