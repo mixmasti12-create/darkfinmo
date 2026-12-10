@@ -263,7 +263,7 @@ Risk-verified counts are **specialist-step-level**, not parent-task-level. The r
 
 The Entity Core projection is bounded and aggregate-only. It reflects records in this browser profile and does not claim all-time or cross-device completeness. A passed Risk receipt does not establish source authenticity, source independence, factual/market-claim truth, investment merit or model quality.
 
-PR #520 exact-head validation passed DarkFinMo CI including typecheck, full test suite, production build, built-server smoke, full browser regression and isolated Agent OS Function package check; signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI also passed. Post-merge validation on `b970b665beb7a877bb24f0f8ff5d325708372ff3` was still running when this note was prepared; do not infer post-merge success from PR-head results.
+PR #520 exact-head validation passed DarkFinMo CI including typecheck, full test suite, production build, built-server smoke, full browser regression and isolated Agent OS Function package check; signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI also passed. Post-merge DarkFinMo CI, Android Companion, broader browser smoke and CircleCI all passed on exact merge commit `b970b665beb7a877bb24f0f8ff5d325708372ff3`.
 
 ### Three-runtime measurement boundary
 
