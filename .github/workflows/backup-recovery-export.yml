@@ -1,0 +1,66 @@
+name: Temporary DarkFinMo recovery export
+
+on:
+  push:
+    branches:
+      - backup/recovery-export-20261210
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch every branch and tag
+        run: |
+          git fetch --force origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+
+      - name: Build and verify recovery package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git bundle create DarkFinMo-full-history.bundle --all
+          git bundle verify DarkFinMo-full-history.bundle
+
+          git archive --format=tar --prefix=DarkFinMo/ refs/remotes/origin/main | gzip -9 > DarkFinMo-main-source.tar.gz
+
+          {
+            echo "DarkFinMo recovery export"
+            echo "Generated UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Repository: mixmasti12-create/darkfinmo"
+            echo "Default branch: main"
+            echo "Main SHA: $(git rev-parse refs/remotes/origin/main)"
+            echo "Reachable commits across fetched refs: $(git rev-list --count --all)"
+            echo "Branches:"
+            git for-each-ref --format='%(refname:strip=3) %(objectname)' refs/remotes/origin
+            echo "Tags:"
+            git for-each-ref --format='%(refname:strip=2) %(objectname)' refs/tags
+            echo "All refs:"
+            git show-ref
+          } > DarkFinMo-recovery-manifest.txt
+
+          sha256sum DarkFinMo-full-history.bundle DarkFinMo-main-source.tar.gz DarkFinMo-recovery-manifest.txt > DarkFinMo-checksums.sha256
+
+          test -s DarkFinMo-full-history.bundle
+          test -s DarkFinMo-main-source.tar.gz
+          test -s DarkFinMo-recovery-manifest.txt
+          test -s DarkFinMo-checksums.sha256
+
+      - name: Upload recovery package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DarkFinMo-recovery-2026-12-10
+          path: |
+            DarkFinMo-full-history.bundle
+            DarkFinMo-main-source.tar.gz
+            DarkFinMo-recovery-manifest.txt
+            DarkFinMo-checksums.sha256
+          if-no-files-found: error
+          retention-days: 90
