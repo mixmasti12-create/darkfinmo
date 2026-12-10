@@ -300,12 +300,12 @@ export function createAgentRuntime(options = {}) {
         } : null,
       }))
       : [];
-    const evidence = core.listEvidence(task.missionId, 8).map(item => ({
-      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
+    const evidence = core.listEvidence(task.missionId, 4).map(item => ({
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 140),
       // Keep model context bounded; the complete source URL and content remain in the evidence ledger.
-      sourceLocation: item.sourceLocation.slice(0, 500),
+      sourceLocation: item.sourceLocation.slice(0, 320),
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
-      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 180),
+      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 120),
     }));
     return { agent, mission, tools, toolContracts, skills, memory, inboxMessages, delegatedChildren, evidence, state };
   }
