@@ -852,6 +852,16 @@ export function buildCommanderMissionReadiness(mission, {
   const verifiedDeliverableTaskIds = deliverables
     .filter(hasInvocationBoundRiskReceipt).map(task => task.taskId);
   const verifiedIds = new Set(verifiedDeliverableTaskIds);
+  const verifiedDeliverableCountsByAgent = {};
+  const staleEvidenceDeliverableCountsByAgent = {};
+  for (const task of deliverables) {
+    if (verifiedIds.has(task.taskId)) {
+      verifiedDeliverableCountsByAgent[task.agentId] = (verifiedDeliverableCountsByAgent[task.agentId] ?? 0) + 1;
+    }
+    if (staleEvidenceTaskIdSet.has(task.taskId)) {
+      staleEvidenceDeliverableCountsByAgent[task.agentId] = (staleEvidenceDeliverableCountsByAgent[task.agentId] ?? 0) + 1;
+    }
+  }
   const pendingTaskCount = tasks.filter(task =>
     !["completed", "failed", "cancelled"].includes(task.status)).length;
   const failedTaskIds = new Set(tasks
@@ -895,6 +905,7 @@ export function buildCommanderMissionReadiness(mission, {
     verifiedDeliverableCount: verifiedDeliverableTaskIds.length,
     verifiedDeliverableTaskIds: verifiedDeliverableTaskIds.slice(0, closeoutDetailLimit),
     verifiedDeliverableTaskIdsTruncated: verifiedDeliverableTaskIds.length > closeoutDetailLimit,
+    verifiedDeliverableCountsByAgent,
     pendingTaskCount,
     failedTaskCount,
     failedTasks: failedTasks.slice(0, closeoutDetailLimit),
@@ -904,6 +915,7 @@ export function buildCommanderMissionReadiness(mission, {
     staleEvidenceDeliverableCount: staleEvidenceTaskIds.length,
     staleEvidenceTaskIds: staleEvidenceTaskIds.slice(0, closeoutDetailLimit),
     staleEvidenceTaskIdsTruncated: staleEvidenceTaskIds.length > closeoutDetailLimit,
+    staleEvidenceDeliverableCountsByAgent,
     riskReviewTaskCount: riskReviewTasks.length,
     completedRiskReviewTaskCount,
     criticalVetoOpen: criticalVetoOpen === true,
