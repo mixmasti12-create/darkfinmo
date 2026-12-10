@@ -1138,7 +1138,7 @@ PR #512 exact-head GitHub CI passed 1,749/1,749 tests, TypeScript, production bu
 
 PR #517 exact-head DarkFinMo CI, full browser regression, Android Companion, broader browser smoke and CircleCI passed; its merge commit is 86cec1155bd1ab83541e660d734c9aee0680a41a. Post-merge GitHub Actions and CircleCI also passed on that exact merge commit.
 
-PR #520 exact-head validation passed TypeScript, the full repository test suite, production build, built-server smoke, full browser regression, isolated Agent OS Function package build/import, signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI. It merged as b970b665beb7a877bb24f0f8ff5d325708372ff3. Post-merge mainline GitHub Actions and CircleCI were still running when this plan update was prepared; verify those exact merge-commit checks separately.
+PR #520 exact-head validation passed TypeScript, the full repository test suite, production build, built-server smoke, full browser regression, isolated Agent OS Function package build/import, signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI. It merged as b970b665beb7a877bb24f0f8ff5d325708372ff3. Post-merge DarkFinMo CI, Android Companion, broader browser smoke and CircleCI all passed on exact merge commit b970b665beb7a877bb24f0f8ff5d325708372ff3.
 
 ### Current maturity assessment
 
