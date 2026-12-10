@@ -1650,20 +1650,26 @@ test("Browser Commander mission planning is bound to its organizational coordina
 });
 
 
-test("UX Intelligence public news research uses the bounded same-origin search and page-capture workflow", async () => {
-  const [runtime, manifest, helper] = await Promise.all([
+test("UX Intelligence delegates public news research to Data Scout and waits for its independent Risk review", async () => {
+  const [runtime, manifest, capture, verified] = await Promise.all([
     read("src/browser-agent-os/execution-runtime.ts"),
     read("src/browser-agent-os/tool-manifest.mjs"),
-    read("src/browser-agent-os/news-search-workflow.mjs"),
+    read("src/browser-agent-os/news-research-execution.mjs"),
+    read("src/browser-agent-os/verified-news-consumption.mjs"),
   ]);
-  assert.ok(runtime.includes("collectPublicNewsEvidence(query"));
-  assert.match(runtime, /requestType === "public_news_search"/);
-  assert.ok(runtime.includes("/runtime/evidence"));
-  assert.match(manifest, /same-origin no-key search and page-reader routes/);
-  assert.match(helper, /isApprovedFinanceOrNewsSourceUrl/);
-  assert.match(helper, /eventDate: null/);
-  assert.match(helper, /do not infer it from publication or retrieval time/);
-  assert.match(helper, /search_snippet_only/);
+  assert.match(runtime, /executePublicNewsResearch/);
+  assert.match(runtime, /consumeVerifiedDataScoutBrief/);
+  assert.match(runtime, /awaiting_data_scout/);
+  assert.match(runtime, /awaiting_risk_review/);
+  assert.match(runtime, /GOVERNED NEWS WORKFLOW/);
+  assert.match(runtime, /autoDispatch: false/);
+  assert.match(manifest, /Risk-gated public news research/);
+  assert.match(capture, /Only Data Scout can execute the Browser Agent OS public-news research tool/);
+  assert.match(capture, /isApprovedFinanceOrNewsSourceUrl/);
+  assert.match(capture, /eventDate: null/);
+  assert.match(capture, /Page capture status:/);
+  assert.match(verified, /passing Risk Auditor receipt for the Data Scout child/);
+  assert.match(verified, /receipt-bound successful Risk Auditor invocation/);
 });
 
 
