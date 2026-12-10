@@ -1,5 +1,5 @@
 # DarkFinMo Digital Workforce — Execution Plan
-Date: 10 December 2026
+Date: 11 December 2026
 Status: active implementation plan
 
 ## Permanent architectural principle — Digital Workforce
@@ -1231,3 +1231,31 @@ PR #533 PR-head Actions [48584317263](https://github.com/mixmasti12-create/darkf
 5. Prove free-tier budgets, quotas, lease fencing, retry caps, monitoring, pause and stop controls before any recurring L3 commissioning.
 
 **Boundary:** PRs #533/#534 do not grant new permissions, enable production deployment or workers, or change the human-owner/trading rules. L3/L4 remain uncommissioned.
+
+## 11 December 2026 continuation — PR #535 merged
+
+Main checkpoint: `e55c39abe15965bd01b9292a9b0da84894918c09`.
+
+PR #535 completed the owner-opted-in Browser Agent OS automatic news lifecycle. The runner remains foreground-only and user-controlled. UX Intelligence delegates source capture to Data Scout, waits for the exact Risk Auditor receipt, and consumes only the reviewed child result. The workflow is bounded to three results. GitHub CI, Browser smoke and CircleCI passed on the exact post-merge commit. No always-on process, recurring worker, new model authority, external write, financial transaction or trading capability was enabled.
+
+### Coverage is measured per work unit, not per persona
+
+The shared Business Capability Layer currently contains 13 versioned capability definitions and maps each registered runtime work unit to one accountable role. That catalogue is an assignment contract, not evidence that the work unit has been commissioned. The new [work-unit status register](DIGITAL_WORKFORCE_WORK_UNIT_STATUS_2026-12-11.md) distinguishes:
+- assignment and registration from actual tool execution;
+- deterministic/synthetic acceptance from controlled-source workflow acceptance;
+- completed deliverables from independently Risk-verified deliverables;
+- advisory Evolution work from ordinary task-execution authority;
+- local/profile persistence from account-backed or cross-device recovery.
+
+The most advanced evidence is selected, end-to-end work in Node Agent OS, Browser Agent OS and Entity Core. The remaining gap is not adding more agent names. It is commissioning each supported work-unit/runtime combination with a real permitted task, persisted deliverable, independent review, negative-path evidence, restart/recovery proof and measurable outcomes.
+
+### Next engineering sequence
+
+1. Expand exact BCL work-unit L2 acceptance, preserving separate runtime stores and each role's tool boundaries.
+2. Add/finish negative cases for wrong-role assignment, unavailable or disabled tools, revoked permissions, paused identities, stale evidence, failed review, cancellation, bounded retries and interrupted restart/resume.
+3. Complete host/device-loss and cross-device reconstruction without merging private memories or unverified evidence.
+4. Qualify Model Centre v4 on real settled routine cohorts; commission exact standard/complex suites with independent Risk receipts.
+5. Measure Evolution proposals against subsequent settled outcomes; keep doctrine inactive until independent review and owner approval.
+6. Prove free-tier resource limits, budgets, quotas, stop controls, leases, retries, observability and restart behavior before any recurring L3 department.
+
+L3 and L4 remain uncommissioned. No production worker or recurring department is activated by this documentation checkpoint.

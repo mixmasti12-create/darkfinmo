@@ -1,0 +1,69 @@
+# DarkFinMo Digital Workforce — Work-unit status register
+
+**Checkpoint:** 11 December 2026  
+**Verified main commit:** `e55c39abe15965bd01b9292a9b0da84894918c09`  
+**Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
+
+## How to read this register
+
+A BCL assignment means exactly one role is accountable for a runtime work unit. It does not grant a tool, model, permission or execution authority. The maturity labels below apply to the specific work unit and scope described, not to the employee identity as a whole.
+
+- **Selected workflow accepted:** a bounded end-to-end path has a persisted result and a task-appropriate verification or receipt.
+- **Partial / limited:** the executor or capability exists and has tests or a narrow demonstration, but the full operational path is not established for the whole work-unit family.
+- **Advisory / owner-controlled:** the work is a recommendation, owner-initiated action or read-only assistance; it is not autonomous specialist execution.
+- **Not commissioned:** identity/assignment exists, but the required L2 execution and independent outcome evidence have not been accepted.
+
+Synthetic fixtures, integrity receipts and deterministic tests are not represented as real-world factual accuracy or model-quality evidence.
+
+## Node Agent OS
+
+| Accountable role | BCL work units | Current acceptance |
+|---|---|---|
+| Commander | `mission_planning`, `mission_closeout_review` | **Selected workflow accepted.** Bounded mission planning/delegation and invocation-bound closeout measurement exist (#451, #510, #512). Commander remains the coordinator; the specialist tasks execute under their own identities. This is not autonomous department management. |
+| Data Scout | `finance_research` | **Selected workflow accepted.** Real permitted source collection is accepted in the Node Data Scout → Risk → Quant → Risk path (#485). Search discovery and some qualification inputs remain deterministic fixtures; source integrity does not prove claim truth. |
+| Quant Strategist | `finance_calculation`, `scenario_analysis`, `quantitative_review` | **Partial.** The deterministic `scenario_analysis` path is accepted in #485. The other registered work units must not be assumed to have the same end-to-end operational acceptance until separately evidenced. |
+| Risk Auditor | `risk_review` | **Selected workflow accepted.** Invocation-bound independent verification is accepted in the Node source and Quant path (#485), and in the staged UX/Data Scout news path (#524/#529). Receipt integrity is not factual truth. |
+| UX Intelligence | `news_research`, `ux_audit`, `ux_observation_review`, `first_party_experience_review` | **Partial.** `news_research` is accepted for the staged Data Scout → Risk → UX sequence (#524/#529). Other UX observation/audit work units have narrower first-party scope and must be qualified separately; they do not imply site-wide telemetry or customer-data access. |
+| Evolution Agent | `learning-review` | **Advisory / owner-controlled.** Can review eligible outcomes and propose bounded improvements; it has no normal task-execution tool authority. Doctrine remains inactive until independent review and owner approval. |
+
+## Browser Agent OS
+
+| Accountable role | BCL work units | Current acceptance |
+|---|---|---|
+| Commander | `mission-planning` | **Partial.** Bounded mission preview/planning and the owner-opted-in automatic news lifecycle exist (#460, #535). The Browser news trigger remains foreground/owner controlled; this is not unattended department dispatch. |
+| Data Scout | `finance_research` | **Selected workflow accepted.** Bounded real-source capture/research exists in the Browser Data Scout → Risk → Quant → Risk path (#490) and the Risk-gated news workflow (#531/#535). The evidence is scoped to its exact source path. |
+| Quant Strategist | `finance_calculation` | **Selected workflow accepted.** Deterministic finance calculation and dependent Risk review are accepted in the bounded Browser finance workflow (#490). This is not a validated market forecast or profitability result. |
+| Risk Auditor | `risk_review` | **Selected workflow accepted.** Exact target run/artifact and reviewer invocation lineage are checked in the Browser finance and news paths (#490/#531/#535). Risk verifies the record and checks, not external publisher truth. |
+| UX Intelligence | `news_research`, `ux_audit` | **Partial.** `news_research` is accepted in the manual and owner-opted-in foreground Browser paths (#531/#535). `ux_audit` remains bounded to registered owner-supplied observations and synthetic acceptance; broad product/customer telemetry review is not enabled. |
+| Evolution Agent | `learning-review` | **Advisory / owner-controlled.** Stable role identity and review scaffolding exist, but Browser Evolution has no normal task-execution tools and does not autonomously create follow-up jobs or modify doctrine. |
+
+## Entity Core
+
+| Accountable role | BCL work units | Current acceptance |
+|---|---|---|
+| Commander | `entity-core-public-research-synthesis`, `entity-core-public-research-publish`, `entity-core-finance-news-synthesis`, `entity-core-finance-news-publish`, `entity-core-local-documents-synthesis`, `entity-core-local-documents-publish`, `entity-core-github-synthesis`, `entity-core-github-publish`, `entity-core-render-synthesis`, `entity-core-render-publish`, `entity-core-general-assistance`, `entity-core-coding-assistance`, `entity-core-task-history` | **Mixed.** The public-research, Finance & News, local-document and selected GitHub/Render read-only reporting paths include Commander synthesis/publication after Data Scout and Risk steps (#326/#327/#331/#491). General assistance is model-opt-in conversation, coding assistance is patch guidance without shell or repository write, and task history is current-profile read-only—not cross-device durable memory. |
+| Data Scout | `entity-core-public-research`, `entity-core-finance-news`, `entity-core-local-documents`, `entity-core-github-readonly`, `entity-core-render-readonly` | **Selected workflows accepted.** Bounded public/finance research, local document analysis and selected GitHub/Render reads are accepted with the corresponding Commander/Risk review paths (#326/#327/#331/#491). File parsing remains bounded and local; GitHub/Render access is read-only. |
+| Quant Strategist | `entity-core-finance-news-quant` | **Selected workflow accepted.** Deterministic finance analysis is part of the Entity Core Finance & News path (#491), with independent quantitative-output Risk review. It is not a validated probabilistic forecast. |
+| Risk Auditor | `entity-core-public-research-risk-audit`, `entity-core-public-research-commander-risk-audit`, `entity-core-finance-news-risk-audit`, `entity-core-finance-news-commander-risk-audit`, `entity-core-local-documents-commander-risk-audit`, `entity-core-github-commander-risk-audit`, `entity-core-render-commander-risk-audit`, `entity-core-ux-review-risk-audit` | **Selected workflow accepted.** Each verifier is capability-specific and bound to its target task/run/output and reviewer invocation. The paths cover public research, finance news, local documents, GitHub/Render reports and UX review (#314/#326/#327/#331/#491). A passing receipt establishes integrity and reviewer lineage, not source truth or authenticity. |
+| UX Intelligence | `entity-core-ux-review` | **Selected workflow accepted, narrow scope.** Reviews explicitly supplied first-party UX observations and receives independent Risk output-integrity verification (#253/#314). It does not inspect private customer telemetry, arbitrary live sites or claim WCAG conformance. |
+| Evolution Agent | `entity-core-evolution-review` | **Advisory / owner-initiated.** Entity Core registers the role-bound Model Centre invocation and owner-started review path (#537/#538). It may propose findings; it cannot grant itself permissions, create follow-up tasks, change model weights, write production code or activate doctrine. |
+
+## Organization-wide gates
+
+1. **Work-unit evidence:** every BCL tuple still requires its own accepted execution evidence. A passing sibling workflow or a shared agent persona cannot substitute for it.
+2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cancellation, bounded retry and interruption/restart.
+3. **Persistence:** Node SQLite and the Browser/Entity Core IndexedDB or account-linked projections have runtime-specific recovery; full host-loss and cross-device workspace/checkpoint reconstruction is still open. Do not merge private stores.
+4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not yet shown as quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort; standard/complex profiles still need exact benchmark suites and Risk-reviewed receipts. No model is automatically assigned.
+5. **Evolution:** proposals are advisory. Measure subsequent settled outcomes independently before claiming an improvement; owner approval is required before any doctrine activation.
+6. **Free-tier operation:** bounded worker code and controls exist, but recurring autonomous departments are not commissioned. Prove budgets, quotas, stop/pause, lease fencing, bounded retries, monitoring and restart behavior under free-tier constraints.
+7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific; L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
+
+## Evidence and implementation links
+
+- [Digital Workforce Acceptance Matrix](DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md)
+- [Permanent Digital Workforce Charter](DIGITAL_WORKFORCE_CHARTER_2026-12-09.md)
+- [Digital Workforce Execution Plan](digital-workforce-execution-plan-2026-12-06.md)
+- [Task-scoped Model Centre evidence plan](TASK_SCOPED_MODEL_EVIDENCE_PLAN_2026-12-07.md)
+- [PR #535 — Browser Agent OS owner-opted-in automatic news lifecycle](https://github.com/mixmasti12-create/darkfinmo/pull/535)
+
+This register is an engineering acceptance record, not a claim of human-equivalent judgment, general employee accountability, investment performance or unrestricted autonomy.
