@@ -859,7 +859,11 @@ function toLegacyEntityCoreQuantSourceComparison(value) {
     claimTruthStatus: value.claimTruthStatus,
     sourceIndependenceStatus: value.sourceIndependenceStatus,
     interpretation: value.interpretation,
-    summary: value.summary,
+    summary: value.groups.length === 0
+      ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
+      : "Compared up to " + value.candidateCount + " bounded numeric claim candidate(s) across " + value.groups.length
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + (value.coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
   };
 }
 
