@@ -310,6 +310,16 @@ test("a locally recorded step assigned to an agent outside the canonical task is
   assert.equal(report.completedStepDeliverableCount, 1);
 });
 
+test("a producer's Risk receipt is not accepted when Risk Auditor is absent from canonical assignment", () => {
+  const input = fixture();
+  input.canonicalTasks[0].assignedAgentIds = ["commander", "data-scout", "quant-strategist"];
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+});
+
 test("a Risk receipt without its own completed reviewer step trace is rejected", () => {
   const input = fixture();
   input.state.taskTrace = input.state.taskTrace.filter(event =>
