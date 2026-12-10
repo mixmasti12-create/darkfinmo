@@ -345,3 +345,15 @@
 .entity-core-owner-review-actions button{padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit;font-size:9px;font-weight:700;cursor:pointer}
 .entity-core-owner-review-actions button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:560px){.entity-core-owner-review{padding:9px}.entity-core-owner-review-actions{display:grid;grid-template-columns:1fr}.entity-core-owner-review-actions button{width:100%}}
+
+
+.entity-chat-workforce-outcomes{display:grid;gap:7px;padding:10px 9px;border:1px solid var(--line);border-radius:9px;background:var(--panel);min-width:0}
+.entity-chat-workforce-outcomes>strong{color:var(--text);font-size:10px;letter-spacing:.04em}
+.entity-chat-workforce-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.entity-chat-workforce-summary>div{display:grid;gap:3px;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--panel2)}
+.entity-chat-workforce-summary span{color:var(--muted);font-size:8px;line-height:1.35}
+.entity-chat-workforce-summary b{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
+.entity-chat-workforce-agents{display:grid;gap:5px}
+.entity-chat-workforce-agents>div{display:grid;gap:2px;padding-top:5px;border-top:1px solid var(--line)}
+.entity-chat-workforce-agents span{color:var(--text);font-size:9px;font-weight:700}
+.entity-chat-workforce-agents small,.entity-chat-workforce-outcomes>small{color:var(--muted);font-size:8px;line-height:1.45;overflow-wrap:anywhere}
