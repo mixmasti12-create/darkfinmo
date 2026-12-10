@@ -181,3 +181,23 @@ The repository has a substantial operating foundation, but the whole roadmap is 
 ## 11. Completion rule
 
 A roadmap item is complete only when its required production or test environment, exact role/task/runtime scope, inputs, tools, persisted artifacts, independent verification, failure handling, security boundaries and acceptance checks are all documented and pass. A merge is not equivalent to deployment; a deployment is not equivalent to commissioning; a working synthetic workflow is not proof of live-source quality. Report each separately.
+
+
+
+## PR #501 — explicit claim-assessment boundary — 10 December 2026
+
+PR #501 is merged to `main` as `0cfe262ea65d814793e95fff74eb66eac784cacd`. Entity Core now attaches a Risk-recomputable, machine-readable claim assessment to each captured-value comparison scope. The status distinguishes single-source-only, matching-but-unverified values, cross-source value conflicts and within-source conflicts.
+
+The assessment does **not** claim that matching values are independent corroboration. Corroboration, publisher authenticity, document authorship, source independence, claim truth and content-reuse rights remain explicitly `not_assessed`. Publication and event chronology remains source-reported/unverified, while retrieval time is kept separate. Risk re-extracts the comparison and assessment, rejects tampered status fields and retains compatibility with previous PR #498 capture-lineage receipts.
+
+This improves evidence classification and accountability; it is not source authentication, legal reuse clearance, independent corroboration or a financial recommendation. PR-head GitHub Actions and CircleCI passed. Post-merge mainline GitHub Actions and CircleCI were still running when this checkpoint was recorded. No worker, trigger, permission, external-write or trading authority was activated.
+
+
+
+## PR #502 — Business Capability Layer accountability enforcement — 10 December 2026
+
+PR #502 is merged to `main` as `ce159f75f35a0fcfced0adce998a15a60779aced`. The shared Business Capability Layer now exposes a strict resolver for each runtime's unique work-unit/accountable-agent tuple. Node Agent Runtime checks the mapping before model inference; Browser Agent OS rechecks it at the local tool-execution authorization boundary. Missing or ambiguous mappings fail closed. Commander receives only an internal mission-coordination capability; Evolution receives only its distinct advisory learning-review assignment.
+
+This resolver enforces organizational accountability, not permission. It does not authorize models or tools, bypass runtime permissions, change Entity Core's registered-executor role checks, merge private memories or enable external actions. PR-head GitHub Actions and CircleCI passed; post-merge checks on the current main head are recorded as pending until complete.
+
+**Updated acceptance boundary:** this closes a bounded BCL accountability gap in Node and Browser; it does not establish general all-six-role L2, real-work department autonomy or recurring operation.

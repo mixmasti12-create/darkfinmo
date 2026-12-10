@@ -1130,3 +1130,73 @@ This checkpoint supersedes older “current status” snapshots in this historic
 ### Post-merge main validation for PR #498 — PASSED
 
 PR #498 is merged to `main` as `493fb7865e7b6eab990e66b1cf7d3688d4b23071`. All exact merge-commit checks passed. GitHub CI [48535848652](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535848652) passed TypeScript, repository tests, production build, built-server/API smoke, full browser regression and isolated Agent OS Function bundling/standalone-handler verification; the package and checksum were published to the dedicated build-artifact branch. Browser/auth/account regression [48535848580](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48535848580) passed local-analysis, mobile/accessibility, Forecast Intelligence, Stock Intelligence, Mission Control/Entity Core and sign-up/sign-in/persistence/sign-out/account-isolation checks. CircleCI [workflow/job](https://app.circleci.com/workflow/0f78b6d8-8c5e-4816-b8ae-879a23ed86c9/job/b74455a9-a1b6-4e4e-a9c1-d0dd52dd6330) passed. The isolated Function package is a build artifact only; no production worker, trigger or service was deployed or activated.
+
+
+
+## Digital Workforce continuation checkpoint — PR #501 merged — 10 December 2026
+
+**Verified main head:** `0cfe262ea65d814793e95fff74eb66eac784cacd` (PR #501). Entity Core, Universal Agent Runtime, the six canonical workforce identities, Model Centre and the separate Node Agent OS, Browser Agent OS and Entity Core runtimes remain intact.
+
+### PR #501 — Risk-verified claim-level evidence assessment [MERGED]
+
+PR #501 adds a machine-readable assessment to each Entity Core captured-value comparison scope. It classifies a scope as single-source-only, matching-values-unverified, conflicting-values or conflicting-values-within-source. These labels describe captured-value observations; they do not certify a factual claim or independent corroboration.
+
+The assessment separately records `corroborationStatus`, `publisherAuthenticityStatus`, `documentAuthorshipStatus`, `sourceIndependenceStatus`, `claimTruthStatus` and `contentReuseRightsStatus`. Each remains `not_assessed`. Publication metadata and explicit source-reported event dates remain unverified; retrieval time remains a separate chronology field.
+
+Risk independently re-extracts the captured numeric candidates, reconstructs the comparison and assessment, validates the receipt hash, and rejects tampered assessment fields. Regression coverage includes a tampered attempted upgrade of corroboration status and compatibility with the earlier PR #498 capture-lineage receipt shape. The owner-facing Entity Core research report shows the assessment and its limits.
+
+**Verification:** exact PR-head GitHub Actions passed:
+- [DarkFinMo CI — 48538105340](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105340)
+- [Browser regression — 48538105380](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105380)
+- [Signed-in owner-review browser acceptance — 48538105361](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105361)
+- [CircleCI verification](https://app.circleci.com/workflow/6ffb90d7-687f-4c7f-a73b-5a9baabfefbe/job/d33993ee-7de7-485f-8dd6-fda631ce87f3)
+
+At the time this checkpoint was prepared, post-merge mainline verification on `0cfe262` was still running: [GitHub CI — 48538717334](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538717334), [browser regression — 48538717342](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538717342), and [CircleCI verification](https://app.circleci.com/workflow/c2d2ad1e-5546-4daf-a76c-665c9571b21c/job/c615056b-c4bf-4e06-8a1a-bd11dedd1197). These post-merge checks must be recorded as pending until their exact results are available. No production deployment, worker activation, permission expansion, external write or trading capability is implied.
+
+### Updated maturity interpretation
+
+| Area | Current evidence | Remaining acceptance |
+|---|---|---|
+| Entity Core claim assessment | Machine-readable comparison classification with independent Risk recomputation and legacy receipt compatibility. | Actual corroboration remains not assessed until source authenticity, authorship, independence and claim-level evidence are established independently. |
+| Independent tool execution | Three bounded real-source Data Scout → Risk → Quant → Risk paths remain accepted in Node, Browser and Entity Core. | Broad real-work L2 across all six roles, registered work units and all three runtimes remains open. |
+| Accountability | The capability catalogue describes business outcomes and accountable roles. PR #502 is a separate, unmerged change adding strict runtime/work-unit/role assignment checks in Node and Browser. | Do not count PR #502 as accepted until its checks pass and it merges; entity-core executor validation remains separately authoritative. |
+| Recovery and recurring work | Runtime-specific restart/reload/checkpoint acceptance exists. | Host/device loss, cross-device durability, recurring operation and commissioned hosted-worker recovery remain open. |
+| Evolution and autonomy | Governed advisory learning and approval boundaries exist. | Measured improvement on eligible settled-task cohorts and L3/L4 commissioning remain unachieved. |
+
+### Next implementation sequence
+
+1. Complete and record PR #501 post-merge verification against the exact merge commit.
+2. Qualify claim-level corroboration on permitted captured financial claims. Keep publisher authenticity, document authorship, beneficial ownership, source independence, truth, chronology and reuse rights as independent evidence dimensions; do not infer them from domain labels or matching numbers.
+3. Finish the separate Business Capability Layer enforcement work only after full GitHub Actions and CircleCI validation. Then audit all registered work-unit mappings and negative role-mismatch cases.
+4. Extend real permitted operational acceptance across all six roles and all three runtimes, including blocked, rejected, cancelled, stale, revoked, retried and resumed work.
+5. Qualify Model Centre v4 on eligible real settled-task cohorts; keep Evolution advisory until measured improvement is demonstrated.
+6. Validate free-tier budgets, quotas, lease fencing, monitoring, stop controls and restart/resume before any separately approved recurring-work commissioning.
+
+**Non-negotiable boundaries:** finance-first product identity; human owner remains the authority; no autonomous real-money trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes or production deployments; no agent counted as operational without persisted deliverables and independent verification.
+
+
+
+## Mainline continuation update — PR #502 merged — 10 December 2026
+
+**Current main head:** `ce159f75f35a0fcfced0adce998a15a60779aced`.
+
+### PR #502 — Business Capability Layer runtime accountability [MERGED]
+
+PR #502 adds a strict resolver for the unique `(runtime, work unit, accountable agent)` tuple. Missing and ambiguous mappings fail closed. Node Agent Runtime checks the assignment before model inference; Browser Agent OS checks the assignment again at its local tool-execution authorization boundary. The catalogue adds an internal-only Commander mission-coordination capability, the missing Node Quant/UX work-unit mappings, and Evolution's distinct advisory `learning-review` mapping in Node and Browser.
+
+The resolver is an accountability check, not a permission grant or tool authorization. Existing runtime permissions, live tool schemas, trusted adapters, owner approvals, independent Risk verification and runtime-local ledgers remain authoritative. Entity Core's registered-executor validation is unchanged. No external action or recurring automation is enabled.
+
+Exact PR-head verification passed GitHub Actions: [DarkFinMo CI — 48538540288](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538540288) and [browser/account regression — 48538540205](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538540205); [CircleCI](https://app.circleci.com/workflow/bd176290-f155-4818-8750-c59882ad8c37/job/4664e161-49a9-4a48-9ac6-a29c0e6a4598) passed. Post-merge validation on `ce159f7` was still running when this continuation note was prepared: [DarkFinMo CI — 48539113576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48539113576), [browser regression — 48539113597](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48539113597), and [CircleCI](https://app.circleci.com/workflow/8b313832-c719-45a6-aab0-257b22ef70e6/job/a870247d-ce50-4f68-89c5-dda7f001801f). These checks remain pending until the exact mainline results are confirmed.
+
+### Post-merge verification clarification for PR #501
+
+PR #501's exact PR-head GitHub Actions and CircleCI checks passed. On its exact merge commit `0cfe262`, the browser regression and CircleCI passed; the main DarkFinMo CI run was cancelled after the subsequent PR #502 mainline update began. Therefore the PR #501 merge-commit core CI must not be described as fully passed. The newer combined mainline validation on `ce159f7` is the next authoritative verification for both merged changes.
+
+### Current acceptance boundaries
+
+- Claim-level assessment is implemented, but source corroboration, publisher authenticity, document authorship, source independence, claim truth and reuse rights remain explicitly unassessed.
+- BCL tuple enforcement now guards Node and Browser runtime task accountability. It does not grant tools, permissions or external authority.
+- All six roles are not yet proven to perform broad real-world work across all three runtimes. Selected Data Scout → Risk → Quant → Risk paths remain bounded acceptances.
+- Recurring schedules, commissioned hosted workers, measured Evolution improvement and L3/L4 autonomy remain unreleased.
+
+**Next steps:** complete exact-head mainline validation; audit catalogue coverage against all real runtime task types and negative role-mismatch cases; qualify genuine permitted work and exception/recovery paths across all six roles; continue actual source corroboration only where authenticity, authorship and independence evidence exists.
