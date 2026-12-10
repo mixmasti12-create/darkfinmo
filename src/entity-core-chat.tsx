@@ -7920,7 +7920,7 @@ export function EntityCoreChat() {
             </>
           ) : (
             <p className="entity-chat-empty">
-              {entityOutcomeReport?.reason === "entity_state_unavailable"
+              {entityOutcomeReport?.status === "unavailable" && entityOutcomeReport.reason === "entity_state_unavailable"
                 ? "Entity Core local outcome records are currently unavailable."
                 : "Sign in to view outcomes for account-linked Entity Core work recorded in this browser profile."}
             </p>
