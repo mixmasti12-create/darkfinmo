@@ -101,8 +101,8 @@ function buildStepGroups(events, task) {
 }
 
 function verifyStep(input) {
-  const { verification, task, agentId, stepId, stepStartedAt, stepEndedAt,
-    targetInvocation, toolInvocations, accountId } = input;
+  const { verification, task, agentId, stepId, stepEndedAt,
+    targetInvocation, toolInvocations, traces, accountId } = input;
   if (!isRecord(verification)) return { valid: false, reason: "missing_verification" };
   const allowedScopes = VERIFICATION_SCOPE_BY_AGENT[agentId];
   if (typeof verification.verificationId !== "string" || !verification.verificationId
@@ -116,6 +116,8 @@ function verifyStep(input) {
     || verification.reviewerAgentId !== "risk-auditor"
     || verification.reviewedAgentId !== agentId
     || verification.reviewedStepId !== stepId
+    || typeof verification.verificationId !== "string" || !verification.verificationId.trim()
+    || typeof verification.reviewerToolInvocationId !== "string" || !verification.reviewerToolInvocationId.trim()
     || verification.claimsIndependentlyVerified !== false
     || verification.accountId !== accountId
     || !["passed", "failed"].includes(verification.verificationStatus)
@@ -148,6 +150,27 @@ function verifyStep(input) {
     && Date.parse(verification.recordedAtUtc) >= Date.parse(row.endedAtUtc));
   if (reviewerMatches.length !== 1) return { valid: false, reason: "reviewer_tool_not_uniquely_bound" };
   const reviewerInvocation = reviewerMatches[0];
+  const reviewerTraceRows = traces.filter(row => isRecord(row)
+    && row.taskId === task.taskId && row.traceId === task.traceId
+    && row.executionRunId === task.executionRunId && row.eventType === "execution_event"
+    && row.agentId === "risk-auditor" && row.stepId === verification.reviewerStepId
+    && ["step_started", "step_completed", "step_failed", "step_blocked"].includes(row.orchestrationEventType));
+  const reviewerStarts = reviewerTraceRows.filter(row => row.orchestrationEventType === "step_started");
+  const reviewerTerminals = reviewerTraceRows.filter(row => row.orchestrationEventType !== "step_started");
+  if (reviewerStarts.length !== 1 || reviewerTerminals.length !== 1
+    || reviewerTerminals[0].orchestrationEventType !== "step_completed") {
+    return { valid: false, reason: "reviewer_step_trace_not_unique_or_completed" };
+  }
+  const reviewerStepStartedAt = validTimestamp(reviewerStarts[0].occurredAt);
+  const reviewerStepEndedAt = validTimestamp(reviewerTerminals[0].occurredAt);
+  if (reviewerStepStartedAt === null || reviewerStepEndedAt === null
+    || reviewerStepStartedAt < stepEndedAt
+    || reviewerStepEndedAt < reviewerStepStartedAt
+    || Date.parse(reviewerInvocation.startedAtUtc) < reviewerStepStartedAt
+    || Date.parse(reviewerInvocation.endedAtUtc) > reviewerStepEndedAt
+    || Date.parse(verification.recordedAtUtc) < reviewerStepEndedAt) {
+    return { valid: false, reason: "reviewer_step_time_window_mismatch" };
+  }
   const passed = verification.verificationStatus === "passed";
   return {
     valid: true,
@@ -337,8 +360,8 @@ export function createEntityCoreOutcomeReport(input = {}) {
       riskReviewRecordCount += 1;
       const chain = verifyStep({
         verification: verified, task, agentId: group.agentId, stepId: group.stepId,
-        stepStartedAt: step.startedAt, stepEndedAt: step.endedAt,
-        targetInvocation: step.invocation, toolInvocations, accountId,
+        stepEndedAt: step.endedAt,
+        targetInvocation: step.invocation, toolInvocations, traces, accountId,
       });
       if (!chain.valid) {
         invalidStepReceiptCount += 1;
