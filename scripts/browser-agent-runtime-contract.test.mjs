@@ -236,7 +236,7 @@ test("UX Intelligence searches only approved public news sources and records unv
   assert.match(recorded[0].content, /Search retrieval timestamp: 2026-12-10T10:00:00.000Z/);
   assert.match(recorded[0].content, /Event date: not supplied/);
   assert.match(recorded[0].content, /not authenticated/);
-  assert.match(recorded[0].content, /Captured public page text \\(unverified\\)/);
+  assert.ok(recorded[0].content.includes("Captured public page text (unverified):"));
   assert.equal(result.retrievalMode, "free_public_search_and_page_capture");
   assert.equal(result.articleCount, 1);
   assert.equal(result.pageCaptureCount, 1);
