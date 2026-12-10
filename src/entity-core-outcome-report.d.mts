@@ -63,6 +63,11 @@ export type EntityCoreOutcomeReportResult = EntityCoreOutcomeReport
 export function createEntityCoreOutcomeReport(input?: {
   state?: unknown;
   accountId?: string | null;
-  canonicalTasks?: ReadonlyArray<Record<string, unknown>>;
+  canonicalTasks?: ReadonlyArray<{
+    taskId: string;
+    clientTaskId: string;
+    assignedAgentIds: readonly string[];
+    status: string;
+  }>;
   now?: Date | string;
 }): EntityCoreOutcomeReportResult;
