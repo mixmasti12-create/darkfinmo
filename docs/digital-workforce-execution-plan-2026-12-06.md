@@ -1212,3 +1212,22 @@ The shared BCL includes `news_research` accountability mappings for UX Intellige
 **Next work:** broaden permitted real-work L2 across all six roles and each runtime; complete recovery and cross-device continuity; validate Model Centre v4 on settled cohorts and measure Evolution impact; establish free-tier resource budgets, quotas, monitoring, stop controls and recovery before any owner-approved recurring department.
 
 **Non-negotiable boundaries:** Entity Core and Universal Agent Runtime remain distinct and connected; six specialist roles and Model Centre remain; the human owner remains final authority; no autonomous real-money trading, no paper trading, no paid always-on worker dependency, no self-granted permissions and no unapproved external writes, security changes or production deployments.
+
+
+## Entity Core Model Centre provenance and live authorization — PRs #533/#534 — 10 December 2026
+
+**PR #533** merged as `5f51972d85f5f6a60b55b54c1bbde1f3ed0fab2a`. It extends the Entity Core Model Centre provenance test across all six canonical role executors. Every test invocation is bound to the Entity Core runtime, exact role, authenticated canonical account, task ID, execution-run ID, step ID and selected provider. Handlers cannot choose another provider or use model-recommendation/provider-mutation APIs. Evolution remains advisory-only. This is identity/provenance acceptance in a deterministic fixture, not proof of model quality or settled-cohort performance.
+
+**PR #534** merged as `5538314b82d51c39534bb8ebfcd03add376cf50b`. The Entity Core scoped Model Centre re-checks live role status and Core `agent.execute` authorization immediately before each buffered and streaming inference call. Regression tests revoke permission or pause the role after the task begins; in each case the provider is not called and the attempt becomes a failed checkpoint.
+
+PR #533 PR-head Actions [48584317263](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48584317263), CircleCI and post-merge Actions [48585197576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585197576)/CircleCI passed. PR #534 PR-head Actions [48585582481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585582481), dedicated browser/account validation [48585589562](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585589562), CircleCI and post-merge Actions [48586483453](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483453)/[48586483435](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483435) plus CircleCI passed.
+
+### Updated next sequence
+
+1. Broaden real permitted L2 acceptance across all six canonical roles and supported work units in Node Agent OS, Browser Agent OS and Entity Core; retain role-specific scope and advisory-only Evolution.
+2. Exercise denied/revoked permissions, paused role, mismatched task/step, disabled/unavailable tools, stale evidence, failed reviewer, cancellation, retry, interruption and restart/resume for each accepted work-unit tuple.
+3. Qualify host/device loss and cross-device reconstruction; keep the runtime-owned stores separate.
+4. Validate Model Centre v4 using eligible settled-task cohorts, with sample sizes, reliability/calibration, latency, uncertainty and limitations. Identity/provenance tests do not count as settled performance outcomes.
+5. Prove free-tier budgets, quotas, lease fencing, retry caps, monitoring, pause and stop controls before any recurring L3 commissioning.
+
+**Boundary:** PRs #533/#534 do not grant new permissions, enable production deployment or workers, or change the human-owner/trading rules. L3/L4 remain uncommissioned.
