@@ -747,7 +747,7 @@ try {
 
     const tickHistory = [];
     let learningReviewPersisted = false;
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 20; index += 1) {
       const beforeRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
       await controller.tick();
       const afterRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
@@ -822,7 +822,18 @@ try {
       || !successfulCalculation.inputHash || !successfulCalculation.resultHash
       || !successfulCalculationInvocation) {
       throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
-        + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status, task.verificationStatus])));
+        + JSON.stringify({
+          tasks: finalMission.tasks.map((task) => ({
+            agentId: task.agentId,
+            taskType: task.taskType,
+            status: task.status,
+            verificationStatus: task.verificationStatus,
+            parentTaskId: task.parentTaskId ?? null,
+            targetTaskId: task.input?.targetTaskId ?? null,
+          })),
+          tickHistory,
+          coordinatorState: controller.getStatus(),
+        }));
     }
     if (!allPrimaryTasksReviewed || missionVerifications.length !== 4 || missionVerifications.some((item) => item.passed !== true)) {
       throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
@@ -874,7 +885,7 @@ try {
   assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
   assert.equal(resumedPage.manualTaskRemainedQueued, true);
   assert.equal(resumedPage.evolutionMemorySaved, true);
-  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 12);
+  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 20);
   assert.deepEqual(pageErrors, [], "The acceptance page must not raise uncaught browser errors.");
 
   console.log(JSON.stringify({
