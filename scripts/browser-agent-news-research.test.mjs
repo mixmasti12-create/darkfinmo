@@ -236,6 +236,7 @@ test("non-news Risk verification remains unaffected when its target artifact is 
     newsEvidenceContentHashesMatch: true,
     newsEvidenceOwnershipPass: true,
     newsSearchCaptureBoundaryPass: true,
+    newsEvidenceDiagnostics: [],
   });
 });
 
