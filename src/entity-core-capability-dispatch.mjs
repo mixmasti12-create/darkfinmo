@@ -302,11 +302,13 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
         throw new Error("Entity Core capability " + executor.capabilityId + " has an unsupported availability state.");
       }
       const executableAgentIds = ["available", "session-only"].includes(capability.status) ? [executor.agentId] : [];
-      const approvalGate = capability.executionMode === "user-opt-in"
-        ? "model-opt-in"
-        : capability.executionMode === "handoff-only"
-          ? "commander-human-review"
-          : "user-action";
+      const approvalGate = assignment?.approvalGate === "commander-human-review"
+        ? "commander-human-review"
+        : capability.executionMode === "user-opt-in"
+          ? "model-opt-in"
+          : capability.executionMode === "handoff-only"
+            ? "commander-human-review"
+            : "user-action";
       return {
         runtime: "entity-core",
         toolId: executor.executorId,
