@@ -4,6 +4,7 @@ import {
   createModelEvidenceCohortKey,
   createModelEvidenceProjection,
   groupModelEvidenceByCohort,
+  isModelEvidenceTaskAssignment,
   normalizeModelTaskComplexity,
 } from "./model-evidence-contract.mjs";
 import { MODEL_SELECTION_POLICY_VERSION } from "./model-selection-policy.mjs";
@@ -139,4 +140,38 @@ test("preserves terminal task outcome separately from model invocation outcome",
   assert.equal(project({ task: { status: "failed" } }).taskStatus, "failed");
   assert.equal(project({ task: { status: "expired" } }).taskStatus, "expired");
   assert.equal(createModelEvidenceCohortKey({ ...project(), taskStatus: "running" }), null);
+});
+
+
+test("Node and Browser task-model evidence follows exact Business Capability Layer role ownership", () => {
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "data-scout", "finance_research"), true);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "data-scout", "news_research"), false);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "ux-intelligence", "news_research"), true);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "quant-strategist", "quantitative_review"), true);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "ux-intelligence", "ux_observation_review"), true);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "ux-intelligence", "first_party_experience_review"), true);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "data-scout", "company_research"), false);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "ux-intelligence", "news_source_triage"), false);
+  assert.equal(isModelEvidenceTaskAssignment("node-agent-os", "evolution-agent", "learning-review"), false);
+  assert.equal(isModelEvidenceTaskAssignment("browser-agent-os", "data-scout", "finance_research"), true);
+  assert.equal(isModelEvidenceTaskAssignment("browser-agent-os", "ux-intelligence", "news_research"), true);
+  assert.equal(isModelEvidenceTaskAssignment("browser-agent-os", "evolution-agent", "learning-review"), false);
+  assert.equal(isModelEvidenceTaskAssignment("browser-agent-os", "commander", "mission-planning"), false);
+
+  const nodeUxNews = project({
+    task: { agentId: "ux-intelligence", taskType: "news_research" },
+    invocation: { agentId: "ux-intelligence" },
+  });
+  assert.equal(nodeUxNews.taskProfileId, "agent-task:news_research");
+
+  const nodeQuantReview = project({
+    task: { agentId: "quant-strategist", taskType: "quantitative_review" },
+    invocation: { agentId: "quant-strategist" },
+  });
+  assert.equal(nodeQuantReview.taskProfileId, "agent-task:quantitative_review");
+
+  assert.throws(() => project({
+    task: { agentId: "data-scout", taskType: "news_research" },
+    invocation: { agentId: "data-scout" },
+  }), /accountable task-model-evidence work unit/);
 });
