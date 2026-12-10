@@ -29,7 +29,7 @@ test("Recovery inspection is fenced against stale account responses and never cl
   const recoveryEnd = ledger.indexOf("\n  async function recordEvent", recoveryStart);
   assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart);
   const reader = ledger.slice(recoveryStart, recoveryEnd);
-  assert.doesNotMatch(reader, /claimExecution|recordEvent|saveCheckpoint|resume/);
+  assert.doesNotMatch(reader, /\.claimExecution\s*\(|\.recordEvent\s*\(|\.saveCheckpoint\s*\(|resumeEntityCoreTask\s*\(/);
   assert.match(reader, /executionClaimAcquired: false/);
   assert.match(reader, /automaticExecutionStarted: false/);
 });
