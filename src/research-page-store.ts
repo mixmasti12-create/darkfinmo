@@ -5,6 +5,9 @@ export interface RecoveredResearchPage {
   title: string;
   description: string;
   publishedAt: string | null;
+  publisherDeclaredAuthors?: string[];
+  publisherDeclaredName?: string | null;
+  publisherAttributionStatus?: "self_declared_unverified" | "not_reported";
   headings: string[];
   text: string;
   wordCount: number;
@@ -51,6 +54,14 @@ export async function saveRecoveredResearchPage(
     text: page.text.slice(0, 18_000),
     paragraphs: (page.paragraphs ?? []).slice(0, 8).map((item) => item.slice(0, 900)),
     headings: (page.headings ?? []).slice(0, 20).map((item) => item.slice(0, 180)),
+    publisherDeclaredAuthors: (page.publisherDeclaredAuthors ?? []).slice(0, 5)
+      .map((item) => item.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180))
+      .filter(Boolean),
+    publisherDeclaredName: page.publisherDeclaredName
+      ? page.publisherDeclaredName.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180) || null
+      : null,
+    publisherAttributionStatus: (page.publisherDeclaredAuthors?.length || page.publisherDeclaredName)
+      ? "self_declared_unverified" as const : "not_reported" as const,
     savedAt: new Date().toISOString(),
   };
   const database = await openDatabase();
