@@ -7,7 +7,6 @@ import {
 import { recommendLocalModels } from "./model-selection-policy.mjs";
 import { recommendTaskModelsV4 } from "./model-selection-policy-v4.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
-import { TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE, reviewTaskBenchmarkReceipt } from "./task-benchmark-receipt-contract.mjs";
 import { validateToolInput } from "./tool-contracts.mjs";
 import {
   DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
