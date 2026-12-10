@@ -827,8 +827,8 @@ try {
     if (!allPrimaryTasksReviewed || missionVerifications.length !== 4 || missionVerifications.some((item) => item.passed !== true)) {
       throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
     }
-    if (evidence.evidence.length < 1 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 6) {
-      throw new Error("Source-owned public-search evidence, the deterministic Quant calculation or all six completed primary/reviewer artifacts were not persisted.");
+    if (evidence.evidence.length < 2 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 8) {
+      throw new Error("Both official/news source-owned evidence records, the deterministic Quant calculation or all eight completed primary/reviewer artifacts were not persisted.");
     }
     if (missionReviews.length !== 1 || !learningResult || learningResult.automaticReview !== true || learningResult.modelWeightsChanged !== false) {
       throw new Error("Evolution review did not run exactly once through the governed automatic-review path.");
