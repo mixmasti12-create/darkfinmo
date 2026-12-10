@@ -1117,3 +1117,20 @@ PR #508 is merged to main as af808acc513e37ec2f620a53475cf9b92741667d. Browser A
 Exact-head GitHub CI [48544856976](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544856976), browser regression [48544857116](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544857116), and CircleCI [workflow/job](https://app.circleci.com/workflow/3a818c8e-dc34-4086-bb80-1d2556060b8a/job/71f591eb-d0e1-4194-9c0c-b4bda5b57307) passed before merge. Post-merge mainline GitHub CI, browser regression and CircleCI are tracked separately; do not treat the PR-head result as post-merge validation.
 
 This is task-accountability enforcement, not a permission grant. No automatic workers, recurring schedules, external writes, deployments or trading capability were enabled.
+
+
+## Node Agent OS BCL queue and schedule enforcement — PR #510 — 10 December 2026
+
+PR #510 is merged to main as `824bc48b8179812a28b1521a0d3a397b41bc08a2`. Node Agent OS now validates the exact `(runtime, work unit, accountable agent)` assignment through the shared Business Capability Layer before root or delegated tasks enter the persistent queue. Callers that omit `taskType` receive role-correct defaults for Commander planning, Data Scout research, Quant calculation, Risk review and UX audit; mismatched, unsupported and advisory-only Evolution work is rejected before persistence. The worker retains its independent BCL check for legacy or corrupted queue rows. Recurring schedule creation and due-schedule materialization also validate the target agent against the BCL, so direct schedule inserts cannot bypass queue ownership. Commander remains a coordinator, Evolution remains advisory-only, and the BCL remains an accountability contract rather than a permission grant.
+
+Exact-head GitHub CI [48548100036](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48548100036) passed 1,746 tests, TypeScript, production build, built-server smoke, full browser regression and the isolated Agent OS Function bundle/standalone-entry check. CircleCI [workflow/job](https://app.circleci.com/workflow/0683c087-bd1a-4423-9934-c57dcedfaf6d/job/f1583e26-1d76-485d-9453-72e1f4657978) passed. Post-merge mainline validation is tracked separately.
+
+No worker, recurring trigger, hosted function, external write or trading capability was enabled by this PR.
+
+## Publisher-declared byline provenance — PR #511 — 10 December 2026
+
+PR #511 is merged to main as `9e8664007cabd484b3ec48355a6d29a99eb0a365`. Both the Node official-source fetch path and Browser Agent OS public-page capture now retain a bounded set of page-declared author tags and publisher/site metadata. The fields survive evidence persistence, the structured Browser evidence projection, the local recovered-research-page store, and the Risk-facing Data Scout source-attribution projection. Author lists are deduplicated and capped at five entries; author and publisher/site values are capped at 180 characters.
+
+The derived status is `self_declared_unverified` when metadata is present and `not_reported` otherwise. Risk's publisher authenticity status remains `not_authenticated`; claim truth, source independence and editorial independence are not promoted to verified states. A page's own byline is preserved as provenance context, not proof of who authored or published the material.
+
+Exact-head GitHub CI [48551017669](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48551017669), authenticated Browser smoke [48551017729](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48551017729), and CircleCI [workflow/job](https://app.circleci.com/workflow/37d8d077-6c3a-42cd-8945-09e56b530257/job/ea8ef59a-e997-4ede-b464-c17f23c7642e) passed. Post-merge mainline CI, Browser smoke and CircleCI were still running when this section was written.
