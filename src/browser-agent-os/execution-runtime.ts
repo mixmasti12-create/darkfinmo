@@ -1419,6 +1419,20 @@ export async function runBrowserAgentTask(
         summary: "Parent task yielded until all delegated child tasks finish and pass independent Risk verification.",
       };
     }
+    if (agentId === "ux-intelligence" && task.taskType === "news_research"
+      && task.input?.newsResearchMode === "verified_data_scout") {
+      if (tool.result.status !== "ready"
+        || tool.result.parentTaskId !== task.taskId
+        || typeof tool.result.dataScoutTaskId !== "string"
+        || typeof tool.result.riskVerificationId !== "string"
+        || !Array.isArray(tool.result.sourceFactIds)
+        || tool.result.sourceFactIds.length < 1
+        || tool.result.claimTruthStatus !== "not_assessed"
+        || tool.result.publisherAuthenticityStatus !== "not_authenticated"
+        || tool.result.sourceIndependenceStatus !== "not_assessed") {
+        throw new Error("UX Intelligence cannot complete Browser news research without one exact Risk-reviewed Data Scout brief from its own IndexedDB ledger.");
+      }
+    }
     const output = {
       schemaVersion: 1, missionId: task.missionId, taskId: task.taskId,
       parentTaskId: task.parentTaskId ?? null,
