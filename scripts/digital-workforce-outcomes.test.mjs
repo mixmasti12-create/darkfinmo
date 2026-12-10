@@ -12,8 +12,6 @@ const agentMetric = (agentId, fields = {}) => ({
   displayName: agentId,
   sampleMayBeTruncated: false,
   ...fields,
-  assert.equal(activity.split('!("/performance".equals(path) && "GET".equals(method)').length - 1, 2);
-  assert.equal(activity.split("&& (body == null || body.length() == 0)").length - 1, 3);
 });
 
 test("Node report is normalized from the Node-owned invocation-bound outcome sample", () => {
@@ -138,11 +136,15 @@ test("Entity Core does not turn an unavailable account report into zero-valued s
   );
 });
 
-test("Android bridge allows the Node report only as a bodyless GET", async () => {
+test("Android bridge allows the Node report only as a bodyless GET at both request gates", async () => {
   const [native, activity] = await Promise.all([
     readFile(new URL("../src/device-runner-native.ts", import.meta.url), "utf8"),
     readFile(new URL("../android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java", import.meta.url), "utf8"),
   ]);
   assert.match(native, /"\/performance"/);
   assert.match(native, /path === "\/performance" && \(method !== "GET" \|\| body !== undefined\)/);
+  const performanceGates = activity.match(/!\("\/performance"\.equals\(path\) && "GET"\.equals\(method\)/g) ?? [];
+  assert.equal(performanceGates.length, 2);
+  const bodylessGates = activity.match(/body == null \|\| body\.length\(\) == 0/g) ?? [];
+  assert.ok(bodylessGates.length >= 3);
 });
