@@ -119,6 +119,7 @@ export async function buildVerifiedBrowserDataScoutNewsBrief(input = {}) {
     || verification.taskId !== scoutTask.taskId
     || verification.reviewerAgentId !== "risk-auditor"
     || verification.targetRunId !== output.runId
+    || verification.targetArtifactId !== scoutArtifact.artifactId
     || verification.targetArtifactHash !== scoutTask.outputHash
     || !HASH_PATTERN.test(String(verification.targetArtifactHash ?? ""))
     || !isRecord(verification.checks)
@@ -152,7 +153,13 @@ export async function buildVerifiedBrowserDataScoutNewsBrief(input = {}) {
   const reviewerOutput = reviewerTask.output;
   if (!isRecord(reviewerOutput) || reviewerOutput.verificationId !== verification.verificationId
     || reviewerOutput.targetTaskId !== scoutTask.taskId
+    || reviewerOutput.targetRunId !== output.runId
+    || reviewerOutput.targetArtifactId !== scoutArtifact.artifactId
     || reviewerOutput.targetArtifactHash !== scoutTask.outputHash
+    || reviewerOutput.reviewerTaskId !== reviewerTask.taskId
+    || reviewerOutput.reviewerRunId !== verification.reviewerRunId
+    || reviewerOutput.reviewerInvocationId !== verification.reviewerInvocationId
+    || reviewerOutput.reviewerToolId !== "evidence-validator"
     || reviewerOutput.passed !== true) {
     fail("the Risk reviewer artifact does not contain the exact passing target decision.");
   }
@@ -164,6 +171,7 @@ export async function buildVerifiedBrowserDataScoutNewsBrief(input = {}) {
       && item.runId === verification.reviewerRunId
       && item.toolId === "evidence-validator"
       && item.status === "succeeded"
+      && item.inputHash === verification.reviewerInputHash
       && item.outputHash === verification.reviewerOutputHash
       && item.outputHash === reviewerTask.outputHash);
   if (exactReviewerInvocations.length !== 1) {
