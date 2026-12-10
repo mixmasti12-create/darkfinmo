@@ -1177,6 +1177,7 @@ function resolveVerifiedScoutNewsBrief(core, parentTask, dataScoutTaskId) {
   const sourceArtifact = core.listArtifacts(parentTask.missionId)
     .find(item => item.taskId === scoutTask.taskId);
   if (!sourceArtifact || sourceArtifact.contentHash !== scoutTask.outputHash
+    || !verifyStoredHash(sourceArtifact.content, sourceArtifact.contentHash)
     || sourceArtifact.content?.taskId !== scoutTask.taskId
     || !/^sha256:[a-f0-9]{64}$/.test(sourceArtifact.contentHash ?? "")
     || sourceArtifact.content?.runId == null
@@ -1213,6 +1214,7 @@ function resolveVerifiedScoutNewsBrief(core, parentTask, dataScoutTaskId) {
     || reviewerTask.status !== "completed"
     || reviewerTask.input?.targetTaskId !== scoutTask.taskId
     || reviewerTask.outputHash !== reviewerArtifact?.contentHash
+    || !verifyStoredHash(reviewerArtifact?.content, reviewerArtifact?.contentHash)
     || reviewerArtifact?.content?.runId !== receipt.reviewerRunId
     || reviewerInvocations.length !== 1
     || reviewerInvocations[0].agentId !== "risk-auditor"
