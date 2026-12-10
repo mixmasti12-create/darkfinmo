@@ -1165,6 +1165,12 @@ PR #526 is merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now
 
 This is cross-runtime observability—not cross-runtime execution, all-six-role L2 coverage, cross-device persistence or a shared mutable ledger. It gives owners comparable status while preserving source-runtime authority and privacy boundaries.
 
+### Accepted observability increment — PR #526 — 10 December 2026
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now displays separate read-only outcomes from the Node Agent OS performance endpoint, Browser Agent OS outcomes and Entity Core's own authenticated-account specialist-step records. Each source retains its runtime identity, measure, generated timestamp, bounded sample and persistence scope. The panel does not merge private ledgers, task content, memory or evidence. Completed work and Risk-verified work stay separate. The only mobile bridge added for Node reporting is an allowlisted bodyless GET. Exact-head/post-merge DarkFinMo CI, Browser acceptance, Android Companion and CircleCI passed.
+
+This is owner-facing observability, not cross-runtime execution, all-six-role L2 acceptance, cross-device continuity or a common ledger. Preserve the independent runtime sources of truth.
+
 ## Mainline continuation checkpoint — PR #524 — 10 December 2026
 
 **Current verified main:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
