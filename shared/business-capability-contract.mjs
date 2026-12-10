@@ -18,7 +18,7 @@ const definitions = [
     name: "Finance research and intelligence",
     objective: "Acquire permitted finance evidence, preserve provenance and chronology, identify missing information and deliver source-linked research.",
     assignments: {
-      "node-agent-os": { finance_research: ["data-scout"], news_research: ["ux-intelligence"], news_intelligence_research: ["ux-intelligence"] },
+      "node-agent-os": { finance_research: ["data-scout"], news_research: ["ux-intelligence"] },
       "browser-agent-os": { finance_research: ["data-scout"], news_research: ["ux-intelligence"] },
       "entity-core": {
         "entity-core-public-research": ["data-scout"],
