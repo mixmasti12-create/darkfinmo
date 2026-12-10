@@ -249,7 +249,15 @@ export function createAgentRuntime(options = {}) {
       ? new Set([task.input?.calculation?.toolId].filter(toolId =>
         ["quant.decimal.calculate", "quant.scenario.create"].includes(toolId)))
       : null;
-    const allowedTaskTools = uxAllowedTools ?? quantAllowedTools;
+    const dataScoutResearchTools = agentId === "data-scout" && task.taskType === "finance_research"
+      ? new Set([
+        "finance.public_search", "finance.source_fetch", "finance.evidence.record",
+        "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
+        ...((task.parentTaskId && task.requestedByAgentId === "ux-intelligence")
+          ? [] : ["agent.task.request", "agent.task.children.inspect"]),
+      ])
+      : null;
+    const allowedTaskTools = uxAllowedTools ?? quantAllowedTools ?? dataScoutResearchTools;
     const tools = allowedTaskTools
       ? registeredTools.filter(item => allowedTaskTools.has(item.toolId))
       : registeredTools;
@@ -262,9 +270,9 @@ export function createAgentRuntime(options = {}) {
         skillId: skill.skillId, name: skill.name, version: skill.version,
         description: skill.description, toolIds: skill.toolIds,
       }));
-    const memory = core.listMemory(agentId, 4).map(item => ({
+    const memory = core.listMemory(agentId, 3).map(item => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
-      content: item.content.slice(0, 220), evidenceIds: item.evidenceIds,
+      content: item.content.slice(0, 140), evidenceIds: item.evidenceIds.slice(0, 4),
     }));
     const inboxMessages = typeof core.listMessages === "function"
       ? core.listMessages(agentId, 40)
@@ -293,10 +301,12 @@ export function createAgentRuntime(options = {}) {
         } : null,
       }))
       : [];
-    const evidence = core.listEvidence(task.missionId, 8).map(item => ({
-      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180), sourceLocation: item.sourceLocation,
+    const evidence = core.listEvidence(task.missionId, 4).map(item => ({
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 140),
+      // Keep model context bounded; the complete source URL and content remain in the evidence ledger.
+      sourceLocation: item.sourceLocation.slice(0, 320),
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
-      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 180),
+      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 120),
     }));
     return { agent, mission, tools, toolContracts, skills, memory, inboxMessages, delegatedChildren, evidence, state };
   }
@@ -331,8 +341,9 @@ export function createAgentRuntime(options = {}) {
       })),
       availableSkills: context.skills,
       eligibleEvidence: context.evidence,
-      eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
-        calcId: item.calcId, operation: item.operation, formula: item.formula,
+      eligibleCalculations: (agentId === "quant-strategist" || agentId === "risk-auditor"
+        ? core.listQuantCalculations(task.missionId, 6) : []).map(item => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula.slice(0, 180),
         inputs: item.inputs, result: item.result, inputHash: item.inputHash,
         resultHash: item.resultHash, createdAt: item.createdAt,
       })),
@@ -341,7 +352,7 @@ export function createAgentRuntime(options = {}) {
       delegatedChildren: context.delegatedChildren,
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
-        resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 360),
+        resultSummary: item.resultSummary.slice(0, 280), resultExcerpt: JSON.stringify(item.result).slice(0, 110),
         evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds ?? [],
       })),
       currentStep: state.stepCount + 1,
@@ -533,17 +544,6 @@ export function createAgentRuntime(options = {}) {
               throw fail("ux_observation_review_missing", "UX Intelligence cannot complete without a recorded review of the exact owner-approved observation hash.", 409);
             }
           }
-          if (task.taskType === "news_research" && typeof task.input?.query === "string") {
-            const verifiedBriefs = state.toolResults.filter(item =>
-              item.toolId === "ux.news.consume_verified_scout"
-              && item.result?.status === "ready"
-              && item.result?.riskVerificationId
-              && Array.isArray(item.result?.sourceFactIds)
-              && item.result.sourceFactIds.length > 0);
-            if (verifiedBriefs.length !== 1) {
-              throw fail("ux_verified_scout_brief_missing", "Query-led UX Intelligence news research cannot complete without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
-            }
-          }
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
           const childGate = core.waitForChildren({ agentId, taskId: task.taskId, runId });
           if (childGate.waiting) {
@@ -562,6 +562,17 @@ export function createAgentRuntime(options = {}) {
               failedChildTaskIds: childGate.failedChildTaskIds,
               messageId: childGate.messageId ?? null,
             };
+          }
+          if (task.taskType === "news_research" && typeof task.input?.query === "string") {
+            const verifiedBriefs = state.toolResults.filter(item =>
+              item.toolId === "ux.news.consume_verified_scout"
+              && item.result?.status === "ready"
+              && item.result?.riskVerificationId
+              && Array.isArray(item.result?.sourceFactIds)
+              && item.result.sourceFactIds.length > 0);
+            if (verifiedBriefs.length !== 1) {
+              throw fail("ux_verified_scout_brief_missing", "Query-led UX Intelligence news research cannot complete without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
+            }
           }
           const usedEvidence = [...new Set([...state.toolResults.flatMap(item => item.evidenceFactIds), ...evidenceIds])];
           const usedCalculations = [...new Set(state.toolResults.flatMap(item => item.calculationIds ?? []))];
