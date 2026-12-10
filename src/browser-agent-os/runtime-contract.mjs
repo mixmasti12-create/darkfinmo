@@ -157,16 +157,24 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       throw new Error("UX Intelligence requires 1–20 bounded user-supplied UX observations with a non-empty observation field.");
     }
   } else if (agentId === "ux-intelligence") {
-    const articles = taskInput.newsArticles;
-    const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
-      && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
-        && typeof article.publisher === "string" && article.publisher.trim().length > 0
-        && typeof article.title === "string" && article.title.trim().length > 0
-        && typeof article.claim === "string" && article.claim.trim().length > 0
-        && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
-        && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
-    if (!isNewsInput) {
-      throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+    if (taskInput.requestType === "public_news_search") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
+      if (query.length < 2 || query.length > 220 || prohibited.test(query) || taskInput.autoDispatch === true) {
+        throw new Error("Public news search requires a bounded 2–220 character research query and must remain manual-only.");
+      }
+    } else {
+      const articles = taskInput.newsArticles;
+      const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
+        && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
+          && typeof article.publisher === "string" && article.publisher.trim().length > 0
+          && typeof article.title === "string" && article.title.trim().length > 0
+          && typeof article.claim === "string" && article.claim.trim().length > 0
+          && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
+          && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
+      if (!isNewsInput) {
+        throw new Error("UX Intelligence news triage requires a bounded public_news_search query or 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+      }
     }
   }
   return { toolId };
