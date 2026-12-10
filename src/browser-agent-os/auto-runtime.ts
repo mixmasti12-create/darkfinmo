@@ -376,7 +376,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           agentId: "ux-intelligence",
           requestedByAgentId: "commander",
           taskType: "news_research",
-          priority: 4,
+          priority: 5,
           objective: "Research this finance-news query through Data Scout, obtain an independent Risk review of the exact captured source records, then synthesize only the Risk-passed brief: " + query,
           input: {
             autoDispatch: true,
