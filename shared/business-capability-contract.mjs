@@ -108,7 +108,7 @@ const definitions = [
     name: "Finance mission coordination",
     objective: "Produce a bounded finance-only work breakdown, map each deliverable to an accountable specialist and explicit inputs, and preserve dependencies and approval boundaries.",
     assignments: {
-      "node-agent-os": { mission_planning: ["commander"] },
+      "node-agent-os": { mission_planning: ["commander"], mission_closeout_review: ["commander"] },
       "browser-agent-os": { "mission-planning": ["commander"] }
     },
     supportingAgentIds: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
