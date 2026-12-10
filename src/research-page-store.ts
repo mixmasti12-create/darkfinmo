@@ -49,19 +49,29 @@ export async function saveRecoveredResearchPage(
   if (!page || !/^https:\/\//i.test(page.sourceUrl) || !page.text?.trim()) {
     throw new Error("A recovered public HTTPS page with readable text is required.");
   }
+  const publisherDeclaredAuthors: string[] = [];
+  const seenPublisherAuthors = new Set<string>();
+  for (const rawAuthor of (page.publisherDeclaredAuthors ?? []).slice(0, 20)) {
+    const author = rawAuthor.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+    const key = author.toLowerCase();
+    if (author && !seenPublisherAuthors.has(key) && publisherDeclaredAuthors.length < 5) {
+      seenPublisherAuthors.add(key);
+      publisherDeclaredAuthors.push(author);
+    }
+  }
+  const publisherDeclaredName = page.publisherDeclaredName
+    ? page.publisherDeclaredName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || null
+    : null;
+  const publisherAttributionStatus = publisherDeclaredAuthors.length || publisherDeclaredName
+    ? "self_declared_unverified" as const : "not_reported" as const;
   const saved: RecoveredResearchPage = {
     ...page,
     text: page.text.slice(0, 18_000),
     paragraphs: (page.paragraphs ?? []).slice(0, 8).map((item) => item.slice(0, 900)),
     headings: (page.headings ?? []).slice(0, 20).map((item) => item.slice(0, 180)),
-    publisherDeclaredAuthors: (page.publisherDeclaredAuthors ?? []).slice(0, 5)
-      .map((item) => item.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180))
-      .filter(Boolean),
-    publisherDeclaredName: page.publisherDeclaredName
-      ? page.publisherDeclaredName.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180) || null
-      : null,
-    publisherAttributionStatus: (page.publisherDeclaredAuthors?.length || page.publisherDeclaredName)
-      ? "self_declared_unverified" as const : "not_reported" as const,
+    publisherDeclaredAuthors,
+    publisherDeclaredName,
+    publisherAttributionStatus,
     savedAt: new Date().toISOString(),
   };
   const database = await openDatabase();
