@@ -770,7 +770,7 @@ test("public search refuses non-finance missions and never stores non-HTTPS resu
 test("official source fetch extracts readable text and records a provenance fact", async (t) => {
   const { core, mission, context } = fixture(t);
   let requestedUrl = "";
-  const html = '<html><head><title>RBI official circular</title><meta name="date" content="2026-11-20"></head><body><script>secret()</script><h1>Official circular</h1><p>' +
+  const html = '<html><head><title>RBI official circular</title><meta name="date" content="2026-11-20"><meta name="author" content="RBI Research Desk"><meta name="publisher" content="Reserve Bank of India"></head><body><script>secret()</script><h1>Official circular</h1><p>' +
     "This official circular describes the regulatory framework and publication details for financial institutions. ".repeat(4) +
     "</p></body></html>";
   const fetchImpl = async (url, init) => {
@@ -787,10 +787,16 @@ test("official source fetch extracts readable text and records a provenance fact
   assert.doesNotMatch(result.result.excerpt, /secret\(\)/);
   assert.equal(result.result.publicationDate, "2026-11-20");
   assert.equal(result.result.publicationDateStatus, "metadata_extracted_not_independently_verified");
+  assert.deepEqual(result.result.publisherDeclaredAuthors, ["RBI Research Desk"]);
+  assert.equal(result.result.publisherDeclaredName, "Reserve Bank of India");
+  assert.equal(result.result.publisherAttributionStatus, "self_declared_unverified");
   const fact = core.listEvidence(mission.missionId)[0];
   assert.match(fact.claim, /Official-source page retrieved/);
   assert.equal(JSON.parse(fact.content).publicationDate, "2026-11-20");
   assert.equal(JSON.parse(fact.content).publicationDateStatus, "metadata_extracted_not_independently_verified");
+  assert.deepEqual(JSON.parse(fact.content).publisherDeclaredAuthors, ["RBI Research Desk"]);
+  assert.equal(JSON.parse(fact.content).publisherDeclaredName, "Reserve Bank of India");
+  assert.equal(JSON.parse(fact.content).publisherAttributionStatus, "self_declared_unverified");
   assert.equal(JSON.parse(fact.content).sourceUrl, fact.sourceLocation);
   assert.equal(JSON.parse(fact.content).retrievedAtUtc, fact.retrievedAtUtc);
 });
