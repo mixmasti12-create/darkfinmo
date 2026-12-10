@@ -390,6 +390,31 @@ export function createAgentOS(options = {}) {
     if (!row) throw fail("task_not_found", "Task was not found.", 404);
     return row;
   }
+  // A Risk-review child is satisfied only when its persisted passing receipt
+  // verifies the exact Data Scout sibling under the same parent.
+  function isSatisfiedChild(parentTaskId, childRow) {
+    if (childRow.status !== "completed" || childRow.verification_status === "failed") return false;
+    if (childRow.verification_status === "passed") return true;
+    if (childRow.agent_id !== "risk-auditor" || childRow.task_type !== "risk_review") return false;
+    const childInput = json(childRow.input_json) ?? {};
+    const targetTaskId = childInput.targetTaskId;
+    if (typeof targetTaskId !== "string" || !targetTaskId) return false;
+    const target = db.prepare("SELECT * FROM agent_tasks WHERE task_id=?").get(targetTaskId);
+    if (!target || target.parent_task_id !== parentTaskId
+      || target.mission_id !== childRow.mission_id
+      || target.agent_id !== "data-scout" || target.task_type !== "finance_research"
+      || target.status !== "completed" || target.verification_status !== "passed"
+      || !/^sha256:[a-f0-9]{64}$/.test(target.output_hash ?? "")) return false;
+    const receipts = db.prepare(
+      "SELECT * FROM task_verification_receipts WHERE target_task_id=? AND reviewer_task_id=? AND reviewer_agent_id='risk-auditor' AND passed=1 ORDER BY created_at DESC,verification_id ASC",
+    ).all(targetTaskId, childRow.task_id);
+    return receipts.some(receipt => {
+      if (receipt.target_artifact_hash !== target.output_hash) return false;
+      const checks = json(receipt.checks_json) ?? {};
+      return checks.dataScoutSourceEvidenceIntegrity === true
+        && checks.dataScoutClaimCandidateReviewBound === true;
+    });
+  }
 
   function listAgents() {
     return db.prepare("SELECT * FROM agent_registry ORDER BY CASE agent_id WHEN 'commander' THEN 0 ELSE 1 END, agent_id").all().map(parseAgent);
@@ -1669,7 +1694,7 @@ export function createAgentOS(options = {}) {
         };
       }
 
-      const pending = children.filter(child => child.status !== "completed" || child.verification_status !== "passed");
+      const pending = children.filter(child => !isSatisfiedChild(taskId, child));
       if (pending.length) {
         interruptOpenToolInvocations(runId, now, "task_yielded_for_children");
         db.prepare("UPDATE agent_tasks SET status='waiting_children',lease_until=NULL,updated_at=? WHERE task_id=?")
@@ -1708,9 +1733,9 @@ export function createAgentOS(options = {}) {
       const task = taskRow(taskId);
       if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can complete this task.", 403);
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
-      const children = db.prepare("SELECT task_id,status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(taskId);
-      if (children.some(child => child.status !== "completed" || child.verification_status !== "passed")) {
-        throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is completed and independently verified.", 409);
+      const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(taskId);
+      if (children.some(child => !isSatisfiedChild(taskId, child))) {
+        throw fail("child_tasks_unverified", "A parent task cannot complete until every delegated child is complete and independently accepted. A Risk-review child is accepted only when its passing receipt verifies the exact Data Scout sibling.", 409);
       }
       const activeRun = db.prepare("SELECT run_id FROM agent_runs WHERE task_id=? AND agent_id=? AND status='running' ORDER BY started_at DESC LIMIT 1")
         .get(taskId, agentId);
@@ -1724,6 +1749,25 @@ export function createAgentOS(options = {}) {
       db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
         .run(artifactId, task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id, artifactId }, createdAt: now });
+      if (task.parent_task_id) {
+        const parent = taskRow(task.parent_task_id);
+        if (parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
+          const siblings = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
+          if (siblings.length > 0 && siblings.every(child => isSatisfiedChild(parent.task_id, child))) {
+            db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
+              .run(now, parent.task_id);
+            db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'")
+              .run(now, task.mission_id);
+            writeTrace({
+              missionId: task.mission_id, taskId: parent.task_id, agentId,
+              eventType: "task.parent_requeued_after_children",
+              summary: "All delegated children are complete and their exact Data Scout Risk-review lineage is accepted; parent was returned to the queue for checkpoint-based resumption.",
+              details: { parentTaskId: parent.task_id, completedChildTaskId: taskId, childCount: siblings.length },
+              createdAt: now,
+            });
+          }
+        }
+      }
       return parseTask(taskRow(taskId));
     });
   }
@@ -1955,8 +1999,8 @@ export function createAgentOS(options = {}) {
         if (!input.passed && parent.status === "waiting_children") {
           blockParentForChildFailure(task.parent_task_id, taskRow(taskId), reviewerAgentId, reason, now);
         } else if (input.passed && parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
-          const children = db.prepare("SELECT status,verification_status FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
-          if (children.length > 0 && children.every(child => child.status === "completed" && child.verification_status === "passed")) {
+          const children = db.prepare("SELECT * FROM agent_tasks WHERE parent_task_id=?").all(parent.task_id);
+          if (children.length > 0 && children.every(child => isSatisfiedChild(parent.task_id, child))) {
             db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
               .run(now, parent.task_id);
             db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'").run(now, task.mission_id);
