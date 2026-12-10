@@ -89,4 +89,4 @@ jobs:
             exit 1
           fi
 
-          git push --porcelain gitlab HEAD:refs/heads/main
+          git push --porcelain -o ci.skip gitlab HEAD:refs/heads/main
