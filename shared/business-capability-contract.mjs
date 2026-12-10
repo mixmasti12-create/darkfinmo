@@ -9,7 +9,7 @@ export const BUSINESS_CAPABILITY_SCHEMA_VERSION = 1;
 const RUNTIMES = new Set(["node-agent-os", "browser-agent-os", "entity-core"]);
 const AGENTS = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]);
 const DOMAINS = new Set(["research-intelligence", "financial-analysis", "quality-compliance", "product-experience", "organizational-improvement", "software-development", "operations", "data-management"]);
-const MODES = new Set(["read-only", "deterministic", "advisory", "disabled"]);
+const MODES = new Set(["read-only", "deterministic", "coordination", "advisory", "disabled"]);
 const GATES = new Set(["approved-task", "commander-human-review", "owner-action", "disabled"]);
 
 const definitions = [
@@ -40,7 +40,7 @@ const definitions = [
     name: "Financial analysis and scenario modelling",
     objective: "Perform reproducible finance calculations from explicit inputs, retain assumptions and limitations, and produce deterministic analysis artifacts.",
     assignments: {
-      "node-agent-os": { finance_calculation: ["quant-strategist"], scenario_analysis: ["quant-strategist"] },
+      "node-agent-os": { finance_calculation: ["quant-strategist"], scenario_analysis: ["quant-strategist"], quantitative_review: ["quant-strategist"] },
       "browser-agent-os": { finance_calculation: ["quant-strategist"] },
       "entity-core": { "entity-core-finance-news-quant": ["quant-strategist"] }
     },
@@ -79,7 +79,7 @@ const definitions = [
     name: "Product and user experience review",
     objective: "Assess bounded first-party UX observations and finance/news workflows, preserve reproduction context and deliver prioritized findings without private customer telemetry.",
     assignments: {
-      "node-agent-os": { ux_audit: ["ux-intelligence"] },
+      "node-agent-os": { ux_audit: ["ux-intelligence"], ux_observation_review: ["ux-intelligence"], first_party_experience_review: ["ux-intelligence"] },
       "browser-agent-os": { ux_audit: ["ux-intelligence"] },
       "entity-core": { "entity-core-ux-review": ["ux-intelligence"] }
     },
@@ -102,6 +102,20 @@ const definitions = [
     expectedDeliverables: ["eligible-evidence-index", "post-mortem", "targeted-research-follow-up", "inactive-doctrine-proposal", "outcome-evaluation"],
     requiredEvidence: ["terminal-task-outcomes", "risk-dispositions", "model-and-tool-lineage", "proposal-artifact", "risk-review-receipt", "commander-approval"],
     authorityBoundary: ["No self-granted permission", "No direct production code or configuration change", "No model-weight update", "No doctrine activation without independent review and explicit approval"]
+  },
+  {
+    capabilityId: "organization.mission-coordination", version: "1.0.0", domain: "operations",
+    name: "Finance mission coordination",
+    objective: "Produce a bounded finance-only work breakdown, map each deliverable to an accountable specialist and explicit inputs, and preserve dependencies and approval boundaries.",
+    assignments: {
+      "node-agent-os": { mission_planning: ["commander"] },
+      "browser-agent-os": { "mission-planning": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    reviewerAgentId: "risk-auditor", executionMode: "coordination", approvalGate: "approved-task",
+    expectedDeliverables: ["bounded-work-breakdown", "role-matched-task-assignments", "dependencies-and-inputs"],
+    requiredEvidence: ["mission-reference", "planning-invocation", "proposed-assignments", "risk-review-receipt"],
+    authorityBoundary: ["Creates or proposes internal mission tasks only", "A task assignment does not execute the specialist task", "No permission change or permission escalation", "No external write, broker or trading action", "Owner and existing runtime authorization remain authoritative"]
   },
   {
     capabilityId: "technology.repository-inspection", version: "1.0.0", domain: "software-development",
@@ -235,6 +249,46 @@ export function validateBusinessCapabilityAssignment(input) {
     requiredEvidence: [...definition.requiredEvidence], expectedDeliverables: [...definition.expectedDeliverables],
     authorityBoundary: [...definition.authorityBoundary], externalWriteAllowed: false
   };
+}
+
+
+/**
+ * Resolve the one accountable business capability for a runtime work unit.
+ * This is an organizational responsibility check only; it does not authorize
+ * permissions, model use, tools, external effects or execution.
+ */
+export function resolveBusinessCapabilityTaskAssignment(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("A runtime business capability assignment must be an object.");
+  }
+  const allowed = new Set(["runtime", "workUnitType", "agentId"]);
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new TypeError("Unsupported runtime business capability assignment field " + key + ".");
+  }
+  const row = {
+    runtime: text(input.runtime, "runtime", 40),
+    workUnitType: text(input.workUnitType, "workUnitType", 120),
+    agentId: text(input.agentId, "agentId", 80),
+  };
+  if (!RUNTIMES.has(row.runtime)) throw new TypeError("runtime must identify a registered DarkFinMo runtime.");
+  if (!AGENTS.has(row.agentId)) throw new TypeError("agentId must identify one of the six canonical workforce roles.");
+  const matches = listBusinessCapabilityAssignments({ runtime: row.runtime })
+    .filter((item) => item.workUnitType === row.workUnitType);
+  if (matches.length === 0) {
+    return { allowed: false, reasonCode: "work_unit_not_supported", ...row };
+  }
+  if (matches.length > 1) {
+    return {
+      allowed: false,
+      reasonCode: "ambiguous_capability_assignment",
+      ...row,
+      candidateCapabilityIds: [...new Set(matches.map((item) => item.capabilityId))].sort(),
+    };
+  }
+  return validateBusinessCapabilityAssignment({
+    capabilityId: matches[0].capabilityId,
+    ...row,
+  });
 }
 
 /** Enumerate exact runtime/work-unit/role tuples for audits and adapter integration. */
