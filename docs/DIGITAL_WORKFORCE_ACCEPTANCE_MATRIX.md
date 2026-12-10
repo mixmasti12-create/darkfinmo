@@ -1269,6 +1269,12 @@ PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validat
 
 **Verified main commit:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
 
+### PR #526 — owner-facing read-only outcomes across three runtimes [MERGED]
+
+PR #526 adds a read-only outcomes panel in Entity Core that presents the Node Agent OS report, Browser Agent OS report and Entity Core account-bound step report as three separate source-owned projections. The panel retains each runtime's timestamp, sample size, data scope, measure and unavailable/bounded status; it does not combine the private ledgers or task content. Completed and Risk-verified results remain distinct. The Node Android/Termux bridge exposes only the explicitly allowlisted bodyless GET. This is observability, not shared state, cross-runtime execution, or acceptance of all six roles.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head and post-merge DarkFinMo CI, browser acceptance, Android Companion and CircleCI passed. The report remains bounded to each runtime's existing sample and storage scope.
+
 ### PR #524 — staged UX Intelligence ↔ Data Scout ↔ Risk Auditor news research [MERGED]
 
 PR #524 closes the previously open Node Agent OS UX news-research integration slice. The new owner-initiated Node handoff accepts one bounded finance-news query and persists it on a `news_research` UX Intelligence task. The Business Capability Layer records `news_research` ownership for UX Intelligence in Node and Browser Agent OS; the end-to-end workflow described here is specifically accepted in Node Agent OS.
