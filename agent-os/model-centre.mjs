@@ -85,6 +85,188 @@ function normalizeModelSha256Digest(value) {
   if (/^sha256:[a-f0-9]{64}$/.test(digest)) return digest;
   return null;
 }
+function hashJson(value) {
+  return "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function sameChecks(left, right) {
+  if (!objectValue(left) || !objectValue(right)) return false;
+  const leftKeys = Object.keys(left).sort();
+  const rightKeys = Object.keys(right).sort();
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key, index) => key === rightKeys[index]
+      && typeof left[key] === "boolean" && left[key] === right[key]);
+}
+
+async function collectQualifiedTaskBenchmarkReceipts(core, profile, models, options = {}) {
+  const now = options.now ?? new Date();
+  const nowIso = now.toISOString();
+  const providerId = "node-agent-os.local-model-centre";
+  const providerKind = options.provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+  const records = core.listTaskBenchmarkRecords({
+    requestedByAgentId: options.requestedByAgentId ?? "commander",
+    agentId: profile.agentId,
+    taskType: profile.taskType,
+    complexity: "standard",
+    limit: 100,
+  });
+  const qualified = [];
+  const seenModelSuite = new Set();
+
+  for (const record of records) {
+    const task = record?.task;
+    const artifact = record?.artifact;
+    const content = artifact?.content;
+    if (!task || !artifact || !objectValue(content)) continue;
+    const modelName = typeof content.modelName === "string" ? content.modelName : "";
+    const modelDigest = normalizeModelSha256Digest(content.modelDigest);
+    const currentModel = models.find(item =>
+      item.modelName === modelName
+      && item.installed === true
+      && normalizeModelSha256Digest(item.digest) === modelDigest);
+    if (!modelName || !modelDigest || !currentModel) continue;
+
+    const suiteKey = [content.suiteId, modelName, modelDigest].join("|");
+    if (seenModelSuite.has(suiteKey)) continue;
+    seenModelSuite.add(suiteKey);
+
+    if (task.status !== "completed" || task.verificationStatus !== "passed"
+      || task.agentId !== profile.agentId || task.taskType !== profile.taskType
+      || task.complexity !== "standard" || task.input?.taskPurpose !== "model_task_benchmark"
+      || task.input?.benchmarkSuiteId !== content.suiteId
+      || task.input?.benchmarkSuiteVersion !== content.suiteVersion
+      || task.input?.modelName !== modelName
+      || normalizeModelSha256Digest(task.input?.modelDigest) !== modelDigest
+      || task.input?.workUnitType !== content.workUnitType
+      || task.input?.taskProfileId !== content.taskProfileId
+      || task.input?.syntheticDataOnly !== true
+      || task.input?.toolExecutionPerformed !== false
+      || task.input?.liveSourcesRetrieved !== false
+      || content.sourceRuntime !== "node-agent-os"
+      || content.agentId !== profile.agentId
+      || content.taskType !== profile.taskType
+      || content.complexity !== "standard"
+      || content.providerId !== providerId
+      || content.providerKind !== providerKind
+      || artifact.contentHash !== task.outputHash
+      || hashJson(content) !== artifact.contentHash
+      || content.runId == null) continue;
+
+    const verificationRecords = Array.isArray(record.verificationRecords)
+      ? record.verificationRecords : [];
+    if (verificationRecords.length !== 1) continue;
+    const chain = verificationRecords[0];
+    const verification = chain?.verification;
+    const reviewerTask = chain?.reviewerTask;
+    const reviewerArtifact = chain?.reviewerArtifact;
+    const reviewerInvocation = chain?.reviewerInvocation;
+    const reviewerToolResults = Array.isArray(chain?.reviewerToolResults)
+      ? chain.reviewerToolResults : [];
+    if (!verification || !reviewerTask || !reviewerArtifact || !reviewerInvocation
+      || verification.passed !== true
+      || verification.targetTaskId !== task.taskId
+      || verification.targetRunId !== content.runId
+      || verification.targetArtifactId !== artifact.artifactId
+      || verification.targetArtifactHash !== artifact.contentHash
+      || verification.reviewerAgentId !== "risk-auditor"
+      || reviewerTask.agentId !== "risk-auditor"
+      || reviewerTask.taskType !== "risk_review"
+      || reviewerTask.status !== "completed"
+      || reviewerTask.input?.targetTaskId !== task.taskId
+      || reviewerTask.outputHash !== reviewerArtifact.contentHash
+      || reviewerArtifact.content?.runId !== verification.reviewerRunId
+      || hashJson(reviewerArtifact.content) !== reviewerArtifact.contentHash
+      || reviewerInvocation.invocationId !== verification.reviewerInvocationId
+      || reviewerInvocation.taskId !== reviewerTask.taskId
+      || reviewerInvocation.missionId !== task.missionId
+      || reviewerInvocation.runId !== verification.reviewerRunId
+      || reviewerInvocation.agentId !== "risk-auditor"
+      || reviewerInvocation.toolId !== "risk.artifact.verify"
+      || reviewerInvocation.status !== "succeeded"
+      || reviewerInvocation.outputHash !== verification.reviewerOutputHash
+      || !/^sha256:[a-f0-9]{64}$/i.test(reviewerInvocation.inputHash ?? "")
+      || reviewerToolResults.length !== 1) continue;
+
+    const reviewerResult = reviewerToolResults[0]?.result;
+    const checks = verification.checks;
+    if (!reviewerResult
+      || reviewerResult.targetTaskId !== task.taskId
+      || reviewerResult.targetRunId !== verification.targetRunId
+      || reviewerResult.targetArtifactId !== verification.targetArtifactId
+      || reviewerResult.targetArtifactHash !== verification.targetArtifactHash
+      || reviewerResult.verificationId !== verification.verificationId
+      || reviewerResult.verificationPassed !== true
+      || !sameChecks(reviewerResult.checks, checks)
+      || !Object.values(checks ?? {}).length
+      || !Object.values(checks).every(value => value === true)) continue;
+
+    const checkValues = Object.values(checks);
+    const receipt = {
+      suiteId: content.suiteId,
+      suiteVersion: content.suiteVersion,
+      benchmarkTaskId: task.taskId,
+      benchmarkRunId: content.runId,
+      recordedAt: artifact.createdAt,
+      artifact: content,
+      riskReview: {
+        verificationId: verification.verificationId,
+        sourceRuntime: "node-agent-os",
+        reviewerAgentId: verification.reviewerAgentId,
+        reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+        status: "passed",
+        passed: true,
+        reviewerTaskId: verification.reviewerTaskId,
+        reviewerRunId: verification.reviewerRunId,
+        reviewerInvocationId: verification.reviewerInvocationId,
+        reviewerOutputHash: verification.reviewerOutputHash,
+        targetTaskId: verification.targetTaskId,
+        targetRunId: verification.targetRunId,
+        targetArtifactHash: verification.targetArtifactHash,
+        checksPassed: checkValues.filter(value => value === true).length,
+        checksTotal: checkValues.length,
+        reviewedAt: verification.createdAt,
+      },
+    };
+    const expectedProfile = {
+      sourceRuntime: "node-agent-os",
+      agentId: profile.agentId,
+      taskType: profile.taskType,
+      capabilityId: null,
+      workUnitType: content.workUnitType,
+      taskProfileId: content.taskProfileId,
+      complexity: "standard",
+      providerId,
+      providerKind,
+      modelName,
+      modelDigest,
+    };
+    const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, { now: nowIso });
+    if (!qualification.qualified) continue;
+
+    qualified.push({
+      ...qualification,
+      qualified: true,
+      status: "qualified",
+      suiteVersion: content.suiteVersion,
+      taskType: content.taskType,
+      capabilityId: content.capabilityId ?? null,
+      workUnitType: content.workUnitType,
+      modelName,
+      modelDigest,
+      providerId,
+      providerKind,
+      syntheticDataOnly: content.syntheticDataOnly === true,
+      modelPassed: content.modelPassed === true,
+      recordedAt: artifact.createdAt,
+      reviewedAt: verification.createdAt,
+      checksPassed: qualification.checksPassed,
+      checksTotal: qualification.checksTotal,
+      verificationId: verification.verificationId,
+    });
+  }
+  return qualified;
+}
+
 export function detectHostHardware() {
   const cpus = os.cpus();
   return {
@@ -1105,7 +1287,7 @@ export function createModelCentre(options = {}) {
     });
   }
 
-  function recommendModelsV4(input = {}) {
+  async function recommendModelsV4(input = {}) {
     const requestedByAgentId = typeof input.requestedByAgentId === "string"
       ? input.requestedByAgentId.trim() : "commander";
     const requester = core.listAgents().find(item => item.agentId === requestedByAgentId);
@@ -1141,9 +1323,10 @@ export function createModelCentre(options = {}) {
     };
     const maxEvidenceAgeDays = input.maxEvidenceAgeDays ?? 30;
 
-    // These classes are deliberately blocked by the pure policy before model inventory,
-    // readiness receipts or task evidence are consulted.
-    if (complexity !== "routine") {
+    // Unclassified work never borrows evidence. Complex work remains blocked
+    // until an exact complex suite is registered; standard work continues to
+    // runtime inventory and persisted Risk-receipt inspection below.
+    if (complexity === "unclassified" || complexity === "complex") {
       return recommendTaskModelsV4({
         agentId,
         taskProfile,
@@ -1181,6 +1364,7 @@ export function createModelCentre(options = {}) {
     }
 
     const models = core.listLocalModels();
+    const evaluatedAt = now();
     const readinessCaseByAgent = {
       commander: "structured-planning-v1",
       "data-scout": "evidence-abstention-v1",
@@ -1202,6 +1386,13 @@ export function createModelCentre(options = {}) {
       return [model.modelName, roleScopedReceipts];
     }));
 
+    const taskBenchmarkReceipts = complexity === "standard"
+      ? await collectQualifiedTaskBenchmarkReceipts(core, { agentId, taskType }, models, {
+          requestedByAgentId,
+          provider,
+          now: evaluatedAt,
+        })
+      : [];
     const evidenceHistory = core.listTaskModelEvidenceCohort({
       agentId,
       taskType,
@@ -1220,11 +1411,18 @@ export function createModelCentre(options = {}) {
       models,
       benchmarksByModel,
       taskEvidenceRecords: evidenceHistory.records,
-      now: now(),
+      taskBenchmarkReceipts,
+      now: evaluatedAt,
       maxEvidenceAgeDays,
     });
     return {
       ...recommendation,
+      taskBenchmarkReceiptSummary: {
+        required: complexity === "standard",
+        qualifiedCount: taskBenchmarkReceipts.length,
+        suiteIds: [...new Set(taskBenchmarkReceipts.map(item => item.suiteId))],
+        interpretation: "A qualified receipt verifies a registered synthetic suite and exact Risk review only; it is not live financial accuracy or forecast-quality evidence.",
+      },
       taskEvidenceSummary: {
         sourceRuntime: evidenceHistory.sourceRuntime,
         taskProfileId: evidenceHistory.taskProfileId,

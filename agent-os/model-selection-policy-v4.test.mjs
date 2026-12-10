@@ -204,6 +204,74 @@ test("unclassified, standard and complex tasks fail closed pending exact benchma
   }
 });
 
+test("standard model recommendations require an exact fresh synthetic suite and Risk-qualified receipt", () => {
+  const modelDigest = "sha256:" + "a".repeat(64);
+  const standardModels = [{ ...models[0], digest: modelDigest }];
+  const standardProfile = {
+    sourceRuntime: "node-agent-os",
+    taskType: "finance_calculation",
+    complexity: "standard",
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+  };
+  const qualifiedReceipt = {
+    qualified: true,
+    status: "qualified",
+    suiteId: "node-agent-os.quant-strategist.finance-calculation.standard",
+    suiteVersion: 1,
+    sourceRuntime: "node-agent-os",
+    agentId: "quant-strategist",
+    taskProfileId: "agent-task:finance_calculation",
+    taskType: "finance_calculation",
+    capabilityId: null,
+    complexity: "standard",
+    modelName: "model-a",
+    modelDigest,
+    providerId: "node-agent-os.local-model-centre",
+    providerKind: "local_ollama",
+    syntheticDataOnly: true,
+    modelPassed: true,
+    benchmarkTaskId: "task-standard-benchmark-1",
+    benchmarkRunId: "run-standard-benchmark-1",
+    verificationId: "vfy-standard-benchmark-1",
+    recordedAt: NOW,
+    reviewedAt: NOW,
+    checksPassed: 25,
+    checksTotal: 25,
+  };
+  const input = {
+    agentId: "quant-strategist",
+    taskProfile: standardProfile,
+    models: standardModels,
+    benchmarksByModel: roleBenchmarks("node-agent-os", "quant-strategist"),
+    taskEvidenceRecords: [],
+    taskBenchmarkReceipts: [qualifiedReceipt],
+    now: NOW,
+  };
+  const accepted = recommendTaskModelsV4(input);
+  assert.equal(accepted.status, "recommendation_available");
+  assert.equal(accepted.recommendation.modelName, "model-a");
+  assert.equal(accepted.recommendation.confidence, "synthetic_standard_benchmark_qualified");
+  assert.equal(accepted.candidates[0].benchmarkQualification.suiteId, qualifiedReceipt.suiteId);
+  assert.equal(accepted.autoAssignmentPerformed, false);
+  assert.equal(accepted.inferenceStarted, false);
+  assert.equal(accepted.cloudFallbackEnabled, false);
+
+  const mismatchedReceipts = [
+    { ...qualifiedReceipt, modelDigest: "sha256:" + "b".repeat(64) },
+    { ...qualifiedReceipt, providerId: "different-provider" },
+    { ...qualifiedReceipt, agentId: "data-scout" },
+    { ...qualifiedReceipt, status: "not_qualified", qualified: false },
+    { ...qualifiedReceipt, reviewedAt: "2026-10-01T00:00:00.000Z" },
+    { ...qualifiedReceipt, reviewedAt: "2026-12-08T00:00:00.000Z" },
+  ];
+  for (const receipt of mismatchedReceipts) {
+    const rejected = recommendTaskModelsV4({ ...input, taskBenchmarkReceipts: [receipt] });
+    assert.equal(rejected.status, "task_benchmark_required");
+    assert.equal(rejected.recommendation, null);
+  }
+});
+
 test("Entity Core and Browser Agent OS use distinct profile namespaces and registered providers", () => {
   const entity = recommendTaskModelsV4({
     agentId: "data-scout",

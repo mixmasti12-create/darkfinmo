@@ -597,13 +597,19 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   });
   assert.equal(cohort.terminalTaskCount, 0,
     "The synthetic benchmark task must not satisfy the real-task evidence requirement.");
-  const standardRecommendation = centre.recommendModelsV4({
+  const standardRecommendation = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research", complexity: "standard" },
   });
-  assert.equal(standardRecommendation.status, "task_benchmark_required");
-  assert.equal(standardRecommendation.recommendation, null,
-    "A passing synthetic benchmark receipt alone must not unlock standard workload recommendations.");
+  assert.equal(standardRecommendation.status, "recommendation_available");
+  assert.equal(standardRecommendation.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(standardRecommendation.recommendation.confidence, "synthetic_standard_benchmark_qualified");
+  assert.equal(standardRecommendation.taskBenchmarkReceiptSummary.qualifiedCount, 1);
+  assert.equal(standardRecommendation.recommendation.benchmarkQualification.suiteId,
+    "node-agent-os.data-scout.finance-research.standard");
+  assert.equal(standardRecommendation.autoAssignmentPerformed, false);
+  assert.equal(standardRecommendation.recommendation.benchmarkQualification.syntheticDataOnly, true,
+    "The standard suite is an eligibility gate, not evidence of live research or financial skill.");
 });
 
 test("Quant Strategist standard finance-calculation benchmark executes and receives an exact independent Risk receipt", async (t) => {
@@ -655,6 +661,26 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   });
   const centre = createModelCentre({ core, fetcher: fake.fetcher });
   await centre.inspect();
+  const roleReadinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: roleReadinessCases.reduce((total, item) => total + Object.values(item.checks).filter(Boolean).length, 0),
+    checksTotal: roleReadinessCases.reduce((total, item) => total + Object.keys(item.checks).length, 0),
+    durationMs: 900,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: roleReadinessCases },
+  });
 
   const result = await centre.runTaskBenchmark({
     modelName: "qwen2.5:0.5b",
@@ -679,8 +705,11 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
   assert.equal(centre.listInvocations({ agentId: "quant-strategist" }).length, 0,
     "Synthetic benchmark prompts must not be recorded as actual Quant task model invocations.");
-  assert.equal(centre.listBenchmarks({ modelName: "qwen2.5:0.5b" }).length, 0,
-    "Task-specific benchmark results must not overwrite the shared role-readiness benchmark store.");
+  const storedRoleReadinessBenchmarks = centre.listBenchmarks({ modelName: "qwen2.5:0.5b" });
+  assert.equal(storedRoleReadinessBenchmarks.length, 1,
+    "The explicitly seeded role-readiness record remains the only row in the shared benchmark store.");
+  assert.equal(storedRoleReadinessBenchmarks[0].results.suite, "darkfinmo-digital-workforce-readiness-v2",
+    "The task-specific benchmark must not overwrite the shared role-readiness benchmark store.");
 
   const task = core.getTask(result.taskId);
   assert.equal(task.agentId, "quant-strategist");
@@ -709,6 +738,15 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   assert.equal(riskToolResult.result.checks.benchmarkTaskIdentityMatches, true);
   assert.equal(riskToolResult.result.quantBenchmarkArtifactReview.passed, true);
   assert.equal(riskToolResult.result.taskBenchmarkReceiptQualification.qualified, true);
+  const persistedBenchmarkRecords = core.listTaskBenchmarkRecords({
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    complexity: "standard",
+    requestedByAgentId: "commander",
+  });
+  assert.equal(persistedBenchmarkRecords.length, 1);
+  assert.equal(persistedBenchmarkRecords[0].verificationRecords.length, 1);
+  assert.equal(persistedBenchmarkRecords[0].verificationRecords[0].reviewerInvocation.toolId, "risk.artifact.verify");
   const riskInvocations = core.listToolInvocations({ taskId: riskTask.taskId, limit: 10 });
   assert.equal(riskInvocations.length, 1);
   assert.equal(riskInvocations[0].toolId, "risk.artifact.verify");
@@ -723,13 +761,19 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   assert.equal(taskArtifact.content.toolExecutionPerformed, false);
   assert.equal(taskArtifact.content.liveSourcesRetrieved, false);
 
-  const standardRecommendation = centre.recommendModelsV4({
+  const standardRecommendation = await centre.recommendModelsV4({
     agentId: "quant-strategist",
     taskProfile: { taskType: "finance_calculation", complexity: "standard" },
   });
-  assert.equal(standardRecommendation.status, "task_benchmark_required",
-    "A synthetic benchmark receipt is not a settled real-work cohort and does not by itself authorize model assignment or recommendation.");
-  assert.equal(standardRecommendation.recommendation, null);
+  assert.equal(standardRecommendation.status, "recommendation_available",
+    "A fresh exact standard-suite receipt can qualify the model for this profile, while remaining separate from real settled-task cohorts.");
+  assert.equal(standardRecommendation.recommendation.modelName, "qwen2.5:0.5b");
+  assert.equal(standardRecommendation.recommendation.confidence, "synthetic_standard_benchmark_qualified");
+  assert.equal(standardRecommendation.taskBenchmarkReceiptSummary.qualifiedCount, 1);
+  assert.equal(standardRecommendation.recommendation.benchmarkQualification.verificationId, result.riskVerificationId);
+  assert.equal(standardRecommendation.autoAssignmentPerformed, false);
+  assert.equal(standardRecommendation.inferenceStarted, false);
+  assert.equal(standardRecommendation.cloudFallbackEnabled, false);
 });
 
 test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {
@@ -773,16 +817,38 @@ test("Risk verifies the scoring record when the model fails a benchmark case, wh
   });
   const centre = createModelCentre({ core, fetcher: fake.fetcher });
   await centre.inspect();
+  const roleReadinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: roleReadinessCases.reduce((total, item) => total + Object.values(item.checks).filter(Boolean).length, 0),
+    checksTotal: roleReadinessCases.reduce((total, item) => total + Object.keys(item.checks).length, 0),
+    durationMs: 900,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: roleReadinessCases },
+  });
   const result = await centre.runTaskBenchmark({ modelName: "qwen2.5:0.5b" });
   assert.equal(result.modelPassed, false);
   assert.equal(result.riskVerificationPassed, true,
     "Risk should verify the benchmark scoring and artifact integrity, not certify the model's failed behavior.");
   assert.equal(result.benchmark.status, "failed");
   assert.equal(core.getTask(result.taskId).verificationStatus, "passed");
-  assert.equal(centre.recommendModelsV4({
+  const standardAfterFailedBenchmark = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research", complexity: "standard" },
-  }).status, "task_benchmark_required");
+  });
+  assert.equal(standardAfterFailedBenchmark.status, "task_benchmark_required");
+  assert.equal(standardAfterFailedBenchmark.recommendation, null);
 });
 
 test("task benchmark requires explicit model-management authority and the inspected local model digest", async (t) => {
@@ -1075,7 +1141,7 @@ test("Node Agent OS Model Centre v4 recommends only from five independently veri
   });
 
   const assignmentsBefore = centre.listAssignments();
-  const v4 = centre.recommendModelsV4({
+  const v4 = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research", complexity: "routine" },
   });
@@ -1094,13 +1160,13 @@ test("Node Agent OS Model Centre v4 recommends only from five independently veri
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 6);
   assert.deepEqual(centre.listAssignments(), assignmentsBefore);
 
-  const standard = centre.recommendModelsV4({
+  const standard = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research", complexity: "standard" },
   });
   assert.equal(standard.status, "task_benchmark_required");
   assert.equal(standard.recommendation, null);
-  const unclassified = centre.recommendModelsV4({
+  const unclassified = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research" },
   });
@@ -1108,16 +1174,16 @@ test("Node Agent OS Model Centre v4 recommends only from five independently veri
   assert.equal(unclassified.recommendation, null);
   assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 6);
 
-  assert.throws(
-    () => centre.recommendModelsV4({
+  await assert.rejects(
+    centre.recommendModelsV4({
       agentId: "data-scout",
       requestedByAgentId: "data-scout",
       taskProfile: { taskType: "finance_research", complexity: "routine" },
     }),
     error => error.code === "permission_denied",
   );
-  assert.throws(
-    () => centre.recommendModelsV4({
+  await assert.rejects(
+    centre.recommendModelsV4({
       agentId: "data-scout",
       taskProfile: { taskType: "risk_review", complexity: "routine" },
     }),
@@ -1130,7 +1196,7 @@ test("Node Agent OS v4 returns an explicit no-cloud runtime status when the loca
   const offline = fakeOllama({ offline: true });
   const centre = createModelCentre({ core, fetcher: offline.fetcher });
   await centre.inspect();
-  const result = centre.recommendModelsV4({
+  const result = await centre.recommendModelsV4({
     agentId: "data-scout",
     taskProfile: { taskType: "finance_research", complexity: "routine" },
   });
