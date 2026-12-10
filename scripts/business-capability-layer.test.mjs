@@ -130,6 +130,7 @@ test("runtime work units resolve to one accountable capability without granting 
     ["node-agent-os", "quantitative_review", "quant-strategist", "finance.deterministic-analysis"],
     ["node-agent-os", "first_party_experience_review", "ux-intelligence", "product.experience-review"],
     ["node-agent-os", "mission_planning", "commander", "organization.mission-coordination"],
+    ["node-agent-os", "mission_closeout_review", "commander", "organization.mission-coordination"],
     ["browser-agent-os", "finance_calculation", "quant-strategist", "finance.deterministic-analysis"],
     ["browser-agent-os", "mission-planning", "commander", "organization.mission-coordination"],
     ["node-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
