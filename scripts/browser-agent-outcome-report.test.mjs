@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import { createBrowserAgentOutcomeReport } from "../src/browser-agent-os/outcome-report.mjs";
 
@@ -339,7 +340,7 @@ test("Browser outcome report carries source-read truncation and bounded-read met
 });
 
 test("Browser outcome route delegates to bounded IndexedDB queries instead of full-store getAll reads", async () => {
-  const core = await read("src/browser-agent-os/core.ts");
+  const core = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
   const methodStart = core.indexOf("private async operationalOutcomeReport()");
   const methodEnd = core.indexOf("\n  private async ", methodStart + 1);
   assert.ok(methodStart >= 0);
