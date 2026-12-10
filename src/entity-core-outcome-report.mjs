@@ -27,7 +27,8 @@ function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function validTimestamp(value) {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string"
+    || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$/.test(value)) return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : null;
 }
@@ -125,6 +126,8 @@ function verifyStep(input) {
     || verification.reviewerStepId === stepId
     || verification.reviewedToolInvocationId !== targetInvocation.invocationId
     || verification.reviewedToolOutputHash !== targetInvocation.outputHash
+    || typeof verification.verificationId !== "string" || !verification.verificationId.trim()
+    || verification.verificationId.length > 200
     || !validTimestamp(verification.recordedAtUtc)
     || Date.parse(verification.recordedAtUtc) < stepEndedAt) {
     return { valid: false, reason: "verification_record_mismatch" };
@@ -138,7 +141,7 @@ function verifyStep(input) {
     && row.status === "succeeded"
     && (verification.verificationStatus === "failed" || row.resultDisposition === "completed")
     && row.outputHash === verification.reviewerToolOutputHash
-    && validDigest(row.outputHash)
+    && validDigest(row.inputHash) && validDigest(row.outputHash)
     && validTimestamp(row.startedAtUtc) && validTimestamp(row.endedAtUtc)
     && Date.parse(row.startedAtUtc) >= stepEndedAt
     && Date.parse(row.endedAtUtc) >= Date.parse(row.startedAtUtc)
@@ -170,6 +173,7 @@ function safeStepExecution(task, group, toolInvocations, accountId) {
     && row.traceId === task.traceId && row.executionRunId === task.executionRunId
     && row.stepId === group.stepId && row.agentId === group.agentId
     && row.accountId === accountId
+    && validDigest(row.inputHash)
     && ["succeeded", "failed", "interrupted"].includes(row.status)
     && validTimestamp(row.startedAtUtc) && validTimestamp(row.endedAtUtc)
     && Date.parse(row.startedAtUtc) >= startedAt
@@ -245,7 +249,7 @@ export function createEntityCoreOutcomeReport(input = {}) {
   let riskReviewRecordCount = 0;
   let riskReviewPassedCount = 0;
   let riskReviewFailedCount = 0;
-  let riskReviewerInvocationCount = 0;
+  const uniqueRiskReviewerInvocationIds = new Set();
 
   for (const task of tasks) {
     if (task.status === "completed") completedParentTaskCount += 1;
@@ -319,10 +323,9 @@ export function createEntityCoreOutcomeReport(input = {}) {
         agentMetric.unverifiedCompletedStepCount += 1;
         continue;
       }
-      riskReviewerInvocationCount += 1;
+      uniqueRiskReviewerInvocationIds.add(chain.reviewerInvocationId);
       const riskMetric = metrics.get("risk-auditor");
       riskMetric.reviewedStepCount += 1;
-      riskMetric.reviewerToolInvocationCount += 1;
       if (chain.passed) {
         riskVerifiedStepCount += 1;
         agentMetric.riskVerifiedStepCount += 1;
@@ -331,14 +334,14 @@ export function createEntityCoreOutcomeReport(input = {}) {
       } else {
         riskRejectedStepCount += 1;
         agentMetric.riskRejectedStepCount += 1;
-        unverifiedCompletedStepCount += 1;
-        agentMetric.unverifiedCompletedStepCount += 1;
         riskReviewFailedCount += 1;
         riskMetric.failedReviewCount += 1;
       }
     }
   }
 
+  const riskReviewerInvocationCount = uniqueRiskReviewerInvocationIds.size;
+  metrics.get("risk-auditor").reviewerToolInvocationCount = riskReviewerInvocationCount;
   const verificationCoverageRatio = ratio(riskVerifiedStepCount + riskRejectedStepCount, completedStepCount);
   const generatedAt = input.now instanceof Date ? input.now.toISOString()
     : typeof input.now === "string" && Number.isFinite(Date.parse(input.now))
