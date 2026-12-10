@@ -196,7 +196,7 @@ test("UX Intelligence capabilities are runtime-specific and legacy telemetry too
 
   assert.deepEqual(
     nodeTools.filter((tool) => tool.enabled).map((tool) => tool.toolId),
-    ["agent.task.children.inspect", "agent.task.request", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write", "news.source.triage", "ux.observation.review"],
+    ["agent.task.children.inspect", "agent.task.request", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write", "news.source.triage", "ux.news.consume_verified_scout", "ux.observation.review"],
   );
   assert.deepEqual(browserTools, ["news-source-triage", "ux-experience-review"]);
   assert.ok(ENTITY_CORE_AGENT_PROFILES["ux-intelligence"].permissions.includes("entity.experience.review"));

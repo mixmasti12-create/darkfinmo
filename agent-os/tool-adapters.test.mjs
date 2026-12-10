@@ -1574,6 +1574,285 @@ test("Risk Auditor rejects UX news evidence when the Risk-visible publication da
 });
 
 
+test("UX news research consumes only an invocation-bound Risk-passed Data Scout child and its own report is independently reviewable", async (t) => {
+  const nowIso = new Date().toISOString();
+  const { core, mission } = fixture(t, { objective: "Research official financial policy and market developments." });
+  const officialUrl = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx";
+  const html = '<html><head><title>RBI financial policy release</title><meta name="date" content="2026-12-08"></head><body><h1>Official financial policy release</h1><p>'
+    + "The Reserve Bank of India publishes this financial policy release for regulated financial institutions and market participants. ".repeat(3)
+    + "</p></body></html>";
+  const tools = createTrustedToolExecutors({
+    core,
+    fetchImpl: async (url, init) => {
+      assert.equal(url, officialUrl);
+      assert.equal(init.method, "GET");
+      assert.equal(init.redirect, "manual");
+      return fakeResponse({ body: html });
+    },
+  });
+
+  const parent = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "ux-intelligence",
+    requestedByAgentId: "commander",
+    taskType: "news_research",
+    objective: "Coordinate finance-news research with a Data Scout child and independent Risk review.",
+    input: { query: "central bank policy and financial market developments" },
+  });
+  const parentRun = core.claimNextTask("ux-intelligence", parent.taskId);
+  const scout = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Retrieve official finance source pages for the assigned finance-news query.",
+    input: { query: "central bank policy and financial market developments", limit: 3 },
+  });
+  await assert.rejects(
+    () => tools["ux.news.consume_verified_scout"]({ dataScoutTaskId: scout.taskId }, {
+      agentId: "ux-intelligence", missionId: mission.missionId,
+      taskId: parent.taskId, taskType: "news_research",
+    }),
+    error => error.code === "verified_scout_task_required",
+    "UX cannot consume a queued or pending-verification Data Scout child.",
+  );
+  core.waitForChildren({ agentId: "ux-intelligence", taskId: parent.taskId, runId: parentRun.runId });
+
+  const scoutRun = core.claimNextTask("data-scout", scout.taskId);
+  const sourceFetchInput = { url: officialUrl };
+  const sourceFetchInvocation = core.startToolInvocation({
+    agentId: "data-scout", missionId: mission.missionId, taskId: scout.taskId,
+    runId: scoutRun.runId, toolId: "finance.source_fetch", stepNumber: 1,
+    input: sourceFetchInput,
+  });
+  const sourceFetch = await tools["finance.source_fetch"](sourceFetchInput, {
+    agentId: "data-scout", missionId: mission.missionId, taskId: scout.taskId,
+    runId: scoutRun.runId, missionObjective: mission.objective,
+  });
+  const sourceFetchOutput = {
+    summary: sourceFetch.summary,
+    result: sourceFetch.result,
+    evidenceFactIds: sourceFetch.evidenceFactIds,
+    calculationIds: [],
+  };
+  const completedSourceFetchInvocation = core.completeToolInvocation({
+    invocationId: sourceFetchInvocation.invocationId,
+    agentId: "data-scout",
+    output: sourceFetchOutput,
+  });
+  const scoutToolResult = {
+    stepNumber: 1,
+    toolId: "finance.source_fetch",
+    toolInvocationId: sourceFetchInvocation.invocationId,
+    actionSummary: "Retrieve the official public finance source.",
+    resultSummary: sourceFetch.summary,
+    result: sourceFetch.result,
+    evidenceFactIds: sourceFetch.evidenceFactIds,
+    calculationIds: [],
+  };
+  core.completeTask({
+    agentId: "data-scout", taskId: scout.taskId, artifactType: "agent_runtime_result",
+    output: {
+      schemaVersion: 1, missionId: mission.missionId, taskId: scout.taskId,
+      runId: scoutRun.runId, agentId: "data-scout",
+      summary: "Data Scout retrieved one official finance page and preserved its capture metadata.",
+      evidenceFactIds: sourceFetch.evidenceFactIds,
+      calculationIds: [],
+      toolResults: [scoutToolResult],
+      sourceFetchInvocationOutputHash: completedSourceFetchInvocation.outputHash,
+    },
+  });
+  assert.equal(core.getTask(parent.taskId).status, "queued");
+
+  const resumedParentRun = core.claimNextTask("ux-intelligence", parent.taskId);
+  const riskChild = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify the exact Data Scout finance-news source capture.",
+    input: { targetTaskId: scout.taskId },
+  });
+  core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: resumedParentRun.runId,
+  });
+
+  const riskRun = core.claimNextTask("risk-auditor", riskChild.taskId);
+  const riskInput = { targetTaskId: scout.taskId };
+  const riskInvocation = core.startToolInvocation({
+    agentId: "risk-auditor", missionId: mission.missionId, taskId: riskChild.taskId,
+    runId: riskRun.runId, toolId: "risk.artifact.verify", stepNumber: 1,
+    input: riskInput,
+  });
+  const dataScoutRiskResult = await tools["risk.artifact.verify"](riskInput, {
+    agentId: "risk-auditor", missionId: mission.missionId, taskId: riskChild.taskId,
+    runId: riskRun.runId, missionObjective: mission.objective,
+  });
+  assert.equal(dataScoutRiskResult.result.checks.dataScoutSourceEvidenceIntegrity, true);
+  assert.equal(dataScoutRiskResult.result.checks.dataScoutClaimCandidateReviewBound, true);
+  assert.equal(dataScoutRiskResult.result.verificationPassed, true);
+  const dataScoutRiskOutput = {
+    summary: dataScoutRiskResult.summary,
+    result: dataScoutRiskResult.result,
+    evidenceFactIds: dataScoutRiskResult.evidenceFactIds ?? [],
+    calculationIds: dataScoutRiskResult.calcIds ?? [],
+  };
+  const completedRiskInvocation = core.completeToolInvocation({
+    invocationId: riskInvocation.invocationId,
+    agentId: "risk-auditor",
+    output: dataScoutRiskOutput,
+  });
+  const scoutArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === scout.taskId);
+  const dataScoutVerification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: scout.taskId,
+    passed: true,
+    reason: dataScoutRiskResult.result.verificationReason,
+    receipt: {
+      reviewerTaskId: riskChild.taskId,
+      reviewerRunId: riskRun.runId,
+      reviewerInvocationId: riskInvocation.invocationId,
+      reviewerOutputHash: completedRiskInvocation.outputHash,
+      reviewerOutput: dataScoutRiskOutput,
+      targetRunId: scoutRun.runId,
+      targetArtifactId: scoutArtifact.artifactId,
+      targetArtifactHash: scoutArtifact.contentHash,
+      checks: dataScoutRiskResult.result.checks,
+    },
+  });
+  assert.equal(dataScoutVerification.task.verificationStatus, "passed");
+  core.completeTask({
+    agentId: "risk-auditor", taskId: riskChild.taskId, artifactType: "agent_runtime_result",
+    output: {
+      schemaVersion: 1, missionId: mission.missionId, taskId: riskChild.taskId,
+      runId: riskRun.runId, agentId: "risk-auditor",
+      summary: "Risk Auditor completed the independent Data Scout source review.",
+      evidenceFactIds: dataScoutRiskOutput.evidenceFactIds,
+      calculationIds: [],
+      toolResults: [{
+        stepNumber: 1, toolId: "risk.artifact.verify",
+        toolInvocationId: riskInvocation.invocationId,
+        actionSummary: "Verify the exact Data Scout source-capture artifact.",
+        resultSummary: dataScoutRiskResult.summary,
+        result: dataScoutRiskResult.result,
+        evidenceFactIds: dataScoutRiskOutput.evidenceFactIds,
+        calculationIds: [],
+      }],
+    },
+  });
+
+  const children = core.listChildTasks(parent.taskId, "ux-intelligence");
+  assert.deepEqual(children.find(item => item.taskId === riskChild.taskId).reviewedTargetTaskIds, [scout.taskId]);
+  assert.equal(core.getTask(parent.taskId).status, "queued");
+
+  const finalParentRun = core.claimNextTask("ux-intelligence", parent.taskId);
+  const consumeInput = { dataScoutTaskId: scout.taskId };
+  const consumeInvocation = core.startToolInvocation({
+    agentId: "ux-intelligence", missionId: mission.missionId, taskId: parent.taskId,
+    runId: finalParentRun.runId, toolId: "ux.news.consume_verified_scout",
+    stepNumber: 1, input: consumeInput,
+  });
+  const brief = await tools["ux.news.consume_verified_scout"](consumeInput, {
+    agentId: "ux-intelligence", missionId: mission.missionId,
+    taskId: parent.taskId, runId: finalParentRun.runId,
+    taskType: "news_research",
+  });
+  assert.equal(brief.result.status, "ready");
+  assert.equal(brief.result.dataScoutTaskId, scout.taskId);
+  assert.equal(brief.result.riskVerificationId, dataScoutVerification.verificationReceipt.verificationId);
+  assert.deepEqual(brief.evidenceFactIds, sourceFetch.evidenceFactIds);
+  assert.equal(brief.result.claimTruthStatus, "not_assessed");
+  assert.equal(brief.result.publisherAuthenticityStatus, "not_authenticated");
+  assert.equal(brief.result.sourceIndependenceStatus, "not_assessed");
+  assert.equal(brief.result.investmentMeritStatus, "not_assessed");
+  const consumeOutput = {
+    summary: brief.summary, result: brief.result,
+    evidenceFactIds: brief.evidenceFactIds, calculationIds: [],
+  };
+  const completedConsumeInvocation = core.completeToolInvocation({
+    invocationId: consumeInvocation.invocationId,
+    agentId: "ux-intelligence",
+    output: consumeOutput,
+  });
+  core.completeTask({
+    agentId: "ux-intelligence", taskId: parent.taskId, artifactType: "agent_runtime_result",
+    output: {
+      schemaVersion: 1, missionId: mission.missionId, taskId: parent.taskId,
+      runId: finalParentRun.runId, agentId: "ux-intelligence",
+      summary: "UX Intelligence integrated the exact Risk-passed Data Scout research brief.",
+      evidenceFactIds: brief.evidenceFactIds,
+      calculationIds: [],
+      toolResults: [{
+        stepNumber: 1, toolId: "ux.news.consume_verified_scout",
+        toolInvocationId: consumeInvocation.invocationId,
+        actionSummary: "Build the finance-news brief from the verified Data Scout child.",
+        resultSummary: brief.summary,
+        result: brief.result,
+        evidenceFactIds: brief.evidenceFactIds,
+        calculationIds: [],
+      }],
+      consumeInvocationOutputHash: completedConsumeInvocation.outputHash,
+    },
+  });
+
+  const uxRiskTask = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "risk-auditor",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "Independently verify UX Intelligence's finance-news report and exact Data Scout/Risk lineage.",
+    input: { targetTaskId: parent.taskId },
+  });
+  const uxRiskRun = core.claimNextTask("risk-auditor", uxRiskTask.taskId);
+  const uxRiskInput = { targetTaskId: parent.taskId };
+  const uxRiskInvocation = core.startToolInvocation({
+    agentId: "risk-auditor", missionId: mission.missionId, taskId: uxRiskTask.taskId,
+    runId: uxRiskRun.runId, toolId: "risk.artifact.verify", stepNumber: 1,
+    input: uxRiskInput,
+  });
+  const uxRiskResult = await tools["risk.artifact.verify"](uxRiskInput, {
+    agentId: "risk-auditor", missionId: mission.missionId, taskId: uxRiskTask.taskId,
+    runId: uxRiskRun.runId, missionObjective: mission.objective,
+  });
+  assert.equal(uxRiskResult.result.checks.uxNewsSourceEvidenceIntegrity, true);
+  assert.equal(uxRiskResult.result.checks.uxNewsToolInvocationBound, true);
+  assert.equal(uxRiskResult.result.uxNewsSourceAssessment.riskReceiptBound, true);
+  assert.equal(uxRiskResult.result.uxNewsSourceAssessment.sourceCount, 1);
+  assert.equal(uxRiskResult.result.verificationPassed, true);
+  const uxRiskOutput = {
+    summary: uxRiskResult.summary,
+    result: uxRiskResult.result,
+    evidenceFactIds: uxRiskResult.evidenceFactIds ?? [],
+    calculationIds: uxRiskResult.calcIds ?? [],
+  };
+  const completedUxRiskInvocation = core.completeToolInvocation({
+    invocationId: uxRiskInvocation.invocationId,
+    agentId: "risk-auditor",
+    output: uxRiskOutput,
+  });
+  const uxArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === parent.taskId);
+  const uxVerification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: parent.taskId,
+    passed: true,
+    reason: uxRiskResult.result.verificationReason,
+    receipt: {
+      reviewerTaskId: uxRiskTask.taskId,
+      reviewerRunId: uxRiskRun.runId,
+      reviewerInvocationId: uxRiskInvocation.invocationId,
+      reviewerOutputHash: completedUxRiskInvocation.outputHash,
+      reviewerOutput: uxRiskOutput,
+      targetRunId: finalParentRun.runId,
+      targetArtifactId: uxArtifact.artifactId,
+      targetArtifactHash: uxArtifact.contentHash,
+      checks: uxRiskResult.result.checks,
+    },
+  });
+  assert.equal(uxVerification.task.verificationStatus, "passed");
+});
+
 test("UX news publisher label must match the allowlisted hostname", () => {
   assert.deepEqual(
     matchFinanceSourceLabelToHostname("https://www.reuters.com/markets/", "Reuters", "publisher"),
