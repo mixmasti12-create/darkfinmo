@@ -611,6 +611,7 @@ test("UX Intelligence public-news execution stays on same-origin adapters and pr
   assert.match(helper, /independentCorroborationPerformed: false/);
   assert.match(core, /newsEvidenceContentHashesMatch/);
   assert.match(core, /newsSearchCaptureBoundaryPass/);
+  assert.match(runtime, /activeContext\.evidence\.filter\(\(item\) => item\.taskId === task\.taskId\)/);
   assert.match(missionControl, /requestType.*public_news_search/);
   assert.match(missionControl, /allowlisted finance\/news sources/);
   assert.match(runtime, /autoDispatch false/);
