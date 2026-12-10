@@ -47,6 +47,7 @@ export interface DataScoutNewsIntegrityResult {
     factId: string | null;
     checks: Record<string, boolean>;
   }>;
+  uxVerifiedDataScoutLineageDiagnostics?: Record<string, boolean | number>;
 }
 
 export function verifyDataScoutNewsIntegrity(
