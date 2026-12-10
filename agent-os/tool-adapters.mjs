@@ -636,6 +636,27 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     publicationDate: payload.publicationDate ?? null,
     requireCanonicalSourceIdentity: true,
   }));
+  const sourceAttributionProvenance = sourceRecords.map(({ factId, payload }, sourceIndex) => {
+    const publisherDeclaredAuthors = Array.isArray(payload.publisherDeclaredAuthors)
+      ? [...new Set(payload.publisherDeclaredAuthors
+        .filter(value => typeof value === "string")
+        .map(value => value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180))
+        .filter(Boolean))].slice(0, 5)
+      : [];
+    const publisherDeclaredName = typeof payload.publisherDeclaredName === "string"
+      ? payload.publisherDeclaredName.replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+        .replace(/\\s+/g, " ").trim().slice(0, 180) || null
+      : null;
+    return {
+      sourceIndex,
+      sourceFactId: factId,
+      publisherDeclaredAuthors,
+      publisherDeclaredName,
+      publisherAttributionStatus: publisherDeclaredAuthors.length || publisherDeclaredName
+        ? "self_declared_unverified" : "not_reported",
+      publisherAuthenticityStatus: "not_authenticated",
+    };
+  });
   const sourceDateProvenance = sourceRecords.map(({ factId, fact, payload }, sourceIndex) => {
     const suppliedDate = validCapturedDate(payload.publicationDate);
     const publicationDateSource = typeof payload.publicationDateSource === "string"
@@ -662,6 +683,7 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     reviewStatus: sourceFactIds.length > 0 ? review.status : "no_official_page_capture",
     sourceFactIds,
     sourceDateProvenance,
+    sourceAttributionProvenance,
     eventDateInferencePolicy: "Date mentions in claim text are unclassified candidates; Risk Auditor does not infer event, reporting or publication semantics.",
     sourceSelectionTruncated: eligibleFactIds.length > sourceFactIds.length,
     claimTruthStatus: "not_assessed",
@@ -796,6 +818,16 @@ function compactDataScoutFinancialClaimReview(review) {
     reviewStatus: review.reviewStatus,
     sourceFactIds: (Array.isArray(review.sourceFactIds) ? review.sourceFactIds : []).slice(0, 3),
     sourceDateProvenance: (Array.isArray(review.sourceDateProvenance) ? review.sourceDateProvenance : []).slice(0, 3),
+    sourceAttributionProvenance: (Array.isArray(review.sourceAttributionProvenance) ? review.sourceAttributionProvenance : [])
+      .slice(0, 3).map(item => ({
+        sourceIndex: item.sourceIndex,
+        sourceFactId: item.sourceFactId,
+        publisherDeclaredAuthors: Array.isArray(item.publisherDeclaredAuthors) ? item.publisherDeclaredAuthors.slice(0, 5) : [],
+        publisherDeclaredName: item.publisherDeclaredName ?? null,
+        publisherAttributionStatus: item.publisherAttributionStatus === "self_declared_unverified"
+          ? "self_declared_unverified" : "not_reported",
+        publisherAuthenticityStatus: "not_authenticated",
+      })),
     eventDateInferencePolicy: "Date mentions remain unclassified; Risk Auditor does not infer event dates.",
     sourceSelectionTruncated: review.sourceSelectionTruncated === true,
     claimTruthStatus: "not_assessed",
