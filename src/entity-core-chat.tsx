@@ -1940,7 +1940,7 @@ export function EntityCoreChat() {
     }
     try {
       const sessionResult = await neonClient.auth.getSession();
-      const accountId = sessionResult.data?.session?.user?.id;
+      const accountId = sessionResult.data?.user?.id;
       if (sessionResult.error || typeof accountId !== "string" || !accountId) {
         setUnavailable("signed_in_account_required");
         return;
@@ -1968,7 +1968,7 @@ export function EntityCoreChat() {
         canonicalOutcomeAccountIdRef.current = canonicalResult.accountId;
       }
       const currentSession = await neonClient.auth.getSession();
-      const currentAccountId = currentSession.data?.session?.user?.id;
+      const currentAccountId = currentSession.data?.user?.id;
       if (generation !== entityOutcomeRefreshGenerationRef.current) return;
       if (currentSession.error || typeof currentAccountId !== "string"
         || currentAccountId.toLowerCase() !== accountId.toLowerCase()) {
