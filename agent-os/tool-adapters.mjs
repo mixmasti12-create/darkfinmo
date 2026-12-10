@@ -1560,6 +1560,7 @@ export function createTrustedToolExecutors(options = {}) {
             objective: child.objective, status: child.status,
             verificationStatus: child.verificationStatus, outputHash: child.outputHash,
             completedAt: child.completedAt,
+            reviewedTargetTaskIds: child.reviewedTargetTaskIds ?? [],
             verifiedArtifact: child.verifiedArtifact ? {
               artifactId: child.verifiedArtifact.artifactId,
               artifactType: child.verifiedArtifact.artifactType,
