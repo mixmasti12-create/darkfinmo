@@ -36,7 +36,7 @@ export interface PublicNewsResearchEvidence {
 }
 
 export interface PublicNewsResearchOutput {
-  toolId: "news-source-triage";
+  toolId: "public-web-search";
   summary: string;
   arguments: Record<string, unknown>;
   result: Record<string, unknown>;
