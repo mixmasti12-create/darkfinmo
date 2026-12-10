@@ -108,8 +108,8 @@ try {
   await trace.waitFor({ state: "visible" });
   await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   // The status message can render before the asynchronous trace projection catches up.
-  await trace.getByText(/task waiting/i).waitFor({ state: "visible" });
-  await trace.getByText(/capability progress/i).waitFor({ state: "visible" });
+  await trace.getByText(/task waiting/i).first().waitFor({ state: "visible" });
+  await trace.getByText(/capability progress/i).first().waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
   assert.equal(researchPageCalls, 1, "Data Scout retrieves the selected page through the deterministic page-reader fixture.");
   const publicResearchDispatch = await readLatestTaskDispatch("general.public-web-research");
