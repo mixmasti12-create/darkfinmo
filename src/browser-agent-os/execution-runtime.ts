@@ -1224,8 +1224,11 @@ export async function runBrowserAgentTask(
       status: "succeeded", safetyDisposition: "not_evaluated",
     });
     const normalized = normalizeAgentResponse(parseAgentJson(modelResult.content));
+    const evidenceVisibleToTask = agentId === "ux-intelligence" && task.taskType === "news_research"
+      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+      : activeContext.evidence;
     const availableEvidence = listStrings([
-      ...activeContext.evidence.map((item) => String(item.factId)),
+      ...evidenceVisibleToTask.map((item) => String(item.factId)),
       ...tool.evidenceFactIds,
     ]);
     const availableCalculations = listStrings([
