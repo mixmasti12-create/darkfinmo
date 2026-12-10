@@ -346,7 +346,9 @@ test("Browser outcome route delegates to bounded IndexedDB queries instead of fu
   const method = core.slice(methodStart, methodEnd < 0 ? undefined : methodEnd);
   assert.match(core, /getLatestFromIndex<Record<string, unknown>>\(\s*"missions", "createdAt"/);
   assert.match(method, /IDBKeyRange\.only\(missionId\)/);
-  assert.match(method, /getAll\(IDBKeyRange\.only\(taskId\)/);
+  assert.match(method, /getLatestFromIndex<Record<string, unknown>>\("runs", "startedAt"/);
+  assert.match(method, /getLatestFromIndex<Record<string, unknown>>\("toolInvocations", "createdAt"/);
+  assert.doesNotMatch(method, /getAll\(IDBKeyRange\.only\(taskId\)/);
   assert.match(method, /sourceReadSampleMayBeTruncated/);
   assert.doesNotMatch(method, /this\.getAll<Record<string, unknown>>/);
   assert.match(core, /route === "\/performance\/outcomes"\)\s*\{\s*return this\.operationalOutcomeReport\(\);/);
