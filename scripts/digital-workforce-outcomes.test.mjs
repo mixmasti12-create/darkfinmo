@@ -138,7 +138,7 @@ test("the three normalizers retain distinct runtime identities and units", () =>
 test("Entity Core does not turn an unavailable account report into zero-valued success", () => {
   assert.throws(
     () => normalizeEntityCoreOutcomeReport({ status: "unavailable", reason: "canonical_task_ledger_unavailable" }),
-    /account task ledger unavailable/,
+    /canonical task ledger unavailable/,
   );
 });
 
