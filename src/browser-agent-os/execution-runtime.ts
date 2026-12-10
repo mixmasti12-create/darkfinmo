@@ -10,6 +10,7 @@ import { collectPublicNewsEvidence } from "./news-search-workflow.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
 import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
+import { buildVerifiedBrowserDataScoutNewsBrief } from "./verified-news-workflow.mjs";
 import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
 import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
 import {
@@ -567,6 +568,113 @@ async function executeLocalTool(
   }
 
   if (agentId === "ux-intelligence") {
+    if (task.taskType === "news_research" && input.newsResearchMode === "verified_data_scout") {
+      const query = safeSummary(input.query, "Owner-approved finance news query", 220);
+      if (input.autoDispatch !== false) {
+        throw new Error("Browser UX verified news research must be explicitly owner initiated and excluded from automatic dispatch.");
+      }
+      const scoutChild = context.delegatedChildren.find((child) =>
+        child.agentId === "data-scout"
+          && child.taskType === "finance_research"
+          && child.parentTaskId === task.taskId
+          && child.status === "completed"
+          && child.verificationStatus === "passed"
+          && isObject(child.verifiedArtifact),
+      );
+      if (!scoutChild || typeof scoutChild.taskId !== "string") {
+        return {
+          toolId,
+          arguments: { query, stage: "awaiting_data_scout" },
+          result: {
+            status: "awaiting_data_scout",
+            query,
+            parentTaskId: task.taskId,
+            nextRequiredAction: "delegate_one_data_scout_finance_research_child",
+            retrievalMode: "delegated_verified_data_scout",
+            sourceClaimsVerified: false,
+          },
+          evidenceFactIds: [],
+          calculationIds: [],
+        };
+      }
+
+      const missionData = await api<MissionList>("/missions?limit=120");
+      const mission = missionData.missions.find((item) => item.missionId === task.missionId);
+      const dataScoutTask = mission?.tasks.find((item) => item.taskId === scoutChild.taskId);
+      if (!dataScoutTask || dataScoutTask.parentTaskId !== task.taskId
+        || dataScoutTask.agentId !== "data-scout"
+        || dataScoutTask.taskType !== "finance_research"
+        || dataScoutTask.input?.requestType !== "owner_approved_news_research"
+        || dataScoutTask.input?.parentTaskId !== task.taskId
+        || dataScoutTask.input?.query !== query
+        || dataScoutTask.input?.autoDispatch !== false
+        || dataScoutTask.status !== "completed"
+        || dataScoutTask.verificationStatus !== "passed") {
+        throw new Error("Browser UX news brief was blocked because the delegated Data Scout child does not match the exact owner-approved parent query.");
+      }
+
+      const [verificationData, artifactData, evidenceData, scoutInvocationData] = await Promise.all([
+        api<{ verifications: Array<Record<string, unknown>> }>(
+          "/verifications?missionId=" + encodeURIComponent(task.missionId)
+            + "&taskId=" + encodeURIComponent(dataScoutTask.taskId),
+        ),
+        api<{ artifacts: Array<Record<string, unknown>> }>("/artifacts?missionId=" + encodeURIComponent(task.missionId)),
+        api<{ evidence: Array<Record<string, unknown>> }>("/evidence?missionId=" + encodeURIComponent(task.missionId)),
+        api<{ invocations: Array<Record<string, unknown>> }>(
+          "/tool-invocations?taskId=" + encodeURIComponent(dataScoutTask.taskId),
+        ),
+      ]);
+      const matchingVerifications = verificationData.verifications.filter((item) =>
+        item.missionId === task.missionId && item.taskId === dataScoutTask.taskId
+          && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false,
+      );
+      if (matchingVerifications.length !== 1) {
+        throw new Error("Browser UX news brief requires exactly one passing Risk Auditor receipt for the exact Data Scout child.");
+      }
+      const verification = matchingVerifications[0];
+      const reviewerTask = mission.tasks.find((item) => item.taskId === verification.reviewerTaskId);
+      const reviewerArtifact = artifactData.artifacts.find((item) =>
+        item.taskId === verification.reviewerTaskId && item.missionId === task.missionId,
+      );
+      const dataScoutArtifact = artifactData.artifacts.find((item) =>
+        item.taskId === dataScoutTask.taskId && item.missionId === task.missionId,
+      );
+      if (!reviewerTask || !reviewerArtifact || !dataScoutArtifact) {
+        throw new Error("Browser UX news brief could not reload the exact Data Scout or Risk reviewer artifacts from its own IndexedDB ledger.");
+      }
+      const [reviewerInvocationData] = await Promise.all([
+        api<{ invocations: Array<Record<string, unknown>> }>(
+          "/tool-invocations?taskId=" + encodeURIComponent(String(verification.reviewerTaskId)),
+        ),
+      ]);
+      const sourceOutput = isObject(dataScoutTask.output) ? dataScoutTask.output : {};
+      const sourceFactIds = listStrings(sourceOutput.evidenceFactIds);
+      const sourceFacts = evidenceData.evidence.filter((fact) =>
+        sourceFactIds.includes(String(fact.factId)),
+      );
+      const brief = await buildVerifiedBrowserDataScoutNewsBrief({
+        parentTask: task as unknown as Record<string, unknown>,
+        dataScoutTask: dataScoutTask as unknown as Record<string, unknown>,
+        dataScoutArtifact: dataScoutArtifact as unknown as Record<string, unknown>,
+        dataScoutInvocations: scoutInvocationData.invocations as never[],
+        sourceFacts: sourceFacts as never[],
+        verification,
+        reviewerTask: reviewerTask as unknown as Record<string, unknown>,
+        reviewerArtifact: reviewerArtifact as unknown as Record<string, unknown>,
+        reviewerInvocations: reviewerInvocationData.invocations as never[],
+      });
+      return {
+        toolId,
+        arguments: {
+          dataScoutTaskId: dataScoutTask.taskId,
+          riskVerificationId: brief.riskVerificationId,
+          sourceCount: brief.sourceCount,
+        },
+        result: brief as unknown as JsonObject,
+        evidenceFactIds: [...brief.sourceFactIds],
+        calculationIds: [],
+      };
+    }
     if (task.taskType === "news_research" && input.requestType === "public_news_search") {
       const query = safeSummary(input.query, "Public news search query", 220);
       const collected = await collectPublicNewsEvidence(query, {
