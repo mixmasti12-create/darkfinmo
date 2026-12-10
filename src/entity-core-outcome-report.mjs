@@ -316,6 +316,13 @@ export function createEntityCoreOutcomeReport(input = {}) {
     for (const group of groups) {
       const agentMetric = metrics.get(group.agentId);
       if (!agentMetric || group.agentId === "evolution-agent") continue;
+      const canonicalTask = canonicalById.get(task.canonicalTaskId);
+      if (!Array.isArray(canonicalTask?.assignedAgentIds)
+        || !canonicalTask.assignedAgentIds.includes(group.agentId)) {
+        invalidStepReceiptCount += 1;
+        agentMetric.invalidRiskReceiptCount += 1;
+        continue;
+      }
       const step = safeStepExecution(task, group, toolInvocations, accountId);
       if (step.status === "ambiguous") {
         ambiguousStepReceiptCount += 1;
