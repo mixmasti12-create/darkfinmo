@@ -249,7 +249,14 @@ export function createAgentRuntime(options = {}) {
       ? new Set([task.input?.calculation?.toolId].filter(toolId =>
         ["quant.decimal.calculate", "quant.scenario.create"].includes(toolId)))
       : null;
-    const allowedTaskTools = uxAllowedTools ?? quantAllowedTools;
+    const dataScoutResearchTools = agentId === "data-scout" && task.taskType === "finance_research"
+      ? new Set([
+        "finance.public_search", "finance.source_fetch", "finance.evidence.record",
+        "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
+        "agent.task.request", "agent.task.children.inspect",
+      ])
+      : null;
+    const allowedTaskTools = uxAllowedTools ?? quantAllowedTools ?? dataScoutResearchTools;
     const tools = allowedTaskTools
       ? registeredTools.filter(item => allowedTaskTools.has(item.toolId))
       : registeredTools;
