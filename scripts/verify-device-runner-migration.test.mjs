@@ -80,14 +80,12 @@ test('enqueue records explicit approval and optional Entity Core linkage', () =>
   assert.match(migration, /'deploy','deployment','merge','commit','trade','trading','order','broker'/);
 });
 
-test('Android companion can explicitly attach work to an existing account-owned Entity Core task', () => {
-  assert.match(entityCoreHome, /listCanonicalEntityCoreTasks/);
-  assert.ok(entityCoreHome.includes("Attach to existing Entity Core task (optional)"));
-  assert.ok(entityCoreHome.includes("normalizeEntityCoreTaskLink(selectedEntityTask)"));
-  assert.ok(entityCoreHome.includes("entityTaskId: taskLink?.entityTaskId"));
-  assert.ok(entityCoreHome.includes("entityConversationId: taskLink?.entityConversationId"));
-  assert.match(entityCoreHome, /darkfinmo:account-signed-in/);
-  assert.match(entityCoreHome, /darkfinmo:account-signed-out/);
+test('native task-link contract remains owner-scoped without exposing companion setup in the website home', () => {
+  // Device Runner and Termux setup are intentionally absent from the website
+  // home. Keep the underlying protocol's bounded canonical-task link contract.
+  assert.doesNotMatch(entityCoreHome, /listCanonicalEntityCoreTasks|NativeCompanionStatus|device-runner-native/);
+  assert.doesNotMatch(entityCoreHome, /Attach to existing Entity Core task|Pair this Android device|Pair Termux model|Approve and queue task/);
+  assert.match(taskContract, /export function normalizeEntityCoreTaskLink/);
   assert.match(taskContract, /entityTaskId: clientTaskId/);
   assert.match(taskContract, /canonicalTaskId/);
   assert.match(taskContract, /conversationId/);
