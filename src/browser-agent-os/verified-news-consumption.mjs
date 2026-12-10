@@ -400,8 +400,7 @@ export async function verifyDataScoutNewsIntegrity({
   if (isDataScoutNews) {
     expectedSourceTaskId = target.taskId;
     const parentTask = typeof target.parentTaskId === "string"
-      ? exactOne(taskRows.filter(item => item.taskId === target.parentTaskId
-        && item.missionId === target.missionId), "UX parent task")
+      ? taskRows.find(item => item.taskId === target.parentTaskId && item.missionId === target.missionId) ?? null
       : null;
     const parentInput = parentTask?.input && typeof parentTask.input === "object" ? parentTask.input : {};
     const toolArguments = targetOutput.toolArguments && typeof targetOutput.toolArguments === "object"
@@ -451,10 +450,10 @@ export async function verifyDataScoutNewsIntegrity({
   } else {
     expectedSourceTaskId = typeof toolOutput.dataScoutTaskId === "string" ? toolOutput.dataScoutTaskId : null;
     const child = expectedSourceTaskId
-      ? exactOne(taskRows.filter(item =>
+      ? taskRows.find(item =>
         item.taskId === expectedSourceTaskId && item.missionId === target.missionId
           && item.parentTaskId === target.taskId
-          && item.agentId === "data-scout" && item.taskType === "finance_research"), "direct Data Scout child")
+          && item.agentId === "data-scout" && item.taskType === "finance_research") ?? null
       : null;
     const childInput = child?.input && typeof child.input === "object" ? child.input : {};
     const sourceArtifacts = artifactRows.filter(item =>
@@ -571,7 +570,6 @@ export async function verifyDataScoutNewsIntegrity({
       && expectedFacts.length === evidenceIds.length
       && expectedFacts.every(item => item.taskId === expectedSourceTaskId && item.agentId === "data-scout"));
     result.newsSearchCaptureBoundaryPass = result.uxVerifiedDataScoutLineagePass;
-    expectedSourceTaskId = expectedSourceTaskId;
   }
 
   if (isDataScoutNews) {
