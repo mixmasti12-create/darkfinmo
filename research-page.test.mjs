@@ -43,6 +43,22 @@ test("extracts page title, description, date, headings and readable text while r
   assert.equal(result.status, "extracted_unverified_public_page");
 });
 
+test("deduplicates and bounds publisher-declared byline metadata", () => {
+  const html = articleHtml
+    + '<meta name="author" content="jane doe">'
+    + '<meta name="author" content="Third Author">'
+    + '<meta name="author" content="Fourth Author">'
+    + '<meta name="author" content="Fifth Author">'
+    + '<meta name="author" content="Sixth Author">'
+    + '<meta name="author" content="Seventh Author">';
+  const result = extractReadablePage(html, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
+  assert.deepEqual(result.publisherDeclaredAuthors, [
+    "Jane Doe", "Research Desk", "Third Author", "Fourth Author", "Fifth Author",
+  ]);
+  assert.equal(result.publisherDeclaredAuthors.length, 5);
+  assert.ok(result.publisherDeclaredAuthors.every(author => author.length <= 180));
+});
+
 test("does not infer author or publisher identity when page metadata is absent", () => {
   const html = articleHtml
     .replace('<meta name="author" content="Jane Doe">', "")
