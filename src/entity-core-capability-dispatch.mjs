@@ -197,6 +197,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
   },
+  {
+    capabilityId: "general.evolution-review",
+    executorId: "entity-core-evolution-review",
+    agentId: "evolution-agent",
+    executionMode: "advisory",
+  },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
