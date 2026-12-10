@@ -573,22 +573,22 @@ async function executeLocalTool(
       if (input.autoDispatch !== false) {
         throw new Error("Browser UX verified news research must be explicitly owner initiated and excluded from automatic dispatch.");
       }
-      const scoutChild = context.delegatedChildren.find((child) =>
-        child.agentId === "data-scout"
-          && child.taskType === "finance_research"
-          && child.parentTaskId === task.taskId
-          && child.status === "completed"
-          && child.verificationStatus === "passed"
-          && isObject(child.verifiedArtifact),
+      const missionData = await api<MissionList>("/missions?limit=120");
+      const mission = missionData.missions.find((item) => item.missionId === task.missionId);
+      const scoutChildren = (mission?.tasks ?? []).filter((item) =>
+        item.parentTaskId === task.taskId
+          && item.agentId === "data-scout"
+          && item.taskType === "finance_research"
+          && item.input?.requestType === "owner_approved_news_research"
+          && item.input?.parentTaskId === task.taskId,
       );
-      if (!scoutChild || typeof scoutChild.taskId !== "string") {
+      if (scoutChildren.length === 0) {
         return {
           toolId,
           arguments: { query, stage: "awaiting_data_scout" },
           result: {
             status: "awaiting_data_scout",
-            query,
-            parentTaskId: task.taskId,
+            query, parentTaskId: task.taskId,
             nextRequiredAction: "delegate_one_data_scout_finance_research_child",
             retrievalMode: "delegated_verified_data_scout",
             sourceClaimsVerified: false,
@@ -597,10 +597,26 @@ async function executeLocalTool(
           calculationIds: [],
         };
       }
-
-      const missionData = await api<MissionList>("/missions?limit=120");
-      const mission = missionData.missions.find((item) => item.missionId === task.missionId);
-      const dataScoutTask = mission?.tasks.find((item) => item.taskId === scoutChild.taskId);
+      if (scoutChildren.length !== 1) {
+        throw new Error("Browser UX verified news research requires exactly one Data Scout child; ambiguous or duplicate children block source consumption.");
+      }
+      const scoutChildTask = scoutChildren[0];
+      if (scoutChildTask.status !== "completed" || scoutChildTask.verificationStatus !== "passed") {
+        return {
+          toolId,
+          arguments: { query, stage: "waiting_for_risk_review", dataScoutTaskId: scoutChildTask.taskId },
+          result: {
+            status: "waiting_for_data_scout_risk_review",
+            query, parentTaskId: task.taskId, dataScoutTaskId: scoutChildTask.taskId,
+            nextRequiredAction: "wait_for_exact_data_scout_child_and_risk_auditor_review",
+            retrievalMode: "delegated_verified_data_scout",
+            sourceClaimsVerified: false,
+          },
+          evidenceFactIds: [],
+          calculationIds: [],
+        };
+      }
+      const dataScoutTask = scoutChildTask;
       if (!dataScoutTask || dataScoutTask.parentTaskId !== task.taskId
         || dataScoutTask.agentId !== "data-scout"
         || dataScoutTask.taskType !== "finance_research"
