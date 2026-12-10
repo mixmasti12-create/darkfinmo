@@ -8,7 +8,7 @@ The separate Render service `darkfinmo-entity-core-release-candidate` is a legac
 
 No standalone Entity Core package or APK is required. The optional browser-local inference path may download model weights only after the user explicitly selects a model; this is separate from downloading or installing the DarkFinMo application. Without a loaded compatible browser model, the documented deterministic fallback is not generative reasoning or evidence of scientific accuracy.
 
-Sections below include historical release notes and may describe superseded capabilities. The current production boundary above takes precedence. No real-money trading or paper-trading capability is exposed. Physical-device acceptance, cross-device durability, real settled-cohort model-quality qualification and higher autonomy levels remain governed by the acceptance matrix.
+Historical implementation records remain available in the [2 December Mission Control and Evolution report](docs/agent-os-mission-control-evolution-agent-2026-12-02.md) and the [1 December Agent OS phase report](docs/agent-os-and-trading-phase-status-2026-12-01.md). Sections below include historical release notes and may describe superseded capabilities. The current production boundary above takes precedence. No real-money trading or paper-trading capability is exposed. Physical-device acceptance, cross-device durability, real settled-cohort model-quality qualification and higher autonomy levels remain governed by the acceptance matrix.
 
 ## Production and legacy release history
 
