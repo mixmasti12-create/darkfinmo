@@ -842,7 +842,8 @@ try {
             targetTaskId: task.input?.targetTaskId ?? null,
           })),
           verifications: verifications.verifications.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId)).map((item) => ({
-            taskId: item.taskId, passed: item.passed, critical: item.critical, reason: item.reason, checks: item.checks,
+            taskId: item.taskId, passed: item.passed, critical: item.critical, reason: item.reason,
+            checks: item.checks, newsEvidenceDiagnostics: item.newsEvidenceDiagnostics ?? [],
           })),
           childArtifacts: artifacts.artifacts.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId && task.agentId === "data-scout" && task.parentTaskId)).map((item) => ({
             taskId: item.taskId, toolId: item.content?.toolId, toolArguments: item.content?.toolArguments, toolOutput: item.content?.toolOutput,
