@@ -1782,7 +1782,9 @@ export function createAgentOS(options = {}) {
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash, runId: activeRun.run_id, artifactId }, createdAt: now });
       if (task.parent_task_id) {
         const parent = taskRow(task.parent_task_id);
-        if (parent.status === "waiting_children" && !hasCriticalVeto(task.mission_id)) {
+        if (parent.status === "waiting_children"
+          && parent.agent_id === "ux-intelligence" && parent.task_type === "news_research"
+          && !hasCriticalVeto(task.mission_id)) {
           db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='waiting_children'")
             .run(now, parent.task_id);
           db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='blocked'")
