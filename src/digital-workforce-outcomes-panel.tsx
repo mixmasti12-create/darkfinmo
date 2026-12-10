@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { loadEntityState } from "./autonomous-entity-store";
-import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger";
+import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger.ts";
 import { createEntityCoreOutcomeReport } from "./entity-core-outcome-report.mjs";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import {
