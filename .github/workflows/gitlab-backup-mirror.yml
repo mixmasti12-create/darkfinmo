@@ -77,13 +77,11 @@ jobs:
             git merge --no-ff --no-edit "$source_sha"
           else
             # The initial API-based backup sync may have created a separate
-            # GitLab history. Only connect unrelated histories if their full
-            # tracked trees are byte-for-byte identical.
-            if ! git diff --quiet "$source_sha" HEAD -- .; then
-              echo "::error::GitHub and GitLab trees differ and have no common history. Refusing to overwrite the backup."
-              exit 1
-            fi
-            git merge -s ours --no-ff --allow-unrelated-histories --no-edit "$source_sha"
+            # GitLab history. Merge both histories normally; if any file
+            # conflicts, Git stops here and nothing is pushed. The exact-tree
+            # check below is the final authority before the protected branch
+            # receives the fast-forwardable merge commit.
+            git merge --no-ff --allow-unrelated-histories --no-edit "$source_sha"
           fi
 
           if ! git diff --quiet "$source_sha" HEAD -- .; then
