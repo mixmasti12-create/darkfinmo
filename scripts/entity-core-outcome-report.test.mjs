@@ -119,7 +119,8 @@ function fixture({ verificationStatus = "passed", accountId = ACCOUNT_ID } = {})
       toolInvocation(TARGET_INVOCATION_ID, "collect-finance-evidence", "data-scout",
         "2026-12-10T10:01:10.000Z", "2026-12-10T10:02:00.000Z"),
       toolInvocation(REVIEW_INVOCATION_ID, "audit-finance-evidence", "risk-auditor",
-        "2026-12-10T10:03:10.000Z", "2026-12-10T10:04:00.000Z"),
+        "2026-12-10T10:03:10.000Z", "2026-12-10T10:04:00.000Z",
+        reviewPassed ? {} : { resultDisposition: "blocked" }),
     ],
     executionVerifications: [verification],
   };
@@ -182,6 +183,10 @@ test("a valid failed Risk review is reported as rejected and never as verified",
   assert.equal(report.riskRejectedStepCount, 1);
   assert.equal(report.unverifiedCompletedStepCount, 1);
   assert.equal(report.riskReviewFailedCount, 1);
+  const risk = report.agentMetrics.find(item => item.agentId === "risk-auditor");
+  assert.equal(risk.reviewedStepCount, 1);
+  assert.equal(risk.failedReviewCount, 1);
+  assert.equal(risk.blockedStepCount, 1);
   const scout = report.agentMetrics.find(item => item.agentId === "data-scout");
   assert.equal(scout.riskRejectedStepCount, 1);
 });
