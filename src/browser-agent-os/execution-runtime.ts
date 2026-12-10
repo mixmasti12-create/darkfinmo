@@ -974,6 +974,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     "Never invent market prices, dates, filings, evidence IDs, calculations, tool results or citations.",
     "Do not place or recommend a live order, claim guaranteed returns, or state an unsupported buy/sell probability.",
     "Separate facts, assumptions, arithmetic and interpretation. Preserve limitations and missing information.",
+    ...verifiedNewsInstructions,
     ...(context.task.input?.requestType === "targeted_research_followup" ? [
       "TARGETED RE-RESEARCH: search results and snippets remain discovery leads. When captureStatus is retrieved_unverified_public_page, the server-side reader retrieved public page text from the result's HTTPS URL; this is source content, not an independently authenticated or verified claim.",
       "Distinguish retrieved page text from search_snippet_only leads. Do not state that a page was retrieved when its captureStatus says search_snippet_only. Preserve the exact fetched URL, canonical URL field reported by the page reader (which may default to the fetched URL), page retrieval timestamp, and any explicit page publication-date metadata separately from search-index metadata.",
