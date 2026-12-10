@@ -2084,3 +2084,42 @@ test("Node Agent OS evidence history excludes unverified completions, other prov
     error => error.code === "invalid_task_profile",
   );
 });
+
+
+test("Node Agent OS model-evidence cohort profiles follow BCL ownership rather than a duplicate role table", (t) => {
+  const { core } = fixture(t);
+  const validProfiles = [
+    ["ux-intelligence", "news_research"],
+    ["ux-intelligence", "ux_observation_review"],
+    ["ux-intelligence", "first_party_experience_review"],
+    ["quant-strategist", "quantitative_review"],
+    ["commander", "mission_planning"],
+  ];
+  for (const [agentId, taskType] of validProfiles) {
+    const result = core.listTaskModelEvidenceCohort({
+      agentId, taskType, complexity: "routine",
+      providerId: "node-agent-os.local-model-centre",
+      providerKind: "local_ollama",
+      now: "2026-12-07T13:00:00.000Z",
+    });
+    assert.equal(result.taskProfileId, "agent-task:" + taskType);
+  }
+  const invalidProfiles = [
+    ["data-scout", "news_research"],
+    ["data-scout", "company_research"],
+    ["ux-intelligence", "news_source_triage"],
+    ["evolution-agent", "learning-review"],
+    ["evolution-agent", "learning_review"],
+  ];
+  for (const [agentId, taskType] of invalidProfiles) {
+    assert.throws(
+      () => core.listTaskModelEvidenceCohort({
+        agentId, taskType, complexity: "routine",
+        providerId: "node-agent-os.local-model-centre",
+        providerKind: "local_ollama",
+      }),
+      error => error.code === "invalid_task_profile",
+      agentId + " / " + taskType + " must not enter a Node Agent OS task cohort",
+    );
+  }
+});
