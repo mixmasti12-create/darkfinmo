@@ -65,6 +65,63 @@ try {
     Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: AcceptanceWorker });
   }, { source: workerSource });
 
+  await context.route("**/api/v1/research/search*", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        query,
+        provider: "Synthetic acceptance search",
+        searchNode: "browser-agent-acceptance",
+        retrievedAt,
+        timeRange: "week",
+        newsOnlyFallback: false,
+        warning: "Synthetic search lead; not a real publisher result.",
+        results: [{
+          title: "Synthetic public financial-news report",
+          url: "https://www.reuters.com/world/markets/synthetic-acceptance/",
+          snippet: "Synthetic page content supplied only for the Browser Agent OS lifecycle test.",
+          engine: "acceptance-fixture",
+          publishedDate: "2026-12-07",
+          publicationDateStatus: "available",
+          retrievedAt,
+        }],
+      }),
+    });
+  });
+  await context.route("**/api/v1/research/page", async (route) => {
+    const payload = JSON.parse(route.request().postData() ?? "{}");
+    const sourceUrl = "https://www.reuters.com/world/markets/synthetic-acceptance/";
+    if (payload.url !== sourceUrl) {
+      await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "unexpected_acceptance_url" }) });
+      return;
+    }
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "extracted_unverified_public_page",
+        sourceUrl,
+        finalUrl: sourceUrl,
+        canonicalUrl: sourceUrl,
+        retrievedAt,
+        title: "Synthetic public financial-news report",
+        description: "Synthetic acceptance content only.",
+        publishedAt: "2026-12-07",
+        publisherDeclaredName: "Synthetic publisher attribution",
+        publisherDeclaredAuthors: ["Acceptance Fixture"],
+        text: "This is synthetic public-page text used solely to exercise the Browser Agent OS acceptance workflow. It contains no real-world market claim and must not be treated as a genuine publisher report. The test verifies capture provenance, timestamps, source ownership, evidence persistence and independent Risk review before UX consumption.",
+        wordCount: 56,
+        contentType: "text/html",
+        limitation: "Synthetic acceptance response; no external publisher was contacted.",
+      }),
+    });
+  });
+
   const acceptanceUrl = baseUrl + "/__darkfinmo-auto-lifecycle-acceptance__";
   await page.route(acceptanceUrl, (route) => route.fulfill({
     status: 200,
@@ -92,6 +149,13 @@ try {
       if (method === "POST" && path.endsWith("/tasks") && result.taskId
         && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
         taskIdsByAgent[body.agentId] = result.taskId;
+      }
+      if (method === "POST" && path.endsWith("/delegated-tasks") && Array.isArray(result)) {
+        for (const child of result) {
+          if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
+            taskIdsByAgent[child.agentId] = child.taskId;
+          }
+        }
       }
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
         const ids = evidenceByTask.get(body.taskId) ?? [];
@@ -192,15 +256,57 @@ try {
         }
 
         if (agentId === "ux-intelligence") {
+          const localTool = JSON.parse(payload.localTool?.resultExcerpt ?? "{}");
+          if (localTool.status === "awaiting_data_scout") {
+            return {
+              content: JSON.stringify({
+                ...shared,
+                summary: "Delegated the public-news query to Data Scout and yielded pending the exact Risk-reviewed source brief.",
+                findings: ["One bounded Data Scout child was requested with the parent's query and auto-dispatch mode unchanged."],
+                limitations: ["No source content was consumed before Data Scout retrieval and independent Risk review."],
+                openQuestions: ["Awaiting the Data Scout child and its separate Risk Auditor receipt."],
+                confidence: 0.7,
+                evidenceFactIds: [],
+                delegations: [{
+                  agentId: "data-scout",
+                  taskType: "finance_research",
+                  objective: "Search approved public finance/news sources and capture the exact owner query for Risk review.",
+                  priority: 4,
+                  input: {
+                    requestType: "owner_public_news_research",
+                    targetAgentId: "data-scout",
+                    query: task.input.query,
+                    limit: task.input.limit ?? 3,
+                    autoDispatch: true,
+                  },
+                }],
+              }),
+              promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+            };
+          }
+          if (localTool.status === "ready") {
+            return {
+              content: JSON.stringify({
+                ...shared,
+                summary: "Synthesized the exact Data Scout public-news capture after its independent Risk Auditor receipt passed.",
+                findings: ["The synthetic source record is linked to its original retrieval and publication metadata."],
+                limitations: ["The source and publisher are synthetic; Risk verified record integrity, not publisher authenticity or claim truth."],
+                openQuestions: ["No real-market conclusion can be drawn from this acceptance fixture."],
+                confidence: 0.75,
+                evidenceFactIds: payload.localTool?.evidenceFactIds ?? [],
+              }),
+              promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+            };
+          }
           return {
             content: JSON.stringify({
               ...shared,
-              summary: "Triaged one synthetic financial-news publisher capture while preserving publication, event and retrieval dates.",
-              findings: ["The lead is labelled as unverified publisher input."],
-              limitations: ["No independent publisher-claim corroboration or network access occurred."],
-              openQuestions: ["The source excerpt remains synthetic."],
-              confidence: 0.71,
-              evidenceFactIds,
+              summary: "UX Intelligence is waiting for the exact Data Scout child to complete and pass independent Risk review.",
+              findings: ["No unverified source content was consumed."],
+              limitations: ["Synthesis remains blocked until the exact review receipt exists."],
+              openQuestions: ["Awaiting Data Scout and Risk Auditor."],
+              confidence: 0.7,
+              evidenceFactIds: [],
             }),
             promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
           };
@@ -297,27 +403,19 @@ try {
     for (let attempt = 0; attempt < 80; attempt += 1) {
       const missions = (await api("/missions?limit=120")).missions;
       researchMission = missions.find((item) => item.objective === "Research public finance sources for: " + report.query) ?? null;
-      if (researchMission?.tasks?.length === 2) break;
+      if (researchMission?.tasks?.length === 1) break;
       await wait(50);
     }
-    if (!researchMission || researchMission.tasks.length !== 2) {
-      throw new Error("A validated report did not create exactly one mission with two approved specialist tasks.");
+    if (!researchMission || researchMission.tasks.length !== 1) {
+      throw new Error("A validated report did not create exactly one governed UX Intelligence parent task.");
     }
-    const scoutTask = researchMission.tasks.find((task) => task.agentId === "data-scout");
     const newsTask = researchMission.tasks.find((task) => task.agentId === "ux-intelligence");
-    if (!scoutTask || !newsTask || scoutTask.input?.autoDispatch !== true || newsTask.input?.autoDispatch !== true) {
-      throw new Error("Official/news lead routing did not preserve explicit automatic-dispatch approval.");
+    if (!newsTask || newsTask.input?.autoDispatch !== true
+      || newsTask.input?.requestType !== "public_news_search"
+      || newsTask.input?.query !== report.query || newsTask.input?.limit !== 3
+      || newsTask.input?.newsArticles !== undefined) {
+      throw new Error("The report did not create a bounded public-news parent with explicit opt-in and no direct source import.");
     }
-    if (scoutTask.input.sources.length !== 1 || scoutTask.input.sources.some((source) => String(source.sourceLocation).includes("untrusted.example"))) {
-      throw new Error("The report ingested an unallowlisted source into Data Scout.");
-    }
-    if (newsTask.input.newsArticles.length !== 1
-      || newsTask.input.newsArticles[0].publicationDate !== "2026-12-07"
-      || newsTask.input.newsArticles[0].eventDate !== "2026-12-06"
-      || !newsTask.input.newsArticles[0].retrievedAtUtc) {
-      throw new Error("News intake lost allowlist filtering or distinct publication/event/retrieval dates.");
-    }
-    taskIdsByAgent["data-scout"] = scoutTask.taskId;
     taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
 
     // First prove a successful Quant Strategist job with a deterministic formula
@@ -403,8 +501,12 @@ try {
     }
     const afterFirstMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
     const completedCount = afterFirstMission.tasks.filter((task) => task.status === "completed").length;
-    if (completedCount !== 1) {
-      throw new Error("The first site-open tick must complete one task only: " + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.status])));
+    if (completedCount !== 0
+      || afterFirstMission.tasks.length !== 4
+      || afterFirstMission.tasks.filter((task) => task.status === "waiting_children").length !== 1
+      || !afterFirstMission.tasks.some((task) => task.agentId === "data-scout" && task.parentTaskId && task.status === "queued")) {
+      throw new Error("The first site-open tick must delegate one Data Scout child and suspend the UX parent without consuming sources: "
+        + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const manualAfterFirstTick = (await api("/missions?limit=120")).missions
       .find((item) => item.missionId === manualMission.missionId)?.tasks?.find((task) => task.taskId === manualTask.taskId);
@@ -447,9 +549,10 @@ try {
     const client = new bundle.BrowserAgentOSClient();
     const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
     if (!missionBefore || missionBefore.tasks.length !== 4
-      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1
+      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 0
+      || missionBefore.tasks.filter((task) => task.status === "waiting_children").length !== 1
       || missionBefore.tasks.filter((task) => task.status === "queued").length !== 3) {
-      throw new Error("The first specialist's completed task and three queued research/Quant tasks did not persist across reload: "
+      throw new Error("The delegated UX parent, queued Data Scout child and two Quant tasks did not persist across reload: "
         + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
@@ -472,6 +575,13 @@ try {
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
       if (path.endsWith("/tasks") && method === "POST" && result.taskId
         && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
+      if (path.endsWith("/delegated-tasks") && method === "POST" && Array.isArray(result)) {
+        for (const child of result) {
+          if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
+            taskIdsByAgent[child.agentId] = child.taskId;
+          }
+        }
+      }
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
         const ids = evidenceByTask.get(body.taskId) ?? [];
         ids.push(result.factId);
@@ -540,15 +650,62 @@ try {
             calculationIds,
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
-        if (agentId === "data-scout" || agentId === "ux-intelligence") {
+        if (agentId === "data-scout") {
           return { content: JSON.stringify({
             ...shared,
-            summary: agentId === "data-scout" ? "Stored the synthetic official lead after reload." : "Triaged the synthetic news lead after reload.",
-            findings: ["The source-owned evidence remained linked to the specialist task."],
-            limitations: ["All source content in this acceptance is synthetic."],
+            summary: "Captured the synthetic public-news source and retained its persisted evidence lineage after reload.",
+            findings: ["The allowlisted page capture is linked to source-owned evidence and the exact public-search invocation."],
+            limitations: ["All source content in this acceptance is synthetic and unverified."],
             openQuestions: [],
             confidence: 0.78,
             evidenceFactIds: evidenceByTask.get(task.taskId) ?? [],
+          }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+        }
+        if (agentId === "ux-intelligence") {
+          const localTool = JSON.parse(payload.localTool?.resultExcerpt ?? "{}");
+          if (localTool.status === "awaiting_data_scout") {
+            return { content: JSON.stringify({
+              ...shared,
+              summary: "Delegated the exact public-news query to Data Scout and yielded.",
+              findings: ["One bounded Data Scout child was delegated."],
+              limitations: ["No source content was consumed before its independent Risk review."],
+              openQuestions: ["Awaiting the Data Scout child and Risk receipt."],
+              confidence: 0.7,
+              evidenceFactIds: [],
+              delegations: [{
+                agentId: "data-scout",
+                taskType: "finance_research",
+                objective: "Search approved public finance/news sources and capture the exact owner query for Risk review.",
+                priority: 4,
+                input: {
+                  requestType: "owner_public_news_research",
+                  targetAgentId: "data-scout",
+                  query: task.input.query,
+                  limit: task.input.limit ?? 3,
+                  autoDispatch: true,
+                },
+              }],
+            }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+          }
+          if (localTool.status === "ready") {
+            return { content: JSON.stringify({
+              ...shared,
+              summary: "Synthesized the exact Risk-reviewed Data Scout brief after browser reload.",
+              findings: ["Source evidence, publication and retrieval metadata remain attached to the original Data Scout task."],
+              limitations: ["Synthetic source; Risk verified capture integrity only."],
+              openQuestions: [],
+              confidence: 0.75,
+              evidenceFactIds: payload.localTool?.evidenceFactIds ?? [],
+            }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+          }
+          return { content: JSON.stringify({
+            ...shared,
+            summary: "Waiting for Data Scout's exact child task and passing Risk receipt.",
+            findings: ["The parent did not consume the pending source artifact."],
+            limitations: ["Synthesis is blocked until the Risk review passes."],
+            openQuestions: ["Awaiting the Risk Auditor."],
+            confidence: 0.7,
+            evidenceFactIds: [],
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
         throw new Error("Unexpected post-reload role: " + agentId);
