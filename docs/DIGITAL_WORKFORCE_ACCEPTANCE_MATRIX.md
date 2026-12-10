@@ -1244,7 +1244,7 @@ PR #520 adds a bounded, read-only Entity Core report using the live authenticate
 
 Verified work is counted at specialist-step granularity. The target task/run/step and tool invocation must match the account, and the Risk record must bind the exact target tool output hash, Risk reviewer tool invocation and a unique completed reviewer step trace in the same task/run. Parent task completion is never used as a proxy for verified specialist output. Guest and other-account tasks are excluded. The report is local-browser-profile scope, not cross-device or all-time account reporting.
 
-The exact PR-head checks passed TypeScript, the full repository tests, production build, built-server smoke, full browser regression, isolated Agent OS Function package check, signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI. PR #520 merged as `b970b665beb7a877bb24f0f8ff5d325708372ff3`. Post-merge GitHub Actions and CircleCI were still running when this checkpoint was updated; track those independently and do not infer their result from PR-head checks.
+The exact PR-head checks passed TypeScript, the full repository tests, production build, built-server smoke, full browser regression, isolated Agent OS Function package check, signed-in Entity Core owner-review browser acceptance, broader browser smoke, Android Companion and CircleCI. PR #520 merged as `b970b665beb7a877bb24f0f8ff5d325708372ff3`. Post-merge DarkFinMo CI, Android Companion, broader browser smoke and CircleCI all passed on exact merge commit `b970b665beb7a877bb24f0f8ff5d325708372ff3`.
 
 ### Three-runtime outcome reporting boundary
 
