@@ -257,7 +257,7 @@ export async function consumeVerifiedDataScoutBrief({
       && item.outputHash === receipt.reviewerOutputHash), "receipt-bound successful Risk Auditor invocation");
 
   return {
-    toolId: "ux.news.consume_verified_scout",
+    toolId: "news-source-triage",
     summary: "Consumed the exact Data Scout source records only after the separate Risk Auditor task passed artifact, evidence and invocation-lineage verification. Source claims remain unverified.",
     arguments: {
       dataScoutTaskId,
