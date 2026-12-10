@@ -1187,6 +1187,31 @@ function resolveVerifiedScoutNewsBrief(core, parentTask, dataScoutTaskId) {
     throw fail("verified_scout_artifact_invalid", "The Data Scout artifact or its bounded source evidence references do not match the completed task.", 409);
   }
 
+  const sourceToolResults = (Array.isArray(sourceArtifact.content.toolResults)
+    ? sourceArtifact.content.toolResults : []).filter(item =>
+    ["finance.public_search", "finance.source_fetch"].includes(item?.toolId));
+  const sourceInvocations = core.listToolInvocations({ taskId: scoutTask.taskId, limit: 100 });
+  for (const factId of sourceArtifact.content.evidenceFactIds) {
+    const matchingResults = sourceToolResults.filter(item =>
+      Array.isArray(item.evidenceFactIds) && item.evidenceFactIds.includes(factId));
+    if (matchingResults.length !== 1) {
+      throw fail("verified_scout_source_tool_result_missing", "Every included Data Scout source fact must be emitted by exactly one persisted public-search or official-page retrieval tool result in this child task.", 409);
+    }
+    const toolResult = matchingResults[0];
+    const matchingInvocations = sourceInvocations.filter(item =>
+      item.invocationId === toolResult.toolInvocationId
+        && item.missionId === parentTask.missionId
+        && item.taskId === scoutTask.taskId
+        && item.runId === sourceArtifact.content.runId
+        && item.agentId === "data-scout"
+        && item.toolId === toolResult.toolId
+        && item.status === "succeeded"
+        && /^sha256:[a-f0-9]{64}$/.test(item.outputHash ?? ""));
+    if (matchingInvocations.length !== 1) {
+      throw fail("verified_scout_source_invocation_missing", "Each included Data Scout source fact must correlate to one successful retrieval invocation in the exact completed child run.", 409);
+    }
+  }
+
   const passedReceipts = core.listTaskVerificationReceipts({
     missionId: parentTask.missionId, taskId: scoutTask.taskId, limit: 20,
   }).filter(item => item.passed === true && item.reviewerAgentId === "risk-auditor");
