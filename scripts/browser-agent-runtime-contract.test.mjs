@@ -212,7 +212,7 @@ test("UX Intelligence searches only approved public news sources and records unv
         publishedAt: "2026-12-10",
         publisherDeclaredName: "Reuters",
         publisherAttributionStatus: "self_declared_unverified",
-        text: "A".repeat(260),
+        text: "A".repeat(900),
         retrievedAt: "2026-12-10T10:01:00.000Z",
         limitation: "Page text extraction is unverified.",
       },
