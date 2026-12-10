@@ -1195,7 +1195,7 @@ function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, e
       && payload.publicationDate === source.publicationDate
       && (payload.eventDate ?? null) === source.eventDate
       && payload.publisherDeclaredName === source.publisherDeclaredName
-      && sameJson(payload.publisherDeclaredAuthors ?? [], source.publisherDeclaredAuthors)
+      && JSON.stringify(payload.publisherDeclaredAuthors ?? []) === JSON.stringify(source.publisherDeclaredAuthors)
       && (payload.publisherAttributionStatus ?? "not_reported") === source.publisherAttributionStatus
       && fact.claim === source.claim
       && source.dataScoutArtifactId === child.targetArtifact.artifactId
@@ -1242,7 +1242,7 @@ function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, e
     && result?.sourceCapturePerformedBy === "data-scout"
     && result?.uxRemoteFetchPerformed === false
     && result?.remoteFetchPerformed === true
-    && sameJson(result?.dataScoutTaskIds, selectedTaskIds);
+    && JSON.stringify(result?.dataScoutTaskIds) === JSON.stringify(selectedTaskIds);
   const passed = sourceCountValid && uniqueReferences && evidenceReferencesBound
     && resultBoundaryBound && allBound && checks.length === sources.length;
   return {
