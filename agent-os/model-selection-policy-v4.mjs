@@ -1,24 +1,10 @@
-import { groupModelEvidenceByCohort } from "./model-evidence-contract.mjs";
+import { groupModelEvidenceByCohort, isModelEvidenceTaskAssignment } from "./model-evidence-contract.mjs";
 import { recommendLocalModels } from "./model-selection-policy.mjs";
 
 export const MODEL_SELECTION_POLICY_V4_VERSION = "task-evidence-model-selection-v4";
 export const MIN_ROUTINE_DISTINCT_TASKS = 5;
 export const MAX_TASK_EVIDENCE_AGE_DAYS = 30;
 
-const NODE_TASK_TYPES = Object.freeze({
-  commander: ["mission_planning"],
-  "data-scout": ["finance_research", "news_research", "company_research"],
-  "quant-strategist": ["finance_calculation", "scenario_analysis"],
-  "risk-auditor": ["risk_review"],
-  "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
-});
-const BROWSER_TASK_TYPES = Object.freeze({
-  "evolution-agent": ["learning_review"],
-  "data-scout": ["finance_research"],
-  "quant-strategist": ["finance_calculation"],
-  "risk-auditor": ["risk_review"],
-  "ux-intelligence": ["news_research", "ux_audit"],
-});
 const COMPLEXITIES = new Set(["routine", "standard", "complex", "unclassified"]);
 const RUNTIMES = new Set(["node-agent-os", "browser-agent-os", "entity-core"]);
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled", "expired"]);
@@ -118,9 +104,8 @@ function normalizeProfile(input) {
     throw new TypeError("Agent OS task profiles must use taskType, not an Entity Core capabilityId.");
   }
   const taskType = safeText(profile.taskType, "taskType", 80);
-  const allowedTypes = sourceRuntime === "browser-agent-os" ? BROWSER_TASK_TYPES : NODE_TASK_TYPES;
-  if (!allowedTypes[agentId]?.includes(taskType)) {
-    throw new TypeError("Task type is not registered for this role and runtime.");
+  if (!isModelEvidenceTaskAssignment(sourceRuntime, agentId, taskType)) {
+    throw new TypeError("Task type is not registered for this role and runtime; it is not registered as an accountable task-model-evidence work unit.");
   }
   return {
     sourceRuntime,
@@ -260,10 +245,9 @@ export function recommendTaskModelsV4(input = {}) {
     models,
     benchmarksByModel: scopedBenchmarksByModel,
     invocations: [],
-    taskProfile: {
-      ...(profile.taskType ? { taskType: profile.taskType } : {}),
-      complexity: "standard",
-    },
+    // V3 supplies role-level readiness only. V4 below enforces the exact
+    // BCL-owned task profile and its settled task cohort independently.
+    taskProfile: { complexity: "standard" },
     now: new Date(nowTimestamp),
     maxBenchmarkAgeDays: maxAgeDays,
   });

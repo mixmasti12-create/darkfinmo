@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_TOOL_SCHEMAS, validateToolSchema } from "./tool-contracts.mjs";
-import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
+import { createModelEvidenceProjection, groupModelEvidenceByCohort, isModelEvidenceTaskAssignment, normalizeModelTaskComplexity } from "./model-evidence-contract.mjs";
 
 export const AGENT_OS_SCHEMA_VERSION = 4;
 export const AGENT_OS_SCOPE = "finance_only";
@@ -628,14 +628,7 @@ export function createAgentOS(options = {}) {
       throw fail("agent_not_found", "The requested model evidence agent was not found.", 404);
     }
     const taskType = clean(input.taskType, 80, "task_type");
-    const taskTypesByAgent = {
-      commander: ["mission_planning"],
-      "data-scout": ["finance_research", "news_research", "company_research"],
-      "quant-strategist": ["finance_calculation", "scenario_analysis"],
-      "risk-auditor": ["risk_review"],
-      "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
-    };
-    if (!taskTypesByAgent[agentId]?.includes(taskType)) {
+    if (!isModelEvidenceTaskAssignment("node-agent-os", agentId, taskType)) {
       throw fail("invalid_task_profile", "Task type is not registered for the selected Node Agent OS role.");
     }
     const complexity = input.complexity ?? "unclassified";
