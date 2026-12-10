@@ -3,7 +3,7 @@
 **Status:** Stages 0–3 implemented on `main`; benchmark commissioning and real-cohort qualification remain open  
 **Original plan:** 7 December 2026  
 **Last verified:** 11 December 2026  
-**Main checkpoint:** `e55c39abe15965bd01b9292a9b0da84894918c09`
+**Main checkpoint:** `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528`
 
 ## Objective
 
@@ -122,18 +122,27 @@ The original stages 0–3 are implemented across the three runtime-owned stores 
 
 ### Current v4 acceptance gates
 
+#### Browser model artifact identity guard
+
+PR #561 is merged and deployed in `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528`. Browser Agent OS rejects caller-supplied model digest values and records `digest: null` until a trusted browser-local loader attests the exact artifact bytes. PR #561 is only the registration-side fail-closed control; it does not yet establish artifact integrity or qualify a model cohort.
+
+Source inspection of the project's pinned `@mlc-ai/web-llm@0.2.89` tag found that its built-in `ModelIntegrity` SRI contract covers only `config`, `model_lib` (WASM) and named `tokenizer` files. The engine then delegates weight loading to `tvm.fetchTensorCache` without passing an SRI or per-shard verification contract. Some MLC `tensor-cache.json` files include `md5sum` values, but MD5 is not accepted as the SHA-256 identity proof required for qualification. No model digest may be produced from a model name, repository URL, mutable branch name, manifest-only hash or MD5 checksums.
+
+The next loader work must: (1) pin each supported Hugging Face model repository to a reviewed immutable commit; (2) pin the WebLLM WASM library to an immutable repository commit; (3) verify configuration, tokenizer and WASM with strong SRI; (4) verify every downloaded and cached model-weight shard against an independently reviewed SHA-256 manifest before those bytes can enter the runtime cache; and (5) derive and persist the artifact identity only after all required bytes pass verification. The exact artifact hashes and source revisions are not yet fully collected, so the loader is not implemented or commissioned.
+
+
 - Routine selection requires at least five distinct settled tasks in the exact runtime/role/task-profile-or-capability/complexity/provider/model cohort within the 30-day freshness window, valid role-readiness evidence, at least 80% equal-weight per-task invocation reliability and finite measured latency.
-- Standard and complex profiles remain blocked with `task_benchmark_required` until an exact profile-specific versioned benchmark suite and independent Risk Auditor-reviewed receipt exist.
+- Standard Quant suite definitions exist for Node Agent OS, Browser Agent OS and Entity Core (#540–#542); the shared contract validates exact runtime/profile/model/suite/artifact identity plus a fresh same-runtime Risk Auditor receipt (#544). Node Data Scout standard execution was implemented earlier in #413. Node Quant standard execution and independent Risk artifact replay merged in #547; Node v4 now reads and revalidates persisted exact Risk-qualified standard receipts in #551. Browser and Entity Core still require runtime-specific standard-suite execution, Risk review, durable receipt persistence and v4 policy consumption.
+- Complex profiles remain blocked until exact runtime/role/work-unit complex suites, independent Risk receipts and policy consumption are implemented and tested.
 - Synthetic benchmark fixtures qualify contract and plumbing behavior only. They do not qualify a real cohort, establish factual accuracy or prove that a model caused an outcome.
 - The evidence projection remains privacy-minimized; Node, Browser Agent OS and Entity Core keep separate task, invocation and benchmark stores.
-
 ### Remaining implementation and qualification work
 
 1. Qualify at least five permitted real settled tasks per relevant exact routine cohort and inspect data quality, sample freshness, task outcomes and latency before treating a recommendation as eligible.
-2. Define, version and Risk-review task-specific benchmark suites for standard and complex work. Do not let a role-wide readiness result substitute for an exact task-profile benchmark.
-3. Measure model quality and before/after outcomes on eligible cohorts; Evolution remains advisory until an independent evaluation supports a measured improvement claim.
-4. Complete cross-runtime acceptance of isolation, history migration, restart/reload and host/device-loss behavior. Local-store persistence is not cross-device durability.
-
+2. Commission the Browser Agent OS and Entity Core standard Quant suites within their own authoritative runtimes: execute the local model, persist the exact task/run/artifact, obtain an independent same-runtime Risk receipt, revalidate the receipt and feed only the qualified projection into the v4 advisory policy.
+3. Define and commission exact runtime/role/work-unit complex suites and Risk-reviewed receipts; keep complex workloads fail-closed until the full path is verified.
+4. Measure model quality and before/after outcomes on eligible settled cohorts; Evolution remains advisory until an independent evaluation supports a measured improvement claim.
+5. Complete cross-runtime acceptance of isolation, history migration, restart/reload and host/device-loss behavior. Local-store persistence is not cross-device durability.
 ## Parallel work split
 
 Stages 1–3 are separate, implemented runtime workstreams. Further adapter fixes should remain isolated by runtime; benchmark suites should be commissioned per exact runtime/role/task profile; and cross-runtime acceptance should run after those pieces. Do not combine private ledgers or infer runtime parity from a shared policy module.
