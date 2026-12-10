@@ -207,31 +207,37 @@ test("Playwright acceptance verifies Assist mode by default and explicit auto-ru
   assert.ok(browser.includes("await pauseAutoRun.click()"));
 });
 
-test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
-  const [runtime, execution, gate] = await Promise.all([
+test("publisher news leads enter the same auto-dispatched UX → Data Scout → Risk → UX workflow", async () => {
+  const [runtime, execution, core, contract, gate] = await Promise.all([
     read("src/browser-agent-os/auto-runtime.ts"),
     read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/runtime-contract.mjs"),
     read("src/browser-agent-os/learning-gate.mjs"),
   ]);
-  assert.match(runtime, /"reuters\.com"/);
-  assert.match(runtime, /"ft\.com"/);
-  assert.match(runtime, /sourceCategory: approved\.category/);
-  assert.match(runtime, /publisherLeads = leads\.filter\(\(item\) => item\.sourceCategory === "publisher"\)/);
+  assert.match(runtime, /"reuters\\.com"/);
+  assert.match(runtime, /"ft\\.com"/);
+  assert.match(runtime, /sourceCategory: approved\\.category/);
+  assert.match(runtime, /publisherLeads = leads\\.filter\\(\\(item\\) => item\\.sourceCategory === "publisher"\\)/);
   assert.match(runtime, /agentId: "ux-intelligence"/);
   assert.match(runtime, /taskType: "news_research"/);
-  assert.match(runtime, /publisher: item\.sourceName/);
-  assert.match(runtime, /eventDate\?: unknown/);
-  assert.match(runtime, /const eventDate = cleanText\(item\.eventDate, 80\)/);
-  assert.match(runtime, /eventDate: eventDate \|\| null/);
-  assert.match(runtime, /newsArticles: publisherLeads\.map/);
-  assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
-  assert.match(execution, /independentCorroborationPerformed: false/);
-  assert.match(runtime, /isBrowserLearningReviewEligible\(tasks\)/);
-  assert.match(gate, /review\.input\.targetTaskId === task\.taskId/);
-  assert.match(gate, /task\.verificationStatus === "passed"/);
+  assert.match(runtime, /requestType: "public_news_search"/);
+  assert.match(runtime, /autoDispatch: true/);
+  assert.match(runtime, /limit: 3/);
+  assert.doesNotMatch(runtime, /newsArticles: publisherLeads\\.map/);
+  assert.match(execution, /awaiting_data_scout/);
+  assert.match(execution, /awaiting_risk_review/);
+  assert.match(execution, /consumeVerifiedDataScoutBrief/);
+  assert.match(execution, /autoDispatch: \\$\\{publicNewsAutoDispatch\\}/);
+  assert.match(execution, /parentInput\\.autoDispatch !== input\\.autoDispatch/);
+  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
+  assert.match(core, /childInput\\.autoDispatch !== parentInput\\.autoDispatch/);
+  assert.match(contract, /explicit inherited autoDispatch boolean/);
+  assert.match(gate, /review\\.input\\.targetTaskId === task\\.taskId/);
+  assert.match(gate, /task\\.verificationStatus === "passed"/);
 });
 
-test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
+est("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
   const runtime = await read("src/browser-agent-os/auto-runtime.ts");
   const methodStart = runtime.indexOf("  setEnabled(enabled: boolean): void {");
   const methodEnd = runtime.indexOf("\n  private readonly onVisibilityChange", methodStart);
