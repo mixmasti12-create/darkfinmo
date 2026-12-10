@@ -23,3 +23,28 @@ export interface VerifiedDataScoutBriefOutput {
 export function consumeVerifiedDataScoutBrief(
   options: VerifiedDataScoutBriefOptions,
 ): Promise<VerifiedDataScoutBriefOutput>;
+
+export interface VerifyDataScoutNewsIntegrityOptions {
+  targetTask: Record<string, unknown>;
+  targetRun: Record<string, unknown>;
+  artifact: Record<string, unknown>;
+  evidence: Array<Record<string, unknown>>;
+  allTasks: Array<Record<string, unknown>>;
+  allArtifacts: Array<Record<string, unknown>>;
+  allRuns: Array<Record<string, unknown>>;
+  allVerifications: Array<Record<string, unknown>>;
+  allToolInvocations: Array<Record<string, unknown>>;
+}
+
+export interface DataScoutNewsIntegrityResult {
+  applicable: boolean;
+  dataScoutNewsIntegrityPass: boolean;
+  uxVerifiedDataScoutLineagePass: boolean;
+  newsEvidenceContentHashesMatch: boolean;
+  newsEvidenceOwnershipPass: boolean;
+  newsSearchCaptureBoundaryPass: boolean;
+}
+
+export function verifyDataScoutNewsIntegrity(
+  options: VerifyDataScoutNewsIntegrityOptions,
+): Promise<DataScoutNewsIntegrityResult>;
