@@ -185,7 +185,7 @@ test("public-news research rejects unapproved hosts and never writes their resul
 test("public-news research enforces Data Scout ownership, task identity, query and result bounds", async () => {
   const common = {
     api: async () => ({ factId: "unused" }),
-    agentId: "ux-intelligence",
+    agentId: "data-scout",
     missionId: "mission",
     taskId: "task",
     runId: "run",
