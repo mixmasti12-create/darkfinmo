@@ -1289,6 +1289,8 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
           title: "RBI circular update",
           description: "Official public page metadata.",
           publishedAt: null,
+          publisherDeclaredAuthors: ["RBI Research Desk"],
+          publisherDeclaredName: "Reserve Bank of India",
           text: "The public page describes an official circular and the scope of the regulatory update. ".repeat(100),
           wordCount: 96,
           contentType: "text/html",
@@ -1372,6 +1374,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
       "a search-index date must not be promoted to a page publication date when the captured page has no date metadata");
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
     assert.match(evidenceWrites[0].content, /Retrieved page canonical URL \(reader-reported; may default to the fetched URL\)/);
+    assert.match(evidenceWrites[0].content, /Publisher-declared author metadata \(self-declared, unverified; not authenticated\): RBI Research Desk/);
+    assert.match(evidenceWrites[0].content, /Publisher-declared publisher name \(self-declared, unverified; not authenticated\): Reserve Bank of India/);
+    assert.match(evidenceWrites[0].content, /Publisher attribution status: self_declared_unverified/);
     assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
     assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
     assert.equal(evidenceWrites[0].retrievedAtUtc, "2026-12-08T10:31:00.000Z");
