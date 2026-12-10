@@ -40,7 +40,7 @@ type RuntimeOutcome = {
 
 type RuntimeLoad =
   | { status: "available"; outcome: RuntimeOutcome }
-  | { status: "unavailable"; reason: string };
+  | { status: "unavailable"; runtime: RuntimeOutcome["runtime"]; title: string; reason: string };
 
 type JsonRecord = Record<string, unknown>;
 
@@ -104,6 +104,7 @@ function nodeOutcome(value: unknown): RuntimeOutcome {
   }
   const sample = value.operationalOutcomeSample;
   const sampling = isRecord(sample.sampling) ? sample.sampling : {};
+  const outerSampling = isRecord(value.sampling) ? value.sampling : {};
   const rows = metricRows(sample.agentMetrics, {
     completed: "completedDeliverableCount",
     verified: "invocationBoundRiskVerifiedDeliverableCount",
@@ -125,7 +126,7 @@ function nodeOutcome(value: unknown): RuntimeOutcome {
     reviewsPassed: total(rows, "reviewsPassed"),
     reviewsFailed: total(rows, "reviewsFailed"),
     sampleMayBeTruncated: sampling.sampleMayBeTruncated === true
-      || value.sampling && isRecord(value.sampling) && value.sampling.sampleMayBeTruncated === true,
+      || outerSampling.sampleMayBeTruncated === true,
     agents: rows,
     interpretation: textValue(value.interpretation, "Node Agent OS reports only its own bounded local ledger."),
   };
@@ -203,6 +204,8 @@ async function loadNodeOutcome(): Promise<RuntimeLoad> {
   if (!isNativeDeviceRunnerAvailable()) {
     return {
       status: "unavailable",
+      runtime: "node-agent-os",
+      title: "Node Agent OS · Termux",
       reason: "Available only inside the Android companion when its paired Termux Node Agent OS is running.",
     };
   }
@@ -212,6 +215,8 @@ async function loadNodeOutcome(): Promise<RuntimeLoad> {
   } catch (error) {
     return {
       status: "unavailable",
+      runtime: "node-agent-os",
+      title: "Node Agent OS · Termux",
       reason: error instanceof Error ? error.message : "The paired Node Agent OS could not be read.",
     };
   }
@@ -224,6 +229,8 @@ async function loadBrowserOutcome(): Promise<RuntimeLoad> {
   } catch (error) {
     return {
       status: "unavailable",
+      runtime: "browser-agent-os",
+      title: "Browser Agent OS",
       reason: error instanceof Error ? error.message : "Browser Agent OS could not be read.",
     };
   }
@@ -231,13 +238,13 @@ async function loadBrowserOutcome(): Promise<RuntimeLoad> {
 
 async function loadEntityOutcome(): Promise<RuntimeLoad> {
   if (!authConfigured || !neonClient) {
-    return { status: "unavailable", reason: "Sign in to read the account-linked Entity Core outcome report." };
+    return { status: "unavailable", runtime: "entity-core", title: "Entity Core", reason: "Sign in to read the account-linked Entity Core outcome report." };
   }
   try {
     const session = await neonClient.auth.getSession();
     const accountId = session.data?.user?.id;
     if (session.error || typeof accountId !== "string" || !accountId) {
-      return { status: "unavailable", reason: "Sign in to read the account-linked Entity Core outcome report." };
+      return { status: "unavailable", runtime: "entity-core", title: "Entity Core", reason: "Sign in to read the account-linked Entity Core outcome report." };
     }
     const [state, ledger] = await Promise.all([
       loadEntityState(),
@@ -246,6 +253,8 @@ async function loadEntityOutcome(): Promise<RuntimeLoad> {
     if (ledger.status !== "listed" || !Array.isArray(ledger.tasks)) {
       return {
         status: "unavailable",
+        runtime: "entity-core",
+        title: "Entity Core",
         reason: "The authenticated account task ledger is unavailable; Entity Core metrics are not inferred from local-only tasks.",
       };
     }
@@ -258,6 +267,8 @@ async function loadEntityOutcome(): Promise<RuntimeLoad> {
   } catch (error) {
     return {
       status: "unavailable",
+      runtime: "entity-core",
+      title: "Entity Core",
       reason: error instanceof Error ? error.message : "Entity Core outcome reporting failed.",
     };
   }
@@ -265,13 +276,10 @@ async function loadEntityOutcome(): Promise<RuntimeLoad> {
 
 function OutcomeCard({ result }: { result: RuntimeLoad }) {
   if (result.status !== "available") {
-    const title = result.reason.includes("Android companion") ? "Node Agent OS · Termux"
-      : result.reason.includes("Sign in") || result.reason.includes("account task ledger") ? "Entity Core"
-        : "Browser Agent OS";
     return (
-      <article className="dwo-card" data-runtime={title}>
+      <article className="dwo-card" data-runtime={result.runtime}>
         <div className="dwo-card-head">
-          <div><h4>{title}</h4><p>{result.reason}</p></div>
+          <div><h4>{result.title}</h4><p>{result.reason}</p></div>
           <span className="dwo-status is-unavailable">Unavailable</span>
         </div>
       </article>
@@ -354,7 +362,7 @@ export function DigitalWorkforceOutcomes() {
       {loading && !results ? <p className="dwo-message" role="status">Reading the three runtime-owned reports…</p> : null}
       {error ? <p className="dwo-error" role="alert">{error}</p> : null}
       {results ? <div className="dwo-grid">
-        {results.map((result, index) => <OutcomeCard key={index} result={result} />)}
+        {results.map((result) => <OutcomeCard key={result.status === "available" ? result.outcome.runtime : result.runtime} result={result} />)}
       </div> : null}
       <div className="dwo-footnote">
         <p>These are bounded operational-integrity indicators, not human-equivalent employee ratings, factual-truth scores, investment-performance measures or proof of model quality. A passed Risk receipt verifies the recorded lineage and checks only; it does not establish publisher authenticity, source independence or the truth of the underlying claim.</p>
