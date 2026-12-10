@@ -112,7 +112,7 @@ function extractMetadata(html, sourceUrl) {
   const publisherDeclaredAuthors = [];
   let publisherDeclaredName = null;
   const authorMetaKeys = new Set(["author", "article:author", "dc.creator", "citation_author"]);
-  const publisherMetaKeys = new Set(["publisher", "article:publisher", "dc.publisher", "og:site_name"]);
+  const publisherMetaKeys = new Set(["publisher", "dc.publisher", "og:site_name"]);
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
     const key = (readAttribute(tag, "property") || readAttribute(tag, "name") || readAttribute(tag, "itemprop")).toLowerCase();
