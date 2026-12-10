@@ -6,6 +6,7 @@ import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
+import { verifyDataScoutNewsIntegrity } from "./verified-news-consumption.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createBrowserLearningImpactReport } from "./learning-impact.mjs";
@@ -3155,9 +3156,12 @@ export class BrowserAgentOSCore {
     const reviewerAgent = await this.getOne<Record<string, unknown>>("agents", reviewerAgentId);
     assertAgentTaskAuthorization(reviewerAgent, reviewerAgentId, String(reviewerTask.taskType),
       reviewerTask.input && typeof reviewerTask.input === "object" && !Array.isArray(reviewerTask.input) ? reviewerTask.input as Record<string, unknown> : {});
-    const [allArtifacts, allRuns] = await Promise.all([
+    const [allArtifacts, allRuns, allTasks, allVerifications, allToolInvocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("artifacts"),
       this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("verifications"),
+      this.getAll<Record<string, unknown>>("toolInvocations"),
     ]);
     const targetRunCandidates = allRuns.filter((item) =>
       item.taskId === targetTaskId &&
@@ -3263,53 +3267,22 @@ export class BrowserAgentOSCore {
       artifact.contentHash === await sha256Json(artifact.content) &&
       await sha256Json(targetTask.output) === targetTask.outputHash
     );
-    const isUxNewsTask = targetTask.agentId === "ux-intelligence" && targetTask.taskType === "news_research";
-    let newsEvidenceContentHashesMatch = !isUxNewsTask || evidenceIds.length > 0;
-    let newsEvidenceOwnershipPass = !isUxNewsTask || evidenceIds.length > 0;
-    let newsSearchCaptureBoundaryPass = true;
-    for (const evidenceId of evidenceIds) {
-      const fact = missionEvidence.get(evidenceId);
-      if (!fact) {
-        if (isUxNewsTask) {
-          newsEvidenceContentHashesMatch = false;
-          newsEvidenceOwnershipPass = false;
-          if (targetInput.requestType === "public_news_search") newsSearchCaptureBoundaryPass = false;
-        }
-        continue;
-      }
-      if (isUxNewsTask) {
-        if (fact.taskId !== targetTaskId || fact.agentId !== "ux-intelligence") {
-          newsEvidenceOwnershipPass = false;
-        }
-        const expectedFactHash = await sha256Json({
-          sourceName: fact.sourceName,
-          publicationDate: fact.publicationDate,
-          eventDate: fact.eventDate,
-          claim: fact.claim,
-          sourceLocation: fact.sourceLocation,
-          retrievedAtUtc: fact.retrievedAtUtc,
-          content: fact.content,
-        });
-        if (typeof fact.contentSha256 !== "string" || expectedFactHash !== fact.contentSha256) {
-          newsEvidenceContentHashesMatch = false;
-        }
-        try {
-          safeFinanceOrNewsSourceUrl(String(fact.sourceLocation ?? ""));
-        } catch {
-          newsEvidenceOwnershipPass = false;
-        }
-        if (targetInput.requestType === "public_news_search") {
-          const capturedContent = typeof fact.content === "string" ? fact.content : "";
-          if (fact.eventDate !== null
-            || !capturedContent.includes("Retrieval mode: public_news_search")
-            || !capturedContent.includes("Event date: not supplied; not inferred.")
-            || !capturedContent.includes("Claim truth: not assessed.")
-            || !capturedContent.includes("Publisher authenticity: not authenticated.")) {
-            newsSearchCaptureBoundaryPass = false;
-          }
-        }
-      }
-    }
+    const newsIntegrity = await verifyDataScoutNewsIntegrity({
+      targetTask,
+      targetRun,
+      artifact,
+      evidence: evidence.filter(item => item.missionId === targetTask.missionId),
+      allTasks: allTasks.filter(item => item.missionId === targetTask.missionId),
+      allArtifacts: allArtifacts.filter(item => item.missionId === targetTask.missionId),
+      allRuns: allRuns.filter(item => item.missionId === targetTask.missionId),
+      allVerifications: allVerifications.filter(item => item.missionId === targetTask.missionId),
+      allToolInvocations: allToolInvocations.filter(item => item.missionId === targetTask.missionId),
+    });
+    const newsEvidenceContentHashesMatch = newsIntegrity.newsEvidenceContentHashesMatch === true;
+    const newsEvidenceOwnershipPass = newsIntegrity.newsEvidenceOwnershipPass === true;
+    const newsSearchCaptureBoundaryPass = newsIntegrity.newsSearchCaptureBoundaryPass === true;
+    const dataScoutNewsIntegrityPass = newsIntegrity.dataScoutNewsIntegrityPass === true;
+    const uxVerifiedDataScoutLineagePass = newsIntegrity.uxVerifiedDataScoutLineagePass === true;
     const outputRequirementsPass =
       (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
       (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0) &&
@@ -3325,6 +3298,8 @@ export class BrowserAgentOSCore {
       newsEvidenceContentHashesMatch,
       newsEvidenceOwnershipPass,
       newsSearchCaptureBoundaryPass,
+      dataScoutNewsIntegrityPass,
+      uxVerifiedDataScoutLineagePass,
       calculationLinksExist,
       calculationHashesMatch,
       independentRecalculationsPass,
@@ -3334,7 +3309,8 @@ export class BrowserAgentOSCore {
     const passed = Object.values(checks).every(Boolean);
     const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist
       || !calculationHashesMatch || !independentRecalculationsPass || !sourceCandidateLineagePass
-      || !newsEvidenceContentHashesMatch || !newsEvidenceOwnershipPass || !newsSearchCaptureBoundaryPass;
+      || !newsEvidenceContentHashesMatch || !newsEvidenceOwnershipPass || !newsSearchCaptureBoundaryPass
+      || !dataScoutNewsIntegrityPass || !uxVerifiedDataScoutLineagePass;
     const timestamp = nowIso();
     const reviewerInvocationId = makeId("inv");
     const reviewerToolId = "evidence-validator";
