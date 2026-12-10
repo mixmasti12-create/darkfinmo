@@ -9,6 +9,7 @@ import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createBrowserLearningImpactReport } from "./learning-impact.mjs";
+import { createBrowserAgentOutcomeReport } from "./outcome-report.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -4968,6 +4969,23 @@ export class BrowserAgentOSCore {
         this.getAll<Record<string, unknown>>("doctrine"),
       ]);
       return createBrowserLearningImpactReport({ tasks, runs, traces, evidence, calculations, doctrine });
+    }
+    if (method === "GET" && route === "/performance/outcomes") {
+      const [missions, tasks, runs, artifacts, verifications, toolInvocations, traces, riskVetoes] = await Promise.all([
+        this.getAll<Record<string, unknown>>("missions"),
+        this.getAll<Record<string, unknown>>("tasks"),
+        this.getAll<Record<string, unknown>>("runs"),
+        this.getAll<Record<string, unknown>>("artifacts"),
+        this.getAll<Record<string, unknown>>("verifications"),
+        this.getAll<Record<string, unknown>>("toolInvocations"),
+        this.getAll<Record<string, unknown>>("trace"),
+        this.getAll<Record<string, unknown>>("riskVetoes"),
+      ]);
+      return createBrowserAgentOutcomeReport({
+        agents: BROWSER_AGENT_PROFILES,
+        missions, tasks, runs, artifacts, verifications, toolInvocations, traces, riskVetoes,
+        now: new Date(),
+      });
     }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
