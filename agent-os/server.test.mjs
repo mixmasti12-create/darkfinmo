@@ -729,16 +729,12 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   };
   const mission = core.createMission(origin);
 
-  const unrelatedMission = core.createMission({
-    objective: "Keep an independent high-priority Data Scout task outside this source handoff.",
-    scope: "finance_only",
-  });
   const unrelated = core.enqueueTask({
-    missionId: unrelatedMission.missionId,
-    agentId: "data-scout",
+    missionId: mission.missionId,
+    agentId: "quant-strategist",
     requestedByAgentId: "commander",
-    taskType: "finance_research",
-    objective: "An unrelated higher-priority Data Scout task must remain untouched.",
+    taskType: "finance_calculation",
+    objective: "An unrelated higher-priority Quant calculation must remain untouched.",
     priority: 5,
     input: { note: "This task is not part of the owner-approved handoff." },
   });
@@ -795,7 +791,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(unrelatedRun.status, 409);
   assert.equal((await unrelatedRun.json()).error, "task_not_owner_approved_handoff_work");
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "queued");
-  assert.equal(core.getTask(unrelated.taskId).status, "queued");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
 
   const dataRunResponse = await fetch(base + "/tasks/" + selectedTask.task.taskId + "/run", {
     method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
@@ -806,7 +802,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
   assert.equal(dataRun.taskId, selectedTask.task.taskId);
   assert.match(dataRun.outputHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(dataScoutModelCalls, 3);
-  assert.equal(core.getTask(unrelated.taskId).status, "queued");
+  assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === unrelated.taskId).status, "queued");
   assert.equal(core.getMission(mission.missionId).tasks.find(task => task.taskId === selectedTask.task.taskId).status, "completed");
 
   const prematureQuant = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
