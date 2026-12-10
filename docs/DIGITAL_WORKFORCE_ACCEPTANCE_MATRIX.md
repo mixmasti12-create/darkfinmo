@@ -1297,3 +1297,43 @@ The legacy `news.source.triage` tool remains for legacy owner-supplied capture t
 5. Consider L3 only after L2 coverage and recovery gates pass; L4 remains a later governance objective.
 
 **Continuing boundaries:** keep Entity Core, Universal Agent Runtime, six roles, Model Centre and runtime-owned stores distinct; finance-first identity; owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployments.
+
+
+## Mainline continuation checkpoint — PR #529 and PR #531 — 10 December 2026
+
+**Current main commit:** `c6998febf9f04257050e8d2c79c6783721b89f12`.
+
+### PR #529 — Node Model Centre staged-news integration test [MERGED]
+
+PR #529 adds an end-to-end regression test that exercises the existing Node Agent OS staged UX Intelligence → Data Scout → independent Risk Auditor → UX consumption path through the local Model Centre. It strengthens integration evidence for the Node workflow already delivered in PR #524; it is test coverage, not a second implementation of the Node workflow.
+
+### PR #531 — Browser Agent OS staged public-news execution [MERGED]
+
+PR #531 extends the same governed responsibility pattern to Browser Agent OS:
+
+1. An owner manually creates one bounded UX Intelligence public-news task. The task remains manual-only and caps the request at three search results.
+2. UX Intelligence delegates the exact query and limit to one Data Scout `finance_research` child. UX does not perform public search or fetch source pages itself.
+3. Data Scout uses the fixed same-origin, no-key public-search and page-reader adapters, with the existing finance/news hostname allowlist. Search leads and captured page text remain unverified; publication metadata and retrieval timestamps are separate, and event dates are not inferred.
+4. The Browser Agent OS lifecycle creates a separate top-level Risk Auditor review for the exact Data Scout child. The UX parent waits; it cannot consume the child's evidence while Risk is pending or failed.
+5. UX resumes only after the exact Data Scout child, source artifact, search invocation, Risk reviewer task/run/artifact/invocation and persisted receipt match. The Risk checks establish evidence and execution integrity only; they do not authenticate a publisher, prove a claim true, establish source independence or corroboration, or establish investment merit.
+
+The implementation reuses the canonical UX news tool binding and existing task/checkpoint/Risk lifecycle. It introduces no extra tool-binding authority, always-on worker, paid API, external write or financial transaction. The positive and negative acceptance fixtures exercise exact persisted lineage and reject pending or failed Risk review.
+
+**Validation:** PR #531 merged as `c6998febf9f04257050e8d2c79c6783721b89f12`. On exact PR head `91476614158ce81044a37ef098fa89e799b091bc`, DarkFinMo CI `48581538526`, Browser smoke `48581538356`, Android Companion `48581539353`, and CircleCI all passed. The browser suite included Entity Core/Mission Control acceptance and disposable mock-auth sign-up, sign-in, persistence, sign-out and account-isolation checks. The old divergent PR #528 was closed as superseded.
+
+### Updated maturity interpretation
+
+- **L1 — Assisted employee:** substantially present across the six identities, with depth and executable scope still varying by role.
+- **L2 — Bounded operational employee:** demonstrated for selected jobs and specific runtimes. The Node staged news handoff is in PR #524; PR #529 adds its local Model Centre end-to-end test. Browser Agent OS now has a separate Risk-gated Data Scout news workflow in PR #531. These are specific operational jobs, not proof that every agent can perform every job in every runtime.
+- **L3 — Autonomous department:** not commissioned. Both news workflows are owner initiated, manual and task bounded. No recurring department or always-on worker is enabled.
+- **L4 — Governed AI organization:** not achieved.
+
+### Next acceptance sequence
+
+1. Expand real permitted L2 coverage for all six canonical roles and all supported work units in each runtime, including denied/revoked permissions, role mismatch, rejected work, stale evidence, retry, cancellation, interruption and recovery.
+2. Prove host-loss, profile-loss and cross-device reconstruction of canonical tasks, checkpoints and permitted workspaces. Browser Agent OS and Entity Core local IndexedDB state must not be described as cross-device durable.
+3. Validate Model Centre v4 on eligible settled-task cohorts with sample sizes, reliability/calibration, latency, uncertainty and explicit limitations. Evolution remains advisory until causal improvement is independently measured.
+4. Prove free-tier budgets, quotas, lease fencing, retry ceilings, monitoring, escalation, pause and stop controls before considering recurring L3 work.
+5. Consider L3 only after real-work L2 and recovery gates pass; L4 remains a later governance target.
+
+**Continuing boundaries:** keep Entity Core, Universal Agent Runtime, the six specialist roles, Model Centre and runtime-owned stores distinct; retain finance-first identity and human owner authority; no autonomous real-money trading, no paper trading, no paid always-on hosting dependency, no self-granted permissions, and no unapproved external communication, security changes or production deployment.
