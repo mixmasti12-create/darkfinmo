@@ -355,6 +355,63 @@ test("task bus enforces the assigned agent, one active lease and structured outp
   assert.equal(core.getSnapshot().metrics.runs, 1);
 });
 
+test("Node Agent OS applies BCL accountability before persisting root and delegated tasks", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Exercise role-owned Node task intake." });
+  const defaults = [
+    ["commander", "mission_planning"],
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  const queued = defaults.map(([agentId, expectedTaskType]) => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId,
+    requestedByAgentId: "commander",
+    objective: "Create the role-correct default task for " + agentId + ".",
+  }));
+  assert.deepEqual(queued.map((task) => [task.agentId, task.taskType]), defaults);
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "A Data Scout must not be assigned an independent Risk review.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "evolution-agent",
+    requestedByAgentId: "commander",
+    taskType: "learning-review",
+    objective: "Evolution must not enter the ordinary specialist execution queue.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "analysis",
+    objective: "An unregistered generic task family must not be persisted.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  const parent = queued.find((task) => task.agentId === "data-scout");
+  core.claimTask("data-scout", parent.taskId);
+  assert.throws(() => core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "data-scout",
+    agentId: "risk-auditor",
+    taskType: "finance_calculation",
+    objective: "A delegated task must match the target agent's BCL responsibility.",
+  }), (error) => error.code === "business_capability_assignment_denied");
+
+  assert.equal(core.getMission(mission.missionId).tasks.length, defaults.length,
+    "Mismatched, advisory and unsupported tasks must not enter the persistent queue.");
+});
+
 test("exact task claims never claim another queued task for the same specialist", (t) => {
   const { core } = fixture(t);
   const { mission, task: earlierTask } = createQueuedTask(core, "data-scout");
