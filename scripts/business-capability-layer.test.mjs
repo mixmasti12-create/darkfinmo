@@ -136,7 +136,16 @@ test("Node and Browser mappings use each runtime's supported task and learning o
   assert.equal(evolution.agentId, "evolution-agent");
   assert.equal(evolution.executionMode, "advisory");
   assert.equal(evolution.approvalGate, "commander-human-review");
-  assert.equal(evolution.allowed, undefined, "A catalogue assignment is not an execution permission.");
+  const validated = validateBusinessCapabilityAssignment({
+    capabilityId: "organization.performance-improvement",
+    runtime: "entity-core",
+    workUnitType: "entity-core-evolution-review",
+    agentId: "evolution-agent",
+  });
+  assert.equal(validated.allowed, true);
+  assert.equal(validated.executionMode, "advisory");
+  assert.equal(validated.externalWriteAllowed, false);
+  assert.ok(validated.authorityBoundary.some((item) => /no follow-up task creation/i.test(item)));
 });
 
 test("Entity Core quality review uses capability-specific registered verifier executors", () => {
@@ -159,6 +168,7 @@ test("runtime work units resolve to one accountable capability without granting 
     ["browser-agent-os", "mission-planning", "commander", "organization.mission-coordination"],
     ["node-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
     ["browser-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
+    ["entity-core", "entity-core-evolution-review", "evolution-agent", "organization.performance-improvement"],
     ["entity-core", "entity-core-general-assistance", "commander", "organization.owner-assistance"],
     ["entity-core", "entity-core-coding-assistance", "commander", "technology.code-assistance"],
     ["entity-core", "entity-core-task-history", "commander", "data.local-evidence-memory"],
