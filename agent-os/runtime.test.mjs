@@ -804,3 +804,34 @@ test("UX Intelligence receives only the registered tools and contracts for its a
     ["agent.task.children.inspect", "agent.task.request", "ux.observation.review"],
   );
 });
+
+test("Node Agent Runtime blocks a role-mismatched task before model inference", async (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Exercise a role-to-work-unit accountability mismatch." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "data-scout",
+    requestedByAgentId: "commander",
+    taskType: "risk_review",
+    objective: "A Data Scout must not execute a Risk Auditor work unit.",
+    input: { targetTaskId: "not-a-real-risk-target" },
+  });
+  let modelCalls = 0;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      listAssignments: () => [{ agentId: "data-scout", modelName: "local-test-model", modelAvailable: true }],
+      async generate() {
+        modelCalls += 1;
+        return { output: action("request_review") };
+      },
+    },
+    toolExecutors: {},
+  });
+  const result = await runtime.runTask("data-scout", task.taskId);
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "business_capability_assignment_denied");
+  assert.equal(modelCalls, 0, "The mismatched task must be blocked before the model is called.");
+  assert.equal(core.getTask(task.taskId).status, "failed");
+  assert.equal(core.listToolInvocations({ taskId: task.taskId }).length, 0);
+});

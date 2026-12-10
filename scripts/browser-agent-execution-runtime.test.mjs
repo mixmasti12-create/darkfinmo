@@ -27,6 +27,8 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
   assert.match(contract, /exactly one completed task ID/);
   assert.match(runtime, /\/runtime\/verify-task/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|https:\/\/api\./i);
+  assert.match(runtime, /resolveBusinessCapabilityTaskAssignment/);
+  assert.match(runtime, /business capability mapping is missing or mismatched/);
 });
 
 test("Risk Auditor delegates the integrity decision to the independent persistent verifier", async () => {
@@ -1631,4 +1633,10 @@ test("Browser Quant refuses source-bound work when the exact candidate no longer
   assert.equal(writes.length, 1);
   assert.equal(writes[0].status, "failed", "the denied tool attempt remains auditable");
   assert.equal(failures.length, 1);
+});
+
+test("Browser Commander mission planning is bound to its organizational coordination assignment", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /workUnitType: "mission-planning", agentId: "commander"/);
+  assert.match(runtime, /business capability assignment is unavailable/);
 });

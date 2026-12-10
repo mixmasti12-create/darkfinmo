@@ -318,3 +318,10 @@ test("free targeted research only calls the same-origin search endpoint and filt
   assert.equal("eventDate" in result.results[0], false);
   assert.equal(result.newsOnlyFallback, false);
 });
+
+test("Browser Evolution learning checks its separate advisory BCL assignment", async () => {
+  const runtime = await read("src/browser-agent-os/learning-runtime.ts");
+  assert.match(runtime, /workUnitType: "learning-review", agentId: "evolution-agent"/);
+  assert.match(runtime, /business capability assignment is unavailable/);
+  assert.match(runtime, /resolveBusinessCapabilityTaskAssignment/);
+});

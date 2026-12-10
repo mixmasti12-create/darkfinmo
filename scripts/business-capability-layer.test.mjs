@@ -6,12 +6,13 @@ import {
   listBusinessCapabilityDefinitions,
   listBusinessCapabilityAssignments,
   validateBusinessCapabilityAssignment,
+  resolveBusinessCapabilityTaskAssignment,
   validateBusinessCapabilityCatalogue
 } from "../shared/business-capability-contract.mjs";
 
 test("Business Capability Layer has a valid versioned catalogue", () => {
-  assert.deepEqual(validateBusinessCapabilityCatalogue(), { valid: true, capabilityCount: 9, errors: [] });
-  assert.equal(Object.keys(BUSINESS_CAPABILITY_DEFINITIONS).length, 9);
+  assert.deepEqual(validateBusinessCapabilityCatalogue(), { valid: true, capabilityCount: 10, errors: [] });
+  assert.equal(Object.keys(BUSINESS_CAPABILITY_DEFINITIONS).length, 10);
 });
 
 test("capabilities describe business outcomes separately from the six employee identities", () => {
@@ -88,7 +89,7 @@ test("catalogue filters hide disabled capabilities by default", () => {
   const core = listBusinessCapabilityDefinitions({ runtime: "entity-core" });
   assert.ok(core.some((item) => item.capabilityId === "technology.repository-inspection"));
   assert.ok(!core.some((item) => item.capabilityId === "organization.external-actions"));
-  assert.equal(listBusinessCapabilityDefinitions({ includeDisabled: true }).length, 9);
+  assert.equal(listBusinessCapabilityDefinitions({ includeDisabled: true }).length, 10);
 });
 
 test("catalogue reads are detached copies and reject unsupported fields", () => {
@@ -121,4 +122,46 @@ test("Entity Core quality review uses capability-specific registered verifier ex
   assert.equal(quality.length, 8);
   assert.ok(quality.every((item) => item.workUnitType.startsWith("entity-core-") && item.agentId === "risk-auditor"));
   assert.ok(!quality.some((item) => item.workUnitType === "risk_review"));
+});
+
+test("runtime work units resolve to one accountable capability without granting execution authority", () => {
+  const cases = [
+    ["node-agent-os", "finance_research", "data-scout", "finance.research-intelligence"],
+    ["node-agent-os", "quantitative_review", "quant-strategist", "finance.deterministic-analysis"],
+    ["node-agent-os", "first_party_experience_review", "ux-intelligence", "product.experience-review"],
+    ["node-agent-os", "mission_planning", "commander", "organization.mission-coordination"],
+    ["node-agent-os", "mission_closeout_review", "commander", "organization.mission-coordination"],
+    ["browser-agent-os", "finance_calculation", "quant-strategist", "finance.deterministic-analysis"],
+    ["browser-agent-os", "mission-planning", "commander", "organization.mission-coordination"],
+    ["node-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
+    ["browser-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
+  ];
+  for (const [runtime, workUnitType, agentId, capabilityId] of cases) {
+    const result = resolveBusinessCapabilityTaskAssignment({ runtime, workUnitType, agentId });
+    assert.equal(result.allowed, true, runtime + " / " + workUnitType + " / " + agentId);
+    assert.equal(result.capabilityId, capabilityId);
+    assert.equal(result.externalWriteAllowed, false);
+  }
+  assert.equal(resolveBusinessCapabilityTaskAssignment({
+    runtime: "node-agent-os", workUnitType: "finance_research", agentId: "commander",
+  }).reasonCode, "agent_not_accountable_for_work_unit");
+  assert.equal(resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: "shell_execute", agentId: "data-scout",
+  }).reasonCode, "work_unit_not_supported");
+  assert.throws(() => resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: "finance_research", agentId: "unregistered-agent",
+  }), /six canonical workforce roles/i);
+  assert.throws(() => resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: "finance_research", agentId: "data-scout", permission: "admin",
+  }), /unsupported runtime business capability assignment field/i);
+});
+
+test("mission coordination is internal-only and does not confer specialist or external-action authority", () => {
+  const capability = getBusinessCapabilityDefinition("organization.mission-coordination");
+  assert.equal(capability.executionMode, "coordination");
+  assert.equal(capability.approvalGate, "approved-task");
+  assert.deepEqual(capability.assignments["node-agent-os"].mission_planning, ["commander"]);
+  assert.deepEqual(capability.assignments["browser-agent-os"]["mission-planning"], ["commander"]);
+  assert.ok(capability.authorityBoundary.some((item) => /does not execute the specialist task/i.test(item)));
+  assert.deepEqual(getBusinessCapabilityDefinition("organization.external-actions").assignments, {});
 });

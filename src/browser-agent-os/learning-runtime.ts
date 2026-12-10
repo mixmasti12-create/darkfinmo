@@ -1,5 +1,6 @@
 import { parseAgentJson } from "./runtime-contract.mjs";
 import { isActionableResearchGapRecord } from "./research-followup-contract.ts";
+import { resolveBusinessCapabilityTaskAssignment } from "../../shared/business-capability-contract.mjs";
 import type { AgentOSApi, RuntimeModelKernel } from "./execution-runtime";
 
 type JsonObject = Record<string, unknown>;
@@ -65,6 +66,12 @@ export async function runBrowserLearningReview(
   onStage?: (stage: string) => void,
   options: { automatic?: boolean } = {},
 ): Promise<LearningRunResult> {
+  const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: "learning-review", agentId: "evolution-agent",
+  });
+  if (!businessAssignment.allowed) {
+    throw new Error("Browser Evolution Agent cannot start a learning review because its business capability assignment is unavailable (" + businessAssignment.reasonCode + ").");
+  }
   const missionId = missionIdInput.trim();
   if (!missionId) throw new Error("Select a mission before starting a learning review.");
   const modelState = kernel.getStatus();

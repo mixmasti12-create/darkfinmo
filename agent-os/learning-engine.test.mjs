@@ -336,3 +336,17 @@ test("Evolution Agent cannot cite queued or running tasks, active runs or their 
     error => error.code === "learning_trace_not_terminal",
   );
 });
+
+test("Node Evolution learning path checks its advisory business capability without granting task execution", async () => {
+  const source = await (await import("node:fs/promises")).readFile(
+    new URL("./learning-engine.mjs", import.meta.url), "utf8",
+  );
+  const coreSource = await (await import("node:fs/promises")).readFile(
+    new URL("./core.mjs", import.meta.url), "utf8",
+  );
+  assert.match(source, /workUnitType: "learning-review", agentId: "evolution-agent"/);
+  assert.match(source, /business_capability_assignment_denied/);
+  const evolutionProfile = coreSource.split("\n").find((line) => line.includes('agentId: "evolution-agent"'));
+  assert.ok(evolutionProfile);
+  assert.doesNotMatch(evolutionProfile, /tasks\.execute/);
+});
