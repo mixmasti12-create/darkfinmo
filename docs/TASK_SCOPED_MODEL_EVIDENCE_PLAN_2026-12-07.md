@@ -1,8 +1,9 @@
 # Task-Scoped Model Evidence and Complexity Benchmarks
 
-**Status:** Architecture plan; implementation not started  
-**Date:** 7 December 2026  
-**Baseline:** `b345a29ddecf53b6bc25b894c9443972dc5bf320`
+**Status:** Stages 0–3 implemented on `main`; benchmark commissioning and real-cohort qualification remain open  
+**Original plan:** 7 December 2026  
+**Last verified:** 11 December 2026  
+**Main checkpoint:** `e55c39abe15965bd01b9292a9b0da84894918c09`
 
 ## Objective
 
@@ -103,9 +104,33 @@ Test all six roles where supported; mark unsupported combinations as unsupported
 9. A runtime's evidence cannot satisfy another runtime's gate.
 10. Synthetic benchmark success is never represented as factual market accuracy or investment performance.
 
+## Implementation status on main — 11 December 2026
+
+The original stages 0–3 are implemented across the three runtime-owned stores and adapters:
+
+- **Stage 0 — shared evidence contract and pure policy:** merged in PR #278. Runtime identifiers, task-profile namespaces, complexity normalization, settled states and exact cohort rules are shared as pure contracts; the v3 policy remains separate.
+- **Stage 1 — Node Agent OS:** its SQLite task evidence projection and task-scoped v4 recommendation path are implemented. The authoritative Node task record supplies task type and explicit complexity; historical rows are not backfilled.
+- **Stage 2 — Browser Agent OS:** its IndexedDB task/run/invocation evidence projection and v4 recommendation path are implemented in its own store. Mission-only planning calls do not become task evidence.
+- **Stage 3 — Entity Core:** its account-bound task and private model/tool/Risk evidence projection and v4 recommendation path are implemented in the Entity Core namespace. Entity Core capability IDs remain separate from Agent OS task types. PR #478 corrected missing/invalid complexity to `unclassified` rather than silently treating it as routine.
+- **Task-specific v4 policy:** present in `agent-os/model-selection-policy-v4.mjs`. It remains advisory and cannot assign models, load/download a model, start inference, or enable cloud fallback.
+
+### Current v4 acceptance gates
+
+- Routine selection requires at least five distinct settled tasks in the exact runtime/role/task-profile-or-capability/complexity/provider/model cohort within the 30-day freshness window, valid role-readiness evidence, at least 80% equal-weight per-task invocation reliability and finite measured latency.
+- Standard and complex profiles remain blocked with `task_benchmark_required` until an exact profile-specific versioned benchmark suite and independent Risk Auditor-reviewed receipt exist.
+- Synthetic benchmark fixtures qualify contract and plumbing behavior only. They do not qualify a real cohort, establish factual accuracy or prove that a model caused an outcome.
+- The evidence projection remains privacy-minimized; Node, Browser Agent OS and Entity Core keep separate task, invocation and benchmark stores.
+
+### Remaining implementation and qualification work
+
+1. Qualify at least five permitted real settled tasks per relevant exact routine cohort and inspect data quality, sample freshness, task outcomes and latency before treating a recommendation as eligible.
+2. Define, version and Risk-review task-specific benchmark suites for standard and complex work. Do not let a role-wide readiness result substitute for an exact task-profile benchmark.
+3. Measure model quality and before/after outcomes on eligible cohorts; Evolution remains advisory until an independent evaluation supports a measured improvement claim.
+4. Complete cross-runtime acceptance of isolation, history migration, restart/reload and host/device-loss behavior. Local-store persistence is not cross-device durability.
+
 ## Parallel work split
 
-After Stage 0 is merged, Node, Browser Agent OS and Entity Core adapters can be developed on separate branches against the frozen contract. Policy v4 and workload benchmark commissioning depend on those adapters and should follow them. Cross-runtime acceptance runs last.
+The Node, Browser Agent OS and Entity Core adapters are now separate, implemented runtime workstreams. Further adapter fixes should remain isolated by runtime; benchmark suites should be commissioned per exact runtime/role/task profile; and cross-runtime acceptance should run after those pieces. Do not combine private ledgers or infer parity from a shared policy module.
 
 ## Current limits
 
@@ -113,6 +138,6 @@ After Stage 0 is merged, Node, Browser Agent OS and Entity Core adapters can be 
 - v3 standard ranking is quality-first against general readiness evidence.
 - Complex v3 requests remain intentionally unbenchmarked.
 - Monetary inference cost is unmeasured.
-- Historical invocation records have no trustworthy complexity label.
+- Historical invocation records have no trustworthy complexity label and remain `unclassified`; no retroactive complexity inference or backfill is permitted.
 - Current Android checks validate bridge boundaries and APK compilation, not a physical device session.
-- No production worker, schedule, trigger, credential or permission commissioning is included.
+- No production worker, scheduled trigger, new credential, permission change or recurring department is commissioned by this plan.
