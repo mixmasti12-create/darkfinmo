@@ -1257,3 +1257,43 @@ The exact PR-head checks passed TypeScript, the full repository tests, productio
 The reports are separate read-only projections, not a shared mutable ledger. Integrity lineage is not factual truth, publisher authenticity, source independence, reuse-rights clearance, investment merit or model quality. None establishes all-six-role L2, human-equivalent judgement, causal learning improvement or autonomous department readiness.
 
 **Next:** real UX Intelligence ↔ Data Scout verified news research, broader real permitted L2 across six roles and task types, host-loss/cross-device recovery, Model Centre v4 settled-cohort evaluation, and free-tier resource/stop-control acceptance. L3/L4 remain uncommissioned.
+
+
+## Mainline continuation checkpoint — PR #524 — 10 December 2026
+
+**Verified main commit:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
+
+### PR #524 — staged UX Intelligence ↔ Data Scout ↔ Risk Auditor news research [MERGED]
+
+PR #524 closes the previously open Node Agent OS UX news-research integration slice. The new owner-initiated Node handoff accepts one bounded finance-news query and persists it on a `news_research` UX Intelligence task. The Business Capability Layer records `news_research` ownership for UX Intelligence in Node and Browser Agent OS; the end-to-end workflow described here is specifically accepted in Node Agent OS.
+
+The accepted Node workflow is staged rather than dispatching all work at once:
+
+1. UX Intelligence delegates one Data Scout `finance_research` child with the exact owner-approved query. The child must complete and persist its source artifact before the next stage is admitted.
+2. UX Intelligence then delegates one Risk Auditor `risk_review` child targeting that exact Data Scout child. The Risk reviewer cannot be scheduled against an incomplete, different or unrelated task.
+3. The parent yields and resumes at the stage boundary. The child projection exposes which exact Data Scout task a completed Risk sibling reviewed; a mere completed Risk task or a generic pass status is not enough to release source consumption.
+4. Only after the Data Scout deliverable is Risk-passed and the matching Risk sibling has a receipt-bound reference to that task may UX Intelligence call `ux.news.consume_verified_scout`.
+5. The consumption adapter reconstructs the brief from the exact Data Scout artifact and evidence facts. Every included source fact must map to one persisted Data Scout public-search or official-page retrieval tool result and one successful invocation in the exact child run. Artifact/evidence hashes, allowed source URL, freshness, retrieval timestamp, reviewer task/artifact/invocation and Risk receipt are rechecked.
+
+The workflow preserves the distinction between a search lead and an official-page capture. A passing Risk receipt establishes source-capture and execution lineage; it does **not** establish publisher authenticity, document authorship, source independence, claim truth, event-date semantics, reuse rights, investment merit or model quality. Those values remain explicitly unassessed or unauthenticated where appropriate. No buy/sell/hold recommendation, price target, forecast or transaction instruction is produced by this handoff.
+
+The legacy `news.source.triage` tool remains for legacy owner-supplied capture tasks. It is not a substitute for the staged Data Scout path in a query-led `news_research` task.
+
+**Validation:** PR #524 merged as `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`. Post-merge [DarkFinMo CI](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed TypeScript, the full repository tests, production build, built-server/API smoke and full browser regression; the isolated Agent OS Function bundle/build check also passed. [CircleCI](https://app.circleci.com/workflow/03640279-b8bb-4d34-9097-6251fbe112d8/job/704e70ae-51e2-4eef-8c17-c31383c8d869) passed on the same merge checkpoint.
+
+### Updated maturity interpretation
+
+- **L1 — Assisted employee:** substantially present across the six identities and their bounded planning/research/model-assisted workflows; depth still differs by role.
+- **L2 — Bounded operational employee:** demonstrated for selected jobs and source/runtime combinations. PR #524 adds one staged, source-bound Node Agent OS UX news-research job with exact Data Scout retrieval lineage, independent Risk review and a persisted UX brief. This is not acceptance of all six roles, all task types or all three runtimes.
+- **L3 — Autonomous department:** not commissioned. This workflow is foreground, owner-initiated and task-bounded; it does not create a recurring department or an always-on worker.
+- **L4 — Governed AI organization:** not achieved.
+
+### Next acceptance sequence
+
+1. Expand real permitted L2 acceptance across all six canonical roles and each supported runtime/work unit, including role mismatch, missing/revoked permissions, blocked/rejected work, cancellation, stale evidence, retry, interruption, host loss and resume.
+2. Prove host/device-loss and cross-device reconstruction of canonical task context, checkpoints and permitted private workspaces. Browser and Entity Core histories remain browser-profile local where so documented.
+3. Qualify Model Centre v4 using eligible, real settled-task cohorts. Publish cohort definitions and sample sizes, latency, reliability/calibration, uncertainty and limitations. Evolution remains advisory until causal improvement is independently measured.
+4. Prove free-tier resource budgets, quotas, lease fencing, retry limits, monitoring, escalation, pause and stop controls before owner-approved recurring L3 work is considered.
+5. Consider L3 only after L2 coverage and recovery gates pass; L4 remains a later governance objective.
+
+**Continuing boundaries:** keep Entity Core, Universal Agent Runtime, six roles, Model Centre and runtime-owned stores distinct; finance-first identity; owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployments.
