@@ -23,6 +23,7 @@ import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
+import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -1576,6 +1577,7 @@ export function EntityCoreChat() {
   const evolutionReviewInFlightRef = useRef<string | null>(null);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [entityOutcomeReport, setEntityOutcomeReport] = useState<EntityCoreOutcomeReportResult | null>(null);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
   const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
@@ -1921,6 +1923,29 @@ export function EntityCoreChat() {
     setFiles([]);
   }, [setCurrent]);
 
+  const refreshEntityOutcomeReport = useCallback(async (stateOverride?: EntityState | null) => {
+    if (!authConfigured || !neonClient) {
+      setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
+      return;
+    }
+    try {
+      const sessionResult = await neonClient.auth.getSession();
+      const accountId = sessionResult.data?.session?.user?.id;
+      if (sessionResult.error || typeof accountId !== "string" || !accountId) {
+        setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
+        return;
+      }
+      const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
+      setEntityOutcomeReport(createEntityCoreOutcomeReport({
+        state,
+        accountId,
+        now: new Date(),
+      }));
+    } catch {
+      setEntityOutcomeReport({ status: "unavailable", reason: "entity_state_unavailable" });
+    }
+  }, []);
+
   const refreshCanonicalTaskLedger = useCallback(async () => {
     setLoadingAccountTasks(true);
     try {
@@ -1948,19 +1973,24 @@ export function EntityCoreChat() {
   }, []);
 
   useEffect(() => {
-    const onSignedIn = () => { void refreshCanonicalTaskLedger(); };
+    const onSignedIn = () => {
+      void refreshCanonicalTaskLedger();
+      void refreshEntityOutcomeReport();
+    };
     const onSignedOut = () => {
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+      setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
     void refreshCanonicalTaskLedger();
+    void refreshEntityOutcomeReport();
     return () => {
       document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
       document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
     };
-  }, [refreshCanonicalTaskLedger]);
+  }, [refreshCanonicalTaskLedger, refreshEntityOutcomeReport]);
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     const previous = entityStateRef.current;
@@ -2595,6 +2625,7 @@ export function EntityCoreChat() {
     const applyEntityState = (state: EntityState | null | undefined) => {
       if (!mounted) return;
       entityStateRef.current = state ?? null;
+      void refreshEntityOutcomeReport(state ?? null);
       setEntityTasks(state?.tasks ?? []);
       setEntityTaskTrace(state?.taskTrace ?? []);
       setEntityAgentWorkspaces(state?.agentWorkspaces ?? []);
@@ -2704,7 +2735,7 @@ export function EntityCoreChat() {
       unsubscribe();
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     };
-  }, [executionSessionId, persist, persistSharedEntityState, setCurrent, synchronizeAcceptedFinanceHandoffs]);
+  }, [executionSessionId, persist, persistSharedEntityState, refreshEntityOutcomeReport, setCurrent, synchronizeAcceptedFinanceHandoffs]);
 
   useEffect(() => {
     let mounted = true;
@@ -7862,6 +7893,40 @@ export function EntityCoreChat() {
           )) : <p className="entity-chat-empty">{accountTaskNotice}</p>}
         </section>
         <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
+        <section className="entity-chat-workforce-outcomes" aria-label="Entity Core verified workforce outcomes">
+          <strong>Entity Core workforce outcomes</strong>
+          {entityOutcomeReport?.status === "available" ? (
+            <>
+              <div className="entity-chat-workforce-summary">
+                <div><span>Account-linked tasks</span><b>{entityOutcomeReport.sampledTaskCount}</b></div>
+                <div><span>Completed parent tasks</span><b>{entityOutcomeReport.completedParentTaskCount}</b></div>
+                <div><span>Risk-verified steps</span><b>{entityOutcomeReport.riskVerifiedStepCount}</b></div>
+                <div><span>Unverified completed steps</span><b>{entityOutcomeReport.unverifiedCompletedStepCount}</b></div>
+              </div>
+              <div className="entity-chat-workforce-agents">
+                {entityOutcomeReport.agentMetrics.map((metric) => (
+                  <div key={metric.agentId}>
+                    <span>{metric.displayName}</span>
+                    {metric.agentId === "risk-auditor"
+                      ? <small>{metric.passedReviewCount} passed / {metric.failedReviewCount} failed reviews · {metric.reviewerToolInvocationCount} reviewer invocations</small>
+                      : <small>{metric.riskVerifiedStepCount} verified / {metric.completedStepCount} completed steps · {metric.unverifiedCompletedStepCount} unverified</small>}
+                  </div>
+                ))}
+              </div>
+              <small>Step-level integrity receipts from this browser profile only. They do not establish source or market-claim truth.</small>
+              {entityOutcomeReport.sampling.sampleMayBeTruncated
+                ? <small>At least one local ledger limit was reached; counts may omit older records.</small>
+                : <small>Updated {formatTime(entityOutcomeReport.generatedAt)} · bounded local sample, not all-time totals.</small>}
+            </>
+          ) : (
+            <p className="entity-chat-empty">
+              {entityOutcomeReport?.reason === "entity_state_unavailable"
+                ? "Entity Core local outcome records are currently unavailable."
+                : "Sign in to view outcomes for account-linked Entity Core work recorded in this browser profile."}
+            </p>
+          )}
+        </section>
+
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
         <div className="entity-chat-local-note">{taskStorageNotice}</div>
       </aside>
