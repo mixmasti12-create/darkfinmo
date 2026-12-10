@@ -16,6 +16,7 @@ import {
   assertModelProviderRoute,
 } from "../../shared/agent-model-routing-contract.mjs";
 import { BROWSER_MODEL_IDS } from "../browser-model-kernel-status.ts";
+import { resolveBusinessCapabilityTaskAssignment } from "../../shared/business-capability-contract.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -166,6 +167,12 @@ function assertCurrentTaskToolAuthorization(
     || context.task.missionId !== expectedTask.missionId
     || context.task.agentId !== agentId || context.task.status !== "running") {
     throw new Error("The active task or assigned agent changed before local tool execution.");
+  }
+  const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: expectedTask.taskType, agentId,
+  });
+  if (!businessAssignment.allowed) {
+    throw new Error("Browser Agent OS rejected this task because the accountable business capability mapping is missing or mismatched (" + businessAssignment.reasonCode + ").");
   }
   currentAssignmentMatches(context, kernel);
   const permissions = Array.isArray(context.agent.permissions) ? context.agent.permissions : [];
@@ -1272,6 +1279,12 @@ export async function planMissionWithCommander(
   modelKernel: RuntimeModelKernel,
   missionId: string,
 ): Promise<{ missionId: string; tasks: Array<{ agentId: Exclude<RuntimeAgentId, "commander" | "risk-auditor">; taskType: string; objective: string; requiredInput: string }>; note: string }> {
+  const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os", workUnitType: "mission-planning", agentId: "commander",
+  });
+  if (!businessAssignment.allowed) {
+    throw new Error("Browser Commander cannot plan this mission because its business capability assignment is unavailable (" + businessAssignment.reasonCode + ").");
+  }
   const status = modelKernel.getStatus();
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model before asking Commander to plan the mission.");
   const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
