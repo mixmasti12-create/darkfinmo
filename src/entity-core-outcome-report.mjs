@@ -249,11 +249,12 @@ export function createEntityCoreOutcomeReport(input = {}) {
     && typeof task.status === "string").slice(0, MAX_TASKS);
   const canonicalById = new Map(canonicalTasks.map(task => [task.taskId, task]));
   const sourceTasks = Array.isArray(state.tasks) ? state.tasks : [];
-  const localCandidates = sourceTasks.filter(task => isRecord(task)
+  const localAccountTasks = sourceTasks.filter(task => isRecord(task)
     && typeof task.taskId === "string"
     && typeof task.canonicalTaskId === "string" && ACCOUNT_UUID.test(task.canonicalTaskId)
     && typeof task.canonicalAccountId === "string"
     && task.canonicalAccountId.toLowerCase() === accountId);
+  const localCandidates = localAccountTasks.filter(task => canonicalById.has(task.canonicalTaskId));
   const tasksByCanonicalId = new Map();
   for (const task of localCandidates) {
     const canonical = canonicalById.get(task.canonicalTaskId);
@@ -402,7 +403,7 @@ export function createEntityCoreOutcomeReport(input = {}) {
       ? new Date(input.now).toISOString() : new Date().toISOString();
   const sampleFlags = {
     canonicalTaskSampleMayBeTruncated: canonicalTaskRows.length >= MAX_TASKS,
-    taskSampleMayBeTruncated: localCandidates.length >= MAX_TASKS,
+    taskSampleMayBeTruncated: localAccountTasks.length >= MAX_TASKS,
     traceSampleMayBeTruncated: (Array.isArray(state.taskTrace) ? state.taskTrace.length : 0) >= MAX_TRACE_EVENTS,
     toolInvocationSampleMayBeTruncated: (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations.length : 0) >= MAX_TOOL_INVOCATIONS,
     verificationSampleMayBeTruncated: (Array.isArray(state.executionVerifications) ? state.executionVerifications.length : 0) >= MAX_VERIFICATIONS,
