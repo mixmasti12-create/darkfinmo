@@ -78,7 +78,7 @@ test("Each agent task requires its own explicitly supplied input", () => {
     query: "Latest RBI monetary policy and Indian banking developments",
     limit: 3,
     autoDispatch: false,
-  }, "news_research"), { toolId: "ux.news.consume_verified_scout" });
+  }, "news_research"), { toolId: "news-source-triage" });
   assert.throws(() => validateTaskInputs("ux-intelligence", {
     requestType: "public_news_search", query: "RBI policy", autoDispatch: true,
   }, "news_research"), /excluded from automatic dispatch/);
