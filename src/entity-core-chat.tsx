@@ -1164,7 +1164,7 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
   ], {
     temperature: 0.15,
     maxTokens: 512,
-    system: options.system === "agent-os" ? "agent-os" : "entity-core",
+    system: "entity-core",
     agentId,
     responseSchema: DEVICE_RUNNER_RESPONSE_SCHEMA,
     providerId: status.providerId,
@@ -1747,7 +1747,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.15,
             maxTokens: 512,
-            system: options.system === "agent-os" ? "agent-os" : "entity-core",
+            system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_VOICE_RESPONSE_SCHEMA,
             ...(message.taskId ? { sourceTaskId: message.taskId, sourceStepId: "speech-translation" } : {}),
@@ -3782,7 +3782,7 @@ export function EntityCoreChat() {
           const generated = await modelCentre.generate(request.messages, {
             temperature: 0.1,
             maxTokens: 512,
-            system: options.system === "agent-os" ? "agent-os" : "entity-core",
+            system: "entity-core",
             agentId: "data-scout",
             responseSchema: request.responseSchema,
             promptTemplateId: "entity-core.data-scout-synthesis.v1",
@@ -3930,7 +3930,7 @@ export function EntityCoreChat() {
           const generated = await modelCentre.generate(request.messages, {
             temperature: 0.1,
             maxTokens: 512,
-            system: options.system === "agent-os" ? "agent-os" : "entity-core",
+            system: "entity-core",
             agentId: "quant-strategist",
             responseSchema: request.responseSchema,
             promptTemplateId: "entity-core.quant-strategist-synthesis.v1",
@@ -4988,7 +4988,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.25,
             maxTokens: 512,
-            system: options.system === "agent-os" ? "agent-os" : "entity-core",
+            system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
@@ -5231,7 +5231,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.25,
             maxTokens: 768,
-            system: options.system === "agent-os" ? "agent-os" : "entity-core",
+            system: "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
@@ -5474,7 +5474,7 @@ export function EntityCoreChat() {
       ], {
         temperature: 0.25,
         maxTokens: codeAssistanceRequested ? 768 : 512,
-        system: options.system === "agent-os" ? "agent-os" : "entity-core",
+        system: "entity-core",
         agentId: "commander",
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
         sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
