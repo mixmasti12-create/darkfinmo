@@ -838,6 +838,13 @@ try {
           childArtifacts: artifacts.artifacts.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId && task.agentId === "data-scout" && task.parentTaskId)).map((item) => ({
             taskId: item.taskId, toolId: item.content?.toolId, toolArguments: item.content?.toolArguments, toolOutput: item.content?.toolOutput,
           })),
+          childEvidence: evidence.evidence.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId && task.agentId === "data-scout" && task.parentTaskId)).map((item) => ({
+            factId: item.factId, taskId: item.taskId, missionId: item.missionId, agentId: item.agentId,
+            sourceName: item.sourceName, publicationDate: item.publicationDate, eventDate: item.eventDate,
+            sourceLocation: item.sourceLocation, retrievedAtUtc: item.retrievedAtUtc,
+            freshness: item.freshness, contentSha256: item.contentSha256,
+            claim: item.claim, content: String(item.content ?? "").slice(0, 1_200),
+          })),
           tickHistory,
           coordinatorState: controller.getStatus(),
         }));
