@@ -6,6 +6,7 @@ import {
   validateTaskInputs,
 } from "./runtime-contract.mjs";
 import { buildNewsEventGroups } from "./news-event-identity.mjs";
+import { collectPublicNewsEvidence } from "./news-search-workflow.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
 import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
@@ -544,8 +545,29 @@ async function executeLocalTool(
   }
 
   if (agentId === "ux-intelligence") {
-    // Preserve user-supplied UX audit tasks while keeping UX Intelligence
-    // responsible for its separate bounded news-triage capability.
+    if (task.taskType === "news_research" && input.requestType === "public_news_search") {
+      const collected = await collectPublicNewsEvidence(input.query, {
+        taskId: task.taskId,
+        runId,
+        recordEvidence: (record) => api<JsonObject>("/runtime/evidence", "POST", {
+          agentId, taskId: task.taskId, runId, ...record,
+        }),
+      });
+      return {
+        toolId,
+        arguments: {
+          query: collected.query,
+          articleCount: collected.articleCount,
+          pageCaptureCount: collected.pageCaptureCount,
+          snippetOnlyCount: collected.snippetOnlyCount,
+          excludedSourceCount: collected.excludedSourceCount,
+        },
+        result: collected,
+        evidenceFactIds: collected.evidence.map((item) => String(item.factId)),
+        calculationIds: [],
+      };
+    }
+    // Preserve user-supplied UX audit tasks and user-supplied news captures.
     if (task.taskType === "ux_audit" && (Array.isArray(input.uxObservations) || Array.isArray(input.uiFindings))) {
       const findings = (input.uxObservations ?? input.uiFindings) as unknown[];
       const normalized = findings.slice(0, 20).map((value, index) => {
