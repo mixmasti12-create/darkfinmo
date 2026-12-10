@@ -2029,7 +2029,6 @@ export function createTrustedToolExecutors(options = {}) {
         : isQuantStandardBenchmarkTask
           ? "quant_standard_finance_calculation_benchmark"
           : null;
-      const benchmarkArtifactReview = dataScoutBenchmarkArtifactReview ?? quantBenchmarkArtifactReview;
       const benchmarkTaskIdentityMatches = !isModelTaskBenchmark || Boolean(
         expectedBenchmarkArtifactType
         && artifact?.content?.artifactType === expectedBenchmarkArtifactType
