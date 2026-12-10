@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "true";
 import { AutonomousEntityConsole } from "./autonomous-entity-console";
+import { DigitalWorkforceOutcomes } from "./digital-workforce-outcomes-panel";
 import {
   EntityCoreChat,
   executeEntityCoreDeviceTask,
@@ -648,6 +649,7 @@ export function EntityCoreHome() {
     <div className="entity-core-home">
       <NativeCompanionStatus />
       <EntityCoreChat />
+      <DigitalWorkforceOutcomes />
       <section className="entity-core-tools-toggle">
         <div>
           <strong>Knowledge, skills and specialist tools</strong>

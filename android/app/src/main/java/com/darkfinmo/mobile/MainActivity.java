@@ -1084,7 +1084,9 @@ public final class MainActivity extends Activity {
                 && !("/models/assign".equals(path) && "POST".equals(method))
                 && !("/models/recommend".equals(path) && "POST".equals(method))
                 && !(path != null && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$")
-                    && "GET".equals(method) && (body == null || body.length() == 0))) {
+                    && "GET".equals(method) && (body == null || body.length() == 0))
+                && !("/performance".equals(path) && "GET".equals(method)
+                    && (body == null || body.length() == 0))) {
             replyProxy.postMessage(errorResponse(requestId, "The local Agent OS route is not allowlisted."));
             return;
         }
@@ -1270,6 +1272,8 @@ public final class MainActivity extends Activity {
                 && !("/missions".equals(path) && "POST".equals(method))
                 && !("GET".equals(method) && path.matches("^/missions/by-source-message/[A-Za-z0-9_-]{1,180}$"))
                 && !("GET".equals(method) && path.matches("^/missions/[A-Za-z0-9_-]{1,180}/handoff$"))
+                && !("/performance".equals(path) && "GET".equals(method)
+                    && (body == null || body.length() == 0))
                 && !nodeHandoffTaskCreate && !nodeHandoffTaskRun) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
