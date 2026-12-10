@@ -5,6 +5,7 @@ import { createEntityCoreOutcomeReport } from "../src/entity-core-outcome-report
 const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ACCOUNT_ID = "22222222-2222-4222-8222-222222222222";
 const TASK_ID = "entity-task-private-1";
+const CANONICAL_TASK_ID = "33333333-3333-4333-8333-333333333333";
 const TRACE_ID = "entity-trace-private-1";
 const RUN_ID = "entity-run-private-1";
 const TARGET_INVOCATION_ID = "entity-target-invocation-private";
@@ -124,12 +125,66 @@ function fixture({ verificationStatus = "passed", accountId = ACCOUNT_ID } = {})
     ],
     executionVerifications: [verification],
   };
-  return { state, task, verification };
+  const canonicalTasks = [{
+    taskId: CANONICAL_TASK_ID,
+    clientTaskId: TASK_ID,
+    assignedAgentIds: ["commander", "data-scout", "risk-auditor", "quant-strategist"],
+    status: "completed",
+    objective: "PRIVATE canonical objective",
+  }];
+  return { state, task, verification, canonicalTasks };
 }
+
+test("a local task is not counted unless the live account ledger contains its exact canonical task and client ID", () => {
+  const input = fixture();
+  input.canonicalTasks = [{
+    ...input.canonicalTasks[0],
+    clientTaskId: "different-local-task",
+  }];
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.sampledTaskCount, 1);
+  assert.equal(report.locallyLinkedTaskCount, 0);
+  assert.equal(report.localExecutionContextMissingTaskCount, 1);
+  assert.equal(report.completedStepDeliverableCount, 0);
+  assert.equal(report.riskVerifiedStepCount, 0);
+});
+
+test("canonical tasks without a local execution record remain visible but unlinked", () => {
+  const input = fixture();
+  input.state.tasks = [];
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.sampledTaskCount, 1);
+  assert.equal(report.locallyLinkedTaskCount, 0);
+  assert.equal(report.localExecutionContextMissingTaskCount, 1);
+  assert.equal(report.completedParentTaskCount, 1);
+  assert.equal(report.completedStepDeliverableCount, 0);
+});
+
+test("canonical task assignments, not local execution-plan claims, drive assigned-agent counts", () => {
+  const input = fixture();
+  input.canonicalTasks[0].assignedAgentIds = ["quant-strategist"];
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.agentMetrics.find(item => item.agentId === "quant-strategist").assignedTaskCount, 1);
+  assert.equal(report.agentMetrics.find(item => item.agentId === "data-scout").assignedTaskCount, 0);
+});
+
+test("the canonical ledger is required for Entity Core outcome reporting", () => {
+  const input = fixture();
+  assert.deepEqual(createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID }), {
+    status: "unavailable",
+    reason: "canonical_task_ledger_unavailable",
+  });
+});
 
 test("Entity Core outcome report counts account-bound steps only when exact Risk lineage passes", () => {
   const input = fixture();
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, now: "2026-12-10T10:06:00.000Z" });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks, now: "2026-12-10T10:06:00.000Z" });
   assert.equal(report.status, "available");
   assert.equal(report.runtime, "entity-core");
   assert.equal(report.scope, "authenticated_account_local_state");
@@ -160,7 +215,7 @@ test("Entity Core outcome report counts account-bound steps only when exact Risk
 test("Entity Core report fails closed when target tool output hash does not match Risk", () => {
   const input = fixture();
   input.state.executionToolInvocations[0].outputHash = "sha256:" + "b".repeat(64);
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.riskVerifiedStepCount, 0);
   assert.equal(report.unverifiedCompletedStepCount, 1);
   assert.equal(report.invalidStepReceiptCount, 1);
@@ -169,7 +224,7 @@ test("Entity Core report fails closed when target tool output hash does not matc
 test("a completed step without a Risk record is visible but unverified", () => {
   const input = fixture();
   input.state.executionVerifications = [];
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.completedStepDeliverableCount, 1);
   assert.equal(report.riskVerifiedStepCount, 0);
   assert.equal(report.unverifiedCompletedStepCount, 1);
@@ -178,7 +233,7 @@ test("a completed step without a Risk record is visible but unverified", () => {
 
 test("a valid failed Risk review is reported as rejected and never as verified", () => {
   const input = fixture({ verificationStatus: "failed" });
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.riskVerifiedStepCount, 0);
   assert.equal(report.riskRejectedStepCount, 1);
   assert.equal(report.unverifiedCompletedStepCount, 0, "a recorded failed review is rejected, not missing");
@@ -194,7 +249,7 @@ test("a valid failed Risk review is reported as rejected and never as verified",
 test("ambiguous duplicate Risk records are not arbitrarily selected", () => {
   const input = fixture();
   input.state.executionVerifications.push({ ...input.verification, verificationId: "duplicate-verification" });
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.riskVerifiedStepCount, 0);
   assert.equal(report.ambiguousStepReceiptCount, 1);
   assert.equal(report.unverifiedCompletedStepCount, 1);
@@ -217,7 +272,7 @@ test("account filtering excludes guest tasks and other accounts' local execution
     canonicalTaskId: null,
     canonicalAccountId: null,
   });
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.sampledTaskCount, 1);
   assert.equal(report.completedParentTaskCount, 1);
   assert.equal(report.riskVerifiedStepCount, 1);
@@ -241,7 +296,7 @@ test("report marks bounded local ledgers as potentially truncated", () => {
     ...input.state.executionToolInvocations[0],
     invocationId: "sample-" + index,
   }));
-  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks });
   assert.equal(report.sampling.toolInvocationSampleMayBeTruncated, true);
   assert.equal(report.sampling.sampleMayBeTruncated, true);
   assert.equal(report.sampling.allTimeTotals, false);
