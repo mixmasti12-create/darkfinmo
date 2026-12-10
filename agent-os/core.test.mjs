@@ -16,9 +16,13 @@ function fixture(t, now = "2026-11-30T12:00:00.000Z") {
 }
 function createQueuedTask(core, agentId = "data-scout") {
   const mission = core.createMission({ objective: "Research official monetary policy statements." });
+  const taskType = agentId === "quant-strategist" ? "finance_calculation" : "finance_research";
+  const objective = agentId === "quant-strategist"
+    ? "Calculate a bounded financial sensitivity from supplied values."
+    : "Collect and record the latest eligible central-bank publication.";
   const task = core.enqueueTask({
     missionId: mission.missionId, agentId, requestedByAgentId: "commander",
-    taskType: "finance_research", objective: "Collect and record the latest eligible central-bank publication.",
+    taskType, objective,
     input: { region: "IN" },
   });
   return { mission, task };
