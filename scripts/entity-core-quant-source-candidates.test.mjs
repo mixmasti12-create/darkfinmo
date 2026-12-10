@@ -256,7 +256,11 @@ test("legacy source-comparison receipts remain verifiable after hostname registr
     claimTruthStatus: comparison.claimTruthStatus,
     sourceIndependenceStatus: comparison.sourceIndependenceStatus,
     interpretation: comparison.interpretation,
-    summary: comparison.summary,
+    summary: comparison.groups.length === 0
+      ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
+      : "Compared up to " + comparison.candidateCount + " bounded numeric claim candidate(s) across " + comparison.groups.length
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + (comparison.coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
   };
   const legacyReceipt = {
     ...current,
