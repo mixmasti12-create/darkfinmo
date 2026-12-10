@@ -166,6 +166,9 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
     exactExpectedTaskProfile: Boolean(profile && expected?.taskProfileId === profile.taskProfileId),
     exactStandardComplexity: Boolean(profile && profile.complexity === "standard"
       && expected?.complexity === profile.complexity),
+    exactTaskOrCapabilityIdentity: Boolean(profile
+      && (expected?.taskType ?? null) === profile.taskType
+      && (expected?.capabilityId ?? null) === profile.capabilityId),
     exactWorkUnitAndBclOwnership: Boolean(profile && expected?.workUnitType === profile.workUnitType
       && bclAssignmentMatches(profile)),
     exactSuiteVersion: Boolean(profile && record?.suiteVersion === profile.suiteVersion),
