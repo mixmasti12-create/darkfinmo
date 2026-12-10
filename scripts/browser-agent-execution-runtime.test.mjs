@@ -1648,3 +1648,20 @@ test("Browser Commander mission planning is bound to its organizational coordina
   assert.match(runtime, /workUnitType: "mission-planning", agentId: "commander"/);
   assert.match(runtime, /business capability assignment is unavailable/);
 });
+
+
+test("UX Intelligence public news research uses the bounded same-origin search and page-capture workflow", async () => {
+  const [runtime, manifest, helper] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/tool-manifest.mjs"),
+    read("src/browser-agent-os/news-search-workflow.mjs"),
+  ]);
+  assert.match(runtime, /collectPublicNewsEvidence\\(input\\.query/);
+  assert.match(runtime, /requestType === "public_news_search"/);
+  assert.match(runtime, /\\/runtime\\/evidence/);
+  assert.match(manifest, /same-origin no-key search and page-reader routes/);
+  assert.match(helper, /isApprovedFinanceOrNewsSourceUrl/);
+  assert.match(helper, /eventDate: null/);
+  assert.match(helper, /do not infer it from publication or retrieval time/);
+  assert.match(helper, /search_snippet_only/);
+});
