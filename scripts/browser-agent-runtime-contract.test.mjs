@@ -269,3 +269,48 @@ test("UX Intelligence searches only approved public news sources and records unv
     /no approved finance\/news publisher sources/i,
   );
 });
+
+
+test("UX Intelligence downgrades a public page redirect outside the publisher allowlist to a snippet-only lead", async () => {
+  const recorded = [];
+  const result = await collectPublicNewsEvidence("Central bank policy headlines", {
+    taskId: "task-redirect-news",
+    runId: "run-redirect-news",
+    search: async (query) => ({
+      query, provider: "fixture", searchNode: "fixture",
+      retrievedAt: "2026-12-10T11:00:00.000Z",
+      results: [{
+        title: "Policy headlines",
+        url: "https://www.reuters.com/world/india/policy/",
+        snippet: "A bounded search result snippet.",
+        retrievedAt: "2026-12-10T11:00:00.000Z",
+      }],
+    }),
+    isApprovedSourceUrl: (url) => url.includes("reuters.com"),
+    capture: async () => ({
+      outcome: "captured",
+      page: {
+        finalUrl: "https://unapproved.example/redirected-story",
+        canonicalUrl: "https://unapproved.example/redirected-story",
+        title: "Redirected page",
+        text: "This redirected page text must not be stored or passed to the model.".repeat(5),
+        publishedAt: "2026-12-10",
+        publisherDeclaredName: "Unapproved Publisher",
+        publisherAttributionStatus: "self_declared_unverified",
+        retrievedAt: "2026-12-10T11:01:00.000Z",
+        limitation: "redirect test fixture",
+      },
+    }),
+    recordEvidence: async (row) => {
+      recorded.push(row);
+      return { ...row, factId: "fact-redirect-only", freshness: { status: "fresh" }, verificationStatus: "unverified_news_lead" };
+    },
+  });
+  assert.equal(result.pageCaptureCount, 0);
+  assert.equal(result.snippetOnlyCount, 1);
+  assert.equal(result.evidence[0].captureStatus, "search_snippet_only");
+  assert.equal(result.evidence[0].captureFailureReason, "redirected_page_outside_finance_news_allowlist");
+  assert.equal(result.evidence[0].excerptSource, "search_result_snippet_unverified");
+  assert.equal(result.evidence[0].contentExcerpt, "A bounded search result snippet.");
+  assert.doesNotMatch(recorded[0].content, /Redirected page text must not be stored/);
+});
