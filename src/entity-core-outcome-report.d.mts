@@ -57,7 +57,7 @@ export type EntityCoreOutcomeReportResult = EntityCoreOutcomeReport
   | { status: "unavailable"; reason: "signed_in_account_required" | "entity_state_unavailable" };
 
 export function createEntityCoreOutcomeReport(input?: {
-  state?: Record<string, unknown> | null;
+  state?: unknown;
   accountId?: string | null;
   now?: Date | string;
 }): EntityCoreOutcomeReportResult;
