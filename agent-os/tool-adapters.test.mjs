@@ -1609,7 +1609,7 @@ test("UX news research consumes only an invocation-bound Risk-passed Data Scout 
     objective: "Retrieve official finance source pages for the assigned finance-news query.",
     input: { query: "central bank policy and financial market developments", limit: 3 },
   });
-  assert.throws(
+  await assert.rejects(
     () => tools["ux.news.consume_verified_scout"]({ dataScoutTaskId: scout.taskId }, {
       agentId: "ux-intelligence", missionId: mission.missionId,
       taskId: parent.taskId, taskType: "news_research",
