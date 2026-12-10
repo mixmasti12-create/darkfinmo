@@ -93,8 +93,8 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       if (taskType !== "finance_research" || taskInput.targetAgentId !== "data-scout") {
         throw new Error("Owner-requested public-news research is restricted to Data Scout finance_research tasks.");
       }
-      if (taskInput.autoDispatch !== false) {
-        throw new Error("Owner-requested public-news research must remain excluded from automatic dispatch.");
+      if (taskInput.autoDispatch !== false && taskInput.autoDispatch !== true) {
+        throw new Error("Owner-requested public-news research requires an explicit inherited autoDispatch boolean.");
       }
       if (query.length < 2 || query.length > 240 || !Number.isInteger(limit) || limit < 1 || limit > 3
         || prohibited.test(query)) {
@@ -175,8 +175,8 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
       const limit = taskInput.limit === undefined ? 3 : taskInput.limit;
       const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
-      if (taskInput.autoDispatch !== false) {
-        throw new Error("Public-news query tasks must remain excluded from automatic dispatch.");
+      if (taskInput.autoDispatch !== false && taskInput.autoDispatch !== true) {
+        throw new Error("Public-news query tasks require an explicit owner-selected dispatch mode.");
       }
       if (query.length < 2 || query.length > 240 || !Number.isInteger(limit) || limit < 1 || limit > 3
         || prohibited.test(query)) {
