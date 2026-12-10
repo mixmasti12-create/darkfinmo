@@ -1149,11 +1149,47 @@ PR #520 exact-head validation passed TypeScript, the full repository test suite,
 
 ### Next implementation sequence
 
-1. Complete a real UX Intelligence news-research workflow that consumes Data Scout captures only after the exact child task has passed invocation-bound Risk review. Keep authority, memory and workspace boundaries intact.
-2. Expand real permitted L2 acceptance across all six roles and supported work units in each runtime, including role mismatch, missing permissions, blocked/rejected, cancellation, stale evidence, retry, interruption, process/host loss and resume.
+1. **Merged — PR #524:** the Node Agent OS query-led UX Intelligence ↔ Data Scout workflow is accepted with a sibling Risk review, exact source/tool-invocation lineage and a second Risk review of UX's resulting brief. See the 10 December 2026 continuation checkpoint below.
+2. Expand real permitted L2 acceptance across all six roles and supported work units in Node Agent OS, Browser Agent OS and Entity Core, including role mismatch, missing permissions, blocked/rejected work, stale evidence, cancellation, retry, interruption, process/host loss and resume.
 3. Prove host/device-loss and cross-device reconstruction of canonical task context, checkpoints and permitted workspaces. Browser and Entity Core reports are local-profile samples; canonical account linkage is not proof of portable local context or cross-device completeness.
 4. Qualify Model Centre v4 on eligible real settled-task cohorts and publish sample sizes, calibration/reliability, latency, uncertainty and limitations. Evolution remains advisory until measurable improvement and causal attribution are independently evaluated.
 5. Prove free-tier budgets, quotas, lease fencing, retry limits, monitoring, escalation, pause and stop controls. Hosted workers, triggers, recurring schedules and Android background execution require separate explicit owner approval.
 6. Commission L3 departments only after real-work L2 and reliability gates pass. L4 organizational coordination follows later governance acceptance.
 
 **Non-negotiable boundaries:** finance-first product identity; the human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployment. An agent is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
+
+
+## Continuation checkpoint — PR #524 merged — 10 December 2026
+
+**Verified main commit:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
+
+### Accepted increment: staged UX Intelligence ↔ Data Scout verified news research
+
+PR #524 is merged and post-merge validated. A query-led owner-initiated Node Agent OS `news_research` task is assigned to UX Intelligence. UX delegates one bounded Data Scout `finance_research` child. After that exact child finishes, UX resumes and assigns one sibling Risk Auditor `risk_review` child. The Risk child is valid only for the completed Data Scout sibling in the same parent/mission. The parent remains waiting until the Data Scout has a passed, invocation-bound Risk receipt and the Risk child has completed with its receipt projection identifying that exact Data Scout child.
+
+Only then can UX invoke `ux.news.consume_verified_scout`. The adapter revalidates the Data Scout artifact hash, source/evidence ownership, freshness, metadata and hashes, source references, successful retrieval invocation in the exact child run, Risk receipt, reviewer task/artifact and reviewer tool-invocation lineage. UX records its own brief as a separate artifact. A further Risk task can independently verify the UX deliverable and its invocation-bound linkage to the Data Scout/Risk result.
+
+This acceptance does not collapse the runtime ledgers, merge private memory, or infer claim truth. Publisher authenticity, source independence, event-date semantics, investment merit and forecast quality remain unassessed. Search snippets are leads rather than facts. The legacy owner-supplied news-capture path remains intact and separate from query-led verified research.
+
+### Validation
+
+On exact PR head `b63de119f098ba597c80a3de624e576296bf815e`, GitHub Actions passed all required checks: TypeScript, 1,778 repository tests, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package build/standalone entrypoint. CircleCI passed.
+
+After merge, GitHub Actions run [48568841923](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed on exact merge commit `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00), including **1,778/1,778 tests**, TypeScript, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package build/standalone entrypoint. CircleCI [workflow/job](https://app.circleci.com/workflow/35c461e3-be76-4598-ba12-0ca870613851/job/110cd484-6ac4-4de6-9ee6-21d5d97c4d20) also passed on that merge commit. The Function output was published as a build artifact only; no production deployment or worker activation occurred.
+
+### Current maturity after PR #524
+
+- **L1 — Assisted employee:** substantially present across the defined role workflows, with varying quality and coverage.
+- **L2 — Bounded operational employee:** a small number of exact role/task/runtime workflows are accepted. PR #524 adds one staged Node UX/Data Scout/Risk workflow; it does not mean all six roles or all registered task types are operational across all three runtimes.
+- **L3 — Autonomous department:** not commissioned; no recurring department worker or background schedule was activated.
+- **L4 — Governed AI organization:** not achieved; remains a future owner-governed objective.
+
+### Next implementation sequence
+
+1. Broaden real permitted L2 acceptance across all six roles and registered work units in Node Agent OS, Browser Agent OS and Entity Core. Exercise both successful work and role mismatch, missing permission, disabled/unavailable tool, rejected/blocked work, stale evidence, cancellation, retry, interruption and recovery.
+2. Qualify host/device-loss recovery and cross-device reconstruction of canonical task context, checkpoints and permitted workspaces. Browser and Entity Core local-profile records must not be described as portable account history without that proof.
+3. Qualify Model Centre v4 using eligible real settled-task cohorts; publish cohort definition, sample size, latency, reliability, calibration, uncertainty and limitations. Evolution stays advisory until measured improvement and causal attribution are independently evaluated.
+4. Prove free-tier resource budgets/quotas, lease fencing, retry limits, foreground Android operation, monitoring, escalation, pause and stop controls. Hosted workers, triggers, recurring production schedules and Android background execution remain disabled until separately approved.
+5. Commission L3 departments only after real-work L2 and reliability gates pass. L4 organization-level coordination remains a later owner-governed objective.
+
+**Non-negotiable boundaries:** finance-first product identity; the human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes, paid resources or production deployments. An agent is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
