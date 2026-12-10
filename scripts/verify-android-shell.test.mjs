@@ -141,11 +141,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(nativeApi, /getNativeLocalAgentOSStatus/);
   assert.match(nativeApi, /clearNativeLocalAgentOSPairing/);
   assert.doesNotMatch(nativeApi, /localAgentBearerToken|localAgentToken\s*=/);
-  assert.match(home, /Termux Agent OS bearer token/);
-  assert.match(home, /Pair Termux model/);
-  assert.match(home, /Use Termux model/);
-  assert.match(home, /Use browser model/);
-  assert.match(home, /getEntityCoreModelProviderSelection/);
+  assert.doesNotMatch(home, /Termux Agent OS bearer token|Pair Termux model|Use Termux model|Use browser model|getEntityCoreModelProviderSelection/);
   assert.match(chat, /createLocalAgentOSModelProvider/);
   assert.match(chat, /origin: "http:\/\/127\.0\.0\.1:4317"/);
   assert.match(chat, /defaultProviderId: "browser-webgpu"/);
