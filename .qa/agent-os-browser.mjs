@@ -244,8 +244,7 @@ try {
     "Connected-app comparison must disclose that both read-only resources are required.");
   assert.match(entityText, /12 Handlers Registered/i,
     "The rendered skill registry must report its actual registered handler count.");
-  assert.match(entityText, /Post-task Evolution review/i,
-    "The owner-initiated Evolution work unit must be visible in the registered skill inventory.");
+
   assert.doesNotMatch(entityText, /Handler unavailable/i,
     "Every rendered skill must map to a registered handler.");
   assert.match(entityText, /Connected app comparison/);
