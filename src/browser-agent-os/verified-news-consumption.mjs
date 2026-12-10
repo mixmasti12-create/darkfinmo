@@ -74,10 +74,10 @@ export async function consumeVerifiedDataScoutBrief({
   const expectedQuery = typeof parentInput.query === "string" ? parentInput.query.trim() : "";
   const expectedLimit = parentInput.limit === undefined ? 3 : parentInput.limit;
   if (parentInput.requestType !== "public_news_search"
-    || parentInput.autoDispatch !== false
+    || typeof parentInput.autoDispatch !== "boolean"
     || expectedQuery.length < 2 || expectedQuery.length > 240
     || (typeof query === "string" && query.trim() !== expectedQuery)) {
-    fail("The parent task is not the bounded, owner-created, manual-only public-news request that commissioned this work.");
+    fail("The parent task is not the bounded public-news request with an explicit owner-selected dispatch mode that commissioned this work.");
   }
 
   const childTask = exactOne(tasks.filter(item =>
@@ -93,7 +93,7 @@ export async function consumeVerifiedDataScoutBrief({
     || childInput.targetAgentId !== "data-scout"
     || childInput.query !== expectedQuery
     || childInput.limit !== expectedLimit
-    || childInput.autoDispatch !== false
+    || childInput.autoDispatch !== parentInput.autoDispatch
     || typeof childTask.completedAt !== "string"
     || !/^sha256:[a-f0-9]{64}$/.test(String(childTask.outputHash ?? ""))) {
     fail("The exact Data Scout child is incomplete, unverified, or does not match the parent's unchanged query and manual-only scope.");
@@ -432,12 +432,12 @@ export async function verifyDataScoutNewsIntegrity({
         && parentTask.requestedByAgentId === "commander"
         && ["running", "waiting_children"].includes(String(parentTask.status))
         && parentInput.requestType === "public_news_search"
-        && parentInput.autoDispatch === false
+        && typeof parentInput.autoDispatch === "boolean"
         && typeof parentInput.query === "string"
         && parentInput.query === targetInput.query
         && (parentInput.limit === undefined ? 3 : parentInput.limit) === (targetInput.limit === undefined ? 3 : targetInput.limit)
         && targetInput.targetAgentId === "data-scout"
-        && targetInput.autoDispatch === false
+        && targetInput.autoDispatch === parentInput.autoDispatch
         && targetOutput.toolId === "public-web-search"
         && toolOutput.retrievalMode === "data_scout_public_news_search"
         && toolOutput.eventDatePolicy === "not_inferred"
@@ -488,7 +488,7 @@ export async function verifyDataScoutNewsIntegrity({
         && child.status === "completed" && child.verificationStatus === "passed"
         && childInput.requestType === "owner_public_news_research"
         && childInput.targetAgentId === "data-scout"
-        && childInput.autoDispatch === false
+        && childInput.autoDispatch === targetInput.autoDispatch
         && childInput.query === targetInput.query
         && (childInput.limit === undefined ? 3 : childInput.limit) === (targetInput.limit === undefined ? 3 : targetInput.limit)
         && expectedSourceArtifact
