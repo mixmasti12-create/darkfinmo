@@ -64,6 +64,7 @@ import {
   createLocalAgentOSModelProvider,
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
@@ -6921,6 +6922,9 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeUxReviewRiskAuditCapability();
             },
+            "entity-core-evolution-review": () => {
+              throw new Error("Evolution review is owner-initiated through an eligible task's review control and is not an autonomous agent tool.");
+            },
       };
       const capabilityExecutors = createEntityCoreCapabilityExecutors({
         executeCapability: () => executeConversationCompletionPipeline(),
@@ -7495,6 +7499,18 @@ export function EntityCoreChat() {
       const delegatedMissionTask = task?.status === "delegated";
       if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
         throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
+      }
+      const evolutionAssignment = resolveBusinessCapabilityTaskAssignment({
+        runtime: "entity-core",
+        workUnitType: "entity-core-evolution-review",
+        agentId: "evolution-agent",
+      });
+      if (!evolutionAssignment.allowed
+        || evolutionAssignment.capabilityId !== "organization.performance-improvement"
+        || evolutionAssignment.executionMode !== "advisory"
+        || evolutionAssignment.approvalGate !== "commander-human-review"
+        || evolutionAssignment.externalWriteAllowed !== false) {
+        throw new Error("The Business Capability Layer denied the owner-initiated Evolution review work unit.");
       }
       if (getBrowserModelKernelStatus().loaded !== true) {
         throw new Error("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
