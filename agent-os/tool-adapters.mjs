@@ -1367,13 +1367,14 @@ function verifyUxNewsToolInvocationReceipt(core, task, targetRunId, toolResult, 
     || typeof toolResult.toolInvocationId !== "string"
     || !sourceAssessment?.passed || !targetRunId) return false;
   const invocations = core.listToolInvocations({ taskId: task.taskId, limit: 500 })
-    .filter(invocation => invocation.toolId === "news.source.triage");
-  if (invocations.length !== 1) return false;
+    .filter(invocation => invocation.toolId === expectedToolId);
+  if (invocations.length !== 1
+    || JSON.stringify(toolResult.evidenceFactIds ?? []) !== JSON.stringify(sourceAssessment.sourceFactIds)) return false;
   const invocation = invocations[0];
   const invocationOutput = {
     summary: toolResult.resultSummary,
     result: toolResult.result,
-    evidenceFactIds: sourceAssessment.sourceFactIds,
+    evidenceFactIds: toolResult.evidenceFactIds,
     calculationIds: Array.isArray(toolResult.calculationIds) ? toolResult.calculationIds : [],
   };
   const expectedOutputHash = "sha256:" + createHash("sha256")
