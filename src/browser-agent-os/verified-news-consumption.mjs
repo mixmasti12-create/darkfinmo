@@ -53,12 +53,13 @@ export async function consumeVerifiedDataScoutBrief({
 
   const encodedMission = encodeURIComponent(missionId);
   const encodedScoutTask = encodeURIComponent(dataScoutTaskId);
-  const [missionPayload, artifactPayload, evidencePayload, verificationPayload, runPayload, sourceInvocationPayload] = await Promise.all([
+  const [missionPayload, artifactPayload, evidencePayload, verificationPayload, sourceRunPayload, reviewerRunPayload, sourceInvocationPayload] = await Promise.all([
     api("/missions?limit=120"),
     api("/artifacts?missionId=" + encodedMission),
     api("/evidence?missionId=" + encodedMission),
     api("/verifications?missionId=" + encodedMission),
     api("/runs?agentId=data-scout&limit=100"),
+    api("/runs?agentId=risk-auditor&limit=100"),
     api("/tool-invocations?taskId=" + encodedScoutTask + "&limit=100"),
   ]);
   const missions = rows(record(missionPayload, "mission response").missions, "missions");
@@ -114,19 +115,22 @@ export async function consumeVerifiedDataScoutBrief({
     || !Array.isArray(sourceOutput.evidenceFactIds)
     || sourceOutput.evidenceFactIds.length < 1
     || sourceOutput.evidenceFactIds.length > 3
-    || !Array.isArray(sourceOutput.toolArguments)
-    || sourceOutput.toolArguments[0] !== expectedQuery) {
+    || !sourceOutput.toolArguments || typeof sourceOutput.toolArguments !== "object"
+    || sourceOutput.toolArguments.query !== expectedQuery) {
     fail("The Data Scout artifact hash, task identity, public-search tool output or bounded query lineage does not match.");
   }
 
-  const runs = rows(record(runPayload, "run response").runs, "Data Scout runs");
-  const sourceRun = exactOne(runs.filter(item =>
+  const sourceRuns = rows(record(sourceRunPayload, "Data Scout run response").runs, "Data Scout runs");
+  const riskRuns = rows(record(reviewerRunPayload, "Risk Auditor run response").runs, "Risk Auditor runs");
+  const sourceRun = exactOne(sourceRuns.filter(item =>
     item?.taskId === dataScoutTaskId
       && item.missionId === missionId
       && item.agentId === "data-scout"
       && item.status === "completed"
       && item.finishedAt === childTask.completedAt), "completed Data Scout run");
   const sourceInvocations = rows(record(sourceInvocationPayload, "source invocation response").invocations, "Data Scout invocations");
+  const expectedSourceInputHash = await sha256Json(sourceOutput.toolArguments);
+  const expectedSourceOutputHash = await sha256Json(sourceOutput.toolOutput);
   const sourceInvocation = exactOne(sourceInvocations.filter(item =>
     item?.taskId === dataScoutTaskId
       && item.missionId === missionId
@@ -134,8 +138,8 @@ export async function consumeVerifiedDataScoutBrief({
       && item.runId === sourceRun.runId
       && item.toolId === "public-web-search"
       && item.status === "succeeded"
-      && item.inputHash === await sha256Json(sourceOutput.toolArguments)
-      && item.outputHash === await sha256Json(sourceOutput.toolOutput)), "successful Data Scout public-search invocation");
+      && item.inputHash === expectedSourceInputHash
+      && item.outputHash === expectedSourceOutputHash), "successful Data Scout public-search invocation");
   if (!sourceInvocation.invocationId) fail("The successful Data Scout public-search invocation has no identity.");
 
   const evidence = rows(record(evidencePayload, "evidence response").evidence, "evidence");
@@ -220,7 +224,7 @@ export async function consumeVerifiedDataScoutBrief({
     || riskTask.completedAt == null) {
     fail("The separate Risk Auditor task is not completed against the exact Data Scout child.");
   }
-  const reviewerRun = exactOne(runs.filter(item =>
+  const reviewerRun = exactOne(riskRuns.filter(item =>
     item?.runId === receipt.reviewerRunId
       && item.taskId === riskTask.taskId
       && item.missionId === missionId
