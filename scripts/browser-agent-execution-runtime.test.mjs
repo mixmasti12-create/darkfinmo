@@ -1401,6 +1401,9 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(invocation.body.output.excludedSourceLeads[0].reason, "source_not_on_finance_news_allowlist");
     assert.equal(invocation.body.output.excludedSourceLeads[0].sourceUrl, "https://unapproved.example/research-note");
     assert.equal(invocation.body.output.evidence[0].captureStatus, "retrieved_unverified_public_page");
+    assert.deepEqual(invocation.body.output.evidence[0].publisherDeclaredAuthors, ["RBI Research Desk"]);
+    assert.equal(invocation.body.output.evidence[0].publisherDeclaredName, "Reserve Bank of India");
+    assert.equal(invocation.body.output.evidence[0].publisherAttributionStatus, "self_declared_unverified");
     assert.equal(invocation.body.output.evidence[0].pageTextTruncated, true);
     assert.ok(invocation.body.output.evidence[0].pageTextCapturedCharacters < 8_600);
     assert.equal(invocation.body.output.evidence[1].captureStatus, "search_snippet_only");
