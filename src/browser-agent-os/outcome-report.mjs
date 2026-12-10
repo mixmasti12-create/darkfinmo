@@ -298,9 +298,10 @@ export async function createBrowserOperationalOutcomeReport(input = {}) {
     }
   }
 
+  const runtimeReadSampleMayBeTruncated = input.runtimeReadSampleMayBeTruncated === true;
   const sourceSampleMayBeTruncated = taskSampleMayBeTruncated || artifactSampleMayBeTruncated
     || evidenceSampleMayBeTruncated || runSampleMayBeTruncated || verificationSampleMayBeTruncated
-    || toolInvocationSampleMayBeTruncated || riskVetoSampleMayBeTruncated;
+    || toolInvocationSampleMayBeTruncated || riskVetoSampleMayBeTruncated || runtimeReadSampleMayBeTruncated;
   const sampleMayBeTruncated = missionSampleMayBeTruncated || sourceSampleMayBeTruncated;
 
   return {
@@ -315,6 +316,8 @@ export async function createBrowserOperationalOutcomeReport(input = {}) {
       missionLimit,
       ...LIMITS,
       missionSampleMayBeTruncated,
+      runtimeReadSampleMayBeTruncated,
+      sourceReadLimits: isRecord(input.sourceReadLimits) ? input.sourceReadLimits : {},
       taskSampleMayBeTruncated,
       artifactSampleMayBeTruncated,
       evidenceSampleMayBeTruncated,
