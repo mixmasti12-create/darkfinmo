@@ -300,3 +300,301 @@ export async function consumeVerifiedDataScoutBrief({
     calculationIds: [],
   };
 }
+
+
+/**
+ * Independent Risk Auditor checks for the two sides of the Data Scout → Risk
+ * Auditor → UX Intelligence workflow. Only durable Browser Agent OS ledger
+ * records are accepted; model-generated summaries are never used as proof.
+ */
+export async function verifyDataScoutNewsIntegrity({
+  targetTask,
+  targetRun,
+  artifact,
+  evidence = [],
+  allTasks = [],
+  allArtifacts = [],
+  allRuns = [],
+  allVerifications = [],
+  allToolInvocations = [],
+} = {}) {
+  const target = record(targetTask, "Risk target task");
+  const targetInput = record(target.input, "Risk target input");
+  const targetOutput = record(artifact?.content, "Risk target artifact");
+  const toolOutput = targetOutput.toolOutput && typeof targetOutput.toolOutput === "object"
+    ? targetOutput.toolOutput
+    : {};
+  const failResult = {
+    applicable: false,
+    dataScoutNewsIntegrityPass: true,
+    uxVerifiedDataScoutLineagePass: true,
+    newsEvidenceContentHashesMatch: true,
+    newsEvidenceOwnershipPass: true,
+    newsSearchCaptureBoundaryPass: true,
+  };
+  const isDataScoutNews = target.agentId === "data-scout"
+    && target.taskType === "finance_research"
+    && targetInput.requestType === "owner_public_news_research";
+  const isUxNewsParent = target.agentId === "ux-intelligence"
+    && target.taskType === "news_research"
+    && targetInput.requestType === "public_news_search";
+  if (!isDataScoutNews && !isUxNewsParent) return failResult;
+
+  const result = {
+    applicable: true,
+    dataScoutNewsIntegrityPass: true,
+    uxVerifiedDataScoutLineagePass: true,
+    newsEvidenceContentHashesMatch: true,
+    newsEvidenceOwnershipPass: true,
+    newsSearchCaptureBoundaryPass: true,
+  };
+  const sourceIds = Array.isArray(targetOutput.evidenceFactIds)
+    ? targetOutput.evidenceFactIds.filter(value => typeof value === "string")
+    : [];
+  const facts = rows(evidence, "mission evidence");
+  const taskRows = rows(allTasks, "mission tasks");
+  const artifactRows = rows(allArtifacts, "mission artifacts");
+  const runRows = rows(allRuns, "mission runs");
+  const receipts = rows(allVerifications, "mission verification receipts");
+  const invocations = rows(allToolInvocations, "mission tool invocations");
+  const isValidNewsFact = async (fact, expectedTaskId) => {
+    if (!fact || fact.taskId !== expectedTaskId || fact.agentId !== "data-scout"
+      || fact.missionId !== target.missionId || fact.eventDate !== null
+      || typeof fact.content !== "string" || !fact.content.trim()
+      || !isApprovedFinanceOrNewsSourceUrl(fact.sourceLocation)
+      || !fact.retrievedAtUtc || !String(fact.retrievedAtUtc).endsWith("Z")
+      || !Number.isFinite(Date.parse(String(fact.retrievedAtUtc)))) return false;
+    const freshness = fact.freshness && typeof fact.freshness === "object" ? fact.freshness : {};
+    if (freshness.status !== "fresh" || !Number.isFinite(Date.parse(String(freshness.expiresAt ?? "")))
+      || Date.parse(String(freshness.expiresAt)) <= Date.now()) return false;
+    const expectedHash = await sha256Json({
+      sourceName: fact.sourceName,
+      publicationDate: fact.publicationDate,
+      eventDate: fact.eventDate,
+      claim: fact.claim,
+      sourceLocation: fact.sourceLocation,
+      retrievedAtUtc: fact.retrievedAtUtc,
+      content: fact.content,
+    });
+    return fact.contentSha256 === expectedHash
+      && fact.content.includes("Retrieval mode: data_scout_public_news_search")
+      && fact.content.includes("Event date: not supplied; not inferred.")
+      && fact.content.includes("Claim truth: not assessed.")
+      && fact.content.includes("Publisher authenticity: not authenticated.");
+  };
+  const idsMatch = (left, right) => {
+    if (!Array.isArray(left) || !Array.isArray(right)) return false;
+    const a = [...left].filter(value => typeof value === "string").sort();
+    const b = [...right].filter(value => typeof value === "string").sort();
+    return a.length > 0 && new Set(a).size === a.length
+      && a.length === b.length && a.every((value, index) => value === b[index]);
+  };
+
+  let expectedSourceTaskId = null;
+  let expectedReceipt = null;
+  let expectedSourceOutput = null;
+  let expectedSourceArtifact = null;
+  let expectedSourceRun = null;
+  let expectedFacts = [];
+
+  if (isDataScoutNews) {
+    expectedSourceTaskId = target.taskId;
+    const parentTask = typeof target.parentTaskId === "string"
+      ? exactOne(taskRows.filter(item => item.taskId === target.parentTaskId
+        && item.missionId === target.missionId), "UX parent task")
+      : null;
+    const parentInput = parentTask?.input && typeof parentTask.input === "object" ? parentTask.input : {};
+    const toolArguments = targetOutput.toolArguments && typeof targetOutput.toolArguments === "object"
+      ? targetOutput.toolArguments
+      : null;
+    const toolResultEvidence = Array.isArray(toolOutput.evidence) ? toolOutput.evidence : [];
+    const sourceRunMatches = runRows.filter(item =>
+      item.taskId === target.taskId && item.missionId === target.missionId
+        && item.agentId === "data-scout" && item.status === "completed"
+        && item.runId === targetRun?.runId && item.finishedAt === target.completedAt);
+    const matchingInvocationHashes = toolArguments
+      ? { inputHash: await sha256Json(toolArguments), outputHash: await sha256Json(toolOutput) }
+      : null;
+    const searchInvocations = invocations.filter(item =>
+      item.taskId === target.taskId && item.missionId === target.missionId
+        && item.agentId === "data-scout" && item.runId === targetRun?.runId
+        && item.toolId === "public-web-search" && item.status === "succeeded"
+        && matchingInvocationHashes
+        && item.inputHash === matchingInvocationHashes.inputHash
+        && item.outputHash === matchingInvocationHashes.outputHash);
+    result.dataScoutNewsIntegrityPass = Boolean(
+      parentTask
+        && parentTask.agentId === "ux-intelligence"
+        && parentTask.taskType === "news_research"
+        && parentTask.requestedByAgentId === "commander"
+        && ["running", "waiting_children"].includes(String(parentTask.status))
+        && parentInput.requestType === "public_news_search"
+        && parentInput.autoDispatch === false
+        && typeof parentInput.query === "string"
+        && parentInput.query === targetInput.query
+        && (parentInput.limit === undefined ? 3 : parentInput.limit) === (targetInput.limit === undefined ? 3 : targetInput.limit)
+        && targetInput.targetAgentId === "data-scout"
+        && targetInput.autoDispatch === false
+        && targetOutput.toolId === "public-web-search"
+        && toolOutput.retrievalMode === "data_scout_public_news_search"
+        && toolOutput.eventDatePolicy === "not_inferred"
+        && toolOutput.claimTruthStatus === "not_assessed"
+        && toolOutput.publisherAuthenticityStatus === "not_authenticated"
+        && toolOutput.independentCorroborationPerformed === false
+        && toolArguments
+        && toolArguments.query === targetInput.query
+        && (toolArguments.requestedResultLimit === (targetInput.limit === undefined ? 3 : targetInput.limit))
+        && sourceIds.length > 0 && sourceIds.length <= 3
+        && idsMatch(sourceIds, toolResultEvidence.map(item => item.factId))
+        && sourceRunMatches.length === 1
+        && searchInvocations.length === 1);
+  } else {
+    expectedSourceTaskId = typeof toolOutput.dataScoutTaskId === "string" ? toolOutput.dataScoutTaskId : null;
+    const child = expectedSourceTaskId
+      ? exactOne(taskRows.filter(item =>
+        item.taskId === expectedSourceTaskId && item.missionId === target.missionId
+          && item.parentTaskId === target.taskId
+          && item.agentId === "data-scout" && item.taskType === "finance_research"), "direct Data Scout child")
+      : null;
+    const childInput = child?.input && typeof child.input === "object" ? child.input : {};
+    const sourceArtifacts = artifactRows.filter(item =>
+      item.taskId === expectedSourceTaskId && item.missionId === target.missionId);
+    expectedSourceArtifact = sourceArtifacts.length === 1 ? sourceArtifacts[0] : null;
+    expectedSourceOutput = expectedSourceArtifact?.content && typeof expectedSourceArtifact.content === "object"
+      ? expectedSourceArtifact.content
+      : null;
+    const childRunMatches = runRows.filter(item =>
+      item.taskId === expectedSourceTaskId && item.missionId === target.missionId
+        && item.agentId === "data-scout" && item.status === "completed"
+        && item.finishedAt === child?.completedAt);
+    expectedSourceRun = childRunMatches.length === 1 ? childRunMatches[0] : null;
+    const sourceToolArguments = expectedSourceOutput?.toolArguments;
+    const sourceToolOutput = expectedSourceOutput?.toolOutput;
+    const sourceInvocationHashes = sourceToolArguments && sourceToolOutput
+      ? { inputHash: await sha256Json(sourceToolArguments), outputHash: await sha256Json(sourceToolOutput) }
+      : null;
+    const sourceInvocations = invocations.filter(item =>
+      item.taskId === expectedSourceTaskId && item.missionId === target.missionId
+        && item.agentId === "data-scout" && item.runId === expectedSourceRun?.runId
+        && item.toolId === "public-web-search" && item.status === "succeeded"
+        && sourceInvocationHashes
+        && item.inputHash === sourceInvocationHashes.inputHash
+        && item.outputHash === sourceInvocationHashes.outputHash);
+    const sourceRunArtifactsMatch = Boolean(
+      child
+        && child.status === "completed" && child.verificationStatus === "passed"
+        && childInput.requestType === "owner_public_news_research"
+        && childInput.targetAgentId === "data-scout"
+        && childInput.autoDispatch === false
+        && childInput.query === targetInput.query
+        && (childInput.limit === undefined ? 3 : childInput.limit) === (targetInput.limit === undefined ? 3 : targetInput.limit)
+        && expectedSourceArtifact
+        && expectedSourceArtifact.createdAt === child.completedAt
+        && expectedSourceArtifact.contentHash === child.outputHash
+        && expectedSourceArtifact.contentHash === await sha256Json(expectedSourceArtifact.content)
+        && expectedSourceOutput?.taskId === expectedSourceTaskId
+        && expectedSourceOutput?.toolId === "public-web-search"
+        && sourceToolOutput?.retrievalMode === "data_scout_public_news_search"
+        && expectedSourceRun
+        && sourceInvocations.length === 1
+        && idsMatch(sourceIds, expectedSourceOutput.evidenceFactIds));
+    const childReceipts = receipts.filter(item =>
+      item.taskId === expectedSourceTaskId && item.missionId === target.missionId
+        && item.reviewerAgentId === "risk-auditor" && item.passed === true && item.critical === false);
+    expectedReceipt = childReceipts.length === 1 ? childReceipts[0] : null;
+    const reviewerTask = expectedReceipt
+      ? taskRows.find(item => item.taskId === expectedReceipt.reviewerTaskId && item.missionId === target.missionId)
+      : null;
+    const reviewerRun = expectedReceipt
+      ? runRows.find(item => item.runId === expectedReceipt.reviewerRunId
+        && item.taskId === expectedReceipt.reviewerTaskId
+        && item.missionId === target.missionId
+        && item.agentId === "risk-auditor"
+        && item.status === "completed" && item.finishedAt === reviewerTask?.completedAt)
+      : null;
+    const reviewerArtifacts = reviewerTask
+      ? artifactRows.filter(item => item.taskId === reviewerTask.taskId && item.missionId === target.missionId)
+      : [];
+    const reviewerArtifact = reviewerArtifacts.length === 1 ? reviewerArtifacts[0] : null;
+    const reviewerInvocation = expectedReceipt
+      ? invocations.filter(item =>
+        item.invocationId === expectedReceipt.reviewerInvocationId
+          && item.taskId === expectedReceipt.reviewerTaskId && item.missionId === target.missionId
+          && item.agentId === "risk-auditor" && item.runId === expectedReceipt.reviewerRunId
+          && item.toolId === "evidence-validator" && item.status === "succeeded"
+          && item.inputHash === expectedReceipt.reviewerInputHash
+          && item.outputHash === expectedReceipt.reviewerOutputHash)
+      : [];
+    const checks = expectedReceipt?.checks && typeof expectedReceipt.checks === "object"
+      ? Object.values(expectedReceipt.checks).every(value => value === true)
+      : false;
+    const receiptIsExact = Boolean(
+      expectedReceipt
+        && expectedReceipt.targetRunId === expectedSourceRun?.runId
+        && expectedReceipt.targetArtifactId === expectedSourceArtifact?.artifactId
+        && expectedReceipt.targetArtifactHash === expectedSourceArtifact?.contentHash
+        && expectedReceipt.reviewerToolId === "evidence-validator"
+        && checks
+        && reviewerTask?.agentId === "risk-auditor"
+        && reviewerTask.taskType === "risk_review"
+        && reviewerTask.status === "completed"
+        && (reviewerTask.input && typeof reviewerTask.input === "object"
+          ? (reviewerTask.input as Record<string, unknown>).targetTaskId === expectedSourceTaskId : false)
+        && reviewerRun
+        && reviewerArtifact?.contentHash === expectedReceipt.reviewerOutputHash
+        && reviewerArtifact.contentHash === reviewerTask.outputHash
+        && reviewerArtifact.createdAt === reviewerTask.completedAt
+        && reviewerArtifact.contentHash === await sha256Json(reviewerArtifact.content)
+        && (reviewerArtifact.content as Record<string, unknown>)?.verificationId === expectedReceipt.verificationId
+        && (reviewerArtifact.content as Record<string, unknown>)?.targetTaskId === expectedSourceTaskId
+        && (reviewerArtifact.content as Record<string, unknown>)?.passed === true
+        && (reviewerArtifact.content as Record<string, unknown>)?.critical === false
+        && reviewerInvocation.length === 1);
+    const parentToolSourceIds = Array.isArray(toolOutput.sourceFactIds)
+      ? toolOutput.sourceFactIds.filter(value => typeof value === "string") : [];
+    result.uxVerifiedDataScoutLineagePass = Boolean(
+      sourceRunArtifactsMatch && receiptIsExact
+        && toolOutput.status === "ready"
+        && toolOutput.retrievalMode === "risk_reviewed_data_scout"
+        && toolOutput.dataScoutTaskId === expectedSourceTaskId
+        && toolOutput.dataScoutArtifactHash === expectedSourceArtifact?.contentHash
+        && toolOutput.riskVerificationId === expectedReceipt?.verificationId
+        && toolOutput.riskReviewerTaskId === reviewerTask?.taskId
+        && toolOutput.independentCorroborationPerformed === false
+        && toolOutput.eventDatePolicy === "not_inferred"
+        && toolOutput.claimTruthStatus === "not_assessed"
+        && toolOutput.publisherAuthenticityStatus === "not_authenticated"
+        && idsMatch(parentToolSourceIds, evidenceIds)
+        && idsMatch(sourceIds, evidenceIds));
+    const expectedFacts = evidence.filter(item => evidenceIds.includes(String(item.factId)));
+    result.newsEvidenceOwnershipPass = Boolean(result.uxVerifiedDataScoutLineagePass
+      && expectedFacts.length === evidenceIds.length
+      && expectedFacts.every(item => item.taskId === expectedSourceTaskId && item.agentId === "data-scout"));
+    result.newsSearchCaptureBoundaryPass = result.uxVerifiedDataScoutLineagePass;
+    expectedSourceTaskId = expectedSourceTaskId;
+  }
+
+  if (isDataScoutNews) {
+    expectedFacts = evidence.filter(item => sourceIds.includes(String(item.factId)));
+    if (expectedFacts.length !== sourceIds.length) result.dataScoutNewsIntegrityPass = false;
+    if (!expectedFacts.every(item => item.taskId === target.taskId && item.agentId === "data-scout")) {
+      result.newsEvidenceOwnershipPass = false;
+      result.dataScoutNewsIntegrityPass = false;
+    }
+  } else {
+    expectedFacts = evidence.filter(item => sourceIds.includes(String(item.factId)));
+    if (expectedFacts.length !== sourceIds.length) result.newsEvidenceOwnershipPass = false;
+  }
+  for (const fact of expectedFacts) {
+    if (!await isValidNewsFact(fact, expectedSourceTaskId ?? target.taskId)) {
+      result.newsEvidenceContentHashesMatch = false;
+      result.newsSearchCaptureBoundaryPass = false;
+      if (isDataScoutNews) result.dataScoutNewsIntegrityPass = false;
+    }
+  }
+  if (isDataScoutNews) {
+    result.newsEvidenceOwnershipPass = result.dataScoutNewsIntegrityPass;
+    result.newsSearchCaptureBoundaryPass = result.dataScoutNewsIntegrityPass;
+  }
+  return result;
+}
