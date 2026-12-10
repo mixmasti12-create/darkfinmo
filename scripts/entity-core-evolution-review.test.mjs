@@ -84,9 +84,22 @@ function responseModel(responses, seen = []) {
       seen.push({ messages, options });
       const next = queue.shift();
       if (!next) throw new Error("Unexpected additional model call.");
-      return { content: JSON.stringify(next) };
+      const invocationIndex = seen.length;
+      return {
+        content: JSON.stringify(next),
+        invocationRecorded: true,
+        invocationId: "test-evolution-invocation-" + invocationIndex,
+        invocationOutputHash: "sha256:" + String(invocationIndex).padStart(64, "0"),
+      };
     },
   };
+}
+async function runReview(input) {
+  return runEntityCoreEvolutionReview({
+    providerId: "browser-webgpu",
+    executionRunId: "test-evolution-review-run",
+    ...input,
+  });
 }
 const candidate = {
   title: "Add a source-adapter availability check",
@@ -114,7 +127,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
     { summary: "A narrow adapter-readiness improvement is justified by the failed checkpoint.", recommendations: [candidate] },
     { passed: true, explanation: "The recommendation is narrow and supported by the failed task checkpoint.", objections: [] },
   ], seen);
-  const result = await runEntityCoreEvolutionReview({
+  const result = await runReview({
     task,
     traceEvents,
     model,
@@ -122,6 +135,20 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   });
   assert.equal(seen.length, 3);
   assert.ok(seen.every((call) => call.options.system === "agent-os"));
+  assert.deepEqual(seen.map((call) => [
+    call.options.agentId, call.options.sourceTaskId, call.options.sourceStepId,
+    call.options.sourceExecutionRunId, call.options.providerId,
+  ]), [
+    ["commander", task.taskId, "commander-diagnosis", "test-evolution-review-run", "browser-webgpu"],
+    ["evolution-agent", task.taskId, "evolution-agent-assessment", "test-evolution-review-run", "browser-webgpu"],
+    ["risk-auditor", task.taskId, "risk-review-proposal-1", "test-evolution-review-run", "browser-webgpu"],
+  ]);
+  assert.deepEqual(result.modelInvocations.map((item) => [item.agentId, item.stepId]), [
+    ["commander", "commander-diagnosis"],
+    ["evolution-agent", "evolution-agent-assessment"],
+    ["risk-auditor", "risk-review-proposal-1"],
+  ]);
+  assert.ok(result.modelInvocations.every((item) => item.invocationId && /^sha256:[a-f0-9]{64}$/.test(item.outputHash)));
   assert.equal(JSON.stringify(seen).includes("super-secret-value"), false);
   assert.equal(JSON.stringify(seen).includes("javascript:alert(1)"), false);
   assert.equal(JSON.stringify(seen).includes("very-secret-token-value"), false);
@@ -183,7 +210,7 @@ test("unsupported references drop the candidate rather than preserving a cross-t
       sourceReferences: [{ type: "trace", id: "event-from-another-task" }],
     }] },
   ]);
-  const result = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+  const result = await runReview({ task, traceEvents, model });
   assert.equal(result.recommendationCount, 0);
   assert.equal(result.artifacts.length, 1);
 });
@@ -204,7 +231,7 @@ test("unsafe targeted-research instructions are discarded before any Risk Audito
     { summary: "Task diagnosis.", diagnosticThemes: [] },
     { summary: "Unsafe proposal.", recommendations: [unsafe] },
   ], seen);
-  const result = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+  const result = await runReview({ task, traceEvents, model });
   assert.equal(result.recommendationCount, 0);
   assert.equal(seen.length, 2, "Risk Auditor is not asked to bless a prohibited proposal.");
 });
@@ -216,10 +243,23 @@ test("Risk Auditor failure keeps a recommendation pending without activation", a
     { summary: "One possible improvement.", recommendations: [candidate] },
     { passed: false, explanation: "The source evidence does not prove the proposed change.", objections: ["More evidence is required."] },
   ]);
-  const result = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+  const result = await runReview({ task, traceEvents, model });
   assert.equal(result.recommendations[0].status, "risk-review-needed");
   assert.equal(result.recommendations[0].riskReview.passed, false);
   assert.equal(result.doctrineActivated, false);
+});
+
+test("Evolution review fails closed when Model Centre invocation lineage is not persisted", async () => {
+  const { task, traceEvents } = fixture();
+  const model = {
+    async generate() {
+      return { content: JSON.stringify({ summary: "A diagnosis that cannot be attributed." }), invocationRecorded: false };
+    },
+  };
+  await assert.rejects(
+    runReview({ task, traceEvents, model }),
+    /Model Centre invocation was not durably recorded/,
+  );
 });
 
 function delegatedFixture() {
@@ -315,7 +355,7 @@ test("delegated Entity Core review includes only the exact completed linked Fina
     }] },
     { passed: true, explanation: "The recommendation is supported by the linked mission's source and completion records.", objections: [] },
   ], seen);
-  const result = await runEntityCoreEvolutionReview({
+  const result = await runReview({
     task, traceEvents, linkedMissionSnapshot, model,
     now: new Date("2026-12-05T06:06:00.000Z"),
   });
