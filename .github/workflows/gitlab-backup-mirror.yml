@@ -61,6 +61,8 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
 
           git remote add gitlab https://gitlab.com/darkfinmo/darkfinmo.git
+          git config user.name "DarkFinMo GitLab Backup"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --no-tags gitlab main
           git fetch --no-tags origin main
 
