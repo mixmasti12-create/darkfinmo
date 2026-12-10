@@ -231,7 +231,7 @@ async function executeLocalTool(
         .find(item => item.taskId === parentTaskId && item.missionId === task.missionId);
       const parentInput = parentTask?.input && typeof parentTask.input === "object" ? parentTask.input : {};
       const ownerQuery = typeof parentInput.query === "string" ? parentInput.query.trim() : "";
-      const requestedLimit = parentInput.limit === undefined ? 3 : parentInput.limit;
+      const requestedLimit: number = typeof parentInput.limit === "number" ? parentInput.limit : parentInput.limit === undefined ? 3 : Number.NaN;
       if (!parentTask
         || parentTask.agentId !== "ux-intelligence"
         || parentTask.taskType !== "news_research"
