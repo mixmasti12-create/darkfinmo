@@ -56,7 +56,7 @@ test("Deterministic finance calculations cover basic operations without producin
 });
 
 test("Each agent task requires its own explicitly supplied input", () => {
-  assert.throws(() => validateTaskInputs("data-scout", {}), /user-supplied official source records or an explicitly approved targeted re-research request/);
+  assert.throws(() => validateTaskInputs("data-scout", {}), /user-supplied official source records, an explicitly approved targeted re-research request, or a bounded owner-requested public-news query/);
   assert.throws(() => validateTaskInputs("quant-strategist", {}), /calculation object/);
   assert.throws(() => validateTaskInputs("risk-auditor", {}), /exactly one completed task ID/);
   assert.deepEqual(validateTaskInputs("risk-auditor", { targetTaskId: "task-1" }), { toolId: "evidence-validator" });
@@ -76,13 +76,21 @@ test("Each agent task requires its own explicitly supplied input", () => {
   assert.deepEqual(validateTaskInputs("ux-intelligence", {
     requestType: "public_news_search",
     query: "Latest RBI monetary policy and Indian banking developments",
-  }, "news_research"), { toolId: "news-source-triage" });
+    limit: 3,
+    autoDispatch: false,
+  }, "news_research"), { toolId: "ux.news.consume_verified_scout" });
   assert.throws(() => validateTaskInputs("ux-intelligence", {
     requestType: "public_news_search", query: "RBI policy", autoDispatch: true,
-  }, "news_research"), /manual-only/);
+  }, "news_research"), /excluded from automatic dispatch/);
   assert.throws(() => validateTaskInputs("ux-intelligence", {
-    requestType: "public_news_search", query: "submit a live trade now",
-  }, "news_research"), /manual-only/);
+    requestType: "public_news_search", query: "RBI policy",
+  }, "news_research"), /excluded from automatic dispatch/);
+  assert.throws(() => validateTaskInputs("ux-intelligence", {
+    requestType: "public_news_search", query: "submit a live trade now", autoDispatch: false,
+  }, "news_research"), /result limit from 1 to 3/);
+  assert.throws(() => validateTaskInputs("ux-intelligence", {
+    requestType: "public_news_search", query: "RBI policy", limit: 4, autoDispatch: false,
+  }, "news_research"), /result limit from 1 to 3/);
   assert.throws(() => validateTaskInputs("ux-intelligence", { newsArticles: [article, article, article, article] }), /1–3 user-supplied/);
   assert.deepEqual(validateTaskInputs("ux-intelligence", { uxObservations: [{ observation: "The primary navigation label is unclear.", severity: "medium", viewport: "390px" }] }, "ux_audit"), { toolId: "ux-experience-review" });
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
@@ -110,6 +118,24 @@ test("Each agent task requires its own explicitly supplied input", () => {
 });
 
 
+test("owner-requested public news is executed only by a bounded, manual Data Scout child task", () => {
+  const taskInput = {
+    requestType: "owner_public_news_research",
+    targetAgentId: "data-scout",
+    query: "Latest RBI policy and Indian banking developments",
+    limit: 3,
+    autoDispatch: false,
+  };
+  assert.deepEqual(validateTaskInputs("data-scout", taskInput, "finance_research"), { toolId: "public-web-search" });
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, autoDispatch: true }, "finance_research"), /excluded from automatic dispatch/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, targetAgentId: "ux-intelligence" }, "finance_research"), /restricted to Data Scout/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, limit: 4 }, "finance_research"), /result limit from 1 to 3/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, query: "submit a live trade now" }, "finance_research"), /result limit from 1 to 3/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, requestType: "other" }, "finance_research"), /user-supplied official source records, an explicitly approved targeted re-research request, or a bounded owner-requested public-news query/);
+  assert.throws(() => validateTaskInputs("data-scout", taskInput, "risk_review"), /only supports finance_research/);
+});
+
+
 test("targeted re-research accepts only explicit, source-linked, manual Data Scout requests", () => {
   const taskInput = {
     requestType: "targeted_research_followup",
@@ -128,7 +154,7 @@ test("targeted re-research accepts only explicit, source-linked, manual Data Sco
   assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, proposalHash: "not-a-hash" }, "finance_research"), /metadata is missing/);
   assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, sourceReferences: [] }, "finance_research"), /one to eight exact source references/);
   assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, sourceReferences: [{ type: "evidence", id: "fact-123" }, { type: "evidence", id: "fact-123" }] }, "finance_research"), /must be unique/);
-  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, requestType: "other" }, "finance_research"), /user-supplied official source records or an explicitly approved targeted re-research request/);
+  assert.throws(() => validateTaskInputs("data-scout", { ...taskInput, requestType: "other" }, "finance_research"), /user-supplied official source records, an explicitly approved targeted re-research request, or a bounded owner-requested public-news query/);
   assert.throws(() => validateTaskInputs("data-scout", taskInput, "risk_review"), /only supports finance_research/);
 });
 
