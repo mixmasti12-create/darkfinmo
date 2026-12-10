@@ -185,7 +185,7 @@ function normalizeSkills(value) {
   return value.map((item, index) => cloneJsonObject(item, "Agent skill " + (index + 1), 4_000));
 }
 
-function createAgentScopedModelCentre(modelCentre, { agentId, task, step, context }) {
+function createAgentScopedModelCentre(modelCentre, { agentId, task, step, context, authorizeModelInvocation }) {
   if (!modelCentre || typeof modelCentre !== "object"
     || typeof modelCentre.generate !== "function") return modelCentre ?? null;
 
@@ -201,6 +201,13 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step, contex
       ? { sourceAccountId: cleanText(context.entityCoreCanonicalAccountId, "Model invocation account ID", 80) }
       : {}),
   };
+
+  async function assertModelInvocationAuthorized() {
+    if (typeof authorizeModelInvocation !== "function"
+      || await authorizeModelInvocation() !== true) {
+      throw new Error("The Core permission check denied " + agentId + " Model Centre inference.");
+    }
+  }
 
   function bindInvocationOptions(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -242,12 +249,18 @@ function createAgentScopedModelCentre(modelCentre, { agentId, task, step, contex
             : modelCentre.getStatus(),
         }
       : {}),
-    generate: async (messages, inputOptions = {}) =>
-      modelCentre.generate(messages, bindInvocationOptions(inputOptions)),
+    generate: async (messages, inputOptions = {}) => {
+      const boundOptions = bindInvocationOptions(inputOptions);
+      await assertModelInvocationAuthorized();
+      return modelCentre.generate(messages, boundOptions);
+    },
     ...(typeof modelCentre.generateStreaming === "function"
       ? {
-          generateStreaming: async (messages, inputOptions = {}, onPartialText) =>
-            modelCentre.generateStreaming(messages, bindInvocationOptions(inputOptions), onPartialText),
+          generateStreaming: async (messages, inputOptions = {}, onPartialText) => {
+            const boundOptions = bindInvocationOptions(inputOptions);
+            await assertModelInvocationAuthorized();
+            return modelCentre.generateStreaming(messages, boundOptions, onPartialText);
+          },
         }
       : {}),
   };
@@ -417,7 +430,20 @@ export function createEntityCoreAgentRuntime(options = {}) {
             : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
           skills,
           workspace,
-          modelCentre: createAgentScopedModelCentre(options.modelCentre, { agentId, task, step, context }),
+          modelCentre: createAgentScopedModelCentre(options.modelCentre, {
+            agentId, task, step, context,
+            authorizeModelInvocation: async () => {
+              if (await getAgentStatus(agentId) !== "active") return false;
+              return permitted({
+                operation: "agent.execute",
+                agentId,
+                permissionKeys: [...profile.permissions],
+                task,
+                step,
+                context,
+              });
+            },
+          }),
         });
         const output = cloneJson(rawOutput, "Agent output", MAX_OUTPUT_BYTES);
         if (!output || typeof output !== "object" || Array.isArray(output)) {

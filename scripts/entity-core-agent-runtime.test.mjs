@@ -305,6 +305,88 @@ test("all six Entity Core roles bind Model Centre inference to the exact task, r
   ));
 });
 
+test("Entity Core reauthorizes each Model Centre inference and blocks permission revocation before the provider call", async () => {
+  for (const method of ["generate", "generateStreaming"]) {
+    let inferencePermitted = true;
+    let providerCalls = 0;
+    const centre = {
+      defaultProviderId: "browser-webgpu",
+      generate: async () => {
+        providerCalls += 1;
+        return { content: "Provider must not run after revocation." };
+      },
+      generateStreaming: async () => {
+        providerCalls += 1;
+        return { content: "Provider must not stream after revocation." };
+      },
+    };
+    const { runtime, calls } = makeRuntime({
+      modelCentre: centre,
+      authorize: async (request) => request.operation !== "agent.execute" || inferencePermitted,
+      handlers: {
+        "data-scout": async ({ modelCentre }) => {
+          // Simulate Core permission revocation after task execution began but
+          // immediately before the specialist attempts model inference.
+          inferencePermitted = false;
+          if (method === "generate") {
+            return modelCentre.generate([{ role: "user", content: "Continue research." }], { maxTokens: 64 });
+          }
+          return modelCentre.generateStreaming(
+            [{ role: "user", content: "Continue research." }],
+            { maxTokens: 64 },
+          );
+        },
+      },
+    });
+    const request = invocation();
+    request.task.executionRunId = "run-revocation-" + method;
+
+    await assert.rejects(
+      () => runtime.getExecutors()["entity-core-agent:data-scout"](request),
+      /Core permission check denied data-scout Model Centre inference/,
+      method + " must re-check the live Core authorization before contacting the provider.",
+    );
+    assert.equal(providerCalls, 0, method + " must not reach the provider after permission revocation.");
+    assert.equal(
+      calls.authorization.filter(item => item.operation === "agent.execute").length,
+      2,
+      method + " must perform one initial task authorization and one immediate pre-inference reauthorization.",
+    );
+    assert.equal(calls.checkpoints.at(-1).phase, "failed",
+      "A denied inference attempt must remain a failed checkpoint, not a successful task result.");
+  }
+});
+
+test("Entity Core blocks Model Centre inference immediately when its role is paused during a running step", async () => {
+  let agentStatus = "active";
+  let providerCalls = 0;
+  const { runtime } = makeRuntime({
+    getAgentStatus: async () => agentStatus,
+    modelCentre: {
+      defaultProviderId: "browser-webgpu",
+      generate: async () => {
+        providerCalls += 1;
+        return { content: "Paused agents must not reach the provider." };
+      },
+    },
+    handlers: {
+      "data-scout": async ({ modelCentre }) => {
+        // Simulate the owner pausing the role after its task began.
+        agentStatus = "paused";
+        return modelCentre.generate([{ role: "user", content: "Continue research." }], { maxTokens: 64 });
+      },
+    },
+  });
+  const request = invocation();
+  request.task.executionRunId = "run-role-pause-before-inference";
+
+  await assert.rejects(
+    () => runtime.getExecutors()["entity-core-agent:data-scout"](request),
+    /Core permission check denied data-scout Model Centre inference/,
+  );
+  assert.equal(providerCalls, 0, "A role paused mid-step must not start a new Model Centre inference.");
+});
+
 test("agent Model Centre refuses an account ID when authenticated task context is absent", async () => {
   let providerCalls = 0;
   const { runtime } = makeRuntime({
