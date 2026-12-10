@@ -46,11 +46,11 @@ export async function buildVerifiedBrowserDataScoutNewsBrief(input = {}) {
 
   if (!isRecord(parentTask) || parentTask.agentId !== "ux-intelligence"
     || parentTask.taskType !== "news_research"
-    || parentTask.newsResearchMode !== "verified_data_scout") {
+    || parentTask.input?.newsResearchMode !== "verified_data_scout") {
     fail("the parent must be an owner-approved UX Intelligence verified-news task.");
   }
   const query = typeof parentTask.input?.query === "string" ? parentTask.input.query.trim() : "";
-  if (query.length < 2 || query.length > 220 || parentTask.autoDispatch === true) {
+  if (query.length < 2 || query.length > 220 || parentTask.input?.autoDispatch === true) {
     fail("the parent query or owner-dispatch boundary is invalid.");
   }
 
