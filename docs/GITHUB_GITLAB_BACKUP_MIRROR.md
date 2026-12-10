@@ -30,7 +30,7 @@ Until both secrets exist, the workflow emits a warning and skips the GitLab push
 
 ## Recovery behavior
 
-If the GitLab branch and GitHub branch have no shared Git history, the workflow creates a one-time ancestry bridge only when their full tracked trees are already identical. If the trees differ, or a later merge conflicts, it stops without updating GitLab. Resolve the discrepancy deliberately rather than overwriting the backup.
+If the GitLab branch and GitHub branch have no shared Git history, the workflow attempts a normal merge of both histories to create a one-time ancestry bridge. Any merge conflict stops the workflow before push. After a clean merge, it compares the complete tracked file tree against GitHub `main`; it pushes only if every tracked path and file content matches exactly. This allows newly added GitHub files (including the mirror workflow itself) to be introduced while preserving GitLab's prior history, without force-pushing or silently keeping GitLab-only code.
 
 ## References
 
