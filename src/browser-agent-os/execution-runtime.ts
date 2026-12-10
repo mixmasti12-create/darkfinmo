@@ -807,6 +807,12 @@ async function restoreToolFromCheckpoint(
   // A source-bound sensitivity must resolve the exact current candidate again.
   // Never reuse a cached tool result when source freshness or Risk status may have changed.
   if (agentId === "quant-strategist" && isObject(task.input?.sourceBinding)) return null;
+  // A UX news parent must re-read its exact Data Scout child and durable Risk
+  // receipt on every resume. Its initial "awaiting_data_scout" checkpoint has
+  // no evidence IDs and must never be reused after the child later passes review.
+  // Re-execution here is a ledger read/verification, not a new public search.
+  if (agentId === "ux-intelligence" && task.taskType === "news_research"
+    && task.input?.requestType === "public_news_search") return null;
   if (!isObject(value)
     || value.taskId !== task.taskId
     || value.agentId !== agentId
