@@ -1636,6 +1636,8 @@ export function MissionControl() {
                           setTaskInputJson(JSON.stringify({
                             requestType: "public_news_search",
                             query: "Latest RBI policy, Indian banking and listed-company developments",
+                            limit: 3,
+                            autoDispatch: false,
                           }, null, 2));
                         } else if (taskAgentId === "ux-intelligence" && nextType === "ux_audit") {
                           setTaskInputJson(JSON.stringify({ uxObservations: [] }, null, 2));
@@ -1704,7 +1706,7 @@ export function MissionControl() {
                         <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={4} maxLength={4000}
                           placeholder={'{"requestType":"public_news_search","query":"Latest RBI policy, Indian banking and listed-company developments"}'}
                         />
-                        <small>On the next manual run, UX Intelligence uses DarkFinMo’s free same-origin search and approved publisher page reader. Up to three sources are recorded with publication and retrieval dates. Event dates are not inferred; snippets and captured page text remain unverified until reviewed. No API key or automatic worker is used.</small>
+                        <small>On a manual run, UX Intelligence delegates this exact query to Data Scout. Data Scout uses DarkFinMo’s free same-origin search and approved publisher page reader; Risk Auditor independently checks the exact evidence, artifact and tool invocation before UX may consume the brief. Up to three sources are allowed. Event dates are never inferred and source claims remain unverified. No API key or automatic worker is used.</small>
                       </label>
                     ) : (
                       <label>Local tool input · JSON
