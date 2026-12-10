@@ -290,6 +290,34 @@ test("missing or invalid account identity makes the report unavailable", () => {
   });
 });
 
+test("a Risk receipt without its own completed reviewer step trace is rejected", () => {
+  const input = fixture();
+  input.state.taskTrace = input.state.taskTrace.filter(event =>
+    event.agentId !== "risk-auditor" || event.orchestrationEventType !== "step_completed");
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.invalidStepReceiptCount, 1);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+});
+
+test("canonical account sampling is explicitly marked when its cap is reached", () => {
+  const input = fixture();
+  input.canonicalTasks = Array.from({ length: 80 }, (_, index) => ({
+    taskId: index === 0 ? CANONICAL_TASK_ID : `55555555-5555-4555-8555-${String(index).padStart(12, "0")}`,
+    clientTaskId: index === 0 ? TASK_ID : `client-task-${index}`,
+    assignedAgentIds: ["data-scout"],
+    status: "queued",
+  }));
+  const report = createEntityCoreOutcomeReport({
+    state: input.state, accountId: ACCOUNT_ID, canonicalTasks: input.canonicalTasks,
+  });
+  assert.equal(report.sampling.canonicalTaskSampleMayBeTruncated, true);
+  assert.equal(report.sampling.sampleMayBeTruncated, true);
+  assert.equal(report.sampling.allTimeTotals, false);
+});
+
 test("report marks bounded local ledgers as potentially truncated", () => {
   const input = fixture();
   input.state.executionToolInvocations = Array.from({ length: 1_000 }, (_, index) => ({
