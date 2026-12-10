@@ -574,6 +574,66 @@ export async function verifyDataScoutNewsIntegrity({
         && reviewerInvocation.length === 1);
     const parentToolSourceIds = Array.isArray(toolOutput.sourceFactIds)
       ? toolOutput.sourceFactIds.filter(value => typeof value === "string") : [];
+    result.uxVerifiedDataScoutLineageDiagnostics = {
+      childFound: Boolean(child),
+      childParentMatches: child?.parentTaskId === target.taskId,
+      childAgentAndTaskTypeMatch: child?.agentId === "data-scout" && child?.taskType === "finance_research",
+      childCompletedAndRiskPassed: child?.status === "completed" && child?.verificationStatus === "passed",
+      childRequestTypeMatches: childInput.requestType === "owner_public_news_research",
+      childTargetAgentMatches: childInput.targetAgentId === "data-scout",
+      childAutoDispatchMatchesParent: childInput.autoDispatch === targetInput.autoDispatch,
+      childQueryMatchesParent: childInput.query === targetInput.query,
+      childLimitMatchesParent: (childInput.limit === undefined ? 3 : childInput.limit) === (targetInput.limit === undefined ? 3 : targetInput.limit),
+      sourceArtifactIsUnique: sourceArtifacts.length === 1,
+      sourceArtifactCreatedAtMatchesChild: expectedSourceArtifact?.createdAt === child?.completedAt,
+      sourceArtifactHashMatchesChild: expectedSourceArtifact?.contentHash === child?.outputHash,
+      sourceArtifactContentHashMatches: Boolean(expectedSourceArtifact)
+        && expectedSourceArtifact.contentHash === await sha256Json(expectedSourceArtifact.content),
+      sourceOutputTaskIdMatches: expectedSourceOutput?.taskId === expectedSourceTaskId,
+      sourceOutputToolMatches: expectedSourceOutput?.toolId === "public-web-search",
+      sourceRetrievalModeMatches: sourceToolOutput?.retrievalMode === "data_scout_public_news_search",
+      sourceRunIsUnique: childRunMatches.length === 1,
+      sourceRunIsBoundToCompletedChild: Boolean(expectedSourceRun),
+      sourceSearchInvocationIsUnique: sourceInvocations.length === 1,
+      sourceEvidenceIdsMatchParentOutput: idsMatch(sourceIds, evidenceIds),
+      riskReceiptIsUnique: childReceipts.length === 1,
+      riskReceiptTargetsSourceRun: expectedReceipt?.targetRunId === expectedSourceRun?.runId,
+      riskReceiptTargetsSourceArtifact: expectedReceipt?.targetArtifactId === expectedSourceArtifact?.artifactId,
+      riskReceiptArtifactHashMatches: expectedReceipt?.targetArtifactHash === expectedSourceArtifact?.contentHash,
+      riskReceiptChecksAllPass: checks,
+      reviewerTaskIsExact: reviewerTask?.agentId === "risk-auditor"
+        && reviewerTask.taskType === "risk_review" && reviewerTask.status === "completed"
+        && reviewerTaskInput.targetTaskId === expectedSourceTaskId,
+      reviewerRunIsExact: Boolean(reviewerRun),
+      reviewerArtifactIsUnique: reviewerArtifacts.length === 1,
+      reviewerArtifactHashMatches: Boolean(reviewerArtifact)
+        && reviewerArtifact.contentHash === expectedReceipt?.reviewerOutputHash
+        && reviewerArtifact.contentHash === reviewerTask?.outputHash,
+      reviewerArtifactContentHashMatches: Boolean(reviewerArtifact)
+        && reviewerArtifact.contentHash === await sha256Json(reviewerArtifact.content),
+      reviewerArtifactReceiptMatches: reviewerArtifactContent.verificationId === expectedReceipt?.verificationId
+        && reviewerArtifactContent.targetTaskId === expectedSourceTaskId
+        && reviewerArtifactContent.passed === true && reviewerArtifactContent.critical === false,
+      reviewerInvocationIsUnique: reviewerInvocation.length === 1,
+      parentToolIsReady: toolOutput.status === "ready",
+      parentToolRetrievalModeMatches: toolOutput.retrievalMode === "risk_reviewed_data_scout",
+      parentToolSourceTaskMatches: toolOutput.dataScoutTaskId === expectedSourceTaskId,
+      parentToolSourceArtifactHashMatches: toolOutput.dataScoutArtifactHash === expectedSourceArtifact?.contentHash,
+      parentToolRiskReceiptMatches: toolOutput.riskVerificationId === expectedReceipt?.verificationId,
+      parentToolRiskReviewerTaskMatches: toolOutput.riskReviewerTaskId === reviewerTask?.taskId,
+      parentToolCaptureBoundaryMatches: toolOutput.independentCorroborationPerformed === false
+        && toolOutput.eventDatePolicy === "not_inferred"
+        && toolOutput.claimTruthStatus === "not_assessed"
+        && toolOutput.publisherAuthenticityStatus === "not_authenticated",
+      parentToolEvidenceIdsMatchChild: idsMatch(parentToolSourceIds, evidenceIds),
+      parentOutputEvidenceIdsMatchChild: idsMatch(sourceIds, evidenceIds),
+      evidenceFactCount: evidenceIds.length,
+      sourceOutputFactCount: sourceIds.length,
+      parentToolFactCount: parentToolSourceIds.length,
+      childReceiptCount: childReceipts.length,
+      sourceArtifactCount: sourceArtifacts.length,
+      reviewerArtifactCount: reviewerArtifacts.length,
+    };
     result.uxVerifiedDataScoutLineagePass = Boolean(
       sourceRunArtifactsMatch && receiptIsExact
         && toolOutput.status === "ready"
