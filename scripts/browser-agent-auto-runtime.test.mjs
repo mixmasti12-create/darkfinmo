@@ -226,6 +226,10 @@ test("publisher news leads enter the same auto-dispatched UX → Data Scout → 
   assert.ok(runtime.includes('requestType: "public_news_search"'));
   assert.ok(runtime.includes("autoDispatch: true"));
   assert.ok(runtime.includes("limit: 3"));
+  assert.ok(runtime.includes("if (publisherLeads.length)"));
+  assert.ok(runtime.includes("if (officialLeads.length)"));
+  assert.ok(runtime.includes("sources: officialLeads"));
+  assert.ok(!runtime.includes("else if (officialLeads.length)"));
   assert.ok(!runtime.includes("newsArticles: publisherLeads.map"));
   assert.ok(execution.includes('status: "awaiting_data_scout"'));
   assert.ok(execution.includes('status: "awaiting_risk_review"'));
