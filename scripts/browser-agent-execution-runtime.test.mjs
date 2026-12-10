@@ -1665,3 +1665,11 @@ test("UX Intelligence public news research uses the bounded same-origin search a
   assert.match(helper, /do not infer it from publication or retrieval time/);
   assert.match(helper, /search_snippet_only/);
 });
+
+
+test("Mission Control exposes a manual UX public-news search task composer", async () => {
+  const mission = await read("src/mission-control.tsx");
+  assert.ok(mission.includes('requestType: "public_news_search"'));
+  assert.ok(mission.includes("Public news search query"));
+  assert.ok(mission.includes("No API key or automatic worker is used"));
+});
