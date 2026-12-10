@@ -1578,6 +1578,7 @@ export function EntityCoreChat() {
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
   const [entityOutcomeReport, setEntityOutcomeReport] = useState<EntityCoreOutcomeReportResult | null>(null);
+  const entityOutcomeRefreshGenerationRef = useRef(0);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
   const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
@@ -1925,33 +1926,47 @@ export function EntityCoreChat() {
   }, [setCurrent]);
 
   const refreshEntityOutcomeReport = useCallback(async (stateOverride?: EntityState | null) => {
-    const refreshSequence = ++entityOutcomeRefreshSequenceRef.current;
-    const setCurrentReport = (report: EntityCoreOutcomeReportResult) => {
-      if (refreshSequence === entityOutcomeRefreshSequenceRef.current) setEntityOutcomeReport(report);
+    const generation = ++entityOutcomeRefreshGenerationRef.current;
+    const setUnavailable = (reason: "signed_in_account_required" | "entity_state_unavailable" | "canonical_task_ledger_unavailable") => {
+      if (generation === entityOutcomeRefreshGenerationRef.current) {
+        setEntityOutcomeReport({ status: "unavailable", reason });
+      }
     };
     if (!authConfigured || !neonClient) {
-      setCurrentReport({ status: "unavailable", reason: "signed_in_account_required" });
+      setUnavailable("signed_in_account_required");
       return;
     }
     try {
       const sessionResult = await neonClient.auth.getSession();
-      if (refreshSequence !== entityOutcomeRefreshSequenceRef.current) return;
       const accountId = sessionResult.data?.session?.user?.id;
       if (sessionResult.error || typeof accountId !== "string" || !accountId) {
-        setCurrentReport({ status: "unavailable", reason: "signed_in_account_required" });
+        setUnavailable("signed_in_account_required");
+        return;
+      }
+      const canonicalResult = await listCanonicalEntityCoreTasks(100);
+      if (canonicalResult.status !== "listed" || canonicalResult.accountId.toLowerCase() !== accountId.toLowerCase()) {
+        setUnavailable("canonical_task_ledger_unavailable");
         return;
       }
       const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
-      setCurrentReport(createEntityCoreOutcomeReport({
+      const currentSession = await neonClient.auth.getSession();
+      const currentAccountId = currentSession.data?.session?.user?.id;
+      if (generation !== entityOutcomeRefreshGenerationRef.current) return;
+      if (currentSession.error || typeof currentAccountId !== "string"
+        || currentAccountId.toLowerCase() !== accountId.toLowerCase()) {
+        setUnavailable("signed_in_account_required");
+        return;
+      }
+      setEntityOutcomeReport(createEntityCoreOutcomeReport({
         state,
         accountId,
+        canonicalTasks: canonicalResult.tasks,
         now: new Date(),
       }));
     } catch {
-      setCurrentReport({ status: "unavailable", reason: "entity_state_unavailable" });
+      setUnavailable("entity_state_unavailable");
     }
   }, []);
-
   const refreshCanonicalTaskLedger = useCallback(async () => {
     setLoadingAccountTasks(true);
     try {
@@ -1987,6 +2002,7 @@ export function EntityCoreChat() {
       entityOutcomeRefreshSequenceRef.current += 1;
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+      entityOutcomeRefreshGenerationRef.current += 1;
       setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
