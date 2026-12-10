@@ -71,4 +71,4 @@ export interface BrowserOperationalOutcomeReport {
 
 export function createBrowserOperationalOutcomeReport(
   input?: BrowserOperationalOutcomeInput,
-): Promise<BrowserOperationalOutcomeReport>;
+): Promise<Record<string, unknown>>;
