@@ -4,11 +4,37 @@ import type {
   EntityTaskTraceEvent,
 } from "./autonomous-entity-core.ts";
 
+export type EntityCoreEvolutionModelInvocation = {
+  agentId: "commander" | "evolution-agent" | "risk-auditor";
+  stepId: string;
+  invocationId: string;
+  outputHash: string;
+};
+
 export type EntityCoreEvolutionModel = {
   generate(
     messages: Array<{ role: "system" | "user"; content: string }>,
-    options: { temperature: number; maxTokens: number; system: "agent-os" },
-  ): Promise<{ content: string }>;
+    options: {
+      temperature: number;
+      maxTokens: number;
+      system: "agent-os";
+      providerId: "browser-webgpu";
+      agentId: EntityCoreEvolutionModelInvocation["agentId"];
+      sourceTaskId: string;
+      sourceStepId: string;
+      sourceExecutionRunId: string;
+      sourceAccountId?: string;
+      promptTemplateId: string;
+      inputContractId: string;
+      outputContractId: string;
+      safetyDisposition: "permitted";
+    },
+  ): Promise<{
+    content: string;
+    invocationRecorded?: boolean;
+    invocationId?: string;
+    invocationOutputHash?: string;
+  }>;
 };
 
 export type EntityCoreEvolutionReviewRecommendation = {
@@ -41,6 +67,8 @@ export type EntityCoreEvolutionReviewResult = {
   taskId: string;
   traceId: string;
   linkedMissionId: string | null;
+  executionRunId: string;
+  modelInvocations: EntityCoreEvolutionModelInvocation[];
   reviewedAt: string;
   commanderSummary: string;
   evolutionSummary: string;
@@ -57,6 +85,9 @@ export function runEntityCoreEvolutionReview(input: {
   task: EntityTaskRecord;
   traceEvents: EntityTaskTraceEvent[];
   model: EntityCoreEvolutionModel;
+  providerId: "browser-webgpu";
+  executionRunId: string;
+  accountId?: string;
   linkedMissionSnapshot?: Record<string, unknown>;
   now?: Date;
 }): Promise<EntityCoreEvolutionReviewResult>;
