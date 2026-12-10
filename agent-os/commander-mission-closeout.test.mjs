@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
 import { buildCommanderMissionReadiness, createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { createAgentPerformanceReporter } from "./performance-report.mjs";
 
 const NOW = "2026-12-09T01:00:00.000Z";
 const SOURCE_URL = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=synthetic";
@@ -326,6 +327,22 @@ test("Commander withholds mission review until the exact Data Scout deliverable 
   assert.equal(targetReceipt.reviewerInvocationId, sourceRiskInvocation.invocationId);
   assert.equal(closeoutReceipt.reviewerAgentId, "risk-auditor");
   assert.ok(closeoutReceipt.reviewerInvocationId);
+
+  const workforceReport = createAgentPerformanceReporter({ core, now: clock }).generate();
+  const scoutOutcome = workforceReport.operationalOutcomeSample.agentMetrics.find(item => item.agentId === "data-scout");
+  const quantOutcome = workforceReport.operationalOutcomeSample.agentMetrics.find(item => item.agentId === "quant-strategist");
+  const riskOutcome = workforceReport.operationalOutcomeSample.agentMetrics.find(item => item.agentId === "risk-auditor");
+  assert.equal(scoutOutcome.completedDeliverableCount, 1);
+  assert.equal(scoutOutcome.invocationBoundRiskVerifiedDeliverableCount, 1);
+  assert.equal(scoutOutcome.unverifiedCompletedDeliverableCount, 0);
+  assert.equal(scoutOutcome.invocationBoundRiskVerificationRatio, 1);
+  assert.equal(quantOutcome.invocationBoundRiskVerifiedDeliverableCount, 1);
+  assert.equal(quantOutcome.invocationBoundRiskVerificationRatio, 1);
+  assert.equal(riskOutcome.riskReviewTaskCount, 3);
+  assert.equal(riskOutcome.completedRiskReviewTaskCount, 3);
+  assert.equal(riskOutcome.riskVerifierToolInvocationCount, 3);
+  assert.equal(riskOutcome.riskReviewPassedReceiptCount, 3);
+
   assert.deepEqual(modelCalls.filter(item => item.agentId === "risk-auditor").map(item => item.taskId), [
     sourceRiskTask.taskId, sourceRiskTask.taskId,
     quantRiskTask.taskId, quantRiskTask.taskId,
