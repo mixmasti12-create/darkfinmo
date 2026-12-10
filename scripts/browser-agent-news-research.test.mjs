@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executePublicNewsResearch } from "../src/browser-agent-os/news-research-execution.mjs";
+import { verifyDataScoutNewsIntegrity } from "../src/browser-agent-os/verified-news-consumption.mjs";
 
 const SEARCH_AT = "2026-12-10T10:00:00.000Z";
 const PAGE_AT = "2026-12-10T10:02:00.000Z";
@@ -207,4 +208,57 @@ test("public-news research enforces Data Scout ownership, task identity, query a
     executePublicNewsResearch({ ...common, missionId: "" }),
     /Mission, task and run IDs are required/,
   );
+});
+
+
+test("non-news Risk verification remains unaffected when its target artifact is absent", async () => {
+  const result = await verifyDataScoutNewsIntegrity({
+    targetTask: {
+      taskId: "quant-task",
+      missionId: "mission",
+      agentId: "quant-strategist",
+      taskType: "finance_calculation",
+      input: {},
+    },
+    targetRun: null,
+    artifact: null,
+    evidence: [],
+    allTasks: [],
+    allArtifacts: [],
+    allRuns: [],
+    allVerifications: [],
+    allToolInvocations: [],
+  });
+  assert.deepEqual(result, {
+    applicable: false,
+    dataScoutNewsIntegrityPass: true,
+    uxVerifiedDataScoutLineagePass: true,
+    newsEvidenceContentHashesMatch: true,
+    newsEvidenceOwnershipPass: true,
+    newsSearchCaptureBoundaryPass: true,
+  });
+});
+
+test("a malformed Data Scout news target fails news integrity rather than throwing", async () => {
+  const result = await verifyDataScoutNewsIntegrity({
+    targetTask: {
+      taskId: "news-task",
+      missionId: "mission",
+      agentId: "data-scout",
+      taskType: "finance_research",
+      input: { requestType: "owner_public_news_research" },
+    },
+    targetRun: null,
+    artifact: null,
+    evidence: [],
+    allTasks: [],
+    allArtifacts: [],
+    allRuns: [],
+    allVerifications: [],
+    allToolInvocations: [],
+  });
+  assert.equal(result.applicable, true);
+  assert.equal(result.dataScoutNewsIntegrityPass, false);
+  assert.equal(result.newsEvidenceOwnershipPass, false);
+  assert.equal(result.newsSearchCaptureBoundaryPass, false);
 });
