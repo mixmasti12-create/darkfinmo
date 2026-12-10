@@ -51,7 +51,7 @@ export interface BrowserAgentOutcomeReport {
 }
 
 export function createBrowserAgentOutcomeReport(input?: {
-  agents?: ReadonlyArray<Record<string, unknown>>;
+  agents?: ReadonlyArray<{ agentId: string; displayName: string; role: string }>;
   missions?: Array<Record<string, unknown>>;
   tasks?: Array<Record<string, unknown>>;
   runs?: Array<Record<string, unknown>>;
