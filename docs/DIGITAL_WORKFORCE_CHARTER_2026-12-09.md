@@ -284,6 +284,12 @@ PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agen
 
 PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
 
+### PR #526 — read-only three-runtime outcomes [MERGED]
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now provides an owner-facing read-only panel over the Node Agent OS performance report, Browser Agent OS outcomes and its own account-bound specialist-step report. The three projections preserve their runtime identity, timestamp, sample and persistence boundaries; private ledgers and task content are not pooled. Completed work is not conflated with Risk-verified work. The Android/Termux bridge to Node reporting is an allowlisted bodyless GET only. This supports operational visibility; it does not prove all-six-role L2, cross-device durability, factual truth or a shared mutable workforce ledger.
+
+Exact-head and post-merge DarkFinMo CI, browser regression, Android Companion and CircleCI passed.
+
 ## PR #524 — staged UX Intelligence finance-news research — 10 December 2026
 
 PR #524 merged to `main` as `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`. It implements one bounded Node Agent OS operational workflow in which UX Intelligence delegates source acquisition to Data Scout, then creates a Risk Auditor review child for the exact completed Data Scout deliverable, and only then consumes the verified source package into a finance-news brief.
