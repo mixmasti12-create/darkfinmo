@@ -207,13 +207,15 @@ export function createEntityCoreOutcomeReport(input = {}) {
     && typeof task.taskId === "string"
     && typeof task.canonicalTaskId === "string" && ACCOUNT_UUID.test(task.canonicalTaskId)
     && typeof task.canonicalAccountId === "string"
-    && task.canonicalAccountId.toLowerCase() === accountId);
+    && task.canonicalAccountId.toLowerCase() === accountId).slice(-MAX_TASKS);
   const taskIds = new Set(tasks.map(task => task.taskId));
-  const traces = Array.isArray(state.taskTrace) ? state.taskTrace : [];
+  const traces = (Array.isArray(state.taskTrace) ? state.taskTrace : []).slice(-MAX_TRACE_EVENTS);
   const toolInvocations = (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [])
-    .filter(row => isRecord(row) && taskIds.has(row.taskId) && row.accountId === accountId);
+    .filter(row => isRecord(row) && taskIds.has(row.taskId) && row.accountId === accountId)
+    .slice(-MAX_TOOL_INVOCATIONS);
   const verifications = (Array.isArray(state.executionVerifications) ? state.executionVerifications : [])
-    .filter(row => isRecord(row) && taskIds.has(row.taskId) && row.accountId === accountId);
+    .filter(row => isRecord(row) && taskIds.has(row.taskId) && row.accountId === accountId)
+    .slice(-MAX_VERIFICATIONS);
   const metrics = emptyMetrics();
   const verifierRowsByStep = new Map();
   for (const row of verifications) {
