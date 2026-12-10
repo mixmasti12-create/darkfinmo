@@ -729,7 +729,7 @@ try {
 
     const tickHistory = [];
     let learningReviewPersisted = false;
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 12; index += 1) {
       const beforeRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
       await controller.tick();
       const afterRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
@@ -746,7 +746,12 @@ try {
       });
       const reviewList = await api("/learning/reviews?limit=120");
       learningReviewPersisted = reviewList.reviews.some((review) => review.missionId === missionId);
-      if (learningReviewPersisted) break;
+      const sourceTask = mission.tasks.find((task) => task.agentId === "data-scout" && task.taskType === "finance_research");
+      const uxParentTask = mission.tasks.find((task) => task.agentId === "ux-intelligence" && task.taskType === "news_research");
+      const quantTask = mission.tasks.find((task) => task.taskId === calculationTaskId);
+      const allPrimaryTasksRiskPassed = [sourceTask, uxParentTask, quantTask].every((task) =>
+        task?.status === "completed" && task.verificationStatus === "passed");
+      if (learningReviewPersisted && allPrimaryTasksRiskPassed) break;
       await wait(5);
     }
 
@@ -849,7 +854,7 @@ try {
   assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
   assert.equal(resumedPage.manualTaskRemainedQueued, true);
   assert.equal(resumedPage.evolutionMemorySaved, true);
-  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 8);
+  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 12);
   assert.deepEqual(pageErrors, [], "The acceptance page must not raise uncaught browser errors.");
 
   console.log(JSON.stringify({
