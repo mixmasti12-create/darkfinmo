@@ -169,6 +169,150 @@ test("registered hostname aliases collapse to one domain identity without implyi
   assert.equal(risk.verificationStatus, "passed");
 });
 
+test("comparison source indexes join each captured claim to Risk-verified publication and retrieval chronology", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+    publishedAt: "2026-12-04",
+    pagePublishedAt: "2026-12-03",
+    retrievedAt: "2026-12-08T10:59:00.000Z",
+    pageRetrievedAt: "2026-12-08T11:00:00.000Z",
+    pageFinalUrl: "https://investor.example.com/results/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+    pageCanonicalUrl: "https://investor.example.com/results/fy2025",
+    pageCanonicalUrlStatus: "declared_unverified",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+    publishedAt: "2026-12-05",
+    pagePublishedAt: null,
+    pageRetrievedAt: "2026-12-09T11:00:00.000Z",
+    pageFinalUrl: "https://filings.example.net/company/apple/fy2025",
+    pageFinalUrlStatus: "reported_unverified",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  assert.equal(review.status, "ambiguous", "Both recent captured claims must be retained for comparison.");
+  assert.equal(review.candidateCount, 2);
+  const comparison = review.crossSourceComparison;
+  assert.equal(comparison.groups.length, 1);
+  const group = comparison.groups[0];
+
+  assert.equal(comparison.captureLineageVersion, 1);
+  assert.equal(group.sources.length, 2);
+  assert.deepEqual(group.sources.map((source) => source.sourceIndices), [[0], [1]]);
+  for (const source of group.sources) {
+    for (const sourceIndex of source.sourceIndices) {
+      const lineage = review.sourceDateLineage.find((item) => item.sourceIndex === sourceIndex);
+      assert.ok(lineage, "Every comparison source must resolve to a source-date lineage record.");
+      const captured = sourceIndex === 0 ? first : second;
+      assert.equal(lineage.sourceUrl, captured.url);
+      assert.equal(lineage.sourcePageHash, captured.pageExcerptSha256);
+      assert.equal(lineage.eventDate, null);
+      assert.equal(lineage.eventDateStatus, "not_extracted");
+      assert.equal(lineage.sourceRightsStatus, "not_assessed");
+    }
+  }
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 0).searchProviderPublicationDate, "2026-12-04T00:00:00.000Z");
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 0).publisherPagePublicationDate, "2026-12-03T00:00:00.000Z");
+  assert.equal(review.sourceDateLineage.find((item) => item.sourceIndex === 1).publisherPagePublicationDateStatus, "not_reported");
+
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+});
+
+test("Risk rejects a source-index link that no longer matches the captured claim", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const tampered = {
+    ...review,
+    crossSourceComparison: {
+      ...review.crossSourceComparison,
+      groups: review.crossSourceComparison.groups.map((group) => ({
+        ...group,
+        sources: group.sources.map((source) => source.sourceIndices?.includes(0)
+          ? { ...source, sourceIndices: [5] }
+          : source),
+      })),
+    },
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: tampered,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "failed"));
+});
+
+test("identity-registry comparison receipts from before capture-lineage links remain verifiable", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const current = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = current.crossSourceComparison;
+  const identityOnlyComparison = {
+    version: comparison.version,
+    identityRegistryVersion: 1,
+    status: comparison.status,
+    candidateCount: comparison.candidateCount,
+    coverageLimited: comparison.coverageLimited,
+    groups: comparison.groups.map((group) => ({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      registeredIdentityCount: group.registeredIdentityCount,
+      registeredIdentities: group.registeredIdentities,
+      unregisteredHostCount: group.unregisteredHostCount,
+      values: group.values,
+      sources: group.sources.map((source) => ({
+        sourceUrl: source.sourceUrl,
+        host: source.host,
+        registeredDomainIdentity: source.registeredDomainIdentity,
+        candidateIds: source.candidateIds,
+        normalizedValues: source.normalizedValues,
+      })),
+      status: group.status,
+    })),
+    claimTruthStatus: comparison.claimTruthStatus,
+    sourceIndependenceStatus: comparison.sourceIndependenceStatus,
+    interpretation: comparison.interpretation,
+    summary: comparison.summary,
+  };
+  const identityOnlyReceipt = {
+    ...current,
+    crossSourceComparison: identityOnlyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(identityOnlyComparison)),
+  };
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: identityOnlyReceipt,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+  assert.ok(risk.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+});
+
 test("registered publisher labels remain descriptive and do not promote publisher independence", async () => {
   const first = await capturedSource(oneClaim, {
     url: "https://www.reuters.com/markets/company-results",

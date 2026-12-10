@@ -68,6 +68,8 @@ export interface EntityCoreQuantSourceComparisonSource {
   /** Optional for compatibility with comparison receipts created before registry enrichment. */
   registeredDomainIdentity?: EntityCoreRegisteredDomainIdentity | null;
   candidateIds: string[];
+  /** Original captured-source indexes used by these candidates; joined to the Risk-verified date-lineage manifest. */
+  sourceIndices?: number[];
   normalizedValues: number[];
 }
 
@@ -93,6 +95,8 @@ export interface EntityCoreQuantSourceComparison {
   version: 1;
   /** Present on comparisons enriched with the current finance-source hostname registry. */
   identityRegistryVersion?: 1;
+  /** Present when comparison sources link back to the Risk-verified sourceDateLineage manifest. */
+  captureLineageVersion?: 1;
   status: "not_available" | EntityCoreQuantSourceComparisonGroupStatus | "multiple_scopes";
   candidateCount: number;
   coverageLimited: boolean;

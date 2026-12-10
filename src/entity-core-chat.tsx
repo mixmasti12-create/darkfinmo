@@ -804,6 +804,36 @@ function buildFinanceResearchAnswer(
             : " — no registered domain identity"
           : "")
         + " — candidate value(s): " + source.normalizedValues.join(", "))),
+      ...(sourceComparison.captureLineageVersion === 1
+        ? sourceComparison.groups.flatMap((group, groupIndex) => group.sources.flatMap((source) =>
+          (source.sourceIndices ?? []).flatMap((sourceIndex) => {
+            const lineage = research.quantSourceCandidateReview?.sourceDateLineage
+              ?.find((item) => item.sourceIndex === sourceIndex);
+            if (!lineage) return [
+              "Scope " + (groupIndex + 1) + " capture " + (sourceIndex + 1)
+                + ": associated Risk-verified chronology record is unavailable; do not infer dates or reuse rights.",
+            ];
+            const dateLabel = (value: string | null, status: string) => value
+              ?? (status === "not_reported" ? "not reported" : "unparseable");
+            const sourceTitle = research.sources[sourceIndex]?.title ?? "source title unavailable";
+            return [
+              "Scope " + (groupIndex + 1) + " capture " + (sourceIndex + 1) + " title: " + sourceTitle,
+              "Capture excerpt SHA-256: " + (lineage.sourcePageHash ?? "unavailable"),
+              "Original source URL: " + lineage.sourceUrl,
+              "Search-provider publication date (unverified): "
+                + dateLabel(lineage.searchProviderPublicationDate, lineage.searchProviderPublicationDateStatus),
+              "Publisher-page publication metadata (unverified): "
+                + dateLabel(lineage.publisherPagePublicationDate, lineage.publisherPagePublicationDateStatus),
+              "Page retrieval timestamp: "
+                + dateLabel(lineage.retrievalTimestamp, lineage.retrievalTimestampStatus),
+              "Resolved page URL (unverified): " + (lineage.pageFinalUrl ?? lineage.pageFinalUrlStatus),
+              "Publisher-declared canonical URL (unverified): "
+                + (lineage.pageCanonicalUrl ?? lineage.pageCanonicalUrlStatus),
+              "Event date: not extracted; not inferred from publication dates or fiscal reporting period.",
+              "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
+            ];
+          })))
+        : []),
       "Matching values do not establish factual truth or independent corroboration. Different URLs or hostnames do not prove separate publisher ownership or editorial independence.",
       ...(sourceComparison.identityRegistryVersion === 1
         ? ["Registered domain identities are curated hostname labels only. They do not authenticate a publisher, document, beneficial owner or editorial relationship."]
