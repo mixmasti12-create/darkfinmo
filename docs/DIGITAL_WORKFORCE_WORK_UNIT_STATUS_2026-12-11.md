@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
 **Checkpoint:** 11 December 2026  
-**Verified main commit:** `1f2cdeff9475865b25a17db79e702460f5b87440`  
+**Current main commit:** `1f2cdeff9475865b25a17db79e702460f5b87440`  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
