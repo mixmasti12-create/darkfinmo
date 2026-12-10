@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 import {
   QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
   evaluateQuantStandardBenchmarkCase,
@@ -173,4 +174,18 @@ test("the review adapter rejects another runtime, agent, complexity or task prof
   ]) {
     assert.equal(reviewQuantStandardBenchmarkArtifact(buildArtifact(patch)).passed, false);
   }
+});
+
+
+test("the benchmark profile resolves to its exact Business Capability Layer assignment", () => {
+  const suite = QUANT_STANDARD_FINANCE_CALCULATION_SUITE;
+  const assignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: suite.sourceRuntime,
+    workUnitType: "finance_calculation",
+    agentId: suite.agentId,
+  });
+  assert.equal(assignment.allowed, true);
+  assert.equal(assignment.capabilityId, "finance.deterministic-analysis");
+  assert.equal(assignment.executionMode, "deterministic");
+  assert.equal(assignment.externalWriteAllowed, false);
 });
