@@ -970,7 +970,10 @@ test("UX news research resumes between Data Scout completion and its exact sibli
   const children = core.listChildTasks(parent.taskId, "ux-intelligence");
   const reviewedRiskChild = children.find(item => item.taskId === riskChild.taskId);
   assert.deepEqual(reviewedRiskChild.reviewedTargetTaskIds, [scout.taskId]);
-  assert.equal(children.find(item => item.taskId === scout.taskId).verifiedArtifact.contentHash, scout.outputHash);
+  assert.equal(
+    children.find(item => item.taskId === scout.taskId).verifiedArtifact.contentHash,
+    core.getTask(scout.taskId).outputHash,
+  );
 
   const resumedParent = core.claimNextTask("ux-intelligence", parent.taskId);
   assert.equal(resumedParent.taskId, parent.taskId);
