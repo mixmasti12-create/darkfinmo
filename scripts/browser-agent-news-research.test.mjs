@@ -504,8 +504,103 @@ async function createVerifiedBriefFixture({ childVerificationStatus = "passed", 
     if (path === "/tool-invocations?taskId=" + riskTaskId + "&limit=100") return { invocations: [riskInvocation] };
     throw new Error("Unexpected test API route: " + path);
   };
-  return { api, missionId, parentTaskId, scoutTaskId };
+  return {
+    api, missionId, parentTaskId, scoutTaskId,
+    records: {
+      parentTask, childTask, reviewerTask,
+      sourceArtifact, riskArtifact, evidence, sourceRun, reviewerRun,
+      receipt, sourceInvocation, riskInvocation,
+      sourceArtifactHash, completedAt,
+    },
+  };
 }
+
+test("Risk Auditor verifies UX parent lineage against the Data Scout artifact's own evidence IDs", async () => {
+  const fixture = await createVerifiedBriefFixture();
+  const rows = fixture.records;
+  const evidenceFactIds = [rows.evidence.factId];
+  const completedAt = new Date(Date.parse(rows.completedAt) + 2_000).toISOString();
+  const parentToolOutput = {
+    status: "ready",
+    retrievalMode: "risk_reviewed_data_scout",
+    dataScoutTaskId: fixture.scoutTaskId,
+    dataScoutArtifactHash: rows.sourceArtifactHash,
+    riskVerificationId: rows.receipt.verificationId,
+    riskReviewerTaskId: rows.reviewerTask.taskId,
+    sourceFactIds: evidenceFactIds,
+    independentCorroborationPerformed: false,
+    eventDatePolicy: "not_inferred",
+    claimTruthStatus: "not_assessed",
+    publisherAuthenticityStatus: "not_authenticated",
+  };
+  const parentOutput = {
+    taskId: fixture.parentTaskId,
+    missionId: fixture.missionId,
+    agentId: "ux-intelligence",
+    taskType: "news_research",
+    toolOutput: parentToolOutput,
+    evidenceFactIds,
+  };
+  const parentOutputHash = await sha256(parentOutput);
+  const parentTask = {
+    ...rows.parentTask,
+    status: "completed",
+    completedAt,
+    output: parentOutput,
+    outputHash: parentOutputHash,
+  };
+  const parentRun = {
+    runId: "run-ux-parent",
+    missionId: fixture.missionId,
+    taskId: fixture.parentTaskId,
+    agentId: "ux-intelligence",
+    status: "completed",
+    finishedAt: completedAt,
+  };
+  const parentArtifact = {
+    artifactId: "artifact-ux-parent",
+    missionId: fixture.missionId,
+    taskId: fixture.parentTaskId,
+    agentId: "ux-intelligence",
+    content: parentOutput,
+    contentHash: parentOutputHash,
+    createdAt: completedAt,
+  };
+
+  const result = await verifyDataScoutNewsIntegrity({
+    targetTask: parentTask,
+    targetRun: parentRun,
+    artifact: parentArtifact,
+    evidence: [rows.evidence],
+    allTasks: [parentTask, rows.childTask, rows.reviewerTask],
+    allArtifacts: [parentArtifact, rows.sourceArtifact, rows.riskArtifact],
+    allRuns: [parentRun, rows.sourceRun, rows.reviewerRun],
+    allVerifications: [rows.receipt],
+    allToolInvocations: [rows.sourceInvocation, rows.riskInvocation],
+  });
+
+  assert.equal(result.uxVerifiedDataScoutLineagePass, true);
+  assert.equal(result.newsEvidenceOwnershipPass, true);
+  assert.equal(result.newsSearchCaptureBoundaryPass, true);
+  assert.equal(result.newsEvidenceContentHashesMatch, true);
+  assert.deepEqual(result.newsEvidenceDiagnostics.map((item) => item.checks), [
+    {
+      taskIdMatches: true,
+      accountableAgentIsDataScout: true,
+      missionIdMatches: true,
+      eventDateIsExplicitlyNull: true,
+      contentIsNonEmpty: true,
+      sourceUrlIsAllowlisted: true,
+      retrievalTimestampIsUtc: true,
+      evidenceIsFresh: true,
+      contentHashMatchesPersistedFields: true,
+      retrievalModeMarkerPresent: true,
+      eventDatePolicyMarkerPresent: true,
+      claimTruthMarkerPresent: true,
+      publisherAuthenticityMarkerPresent: true,
+    },
+  ]);
+});
 
 test("UX consumes the exact Data Scout artifact only after its separate passing Risk receipt", async () => {
   const fixture = await createVerifiedBriefFixture();
