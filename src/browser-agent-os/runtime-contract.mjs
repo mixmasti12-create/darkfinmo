@@ -182,7 +182,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
         || prohibited.test(query)) {
         throw new Error("Public-news query requires a bounded query and a result limit from 1 to 3.");
       }
-      toolId = "ux.news.consume_verified_scout";
+      toolId = "news-source-triage";
     } else {
       const articles = taskInput.newsArticles;
       const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
