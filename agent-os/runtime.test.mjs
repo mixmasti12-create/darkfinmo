@@ -19,11 +19,15 @@ function fixture(t, options = {}) {
 }
 function missionAndTask(core, agentId = "data-scout") {
   const mission = core.createMission({ objective: "Collect and verify official finance source information." });
+  const taskType = agentId === "quant-strategist" ? "finance_calculation" : "finance_research";
+  const objective = agentId === "quant-strategist"
+    ? "Calculate a bounded financial sensitivity from supplied values."
+    : "Find an official source for a hypothetical policy-rate update.";
   const task = core.enqueueTask({
     missionId: mission.missionId,
     agentId,
-    taskType: "finance_research",
-    objective: "Find an official source for a hypothetical policy-rate update.",
+    taskType,
+    objective,
     input: { country: "IN", sourceClass: "central_bank" },
   });
   return { mission, task };
