@@ -595,6 +595,23 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
   assert.match(core, /never treat multiple grouped reports as independent corroboration/);
 });
 
+test("UX Intelligence public-news execution stays on same-origin adapters and preserves uncertainty boundaries", async () => {
+  const [runtime, helper, core] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/news-research-execution.mjs"),
+    read("src/browser-agent-os/core.ts"),
+  ]);
+  assert.match(runtime, /executePublicNewsResearch/);
+  assert.match(helper, /searchFreeResearch/);
+  assert.match(helper, /capturePublicResearchPage/);
+  assert.match(helper, /isApprovedFinanceOrNewsSourceUrl/);
+  assert.match(helper, /eventDate: null/);
+  assert.match(helper, /Event date: not supplied; not inferred/);
+  assert.match(helper, /independentCorroborationPerformed: false/);
+  assert.match(core, /newsEvidenceContentHashesMatch/);
+  assert.match(core, /newsSearchCaptureBoundaryPass/);
+});
+
 test("Browser Agent OS uses one versioned tool manifest for task routing and skill ownership", () => {
   assert.equal(BROWSER_AGENT_TOOL_REGISTRY_VERSION, "1.0.0");
   assert.equal(validateBrowserAgentToolRegistry(), true);
@@ -621,6 +638,9 @@ test("Browser Agent OS uses one versioned tool manifest for task routing and ski
   assert.equal(byId.get("evidence-validator").agentIds[0], "risk-auditor");
   assert.equal(byId.get("news-source-triage").agentIds[0], "ux-intelligence");
   assert.equal(byId.get("news-source-triage").taskTypes.includes("news_research"), true);
+  assert.equal(byId.get("news-source-triage").version, "2.0.0");
+  assert.equal(byId.get("news-source-triage").inputContractId, "browser.public-news-search.v1");
+  assert.match(byId.get("news-source-triage").description, /same-origin search and allowlisted page-reader adapters/);
   assert.equal(byId.get("ux-experience-review").taskTypes.includes("ux_audit"), true);
 
   assert.equal(resolveBrowserAgentTool("data-scout", "finance_research").toolId, "public-web-search");
