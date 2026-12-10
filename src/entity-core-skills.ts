@@ -234,6 +234,7 @@ export const ENTITY_CORE_APPLICATION_EXECUTOR_IDS: readonly string[] = Object.fr
   "entity-core-task-history",
   "entity-core-ux-review",
   "entity-core-ux-review-risk-audit",
+  "entity-core-evolution-review",
   "entity-core-finance-news",
   "entity-core-finance-news-quant",
   "entity-core-finance-news-risk-audit",
