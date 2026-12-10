@@ -606,8 +606,8 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
   assert.equal(beforeUxRisk.unverifiedCompletedDeliverableCount, 2);
   assert.deepEqual(
     [...beforeUxRisk.verifiedDeliverableTaskIds].sort(),
-    [dataTask.taskId, quantTask.taskId].sort(),
-    "Only Data Scout and Quant deliverables have exact passing Risk receipts before UX review.",
+    [dataTask.taskId, uxDataScoutChild.taskId, quantTask.taskId].sort(),
+    "The original Data Scout, delegated Data Scout and Quant deliverables have exact passing Risk receipts before UX review.",
   );
   const unverifiedUxTaskIds = beforeUxRiskMission.tasks
     .filter(task => task.agentId !== "risk-auditor" && task.status === "completed" && task.verificationStatus !== "passed")
@@ -638,13 +638,13 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
   });
   assert.equal(finalReadiness.status, "ready_for_commander_review");
   assert.equal(finalReadiness.readyForCommanderReview, true);
-  assert.equal(finalReadiness.deliverableCount, 4);
-  assert.equal(finalReadiness.verifiedDeliverableCount, 4);
+  assert.equal(finalReadiness.deliverableCount, 5);
+  assert.equal(finalReadiness.verifiedDeliverableCount, 5);
   assert.equal(finalReadiness.unverifiedCompletedDeliverableCount, 0);
-  assert.equal(finalReadiness.completedRiskReviewTaskCount, 4);
+  assert.equal(finalReadiness.completedRiskReviewTaskCount, 5);
   assert.deepEqual(
     [...finalReadiness.verifiedDeliverableTaskIds].sort(),
-    [dataTask.taskId, quantTask.taskId, uxTask.taskId, uxObservationTask.taskId].sort(),
+    [dataTask.taskId, uxDataScoutChild.taskId, quantTask.taskId, uxTask.taskId, uxObservationTask.taskId].sort(),
   );
   assert.equal(finalReadiness.missionCompletionChanged, false);
   assert.equal(completedMission.status, "running",
