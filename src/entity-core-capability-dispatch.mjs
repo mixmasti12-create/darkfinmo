@@ -263,7 +263,15 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
   const capabilitiesById = new Map(capabilities.map((capability) => [capability.id, capability]));
   const selectedExecutors = ALL_EXECUTORS.filter((executor) => uniqueExecutorIds.has(executor.executorId));
   for (const executor of selectedExecutors) {
+    const capability = capabilitiesById.get(executor.capabilityId);
+    if (!capability) {
+      throw new Error("Entity Core executor " + executor.executorId + " has no live capability definition.");
+    }
+    const isExecutable = ["available", "session-only"].includes(capability.status);
     const assignment = ENTITY_CORE_BCL_ASSIGNMENTS.get(executor.executorId);
+    if (!assignment && isExecutable) {
+      throw new Error("Entity Core Business Capability Layer has no accountable assignment for executable handler " + executor.executorId + ".");
+    }
     if (!assignment) continue;
     if (assignment.agentId !== executor.agentId) {
       throw new Error("Entity Core Business Capability Layer assigns the wrong accountable role for " + executor.executorId + ".");
