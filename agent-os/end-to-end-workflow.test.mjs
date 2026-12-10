@@ -549,17 +549,20 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
   const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
   assert.equal(uxResult.status, "completed", "UX Intelligence run failed: " + JSON.stringify(uxResult));
   assert.equal(uxResult.taskId, uxTask.taskId);
-  assert.equal(uxResult.artifact.toolResults.length, 1);
-  assert.equal(uxResult.artifact.toolResults[0].toolId, "ux.news.consume_verified_scout");
-  assert.equal(uxResult.artifact.toolResults[0].result.status, "ready");
-  assert.equal(uxResult.artifact.toolResults[0].result.dataScoutTaskId, uxDataScoutChild.taskId);
-  assert.equal(uxResult.artifact.toolResults[0].result.riskVerificationId, uxDataScoutReceipt.verificationId);
-  assert.equal(uxResult.artifact.toolResults[0].result.claimTruthStatus, "not_assessed");
-  assert.equal(uxResult.artifact.toolResults[0].result.publisherAuthenticityStatus, "not_authenticated");
-  assert.equal(uxResult.artifact.toolResults[0].result.sourceIndependenceStatus, "not_assessed");
-  assert.ok(uxResult.artifact.toolResults[0].result.sourceCount >= 1);
+  const uxBriefToolResults = uxResult.artifact.toolResults.filter(item =>
+    item.toolId === "ux.news.consume_verified_scout");
+  assert.equal(uxBriefToolResults.length, 1);
+  assert.equal(uxResult.artifact.toolResults.some(item => item.toolId === "news.source.triage"), false);
+  const uxBriefToolResult = uxBriefToolResults[0];
+  assert.equal(uxBriefToolResult.result.status, "ready");
+  assert.equal(uxBriefToolResult.result.dataScoutTaskId, uxDataScoutChild.taskId);
+  assert.equal(uxBriefToolResult.result.riskVerificationId, uxDataScoutReceipt.verificationId);
+  assert.equal(uxBriefToolResult.result.claimTruthStatus, "not_assessed");
+  assert.equal(uxBriefToolResult.result.publisherAuthenticityStatus, "not_authenticated");
+  assert.equal(uxBriefToolResult.result.sourceIndependenceStatus, "not_assessed");
+  assert.ok(uxBriefToolResult.result.sourceCount >= 1);
   assert.deepEqual(
-    [...uxResult.artifact.toolResults[0].evidenceFactIds].sort(),
+    [...uxBriefToolResult.evidenceFactIds].sort(),
     [...uxDataScoutResult.artifact.evidenceFactIds].sort(),
     "UX Intelligence must consume the exact Data Scout evidence set rather than separate user-supplied sources.",
   );
