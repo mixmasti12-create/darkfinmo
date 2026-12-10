@@ -102,6 +102,11 @@ test("performance report summarizes source-owned task, verification and run outc
   assert.equal(dataScout.taskSample.completionRatio, 1);
   assert.equal(dataScout.taskSample.verificationCoverageRatio, 1);
   assert.equal(dataScout.taskSample.verificationPassRatio, 1);
+  assert.equal(dataScout.operationalOutcomeSample.completedDeliverableCount, 1);
+  assert.equal(dataScout.operationalOutcomeSample.invocationBoundRiskVerifiedDeliverableCount, 0,
+    "A task-level passed disposition without an exact Risk receipt must not count as verified delivery.");
+  assert.equal(dataScout.operationalOutcomeSample.unverifiedCompletedDeliverableCount, 1);
+  assert.equal(dataScout.operationalOutcomeSample.invocationBoundRiskVerificationRatio, 0);
   assert.equal(dataScout.runSample.statusCounts.completed, 1);
   assert.equal(dataScout.runSample.averageCompletedDurationMs, 5_000);
 
