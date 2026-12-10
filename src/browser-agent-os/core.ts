@@ -1,5 +1,6 @@
 import { BrowserCoordinationBusCore } from "../coordination-bus/core.ts";
 import { safeFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
+import { resolveBusinessCapabilityTaskAssignment, type BusinessCapabilityAgentId } from "../../shared/business-capability-contract.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeModelTaskComplexity } from "../../agent-os/model-evidence-contract.mjs";
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
@@ -158,12 +159,23 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 ] as const satisfies readonly (keyof typeof STORES)[];
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
-const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
+
 const EXECUTABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
 const DELEGABLE_SPECIALIST_IDS = new Set(["data-scout", "quant-strategist", "ux-intelligence"]);
 const MAX_TASK_DELEGATION_DEPTH = 2;
 const MAX_CHILD_TASKS_PER_PARENT = 3;
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
+
+function assertBrowserBusinessCapabilityTaskAssignment(agentId: string, taskType: string, context: string): void {
+  const assignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os",
+    workUnitType: taskType,
+    agentId: agentId as BusinessCapabilityAgentId,
+  });
+  if (!assignment.allowed || assignment.executionMode === "advisory" || assignment.executionMode === "disabled") {
+    throw new Error(context + " was rejected by the Business Capability Layer (" + assignment.reasonCode + ").");
+  }
+}
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
 
@@ -960,15 +972,7 @@ export class BrowserAgentOSCore {
     const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
     const rawComplexity = input.complexity;
     const complexity = rawComplexity === undefined || rawComplexity === null || rawComplexity === "" || rawComplexity === "unclassified" ? "unclassified" : rawComplexity;
-    if (!["unclassified", "routine", "standard", "complex"].includes(String(complexity))) throw new Error("Task complexity must be routine, standard, complex or unclassified.");
-    const allowedTypes: Record<string, string[]> = {
-      "data-scout": ["finance_research"],
-      "quant-strategist": ["finance_calculation"],
-      "risk-auditor": ["risk_review"],
-      "ux-intelligence": ["news_research", "ux_audit"],
-    };
-    if (!allowedTypes[agentId]?.includes(taskType)) throw new Error("Task type " + taskType + " is not permitted for " + agentId + ".");
-    if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
+    if (!["unclassified", "routine", "standard", "complex"].includes(String(complexity))) throw new Error("Task complexity must be routine, standard, complex or unclassified.");    assertBrowserBusinessCapabilityTaskAssignment(agentId, taskType, "Task creation");
     const objective = cleanText(input.objective, "task objective", 500);
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
     const taskInput = jsonObject(input.input ?? {}, "task input", 16_000);
@@ -1105,18 +1109,13 @@ export class BrowserAgentOSCore {
     if (!Array.isArray(input.delegations) || input.delegations.length < 1 || input.delegations.length > MAX_CHILD_TASKS_PER_PARENT) {
       throw new Error("A delegation batch must contain one through three child requests.");
     }
-    const allowedTypes: Record<string, string[]> = {
-      "data-scout": ["finance_research"],
-      "quant-strategist": ["finance_calculation"],
-      "ux-intelligence": ["news_research", "ux_audit"],
-    };
     const requests = input.delegations.map((value, index) => {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Delegation " + (index + 1) + " must be an object.");
       const item = value as Record<string, unknown>;
       const agentId = normalizeAgentId(item.agentId, "delegatedAgentId");
       if (!DELEGABLE_SPECIALIST_IDS.has(agentId) || agentId === requesterAgentId) throw new Error("A specialist may delegate only to a different Data Scout, Quant Strategist or UX Intelligence agent.");
       const taskType = cleanText(item.taskType, "delegatedTaskType", 60);
-      if (!allowedTypes[agentId]?.includes(taskType) || !SAFE_TASK_TYPES.has(taskType)) throw new Error("Delegated task type " + taskType + " is not permitted for " + agentId + ".");
+      assertBrowserBusinessCapabilityTaskAssignment(agentId, taskType, "Delegated task");
       const objective = cleanText(item.objective, "delegatedTaskObjective", 500);
       if (FORBIDDEN_TEXT.test(objective)) throw new Error("Delegated objective contains a prohibited action.");
       const taskInput = jsonObject(item.input ?? {}, "delegatedTaskInput", 12_000);
@@ -1961,16 +1960,8 @@ export class BrowserAgentOSCore {
     }
 
     const agentId = normalizeAgentId(input.agentId, "agentId");
-    const allowedTypes: Record<string, string[]> = {
-      "data-scout": ["finance_research"],
-      "quant-strategist": ["finance_calculation"],
-      "risk-auditor": ["risk_review"],
-      "ux-intelligence": ["news_research", "ux_audit"],
-    };
     const taskType = cleanText(input.taskType, "taskType", 60);
-    if (!allowedTypes[agentId]?.includes(taskType)) {
-      throw new Error("Task type is not registered for the selected Browser Agent OS role.");
-    }
+    assertBrowserBusinessCapabilityTaskAssignment(agentId, taskType, "Task evidence profile");
     const complexity = input.complexity ?? "unclassified";
     if (!["routine", "standard", "complex", "unclassified"].includes(String(complexity))) {
       throw new Error("Task complexity must be routine, standard, complex or unclassified.");

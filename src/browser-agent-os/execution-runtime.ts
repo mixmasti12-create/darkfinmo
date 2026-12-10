@@ -1009,14 +1009,13 @@ export async function runBrowserAgentTask(
     onStage?.("Loading private agent context");
     let activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);
-    const expectedTaskTypes: Record<Exclude<RuntimeAgentId, "commander">, readonly string[]> = {
-      "data-scout": ["finance_research"],
-      "quant-strategist": ["finance_calculation"],
-      "risk-auditor": ["risk_review"],
-      "ux-intelligence": ["news_research", "ux_audit"],
-    };
-    if (!expectedTaskTypes[agentId].includes(task.taskType)) {
-      throw new Error(AGENT_NAMES[agentId] + " requires one of task types " + expectedTaskTypes[agentId].join(", ") + ".");
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os",
+      workUnitType: task.taskType,
+      agentId,
+    });
+    if (!businessAssignment.allowed || businessAssignment.executionMode === "advisory" || businessAssignment.executionMode === "disabled") {
+      throw new Error(AGENT_NAMES[agentId] + " task was rejected by the Business Capability Layer (" + businessAssignment.reasonCode + ").");
     }
     selectedToolId = getToolId(agentId, task.taskType);
     const toolDefinition = activeContext.allowedTools.find((item) => item.toolId === selectedToolId);
