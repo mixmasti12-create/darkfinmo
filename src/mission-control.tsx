@@ -1629,7 +1629,18 @@ export function MissionControl() {
                       <textarea value={taskObjective} onChange={event => setTaskObjective(event.target.value)} rows={3} maxLength={500} placeholder="Specify the output and success criteria." required/>
                     </label>
                     <label>Task type
-                      <select value={taskType} onChange={event => setTaskType(event.target.value)}>
+                      <select value={taskType} onChange={event => {
+                        const nextType = event.target.value;
+                        setTaskType(nextType);
+                        if (taskAgentId === "ux-intelligence" && nextType === "news_research") {
+                          setTaskInputJson(JSON.stringify({
+                            requestType: "public_news_search",
+                            query: "Latest RBI policy, Indian banking and listed-company developments",
+                          }, null, 2));
+                        } else if (taskAgentId === "ux-intelligence" && nextType === "ux_audit") {
+                          setTaskInputJson(JSON.stringify({ uxObservations: [] }, null, 2));
+                        }
+                      }}>
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
