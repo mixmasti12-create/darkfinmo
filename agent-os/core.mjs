@@ -409,10 +409,48 @@ export function createAgentOS(options = {}) {
       "SELECT * FROM task_verification_receipts WHERE target_task_id=? AND reviewer_task_id=? AND reviewer_agent_id='risk-auditor' AND passed=1 ORDER BY created_at DESC,verification_id ASC",
     ).all(targetTaskId, childRow.task_id);
     return receipts.some(receipt => {
-      if (receipt.target_artifact_hash !== target.output_hash) return false;
+      const targetArtifact = db.prepare(
+        "SELECT * FROM task_artifacts WHERE artifact_id=? AND task_id=? AND mission_id=?",
+      ).get(receipt.target_artifact_id, targetTaskId, childRow.mission_id);
+      if (!targetArtifact || targetArtifact.content_hash !== receipt.target_artifact_hash
+        || targetArtifact.content_hash !== target.output_hash) return false;
+      const targetArtifactContent = json(targetArtifact.content_json) ?? {};
+      if (targetArtifactContent.taskId !== targetTaskId
+        || targetArtifactContent.runId !== receipt.target_run_id
+        || receipt.target_run_id == null) return false;
+
+      const reviewerArtifact = db.prepare(
+        "SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?",
+      ).get(childRow.task_id, childRow.mission_id);
+      if (!reviewerArtifact || reviewerArtifact.content_hash !== childRow.output_hash) return false;
+      const reviewerArtifactContent = json(reviewerArtifact.content_json) ?? {};
+      if (reviewerArtifactContent.runId !== receipt.reviewer_run_id) return false;
+
+      const reviewerInvocation = db.prepare(
+        "SELECT * FROM agent_tool_invocations WHERE invocation_id=? AND task_id=? AND mission_id=?",
+      ).get(receipt.reviewer_invocation_id, childRow.task_id, childRow.mission_id);
+      if (!reviewerInvocation
+        || reviewerInvocation.agent_id !== "risk-auditor"
+        || reviewerInvocation.run_id !== receipt.reviewer_run_id
+        || reviewerInvocation.tool_id !== "risk.artifact.verify"
+        || reviewerInvocation.status !== "succeeded"
+        || reviewerInvocation.output_hash !== receipt.reviewer_output_hash) return false;
+
       const checks = json(receipt.checks_json) ?? {};
-      return checks.dataScoutSourceEvidenceIntegrity === true
-        && checks.dataScoutClaimCandidateReviewBound === true;
+      if (checks.dataScoutSourceEvidenceIntegrity !== true
+        || checks.dataScoutClaimCandidateReviewBound !== true) return false;
+      const reviewCalls = (Array.isArray(reviewerArtifactContent.toolResults)
+        ? reviewerArtifactContent.toolResults : []).filter(item =>
+        item?.toolId === "risk.artifact.verify"
+          && item.toolInvocationId === receipt.reviewer_invocation_id
+          && item.result?.targetTaskId === targetTaskId
+          && item.result?.targetRunId === receipt.target_run_id
+          && item.result?.targetArtifactId === targetArtifact.artifact_id
+          && item.result?.targetArtifactHash === targetArtifact.content_hash
+          && item.result?.verificationPassed === true
+          && item.result?.checks?.dataScoutSourceEvidenceIntegrity === true
+          && item.result?.checks?.dataScoutClaimCandidateReviewBound === true);
+      return reviewCalls.length === 1;
     });
   }
 
