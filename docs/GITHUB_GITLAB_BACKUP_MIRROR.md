@@ -24,6 +24,8 @@ GitLab.com project access tokens are limited to Premium and Ultimate. Do not cre
 
 The GitLab identity behind the token must be allowed to push to the protected GitLab `main` branch. Keep force-push disabled. The workflow creates normal merge commits and never force-pushes.
 
+The mirror push uses GitLab's `ci.skip` push option. GitHub's checks remain the CI gate for production; the GitLab backup push does not start a duplicate branch pipeline. This is intentional for a backup-only mirror.
+
 Until both secrets exist, the workflow emits a warning and skips the GitLab push; it does not fail the GitHub CI run or block Render deployment. Once the secrets are saved, the next push to GitHub `main` (or a manual workflow dispatch) activates the mirror.
 
 ## Recovery behavior
