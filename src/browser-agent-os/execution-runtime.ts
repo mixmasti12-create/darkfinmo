@@ -9,6 +9,7 @@ import { buildNewsEventGroups } from "./news-event-identity.mjs";
 import { searchFreeResearch } from "./free-research-search.mjs";
 import { capturePublicResearchPage } from "./public-page-capture.mjs";
 import { isApprovedFinanceOrNewsSourceUrl } from "./source-url-policy.mjs";
+import { executePublicNewsResearch } from "./news-research-execution.mjs";
 import { getBrowserCoordinationBusClient } from "../coordination-bus/client.ts";
 import { getEntityCoreMissionDispatchBlockReason } from "./dispatch-approval.mjs";
 import {
@@ -572,6 +573,18 @@ async function executeLocalTool(
         evidenceFactIds: [],
         calculationIds: [],
       };
+    }
+
+    if (task.taskType === "news_research" && input.requestType === "public_news_search") {
+      return executePublicNewsResearch({
+        api,
+        agentId,
+        missionId: task.missionId,
+        taskId: task.taskId,
+        runId,
+        query: input.query,
+        limit: input.limit === undefined ? 3 : input.limit,
+      });
     }
 
     const articles = input.newsArticles as unknown[];
