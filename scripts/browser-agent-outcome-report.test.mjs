@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import { createBrowserAgentOutcomeReport } from "../src/browser-agent-os/outcome-report.mjs";
 
@@ -324,4 +325,32 @@ test("a completed deliverable remains visible as unverified when its target arti
   assert.equal(dataScout.completedDeliverableCount, 1);
   assert.equal(dataScout.invocationBoundRiskVerifiedDeliverableCount, 0);
   assert.equal(dataScout.invalidReviewReceiptCount, 1);
+});
+
+test("Browser outcome report carries source-read truncation and bounded-read metadata", async () => {
+  const sample = await fixture();
+  const report = await createBrowserAgentOutcomeReport({
+    ...sample,
+    sourceReadSampleMayBeTruncated: true,
+    sourceReadLimits: { tasksPerMission: 25, runsPerTask: 2 },
+  });
+  assert.equal(report.sampling.sourceReadSampleMayBeTruncated, true);
+  assert.equal(report.sampling.sampleMayBeTruncated, true);
+  assert.deepEqual(report.sampling.sourceReadLimits, { tasksPerMission: 25, runsPerTask: 2 });
+});
+
+test("Browser outcome route delegates to bounded IndexedDB queries instead of full-store getAll reads", async () => {
+  const core = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
+  const methodStart = core.indexOf("private async operationalOutcomeReport()");
+  const methodEnd = core.indexOf("\n  private async ", methodStart + 1);
+  assert.ok(methodStart >= 0);
+  const method = core.slice(methodStart, methodEnd < 0 ? undefined : methodEnd);
+  assert.match(core, /getLatestFromIndex<Record<string, unknown>>\(\s*"missions", "createdAt"/);
+  assert.match(method, /IDBKeyRange\.only\(missionId\)/);
+  assert.match(method, /getLatestFromIndex<Record<string, unknown>>\("runs", "startedAt"/);
+  assert.match(method, /getLatestFromIndex<Record<string, unknown>>\("toolInvocations", "createdAt"/);
+  assert.doesNotMatch(method, /getAll\(IDBKeyRange\.only\(taskId\)/);
+  assert.match(method, /sourceReadSampleMayBeTruncated/);
+  assert.doesNotMatch(method, /this\.getAll<Record<string, unknown>>/);
+  assert.match(core, /route === "\/performance\/outcomes"\)\s*\{\s*return this\.operationalOutcomeReport\(\);/);
 });

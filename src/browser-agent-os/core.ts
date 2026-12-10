@@ -9,7 +9,7 @@ import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
 import { createBrowserAgentOSHandoffProjection } from "./handoff-projections.mjs";
 import { createBrowserLearningImpactReport } from "./learning-impact.mjs";
-import { createBrowserAgentOutcomeReport } from "./outcome-report.mjs";
+import { createBrowserAgentOutcomeReport, BROWSER_OUTCOME_REPORT_LIMITS } from "./outcome-report.mjs";
 import { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts, assertBrowserAgentSkillToolBindings } from "./tool-manifest.mjs";
 export { BROWSER_AGENT_TOOL_REGISTRY, BROWSER_AGENT_TOOL_CONTRACTS, getBrowserAgentToolContracts };
 
@@ -530,6 +530,132 @@ export class BrowserAgentOSCore {
     await done;
     return value;
   }
+
+  private async getLatestFromIndex<T>(
+    storeName: keyof typeof STORES,
+    indexName: string,
+    limit: number,
+  ): Promise<T[]> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
+    const maximum = Math.max(1, Math.min(4_000, Math.floor(limit)));
+    const rows = await new Promise<T[]>((resolve, reject) => {
+      const values: T[] = [];
+      const request = tx.objectStore(storeName).index(indexName).openCursor(null, "prev");
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor || values.length >= maximum) {
+          resolve(values);
+          return;
+        }
+        values.push(cursor.value as T);
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB cursor read failed."));
+    });
+    await done;
+    return rows;
+  }
+
+  private async operationalOutcomeReport() {
+    const limits = BROWSER_OUTCOME_REPORT_LIMITS;
+    const missionCandidates = await this.getLatestFromIndex<Record<string, unknown>>(
+      "missions", "createdAt", limits.missions + 1,
+    );
+    const selectedMissions = missionCandidates
+      .filter((mission) => mission.scope === BROWSER_AGENT_OS_SCOPE && typeof mission.missionId === "string")
+      .slice(0, limits.missions);
+    const missionCount = selectedMissions.length;
+    const perMission = (total: number) => Math.max(1, Math.ceil(total / Math.max(1, missionCount)));
+    const budgets = {
+      tasks: perMission(limits.tasks),
+      artifacts: perMission(limits.artifacts),
+      verifications: perMission(limits.verifications),
+      traces: perMission(limits.traces),
+      riskVetoes: perMission(limits.riskVetoes),
+    };
+
+    let missionReadTruncated = false;
+    const missionStores: Array<keyof typeof STORES> = [
+      "tasks", "artifacts", "verifications", "trace", "riskVetoes",
+    ];
+    const missionGroups = selectedMissions.length === 0 ? [] : await (async () => {
+      const tx = this.db().transaction(missionStores, "readonly");
+      const done = transactionDone(tx);
+      const readByMission = (storeName: keyof typeof STORES, missionId: string, maximum: number) =>
+        requestValue(tx.objectStore(storeName).index("missionId")
+          .getAll(IDBKeyRange.only(missionId), maximum + 1)) as Promise<Array<Record<string, unknown>>>;
+      const reads = selectedMissions.map((mission) => {
+        const missionId = String(mission.missionId);
+        return Promise.all([
+          readByMission("tasks", missionId, budgets.tasks),
+          readByMission("artifacts", missionId, budgets.artifacts),
+          readByMission("verifications", missionId, budgets.verifications),
+          readByMission("trace", missionId, budgets.traces),
+          readByMission("riskVetoes", missionId, budgets.riskVetoes),
+        ]);
+      });
+      const groups = await Promise.all(reads);
+      await done;
+      return groups.map(([tasks, artifacts, verifications, traces, riskVetoes]) => {
+        missionReadTruncated ||= tasks.length > budgets.tasks
+          || artifacts.length > budgets.artifacts
+          || verifications.length > budgets.verifications
+          || traces.length > budgets.traces
+          || riskVetoes.length > budgets.riskVetoes;
+        return { tasks, artifacts, verifications, traces, riskVetoes };
+      });
+    })();
+
+    const tasks = missionGroups.flatMap((group) => group.tasks);
+    const artifacts = missionGroups.flatMap((group) => group.artifacts);
+    const verifications = missionGroups.flatMap((group) => group.verifications);
+    const traces = missionGroups.flatMap((group) => group.traces);
+    const riskVetoes = missionGroups.flatMap((group) => group.riskVetoes);
+    const taskIds = new Set(tasks
+      .map((task) => task.taskId)
+      .filter((id): id is string => typeof id === "string"));
+    const [runCandidates, toolInvocationCandidates] = await Promise.all([
+      this.getLatestFromIndex<Record<string, unknown>>("runs", "startedAt", limits.runs + 1),
+      this.getLatestFromIndex<Record<string, unknown>>("toolInvocations", "createdAt", limits.toolInvocations + 1),
+    ]);
+    const runs = runCandidates.filter((row) => taskIds.has(String(row.taskId)));
+    const toolInvocations = toolInvocationCandidates.filter((row) =>
+      taskIds.has(String(row.taskId)) && row.agentId === "risk-auditor"
+    );
+    const runReadTruncated = runCandidates.length > limits.runs;
+    const toolInvocationReadTruncated = toolInvocationCandidates.length > limits.toolInvocations;
+
+    const sourceReadSampleMayBeTruncated = missionReadTruncated
+      || runReadTruncated || toolInvocationReadTruncated
+      || missionCandidates.length > limits.missions;
+    return createBrowserAgentOutcomeReport({
+      agents: BROWSER_AGENT_PROFILES,
+      missions: missionCandidates,
+      tasks,
+      runs,
+      artifacts,
+      verifications,
+      toolInvocations,
+      traces,
+      riskVetoes,
+      now: new Date(),
+      sourceReadSampleMayBeTruncated,
+      sourceReadLimits: {
+        missionCandidates: limits.missions + 1,
+        tasksPerMission: budgets.tasks,
+        artifactsPerMission: budgets.artifacts,
+        verificationsPerMission: budgets.verifications,
+        tracesPerMission: budgets.traces,
+        riskVetoesPerMission: budgets.riskVetoes,
+        latestRuns: limits.runs + 1,
+        latestRiskToolInvocations: limits.toolInvocations + 1,
+        selectedMissionCount: missionCount,
+      },
+    });
+  }
+
+
 
   private async getOne<T>(storeName: keyof typeof STORES, key: IDBValidKey): Promise<T | undefined> {
     const tx = this.db().transaction([storeName], "readonly");
@@ -4971,21 +5097,7 @@ export class BrowserAgentOSCore {
       return createBrowserLearningImpactReport({ tasks, runs, traces, evidence, calculations, doctrine });
     }
     if (method === "GET" && route === "/performance/outcomes") {
-      const [missions, tasks, runs, artifacts, verifications, toolInvocations, traces, riskVetoes] = await Promise.all([
-        this.getAll<Record<string, unknown>>("missions"),
-        this.getAll<Record<string, unknown>>("tasks"),
-        this.getAll<Record<string, unknown>>("runs"),
-        this.getAll<Record<string, unknown>>("artifacts"),
-        this.getAll<Record<string, unknown>>("verifications"),
-        this.getAll<Record<string, unknown>>("toolInvocations"),
-        this.getAll<Record<string, unknown>>("trace"),
-        this.getAll<Record<string, unknown>>("riskVetoes"),
-      ]);
-      return createBrowserAgentOutcomeReport({
-        agents: BROWSER_AGENT_PROFILES,
-        missions, tasks, runs, artifacts, verifications, toolInvocations, traces, riskVetoes,
-        now: new Date(),
-      });
+      return this.operationalOutcomeReport();
     }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };

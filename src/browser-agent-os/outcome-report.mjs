@@ -6,6 +6,16 @@ const MAX_VERIFICATIONS = 1_000;
 const MAX_TOOL_INVOCATIONS = 3_000;
 const MAX_TRACE_EVENTS = 4_000;
 const MAX_RISK_VETOES = 1_000;
+export const BROWSER_OUTCOME_REPORT_LIMITS = Object.freeze({
+  missions: MAX_MISSIONS,
+  tasks: MAX_TASKS,
+  runs: MAX_RUNS,
+  artifacts: MAX_ARTIFACTS,
+  verifications: MAX_VERIFICATIONS,
+  toolInvocations: MAX_TOOL_INVOCATIONS,
+  traces: MAX_TRACE_EVENTS,
+  riskVetoes: MAX_RISK_VETOES,
+});
 
 function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -248,6 +258,7 @@ export async function createBrowserAgentOutcomeReport(input = {}) {
     toolInvocationSampleMayBeTruncated: sourceToolInvocations.length >= MAX_TOOL_INVOCATIONS,
     traceSampleMayBeTruncated: sourceTraces.length >= MAX_TRACE_EVENTS,
     riskVetoSampleMayBeTruncated: sourceRiskVetoes.length >= MAX_RISK_VETOES,
+    sourceReadSampleMayBeTruncated: input.sourceReadSampleMayBeTruncated === true,
   };
   const sampleMayBeTruncated = Object.values(sourceLimitFlags).some(Boolean);
   const tasksById = new Map(tasks.map(row => [row.taskId, row]));
@@ -333,6 +344,7 @@ export async function createBrowserAgentOutcomeReport(input = {}) {
       artifactLimit: MAX_ARTIFACTS, verificationLimit: MAX_VERIFICATIONS,
       toolInvocationLimit: MAX_TOOL_INVOCATIONS, traceLimit: MAX_TRACE_EVENTS,
       riskVetoLimit: MAX_RISK_VETOES, ...sourceLimitFlags,
+      sourceReadLimits: isRecord(input.sourceReadLimits) ? input.sourceReadLimits : {},
       sampleMayBeTruncated, allTimeTotals: false,
     },
     agentMetrics: agents.map(agent => {
