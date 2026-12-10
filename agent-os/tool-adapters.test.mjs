@@ -1659,3 +1659,206 @@ test("private workspace tools derive identity from runtime context for all six e
   assert.ok(!JSON.stringify(core.listTrace({ limit: 50 })).includes("private working note"),
     "workspace content is not copied into the shared trace ledger");
 });
+
+
+test("UX Intelligence consumes only its exact Risk-passed Data Scout child and resumes after the reviewer child completes", async (t) => {
+  const { core, mission } = fixture(t, {
+    objective: "Research public financial policy and market-news developments from permitted official finance sources.",
+  });
+  const tools = createTrustedToolExecutors({ core });
+  enableRegisteredTestTool(core, "ux-intelligence", "ux.news.consume_verified_scout", "finance.research");
+
+  const parent = core.enqueueTask({
+    missionId: mission.missionId,
+    requestedByAgentId: "commander",
+    agentId: "ux-intelligence",
+    taskType: "news_research",
+    objective: "Prepare a source-linked finance-news brief from one Data Scout research task after independent Risk review.",
+    input: {},
+  });
+  const parentRun = core.claimTask("ux-intelligence", parent.taskId);
+  assert.ok(parentRun);
+
+  const scout = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "data-scout",
+    taskType: "finance_research",
+    objective: "Find and capture recent official finance policy sources relevant to the mission.",
+    input: { query: "official central bank finance policy release" },
+  });
+  const reviewer = core.enqueueTask({
+    missionId: mission.missionId,
+    parentTaskId: parent.taskId,
+    requestedByAgentId: "ux-intelligence",
+    agentId: "risk-auditor",
+    taskType: "risk_review",
+    objective: "Independently verify the exact Data Scout child task and its source evidence.",
+    input: { targetTaskId: scout.taskId },
+  });
+
+  const yielded = core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: parentRun.runId,
+  });
+  assert.equal(yielded.waiting, true);
+  assert.equal(core.getTask(parent.taskId).status, "waiting_children");
+
+  const scoutRun = core.claimTask("data-scout", scout.taskId);
+  assert.ok(scoutRun);
+  const retrievedAtUtc = new Date().toISOString();
+  const sourceUrl = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx";
+  const excerpt = "The Reserve Bank of India published a policy communication describing current financial conditions, policy considerations and related public information. This excerpt is a bounded capture of the source page and remains an unverified publisher statement.";
+  const fact = core.recordEvidence({
+    agentId: "data-scout",
+    missionId: mission.missionId,
+    domain: "financial_research",
+    claim: "Official RBI source page captured for financial policy research.",
+    sourceLocation: sourceUrl,
+    retrievedAtUtc,
+    ttlSeconds: 86_400,
+    content: JSON.stringify({
+      title: "Reserve Bank of India policy communication",
+      contentType: "text/html",
+      sourceUrl,
+      retrievedAtUtc,
+      excerpt,
+      extraction: "bounded_plain_text",
+      publicationDate: null,
+      publicationDateStatus: "not_extracted",
+      publicationDateSource: null,
+      publisherDeclaredAuthors: [],
+      publisherDeclaredName: "Reserve Bank of India",
+      publisherAttributionStatus: "self_declared_unverified",
+      evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+    }),
+  });
+  const scoutCompleted = core.completeTask({
+    agentId: "data-scout",
+    taskId: scout.taskId,
+    output: {
+      summary: "Captured one permitted official-source page with retrieval metadata.",
+      runId: scoutRun.runId,
+      evidenceFactIds: [fact.factId],
+      calculationIds: [],
+      toolResults: [],
+    },
+  });
+  assert.equal(scoutCompleted.verificationStatus, "pending");
+
+  await assert.rejects(
+    tools["ux.news.consume_verified_scout"](
+      { dataScoutTaskId: scout.taskId },
+      { agentId: "ux-intelligence", missionId: mission.missionId, taskId: parent.taskId, taskType: "news_research" },
+    ),
+    error => error.code === "verified_scout_task_required",
+  );
+
+  const reviewerRun = core.claimTask("risk-auditor", reviewer.taskId);
+  assert.ok(reviewerRun);
+  const riskResult = await tools["risk.artifact.verify"](
+    { targetTaskId: scout.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId, taskId: reviewer.taskId, taskType: "risk_review" },
+  );
+  assert.equal(riskResult.result.verificationPassed, true);
+  assert.equal(riskResult.result.checks.dataScoutSourceEvidenceIntegrity, true);
+  assert.equal(riskResult.result.checks.dataScoutClaimCandidateReviewBound, true);
+
+  const reviewerOutput = {
+    summary: riskResult.summary,
+    result: riskResult.result,
+    evidenceFactIds: riskResult.evidenceFactIds ?? [],
+    calculationIds: riskResult.calcIds ?? [],
+  };
+  const reviewerInvocation = core.startToolInvocation({
+    agentId: "risk-auditor", missionId: mission.missionId,
+    taskId: reviewer.taskId, runId: reviewerRun.runId,
+    toolId: "risk.artifact.verify", stepNumber: 1,
+    input: { targetTaskId: scout.taskId },
+  });
+  const completedReviewerInvocation = core.completeToolInvocation({
+    agentId: "risk-auditor",
+    invocationId: reviewerInvocation.invocationId,
+    output: reviewerOutput,
+  });
+  const targetArtifact = core.listArtifacts(mission.missionId).find(item => item.taskId === scout.taskId);
+  const verification = core.verifyTask({
+    reviewerAgentId: "risk-auditor",
+    taskId: scout.taskId,
+    passed: true,
+    reason: riskResult.result.verificationReason,
+    receipt: {
+      reviewerTaskId: reviewer.taskId,
+      reviewerRunId: reviewerRun.runId,
+      reviewerInvocationId: reviewerInvocation.invocationId,
+      reviewerOutputHash: completedReviewerInvocation.outputHash,
+      reviewerOutput,
+      targetRunId: scoutRun.runId,
+      targetArtifactId: targetArtifact.artifactId,
+      targetArtifactHash: targetArtifact.contentHash,
+      checks: riskResult.result.checks,
+    },
+  });
+  assert.equal(verification.task.verificationStatus, "passed");
+
+  const reviewerOutputArtifact = {
+    summary: "The exact Data Scout source capture passed the recorded integrity checks.",
+    runId: reviewerRun.runId,
+    evidenceFactIds: [],
+    calculationIds: [],
+    toolResults: [{
+      stepNumber: 1,
+      toolId: "risk.artifact.verify",
+      toolInvocationId: reviewerInvocation.invocationId,
+      resultSummary: riskResult.summary,
+      result: {
+        ...riskResult.result,
+        shouldRecordVerification: false,
+        verificationStatus: "passed",
+        verificationId: verification.verificationReceipt.verificationId,
+      },
+      evidenceFactIds: riskResult.evidenceFactIds ?? [],
+      calculationIds: riskResult.calcIds ?? [],
+    }],
+  };
+  const reviewerCompleted = core.completeTask({
+    agentId: "risk-auditor", taskId: reviewer.taskId, output: reviewerOutputArtifact,
+  });
+  assert.equal(reviewerCompleted.status, "completed");
+  assert.equal(reviewerCompleted.verificationStatus, "pending");
+  assert.equal(core.getTask(parent.taskId).status, "queued",
+    "The parent resumes only after the Risk child has completed and its receipt verifies the exact Data Scout sibling.");
+
+  const resumedParentRun = core.claimTask("ux-intelligence", parent.taskId);
+  assert.ok(resumedParentRun);
+  const brief = await tools["ux.news.consume_verified_scout"](
+    { dataScoutTaskId: scout.taskId },
+    { agentId: "ux-intelligence", missionId: mission.missionId, taskId: parent.taskId, taskType: "news_research" },
+  );
+  assert.equal(brief.result.status, "ready");
+  assert.equal(brief.result.sourceCount, 1);
+  assert.deepEqual(brief.result.sourceFactIds, [fact.factId]);
+  assert.equal(brief.result.riskVerificationId, verification.verificationReceipt.verificationId);
+  assert.equal(brief.result.claimTruthStatus, "not_assessed");
+  assert.equal(brief.result.publisherAuthenticityStatus, "not_authenticated");
+  assert.equal(brief.result.sources[0].sourceUrl, sourceUrl);
+  assert.equal(brief.evidenceFactIds[0], fact.factId);
+
+  const childGate = core.waitForChildren({
+    agentId: "ux-intelligence", taskId: parent.taskId, runId: resumedParentRun.runId,
+  });
+  assert.equal(childGate.waiting, false);
+  assert.equal(childGate.blocked, false);
+  const completedParent = core.completeTask({
+    agentId: "ux-intelligence",
+    taskId: parent.taskId,
+    output: {
+      summary: "Prepared the finance-news brief from the exact Risk-reviewed Data Scout child.",
+      runId: resumedParentRun.runId,
+      evidenceFactIds: brief.evidenceFactIds,
+      calculationIds: [],
+      riskVerificationId: brief.result.riskVerificationId,
+    },
+  });
+  assert.equal(completedParent.status, "completed");
+});
