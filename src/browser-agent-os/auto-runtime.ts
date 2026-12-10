@@ -385,7 +385,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
             limit: 3,
           },
         }));
-      } else if (officialLeads.length) {
+      }
+      // Keep official-source work independent from publisher/news synthesis;
+      // a report may legitimately contain both categories.
+      if (officialLeads.length) {
         taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
           agentId: "data-scout",
           requestedByAgentId: "commander",
@@ -400,9 +403,11 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
         ...this.status,
         queuedResearchMissions: this.status.queuedResearchMissions + 1,
       };
-      const queuedSummary = publisherLeads.length
-        ? publisherLeads.length + " publisher lead(s) triggered the UX Intelligence → Data Scout → Risk Auditor → UX Intelligence workflow."
-        : officialLeads.length + " official finance source lead(s) queued directly with Data Scout.";
+      const queueSummaries = [
+        ...(publisherLeads.length ? [publisherLeads.length + " publisher lead(s) triggered the UX Intelligence → Data Scout → Risk Auditor → UX Intelligence workflow."] : []),
+        ...(officialLeads.length ? [officialLeads.length + " official finance source lead(s) queued directly with Data Scout."] : []),
+      ];
+      const queuedSummary = queueSummaries.join(" ");
       this.setState(this.enabled ? "waiting_for_model" : "paused",
         "Queued one finance research mission · " + queuedSummary + " Work requires the already-loaded assigned model and Risk Auditor review.");
     } catch (error) {
