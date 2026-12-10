@@ -324,10 +324,8 @@ export function createAgentRuntime(options = {}) {
       // and evidence boundaries without repeating the full contract envelope.
       availableToolContracts: context.toolContracts.map(contract => ({
         toolId: contract.toolId,
-        ...(!isDataScoutResearch ? {
-          ownerAgentIds: contract.ownerAgentIds,
-          executableAgentIds: contract.executableAgentIds,
-        } : {}),
+        ownerAgentIds: contract.ownerAgentIds,
+        executableAgentIds: contract.executableAgentIds,
         permissionKeys: contract.permissionKeys,
         executionMode: contract.executionMode,
         dataBoundary: contract.dataBoundary,
@@ -336,9 +334,9 @@ export function createAgentRuntime(options = {}) {
         registrationStatus: contract.registrationStatus,
         executable: contract.executable,
       })),
-      availableSkills: context.skills.slice(0, isDataScoutResearch ? 3 : 8).map(skill => ({
+      availableSkills: context.skills.map(skill => ({
         skillId: skill.skillId, name: skill.name, version: skill.version,
-        description: String(skill.description ?? "").slice(0, isDataScoutResearch ? 180 : 360),
+        description: String(skill.description ?? "").slice(0, isDataScoutResearch ? 120 : 360),
         toolIds: skill.toolIds.slice(0, 8),
       })),
       // Data Scout source-acquisition prompts do not need the mission-wide
