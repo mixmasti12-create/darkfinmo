@@ -1,0 +1,92 @@
+name: GitLab backup mirror
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-main-backup-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror GitHub main to GitLab main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out GitHub history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check mirror credentials
+        id: credentials
+        shell: bash
+        env:
+          GITLAB_MIRROR_USERNAME: ${{ secrets.GITLAB_MIRROR_USERNAME }}
+          GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+        run: |
+          if [[ -z "${GITLAB_MIRROR_USERNAME}" || -z "${GITLAB_MIRROR_TOKEN}" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GitLab backup is not active. Add GITLAB_MIRROR_USERNAME and GITLAB_MIRROR_TOKEN repository secrets to enable it."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Synchronize GitLab main without force-pushing
+        if: steps.credentials.outputs.configured == 'true'
+        shell: bash
+        env:
+          GITLAB_MIRROR_USERNAME: ${{ secrets.GITLAB_MIRROR_USERNAME }}
+          GITLAB_MIRROR_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          askpass="$RUNNER_TEMP/gitlab-askpass.sh"
+          cat > "$askpass" <<'ASKPASS'
+          #!/usr/bin/env sh
+          case "$1" in
+            *sername*) printf '%s\n' "$GITLAB_MIRROR_USERNAME" ;;
+            *assword*) printf '%s\n' "$GITLAB_MIRROR_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass"
+          export GIT_TERMINAL_PROMPT=0
+
+          git remote add gitlab https://gitlab.com/darkfinmo/darkfinmo.git
+          git fetch --no-tags gitlab main
+          git fetch --no-tags origin main
+
+          source_sha="$(git rev-parse refs/remotes/origin/main)"
+          git checkout --detach refs/remotes/gitlab/main
+
+          if git merge-base --is-ancestor "$source_sha" HEAD; then
+            echo "GitLab already contains this GitHub main commit."
+          elif git merge-base --is-ancestor HEAD "$source_sha"; then
+            git merge --ff-only "$source_sha"
+          elif git merge-base "$source_sha" HEAD >/dev/null 2>&1; then
+            git merge --no-ff --no-edit "$source_sha"
+          else
+            # The initial API-based backup sync may have created a separate
+            # GitLab history. Only connect unrelated histories if their full
+            # tracked trees are byte-for-byte identical.
+            if ! git diff --quiet "$source_sha" HEAD -- .; then
+              echo "::error::GitHub and GitLab trees differ and have no common history. Refusing to overwrite the backup."
+              exit 1
+            fi
+            git merge -s ours --no-ff --allow-unrelated-histories --no-edit "$source_sha"
+          fi
+
+          if ! git diff --quiet "$source_sha" HEAD -- .; then
+            echo "::error::GitLab tree does not match the latest GitHub main tree after merge. Refusing to push."
+            exit 1
+          fi
+
+          git push --porcelain gitlab HEAD:refs/heads/main
