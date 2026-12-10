@@ -245,6 +245,9 @@ test("UX Intelligence searches only approved public news sources and records unv
   assert.equal(result.eventDateInferencePerformed, false);
   assert.equal(result.independentCorroborationPerformed, false);
   assert.deepEqual(result.evidence.map((item) => item.factId), ["fact-public-news-1"]);
+  assert.equal(result.evidence[0].contentExcerpt.length, 700,
+    "the model receives a bounded excerpt from the captured page rather than just an evidence ID");
+  assert.equal(result.evidence[0].excerptSource, "captured_public_page_text_unverified");
 
   await assert.rejects(
     collectPublicNewsEvidence("No allowlisted sources", {
