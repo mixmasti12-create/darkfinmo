@@ -1259,6 +1259,12 @@ The reports are separate read-only projections, not a shared mutable ledger. Int
 **Next:** real UX Intelligence ↔ Data Scout verified news research, broader real permitted L2 across six roles and task types, host-loss/cross-device recovery, Model Centre v4 settled-cohort evaluation, and free-tier resource/stop-control acceptance. L3/L4 remain uncommissioned.
 
 
+### PR #526 — read-only three-runtime workforce outcomes in Entity Core [MERGED]
+
+PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agent OS finance-only performance report, Browser Agent OS outcomes report and Entity Core's account-bound specialist-step report through separate read-only projections. It preserves each runtime's identity, generated time, sample size, measurement unit and bounded/unavailable warning; it does not pool the runtime databases, task content, private memories or raw evidence. The Node Android/Termux bridge exposes only the allowlisted bodyless GET for the Node report; Browser and Entity Core read their existing runtime-owned sources. Completed work remains distinct from Risk-verified work, and the panel does not treat a Risk receipt as proof of claim truth, source independence, publisher authenticity or investment merit.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
+
 ## Mainline continuation checkpoint — PR #524 — 10 December 2026
 
 **Verified main commit:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
