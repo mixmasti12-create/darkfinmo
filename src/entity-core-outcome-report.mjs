@@ -365,6 +365,13 @@ export function createEntityCoreOutcomeReport(input = {}) {
         agentMetric.unverifiedCompletedStepCount += 1;
         continue;
       }
+      if (!canonicalTask?.assignedAgentIds?.includes("risk-auditor")) {
+        invalidStepReceiptCount += 1;
+        agentMetric.invalidRiskReceiptCount += 1;
+        unverifiedCompletedStepCount += 1;
+        agentMetric.unverifiedCompletedStepCount += 1;
+        continue;
+      }
       riskReviewRecordCount += 1;
       const chain = verifyStep({
         verification: verified, task, agentId: group.agentId, stepId: group.stepId,
