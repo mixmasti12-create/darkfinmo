@@ -815,6 +815,14 @@ function buildFinanceResearchAnswer(
             ];
             const dateLabel = (value: string | null, status: string) => value
               ?? (status === "not_reported" ? "not reported" : "unparseable");
+            const eventDateText = lineage.eventDateStatus === "reported_unverified"
+              ? "Event date (source-reported, unverified; explicit event phrase): " + lineage.eventDate
+                + " · supporting sentence SHA-256: " + lineage.eventDateEvidenceHash
+              : lineage.eventDateStatus === "ambiguous"
+                ? "Event date: multiple explicit event-date phrases were found; no date was selected."
+                : lineage.eventDateStatus === "unparseable"
+                  ? "Event date: an explicit event-date phrase was found but could not be parsed; no date was selected."
+                  : "Event date: not extracted; publication dates and fiscal reporting periods are not used as substitutes.";
             const sourceTitle = research.sources[sourceIndex]?.title ?? "source title unavailable";
             return [
               "Scope " + (groupIndex + 1) + " capture " + (sourceIndex + 1) + " title: " + sourceTitle,
@@ -829,7 +837,7 @@ function buildFinanceResearchAnswer(
               "Resolved page URL (unverified): " + (lineage.pageFinalUrl ?? lineage.pageFinalUrlStatus),
               "Publisher-declared canonical URL (unverified): "
                 + (lineage.pageCanonicalUrl ?? lineage.pageCanonicalUrlStatus),
-              "Event date: not extracted; not inferred from publication dates or fiscal reporting period.",
+              eventDateText,
               "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
             ];
           })))
@@ -860,11 +868,19 @@ function buildFinanceResearchAnswer(
         ];
         const dateLabel = (value: string | null, status: string) => value
           ?? (status === "not_reported" ? "not reported" : "unparseable");
+        const eventDateText = lineage.eventDateStatus === "reported_unverified"
+          ? "Event date (source-reported, unverified; explicit event phrase): " + lineage.eventDate
+            + " · supporting sentence SHA-256: " + lineage.eventDateEvidenceHash
+          : lineage.eventDateStatus === "ambiguous"
+            ? "Event date: multiple explicit event-date phrases were found; no date was selected."
+            : lineage.eventDateStatus === "unparseable"
+              ? "Event date: an explicit event-date phrase was found but could not be parsed; no date was selected."
+              : "Event date: not extracted; publication dates and fiscal reporting periods are not used as substitutes.";
         return [
           "Search-provider publication date (unverified): " + dateLabel(lineage.searchProviderPublicationDate, lineage.searchProviderPublicationDateStatus),
           "Publisher-page publication metadata (unverified): " + dateLabel(lineage.publisherPagePublicationDate, lineage.publisherPagePublicationDateStatus),
           "Page retrieval timestamp: " + dateLabel(lineage.retrievalTimestamp, lineage.retrievalTimestampStatus),
-          "Event date: not extracted; not inferred from publication dates or the fiscal reporting period.",
+          eventDateText,
           "Source rights/licence assessment: not assessed; reuse permission is not inferred.",
         ];
       })(),
