@@ -49,8 +49,8 @@ export interface EntityCoreTaskRecoveryBundle {
   readonly events: readonly EntityCoreTaskEvent[];
   readonly checkpoints: readonly EntityCoreTaskCheckpoint[];
   readonly accountId: string;
-  readonly eventsTruncated: boolean;
-  readonly checkpointsTruncated: boolean;
+  readonly eventsMayBeTruncated: boolean;
+  readonly checkpointsMayBeTruncated: boolean;
   readonly resumeDisposition: "terminal_review_only" | "owner_review_required";
   readonly resumeRequiresExplicitOwnerAction: true;
   readonly automaticExecutionStarted: false;
