@@ -301,7 +301,9 @@ export function createAgentRuntime(options = {}) {
       }))
       : [];
     const evidence = core.listEvidence(task.missionId, 8).map(item => ({
-      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180), sourceLocation: item.sourceLocation,
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
+      // Keep model context bounded; the complete source URL and content remain in the evidence ledger.
+      sourceLocation: item.sourceLocation.slice(0, 500),
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
       contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 180),
     }));
@@ -348,7 +350,7 @@ export function createAgentRuntime(options = {}) {
       delegatedChildren: context.delegatedChildren,
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
-        resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 360),
+        resultSummary: item.resultSummary.slice(0, 420), resultExcerpt: JSON.stringify(item.result).slice(0, 180),
         evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds ?? [],
       })),
       currentStep: state.stepCount + 1,
