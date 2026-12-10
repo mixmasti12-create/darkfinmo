@@ -33,7 +33,7 @@ function publisherDate(value) {
 
 function evidenceContent(source, eventGroup, search, query) {
   const lines = [
-    "Retrieval mode: public_news_search",
+    "Retrieval mode: data_scout_public_news_search",
     "Research query: " + query,
     "Search provider: " + cleanText(search.provider, 100, "Free public search"),
     "Search node: " + cleanText(search.searchNode, 120, "unknown"),
@@ -94,7 +94,7 @@ export async function executePublicNewsResearch({
   captureImpl = capturePublicResearchPage,
 } = {}) {
   if (typeof api !== "function") throw new TypeError("The Agent OS evidence API is required.");
-  if (agentId !== "ux-intelligence") throw new Error("Only UX Intelligence can execute the Browser Agent OS public-news research tool.");
+  if (agentId !== "data-scout") throw new Error("Only Data Scout can execute the Browser Agent OS public-news research tool.");
   const normalizedQuery = cleanText(query, MAX_QUERY_LENGTH);
   if (normalizedQuery.length < 2) throw new Error("A public-news research query must contain 2 to " + MAX_QUERY_LENGTH + " characters.");
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RESULTS) {
@@ -241,8 +241,8 @@ export async function executePublicNewsResearch({
   const capturedPageCount = sources.filter(source => source.page !== null).length;
   const snippetOnlyCount = sources.length - capturedPageCount;
   return {
-    toolId: "news-source-triage",
-    summary: "Completed a bounded public financial-news search and recorded allowlisted source leads with separate publication and retrieval metadata. Claims remain unverified.",
+    toolId: "public-web-search",
+    summary: "Data Scout completed a bounded allowlisted public financial-news search and recorded source leads with separate publication and retrieval metadata. Claims remain unverified.",
     arguments: {
       query: normalizedQuery,
       requestedResultLimit: limit,
@@ -251,7 +251,7 @@ export async function executePublicNewsResearch({
       snippetOnlyCount,
     },
     result: {
-      retrievalMode: "public_news_search",
+      retrievalMode: "data_scout_public_news_search",
       query: normalizedQuery,
       searchProvider: cleanText(search.provider, 100, "Free public search"),
       searchNode: cleanText(search.searchNode, 120, "unknown"),
