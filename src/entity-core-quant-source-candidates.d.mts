@@ -18,8 +18,11 @@ export interface EntityCoreQuantSourceDateLineage {
   retrievalTimestamp: string | null;
   retrievalTimestampStatus: EntityCoreSourceDateStatus;
   reportingPeriodKeys: string[];
-  eventDate: null;
-  eventDateStatus: "not_extracted";
+  eventDate: string | null;
+  /** Legacy receipts may omit the explicit event-date evidence fields. */
+  eventDateStatus: "reported_unverified" | "not_extracted" | "ambiguous" | "unparseable";
+  eventDateBasis?: "explicit_event_phrase" | null;
+  eventDateEvidenceHash?: string | null;
   sourceRightsStatus: "not_assessed";
 }
 

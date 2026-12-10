@@ -1011,3 +1011,110 @@ test("rejects stale or implausibly future-dated page captures even when their ha
     /Risk-reviewed, unverified numeric source candidate is required/,
   );
 });
+
+test("extracts an explicit event date separately from publication, retrieval and reporting-period dates", async () => {
+  const eventSentence = "The Board approved the dividend policy, which became effective from 1 April 2026.";
+  const source = await capturedSource(eventSentence + " " + oneClaim, {
+    publishedAt: "2026-05-02",
+    pagePublishedAt: "2026-05-03",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  assert.equal(review.status, "passed");
+  const lineage = review.sourceDateLineage[0];
+  assert.equal(lineage.searchProviderPublicationDate, "2026-05-02T00:00:00.000Z");
+  assert.equal(lineage.publisherPagePublicationDate, "2026-05-03T00:00:00.000Z");
+  assert.equal(lineage.eventDate, "2026-04-01");
+  assert.equal(lineage.eventDateStatus, "reported_unverified");
+  assert.equal(lineage.eventDateBasis, "explicit_event_phrase");
+  assert.equal(lineage.eventDateEvidenceHash, await sha256EntityCoreSourceText(eventSentence));
+  assert.equal(lineage.sourceRightsStatus, "not_assessed");
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+  const sensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source], candidateReview: review, sensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed", JSON.stringify(risk.checks));
+  assert.ok(risk.checks.some((item) => item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("does not infer event dates from publication language, fiscal periods or ambiguous event phrases", async () => {
+  const publicationOnly = await capturedSource("The filing was published on March 1, 2026. " + oneClaim, {
+    pagePublishedAt: "2026-03-01",
+  });
+  const publicationReview = await assessEntityCoreQuantSourceCandidates([publicationOnly]);
+  assert.equal(publicationReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(publicationReview.sourceDateLineage[0].eventDateStatus, "not_extracted");
+
+  const ambiguous = await capturedSource(
+    "The annual meeting was held on 4 March 2026. The new dividend policy became effective from April 1, 2026. " + oneClaim,
+  );
+  const ambiguousReview = await assessEntityCoreQuantSourceCandidates([ambiguous]);
+  assert.equal(ambiguousReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(ambiguousReview.sourceDateLineage[0].eventDateStatus, "ambiguous");
+  const ambiguousSensitivity = await createEntityCoreQuantSourceSensitivity(ambiguousReview.candidate);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [ambiguous], candidateReview: ambiguousReview, sensitivity: ambiguousSensitivity,
+  });
+  assert.equal(risk.verificationStatus, "passed", JSON.stringify(risk.checks));
+
+  const invalidDate = await capturedSource("The new policy became effective from 31 February 2026. " + oneClaim);
+  const invalidReview = await assessEntityCoreQuantSourceCandidates([invalidDate]);
+  assert.equal(invalidReview.sourceDateLineage[0].eventDate, null);
+  assert.equal(invalidReview.sourceDateLineage[0].eventDateStatus, "unparseable");
+});
+
+test("Risk rejects a tampered event-date value or its supporting sentence digest", async () => {
+  const eventSentence = "The board meeting was held on December 3, 2026.";
+  const source = await capturedSource(eventSentence + " " + oneClaim);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const changedDate = {
+    ...review,
+    sourceDateLineage: review.sourceDateLineage.map((item) => ({ ...item, eventDate: "2026-12-04" })),
+  };
+  const changedHash = {
+    ...review,
+    sourceDateLineage: review.sourceDateLineage.map((item) => ({ ...item, eventDateEvidenceHash: "sha256:" + "0".repeat(64) })),
+  };
+  for (const candidateReview of [changedDate, changedHash]) {
+    const risk = await reviewEntityCoreQuantSourceSensitivity({
+      sources: [source], candidateReview, sensitivity: null,
+    });
+    assert.equal(risk.verificationStatus, "failed");
+    assert.ok(risk.checks.some((item) =>
+      item.checkId === "source_date_lineage_matches_independent_reextraction" && item.status === "failed"));
+  }
+});
+
+test("legacy event-date lineage receipts remain verifiable only when no explicit event date is now extractable", async () => {
+  const source = await capturedSource(oneClaim);
+  const review = await assessEntityCoreQuantSourceCandidates([source]);
+  const legacyLineage = review.sourceDateLineage.map(({ eventDateBasis, eventDateEvidenceHash, ...item }) => item);
+  const legacyReview = {
+    ...review,
+    sourceDateLineage: legacyLineage,
+    sourceDateLineageHash: await sha256EntityCoreSourceText(JSON.stringify(legacyLineage)),
+  };
+  assert.deepEqual(normalizeEntityCoreQuantSourceCandidateReview(legacyReview)?.sourceDateLineage, legacyLineage);
+  const legacySensitivity = await createEntityCoreQuantSourceSensitivity(review.candidate);
+  const legacyRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [source], candidateReview: legacyReview, sensitivity: legacySensitivity,
+  });
+  assert.equal(legacyRisk.verificationStatus, "passed");
+
+  const datedSource = await capturedSource("The new policy became effective from 1 April 2026. " + oneClaim);
+  const datedReview = await assessEntityCoreQuantSourceCandidates([datedSource]);
+  const staleLegacyLineage = datedReview.sourceDateLineage.map(({ eventDateBasis, eventDateEvidenceHash, ...item }) => ({
+    ...item, eventDate: null, eventDateStatus: "not_extracted",
+  }));
+  const staleLegacyReview = {
+    ...datedReview,
+    sourceDateLineage: staleLegacyLineage,
+    sourceDateLineageHash: await sha256EntityCoreSourceText(JSON.stringify(staleLegacyLineage)),
+  };
+  const staleSensitivity = await createEntityCoreQuantSourceSensitivity(datedReview.candidate);
+  const staleRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [datedSource], candidateReview: staleLegacyReview, sensitivity: staleSensitivity,
+  });
+  assert.equal(staleRisk.verificationStatus, "failed",
+    "a legacy receipt cannot suppress an event date that independent re-extraction now identifies");
+});

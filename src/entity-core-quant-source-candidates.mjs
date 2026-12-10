@@ -67,12 +67,101 @@ function normalizeSourceDate(value) {
   return { value: new Date(timestamp).toISOString(), status: "reported_unverified" };
 }
 
-function createSourceDateLineage(sources, candidates) {
+const EVENT_DATE_MONTH_PATTERN = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+const EVENT_DATE_TOKEN_PATTERN = "(?:20\\d{2}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?\\s+" + EVENT_DATE_MONTH_PATTERN + "\\s+20\\d{2}|" + EVENT_DATE_MONTH_PATTERN + "\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+20\\d{2})";
+const EVENT_DATE_CUE_PATTERN = "(?:effective\\s+(?:on|from)|with\\s+effect\\s+from|(?:will\\s+)?takes?\\s+effect\\s+(?:on|from)|(?:was\\s+)?held\\s+on|occurred\\s+on|took\\s+place\\s+on|(?:was\\s+)?completed\\s+on|(?:was\\s+)?commenced\\s+on|(?:was\\s+)?entered\\s+into\\s+on|(?:was\\s+)?executed\\s+on|(?:was\\s+)?launched\\s+on|(?:was\\s+)?approved\\s+on|(?:was\\s+)?acquired\\s+on|(?:was\\s+)?closed\\s+on|(?:was\\s+)?appointed\\s+on|(?:was\\s+)?resigned\\s+on|(?:was\\s+)?resumed\\s+on|(?:was\\s+)?suspended\\s+on|(?:was\\s+)?terminated\\s+on|(?:was\\s+)?declared\\s+on)";
+const EVENT_DATE_MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 });
+
+function normalizeExplicitEventDate(value) {
+  if (typeof value !== "string") return null;
+  const token = value.trim().replace(/,/g, "").replace(/(st|nd|rd|th)\b/gi, "");
+  let year;
+  let month;
+  let day;
+  let match = token.match(/^(20\d{2})-(\d{2})-(\d{2})$/);
+  if (match) {
+    year = Number(match[1]); month = Number(match[2]); day = Number(match[3]);
+  } else {
+    match = token.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})$/);
+    if (match) {
+      day = Number(match[1]); month = EVENT_DATE_MONTHS[match[2].slice(0, 3).toLowerCase()]; year = Number(match[3]);
+    } else {
+      match = token.match(/^([A-Za-z]+)\s+(\d{1,2})\s+(20\d{2})$/);
+      if (!match) return null;
+      month = EVENT_DATE_MONTHS[match[1].slice(0, 3).toLowerCase()]; day = Number(match[2]); year = Number(match[3]);
+    }
+  }
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)
+    || year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+function isCanonicalEventDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function extractExplicitSourceEventDate(pageExcerpt) {
+  const paragraphs = cleanExcerpt(pageExcerpt).replace(/\r/g, "\n").split(/\n+/u);
+  const matches = [];
+  for (const paragraph of paragraphs) {
+    for (const sentence of sentencesFrom(paragraph)) {
+      const pattern = new RegExp("\\b(?:" + EVENT_DATE_CUE_PATTERN + ")\\s+(?<date>" + EVENT_DATE_TOKEN_PATTERN + ")(?=$|[\\s.,;])", "gi");
+      for (const match of sentence.matchAll(pattern)) {
+        matches.push({ date: normalizeExplicitEventDate(match.groups?.date), sentence });
+      }
+    }
+  }
+  if (matches.length === 0) {
+    return { eventDate: null, eventDateStatus: "not_extracted", eventDateBasis: null, eventDateEvidenceHash: null };
+  }
+  if (matches.length > 1) {
+    return { eventDate: null, eventDateStatus: "ambiguous", eventDateBasis: null, eventDateEvidenceHash: null };
+  }
+  const match = matches[0];
+  if (!match.date) {
+    return { eventDate: null, eventDateStatus: "unparseable", eventDateBasis: null, eventDateEvidenceHash: null };
+  }
+  const evidenceHash = await sha256EntityCoreSourceText(match.sentence);
+  if (!evidenceHash) {
+    return { eventDate: null, eventDateStatus: "unparseable", eventDateBasis: null, eventDateEvidenceHash: null };
+  }
+  return {
+    eventDate: match.date,
+    eventDateStatus: "reported_unverified",
+    eventDateBasis: "explicit_event_phrase",
+    eventDateEvidenceHash: evidenceHash,
+  };
+}
+
+function isValidEventDateLineage(item) {
+  const hasBasis = Object.prototype.hasOwnProperty.call(item, "eventDateBasis");
+  const hasEvidenceHash = Object.prototype.hasOwnProperty.call(item, "eventDateEvidenceHash");
+  if (hasBasis !== hasEvidenceHash) return false;
+  if (!hasBasis) return item.eventDate === null && item.eventDateStatus === "not_extracted";
+  if (item.eventDateStatus === "reported_unverified") {
+    return isCanonicalEventDate(item.eventDate)
+      && item.eventDateBasis === "explicit_event_phrase"
+      && typeof item.eventDateEvidenceHash === "string"
+      && /^sha256:[a-f0-9]{64}$/.test(item.eventDateEvidenceHash);
+  }
+  return ["not_extracted", "ambiguous", "unparseable"].includes(item.eventDateStatus)
+    && item.eventDate === null && item.eventDateBasis === null && item.eventDateEvidenceHash === null;
+}
+
+function toLegacyEntityCoreSourceDateLineage(value) {
+  return value.map(({ eventDateBasis, eventDateEvidenceHash, ...item }) => item);
+}
+
+async function createSourceDateLineage(sources, candidates) {
   if (!Array.isArray(sources)) return [];
-  return sources.slice(0, 6).flatMap((source, sourceIndex) => {
-    if (!isRecord(source) || source.pageStatus !== "retrieved-unverified") return [];
+  const entries = await Promise.all(sources.slice(0, 6).map(async (source, sourceIndex) => {
+    if (!isRecord(source) || source.pageStatus !== "retrieved-unverified") return null;
     const sourceUrl = safeHttpsUrl(source.url);
-    if (!sourceUrl) return [];
+    if (!sourceUrl) return null;
     const pageUrls = normalizeSourcePageUrlMetadata(source);
     const searchDate = normalizeSourceDate(source.publishedAt);
     const pageDate = normalizeSourceDate(source.pagePublishedAt);
@@ -86,7 +175,8 @@ function createSourceDateLineage(sources, candidates) {
     const reportingPeriodKeys = [...new Set(candidates
       .filter((candidate) => candidate.sourceIndex === sourceIndex)
       .map((candidate) => candidate.reportingPeriodKey))].slice(0, MAX_CANDIDATES);
-    return [{
+    const eventDate = await extractExplicitSourceEventDate(source.pageExcerpt);
+    return {
       sourceIndex,
       sourceUrl,
       sourcePageHash,
@@ -102,11 +192,11 @@ function createSourceDateLineage(sources, candidates) {
       retrievalTimestamp: retrievedDate.value,
       retrievalTimestampStatus: retrievedDate.status,
       reportingPeriodKeys,
-      eventDate: null,
-      eventDateStatus: "not_extracted",
+      ...eventDate,
       sourceRightsStatus: "not_assessed",
-    }];
-  });
+    };
+  }));
+  return entries.filter(Boolean);
 }
 
 function normalizeSourcePageUrlMetadata(source) {
@@ -189,9 +279,10 @@ function normalizeSourceDateLineage(value) {
         : item.searchProviderPublicationDateStatus === "reported_unverified" ? "search_provider_reported" : "not_reported")
       || !Array.isArray(item.reportingPeriodKeys) || item.reportingPeriodKeys.length > MAX_CANDIDATES
       || item.reportingPeriodKeys.some((period) => typeof period !== "string" || period.length > 30)
-      || item.eventDate !== null || item.eventDateStatus !== "not_extracted"
+      || !isValidEventDateLineage(item)
       || item.sourceRightsStatus !== "not_assessed") return null;
     seen.add(item.sourceIndex);
+    const hasExtendedEventDate = Object.prototype.hasOwnProperty.call(item, "eventDateBasis");
     normalized.push({
       sourceIndex: item.sourceIndex,
       sourceUrl,
@@ -208,8 +299,12 @@ function normalizeSourceDateLineage(value) {
       retrievalTimestamp: item.retrievalTimestamp,
       retrievalTimestampStatus: item.retrievalTimestampStatus,
       reportingPeriodKeys: [...new Set(item.reportingPeriodKeys)],
-      eventDate: null,
-      eventDateStatus: "not_extracted",
+      eventDate: item.eventDate,
+      eventDateStatus: item.eventDateStatus,
+      ...(hasExtendedEventDate ? {
+        eventDateBasis: item.eventDateBasis,
+        eventDateEvidenceHash: item.eventDateEvidenceHash,
+      } : {}),
       sourceRightsStatus: "not_assessed",
     });
   }
@@ -939,15 +1034,14 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     hashValid.push(Boolean(url && timestampValid && storedHashValid && currentHash === source.pageExcerptSha256));
   }
   const candidates = await extractEntityCoreQuantSourceCandidates(sources);
-  const sourceDateLineage = createSourceDateLineage(sources, candidates);
+  const sourceDateLineage = await createSourceDateLineage(sources, candidates);
   const sourceDateLineageHash = await sha256EntityCoreSourceText(JSON.stringify(sourceDateLineage));
   const crossSourceComparison = createEntityCoreQuantSourceComparison(candidates);
   const crossSourceComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(crossSourceComparison));
   const hashesPassed = captured.length > 0 && hashValid.length === captured.length && hashValid.every(Boolean);
   const pageUrlLineagePassed = pageUrlLineageValid.length === captured.length && pageUrlLineageValid.every(Boolean);
   const dateLineageSemanticsValid = sourceDateLineage.every((item) =>
-    item.eventDate === null
-    && item.eventDateStatus === "not_extracted"
+    isValidEventDateLineage(item)
     && item.sourceRightsStatus === "not_assessed"
     && ["reported_unverified", "not_reported"].includes(item.pageFinalUrlStatus)
     && ["declared_unverified", "not_reported", "declared_unusable"].includes(item.pageCanonicalUrlStatus)
@@ -1013,12 +1107,12 @@ export async function assessEntityCoreQuantSourceCandidates(sources) {
     crossSourceComparisonHash,
     checks,
     summary: status === "passed"
-      ? "Risk Auditor isolated one numeric claim from a hash-matched retrieved page excerpt. Search/page publication dates and retrieval time are recorded separately; event dates are not extracted or inferred; source rights remain unassessed. Claim truth and source independence remain unassessed."
+      ? "Risk Auditor isolated one numeric claim from a hash-matched page. Publication, retrieval and explicit source-reported event dates are separated; event dates remain unverified and source rights, claim truth and source independence remain unassessed."
       : status === "ambiguous"
-        ? "Multiple numeric source candidates were found. No candidate was selected and no source-derived sensitivity may be generated. A bounded source-value comparison is available, but it does not establish claim truth or source independence. Publication/retrieval dates remain separately labelled; event dates and source rights are not assessed."
+        ? "Multiple numeric source candidates were found. No candidate was selected for sensitivity. Publication and retrieval dates remain separate; explicit event dates are selected only when unambiguous, and source rights, claim truth and source independence remain unassessed."
         : status === "invalid_capture"
-          ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated. Event dates and source rights are not assessed."
-          : "No unambiguous numeric claim was available in the hash-matched captured page excerpts. No source-derived sensitivity was generated. Event dates and source rights are not assessed.",
+          ? "At least one retrieved page excerpt failed its stored integrity or provenance check. No source-derived sensitivity may be generated; event dates cannot be relied on and source rights remain unassessed."
+          : "No unambiguous numeric claim was available in the hash-matched page excerpts. No source-derived sensitivity was generated; event dates require explicit source phrases and source rights remain unassessed.",
   };
 }
 
@@ -1137,11 +1231,21 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     || Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "sourceDateLineageHash");
   let sourceDateLineageMatches = null;
   if (dateLineageFieldsPresent) {
-    const expectedLineageHash = await sha256EntityCoreSourceText(JSON.stringify(rechecked.sourceDateLineage));
-    sourceDateLineageMatches = Array.isArray(candidateReview.sourceDateLineage)
+    const storedLineage = candidateReview.sourceDateLineage;
+    const storedLineageUsesLegacyEventDateShape = Array.isArray(storedLineage)
+      && storedLineage.every((item) => isRecord(item)
+        && !Object.prototype.hasOwnProperty.call(item, "eventDateBasis")
+        && !Object.prototype.hasOwnProperty.call(item, "eventDateEvidenceHash"));
+    const legacyCanBeRechecked = storedLineageUsesLegacyEventDateShape
+      && rechecked.sourceDateLineage.every((item) => item.eventDateStatus === "not_extracted");
+    const expectedLineage = legacyCanBeRechecked
+      ? toLegacyEntityCoreSourceDateLineage(rechecked.sourceDateLineage)
+      : rechecked.sourceDateLineage;
+    const expectedLineageHash = await sha256EntityCoreSourceText(JSON.stringify(expectedLineage));
+    sourceDateLineageMatches = Array.isArray(storedLineage)
       && typeof candidateReview.sourceDateLineageHash === "string"
       && candidateReview.sourceDateLineageHash === expectedLineageHash
-      && JSON.stringify(candidateReview.sourceDateLineage) === JSON.stringify(rechecked.sourceDateLineage);
+      && JSON.stringify(storedLineage) === JSON.stringify(expectedLineage);
   }
   checks.push({
     checkId: "source_date_lineage_matches_independent_reextraction",
