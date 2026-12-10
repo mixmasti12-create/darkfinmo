@@ -949,7 +949,22 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   const roleInstructions = typeof context.agent.operatingInstructions === "string"
     ? context.agent.operatingInstructions.slice(0, 1800)
     : "Follow the assigned finance-only specialist role.";
-  const localToolResultExcerptLimit = context.task.input?.requestType === "targeted_research_followup" ? 6_500 : 3_500;
+  const verifiedNewsMode = context.task.taskType === "news_research"
+    && context.task.input?.newsResearchMode === "verified_data_scout";
+  const verifiedNewsBriefReady = verifiedNewsMode && tool.result.status === "ready";
+  const localToolResultExcerptLimit = verifiedNewsMode ? 5_500
+    : context.task.input?.requestType === "targeted_research_followup" ? 6_500 : 3_500;
+  const verifiedNewsInstructions = !verifiedNewsMode ? [] : verifiedNewsBriefReady
+    ? [
+        "VERIFIED BROWSER NEWS BRIEF: The local tool reconstructed one source package from the exact Data Scout child task and its Browser-owned IndexedDB evidence, Risk verification, reviewer task, artifact and invocation records. Do not delegate more work. Complete the UX news task using only the returned sourceFactIds and sources. Keep search snippets labelled as leads and official-page captures as unverified publisher content. State that publisher authenticity, source independence and claim truth remain unassessed. No market recommendation, forecast or trading instruction.",
+      ]
+    : tool.result.status === "waiting_for_data_scout_risk_review"
+      ? [
+          "VERIFIED BROWSER NEWS WORKFLOW: One exact Data Scout child already exists. Do not create another child and do not consume its evidence while it is pending or awaiting Risk. Yield without new delegations; the runtime will keep the parent suspended until the existing child is completed and Risk-passed.",
+        ]
+      : [
+          "VERIFIED BROWSER NEWS WORKFLOW: No Data Scout child exists yet. Delegate exactly one Data Scout finance_research child with input requestType owner_approved_news_research, parentTaskId equal to task.taskId, query equal to task.input.query, and autoDispatch false. The child is tied to this exact parent. Do not create Risk Auditor children; Browser Agent OS creates an independent top-level Risk review after the Data Scout child completes. Do not use user-supplied newsArticles or the legacy public_news_search path for this mode. Do not claim any source was retrieved or verified before the child and Risk review pass.",
+        ];
   const system = [
     "You are " + AGENT_NAMES[agentId] + ", an independently operating finance-only specialist in DarkFinMo.",
     roleInstructions,
