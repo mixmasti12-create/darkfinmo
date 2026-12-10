@@ -1075,3 +1075,15 @@ Exact PR-head GitHub Actions and CircleCI passed. Post-merge runs on `ce159f7` w
 PR #501's merge-commit main CI had been cancelled when PR #502's mainline update began; its PR-head checks passed, and the PR #501 browser and CircleCI merge checks passed. The combined current-mainline validation is the next authoritative gate for the two changes together.
 
 **Next:** verify all BCL assignments against actual runtime task types; broaden real permitted work and negative role-mismatch / failure / cancellation / retry / resume acceptance for all six roles across Node, Browser and Entity Core; only then move toward department commissioning.
+
+
+
+## Entity Core Business Capability Layer executable-handler coverage — 10 December 2026
+
+This continuation closes a remaining accountability gap in Entity Core's registered capability handlers. Three already-registered handler families now have explicit BCL work-unit ownership: owner conversation assistance (Commander), local code assistance (Commander), and local task-history/evidence-memory access (Commander). These assignments describe responsibility and deliverables; they do not grant model, tool, repository, network or other execution permissions.
+
+Entity Core tool-contract construction now fails closed when an actually executable handler (available or session-only) has no BCL assignment. User-opt-in handlers that are not yet executable remain non-executable; if later enabled, they must have a matching BCL assignment before the runtime exposes them. The currently unregistered connected-app comparison handler is deliberately not assigned in this increment and is rejected if supplied as executable until its responsibility mapping is added. The change also makes the catalogue reject duplicate runtime/work-unit owners and work units with multiple accountable agents.
+
+Acceptance adds a fully enabled Entity Core profile covering every executable registered handler and checks exact agreement between handler owner and BCL owner, including the previously unmapped chat, code-assistance and task-history handlers. A negative test proves a future executable handler without a mapping is refused. Exact-head and post-merge checks must be recorded only after their results complete.
+
+**Authority boundaries remain unchanged:** role accountability is not a permission grant; existing registered-executor, Core permission, tool-adapter, user-opt-in and approval checks remain authoritative. No repository write, code execution, external action, recurring schedule, hosted worker, deployment or trading capability is introduced.

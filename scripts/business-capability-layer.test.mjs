@@ -11,8 +11,8 @@ import {
 } from "../shared/business-capability-contract.mjs";
 
 test("Business Capability Layer has a valid versioned catalogue", () => {
-  assert.deepEqual(validateBusinessCapabilityCatalogue(), { valid: true, capabilityCount: 10, errors: [] });
-  assert.equal(Object.keys(BUSINESS_CAPABILITY_DEFINITIONS).length, 10);
+  assert.deepEqual(validateBusinessCapabilityCatalogue(), { valid: true, capabilityCount: 13, errors: [] });
+  assert.equal(Object.keys(BUSINESS_CAPABILITY_DEFINITIONS).length, 13);
 });
 
 test("capabilities describe business outcomes separately from the six employee identities", () => {
@@ -89,7 +89,24 @@ test("catalogue filters hide disabled capabilities by default", () => {
   const core = listBusinessCapabilityDefinitions({ runtime: "entity-core" });
   assert.ok(core.some((item) => item.capabilityId === "technology.repository-inspection"));
   assert.ok(!core.some((item) => item.capabilityId === "organization.external-actions"));
-  assert.equal(listBusinessCapabilityDefinitions({ includeDisabled: true }).length, 10);
+  assert.equal(listBusinessCapabilityDefinitions({ includeDisabled: true }).length, 13);
+});
+
+test("all executable Entity Core assistance and local-history work units have explicit BCL ownership", () => {
+  const ownerHelp = getBusinessCapabilityDefinition("organization.owner-assistance");
+  assert.deepEqual(ownerHelp.assignments["entity-core"]["entity-core-general-assistance"], ["commander"]);
+  assert.equal(ownerHelp.executionMode, "advisory");
+  assert.equal(ownerHelp.approvalGate, "owner-action");
+
+  const code = getBusinessCapabilityDefinition("technology.code-assistance");
+  assert.deepEqual(code.assignments["entity-core"]["entity-core-coding-assistance"], ["commander"]);
+  assert.ok(code.authorityBoundary.some((item) => /no shell or arbitrary code execution/i.test(item)));
+  assert.ok(code.expectedDeliverables.includes("unrun-validation-list"));
+
+  const history = getBusinessCapabilityDefinition("data.local-evidence-memory");
+  assert.deepEqual(history.assignments["entity-core"]["entity-core-task-history"], ["commander"]);
+  assert.equal(history.executionMode, "read-only");
+  assert.ok(history.authorityBoundary.some((item) => /no automatic cross-device sync/i.test(item)));
 });
 
 test("catalogue reads are detached copies and reject unsupported fields", () => {
@@ -135,6 +152,9 @@ test("runtime work units resolve to one accountable capability without granting 
     ["browser-agent-os", "mission-planning", "commander", "organization.mission-coordination"],
     ["node-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
     ["browser-agent-os", "learning-review", "evolution-agent", "organization.performance-improvement"],
+    ["entity-core", "entity-core-general-assistance", "commander", "organization.owner-assistance"],
+    ["entity-core", "entity-core-coding-assistance", "commander", "technology.code-assistance"],
+    ["entity-core", "entity-core-task-history", "commander", "data.local-evidence-memory"],
   ];
   for (const [runtime, workUnitType, agentId, capabilityId] of cases) {
     const result = resolveBusinessCapabilityTaskAssignment({ runtime, workUnitType, agentId });

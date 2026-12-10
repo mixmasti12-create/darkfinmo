@@ -169,6 +169,45 @@ const definitions = [
     authorityBoundary: ["Local browser processing only for supported formats", "No code or macro execution", "No original-file upload", "No unsupported PDF OCR or legacy Office parsing claim"]
   },
   {
+    capabilityId: "organization.owner-assistance", version: "1.0.0", domain: "operations",
+    name: "Owner communication and task clarification",
+    objective: "Respond to owner questions, clarify delegated work and explain current task states through explicitly opted-in local inference; distinguish answers from executed business outcomes.",
+    assignments: {
+      "entity-core": { "entity-core-general-assistance": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    reviewerAgentId: null, executionMode: "advisory", approvalGate: "owner-action",
+    expectedDeliverables: ["owner-facing-response", "clarifying-questions", "delegation-readiness-notes", "capability-limitations"],
+    requiredEvidence: ["owner-request", "task-reference-when-applicable", "model-invocation", "response-artifact"],
+    authorityBoundary: ["A conversational response is not proof that a business task was executed", "No external write or privileged action", "Local model use requires explicit owner opt-in"]
+  },
+  {
+    capabilityId: "technology.code-assistance", version: "1.0.0", domain: "software-development",
+    name: "Local code generation and debugging assistance",
+    objective: "Explain and review user-supplied code, prepare bounded patch proposals and identify tests to run without executing code or writing repositories.",
+    assignments: {
+      "entity-core": { "entity-core-coding-assistance": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "risk-auditor"], reviewerAgentId: null,
+    executionMode: "advisory", approvalGate: "owner-action",
+    expectedDeliverables: ["code-explanation", "patch-proposal", "tests-to-run", "unrun-validation-list"],
+    requiredEvidence: ["user-supplied-code-or-request", "task", "model-invocation", "patch-proposal", "validation-status"],
+    authorityBoundary: ["No shell or arbitrary code execution", "No repository write, commit, pull-request creation or deployment", "Never claim tests passed unless execution evidence proves they ran"]
+  },
+  {
+    capabilityId: "data.local-evidence-memory", version: "1.0.0", domain: "data-management",
+    name: "Local task history and evidence memory",
+    objective: "Retrieve bounded task states, trace summaries and linked evidence from the current browser profile while preserving source-runtime and storage limitations.",
+    assignments: {
+      "entity-core": { "entity-core-task-history": ["commander"] }
+    },
+    supportingAgentIds: ["data-scout", "risk-auditor"], reviewerAgentId: null,
+    executionMode: "read-only", approvalGate: "approved-task",
+    expectedDeliverables: ["bounded-task-history", "task-status-timeline", "linked-evidence-references", "profile-scope-limitations"],
+    requiredEvidence: ["owner-request", "current-profile-reference", "source-owned-task-records", "read-only-observation", "retrieval-timestamp"],
+    authorityBoundary: ["Current browser profile only", "No automatic cross-device sync", "History and workspace notes are not verified financial evidence"]
+  },
+  {
     capabilityId: "organization.external-actions", version: "1.0.0", domain: "operations",
     name: "External business actions and recurring automation",
     objective: "Reserved for future owner-approved external actions; currently disabled and not executable.",
@@ -312,6 +351,7 @@ export function listBusinessCapabilityAssignments(options = {}) {
 export function validateBusinessCapabilityCatalogue() {
   const errors = [];
   const ids = Object.keys(BUSINESS_CAPABILITY_DEFINITIONS);
+  const accountableWorkUnits = new Set();
   if (ids.length !== definitions.length) errors.push("Capability identifiers must be unique.");
   for (const item of Object.values(BUSINESS_CAPABILITY_DEFINITIONS)) {
     if (!DOMAINS.has(item.domain)) errors.push(item.capabilityId + ": invalid domain.");
@@ -324,7 +364,17 @@ export function validateBusinessCapabilityCatalogue() {
     for (const [runtime, units] of Object.entries(item.assignments)) {
       if (!RUNTIMES.has(runtime)) errors.push(item.capabilityId + ": unknown runtime " + runtime + ".");
       for (const [workUnit, agents] of Object.entries(units)) {
-        if (!workUnit || !Array.isArray(agents) || agents.length === 0 || new Set(agents).size !== agents.length) errors.push(item.capabilityId + ": invalid work unit " + workUnit + ".");
+        if (!workUnit || !Array.isArray(agents) || agents.length !== 1) {
+          errors.push(item.capabilityId + ": each work unit must have exactly one accountable agent (" + workUnit + ").");
+        }
+        const assignmentKey = runtime + "\u0000" + workUnit;
+        if (accountableWorkUnits.has(assignmentKey)) {
+          errors.push(item.capabilityId + ": duplicate accountable work-unit mapping for " + runtime + " / " + workUnit + ".");
+        }
+        accountableWorkUnits.add(assignmentKey);
+        if (Array.isArray(agents) && new Set(agents).size !== agents.length) {
+          errors.push(item.capabilityId + ": duplicate accountable agent for work unit " + workUnit + ".");
+        }
         for (const agent of agents ?? []) if (!AGENTS.has(agent)) errors.push(item.capabilityId + ": unknown accountable agent " + agent + ".");
       }
     }
