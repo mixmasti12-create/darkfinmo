@@ -75,8 +75,9 @@ import {
   claimCanonicalEntityCoreTaskExecution,
   renewCanonicalEntityCoreTaskExecutionClaim,
   releaseCanonicalEntityCoreTaskExecutionClaim,
+  readCanonicalEntityCoreTaskRecoveryBundle,
 } from "./entity-core-task-ledger.ts";
-import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
+import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import {
@@ -1578,6 +1579,9 @@ export function EntityCoreChat() {
   const evolutionReviewInFlightRef = useRef<string | null>(null);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [taskRecoveryBundle, setTaskRecoveryBundle] = useState<EntityCoreTaskRecoveryBundle | null>(null);
+  const [taskRecoveryLoadingId, setTaskRecoveryLoadingId] = useState<string | null>(null);
+  const [taskRecoveryNotice, setTaskRecoveryNotice] = useState("");
   const [entityOutcomeReport, setEntityOutcomeReport] = useState<EntityCoreOutcomeReportResult | null>(null);
   const entityOutcomeRefreshGenerationRef = useRef(0);
   const canonicalOutcomeTasksRef = useRef<EntityCoreTaskRecord[] | null>(null);
@@ -2020,11 +2024,38 @@ export function EntityCoreChat() {
     }
   }, []);
 
+  const inspectCanonicalTaskRecovery = useCallback(async (taskId: string) => {
+    setTaskRecoveryLoadingId(taskId);
+    setTaskRecoveryBundle(null);
+    setTaskRecoveryNotice("");
+    try {
+      const result = await readCanonicalEntityCoreTaskRecoveryBundle(taskId, { eventLimit: 100, checkpointLimit: 100 });
+      if (result.status === "recovery_bundle") {
+        setTaskRecoveryBundle(result);
+      } else {
+        setTaskRecoveryNotice(result.reason === "migration_not_installed"
+          ? "The canonical task recovery ledger is not installed on this deployment."
+          : "Sign in again to inspect account-owned task recovery history.");
+      }
+    } catch (error) {
+      setTaskRecoveryNotice(error instanceof Error
+        ? "Recovery history could not be read: " + error.message.slice(0, 180)
+        : "Recovery history could not be read.");
+    } finally {
+      setTaskRecoveryLoadingId(null);
+    }
+  }, []);
+
   useEffect(() => {
     const onSignedIn = () => {
+      setTaskRecoveryBundle(null);
+      setTaskRecoveryNotice("");
       void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
     };
     const onSignedOut = () => {
+      setTaskRecoveryBundle(null);
+      setTaskRecoveryLoadingId(null);
+      setTaskRecoveryNotice("");
       entityOutcomeRefreshSequenceRef.current += 1;
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
@@ -7987,10 +8018,52 @@ export function EntityCoreChat() {
           {accountTasks.length ? accountTasks.slice(0, 6).map((task) => (
             <div className="entity-chat-account-task-row" key={task.taskId}>
               <span>{task.objective}</span>
+              <button type="button" className="entity-chat-new"
+                onClick={() => void inspectCanonicalTaskRecovery(task.taskId)}
+                disabled={taskRecoveryLoadingId !== null}>
+                {taskRecoveryLoadingId === task.taskId ? "Loading…" : "Inspect checkpoints"}
+              </button>
               <small>{task.status} · {task.sourceSurface.replace(/_/g, " ")} · v{task.version}</small>
               <small>{formatTime(task.updatedAt)}</small>
             </div>
           )) : <p className="entity-chat-empty">{accountTaskNotice}</p>}
+          {taskRecoveryNotice ? <p className="entity-chat-empty" role="status">{taskRecoveryNotice}</p> : null}
+          {taskRecoveryBundle ? (
+            <div className="entity-chat-recovery-bundle" aria-label="Canonical task recovery inspection">
+              <div className="entity-chat-sidebar-head">
+                <strong>Checkpoint inspection</strong>
+                <button type="button" className="entity-chat-new" onClick={() => setTaskRecoveryBundle(null)}>Close</button>
+              </div>
+              <small>{taskRecoveryBundle.task.status} · {taskRecoveryBundle.resumeDisposition.replace(/_/g, " ")}</small>
+              <small>{taskRecoveryBundle.events.length} events · {taskRecoveryBundle.checkpoints.length} checkpoints</small>
+              {taskRecoveryBundle.eventsMayBeTruncated || taskRecoveryBundle.checkpointsMayBeTruncated
+                ? <small>History limit reached; additional earlier records may be omitted.</small>
+                : null}
+              <strong>Recent checkpoints</strong>
+              {taskRecoveryBundle.checkpoints.length ? (
+                <div className="entity-chat-recovery-list">
+                  {[...taskRecoveryBundle.checkpoints].sort((a, b) => b.sequence - a.sequence).slice(0, 6).map((checkpoint) => (
+                    <div key={checkpoint.sequence}>
+                      <span>{checkpoint.agentId} · {checkpoint.stepId}</span>
+                      <small>{checkpoint.phase} · {checkpoint.progress}% · {formatTime(checkpoint.recordedAt)}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : <small>No canonical checkpoints are recorded for this task.</small>}
+              <strong>Recent events</strong>
+              {taskRecoveryBundle.events.length ? (
+                <div className="entity-chat-recovery-list">
+                  {[...taskRecoveryBundle.events].sort((a, b) => b.sequence - a.sequence).slice(0, 6).map((event) => (
+                    <div key={event.sequence}>
+                      <span>{event.summary || event.eventType}</span>
+                      <small>{event.eventType.replace(/_/g, " ")} · {formatTime(event.occurredAt)}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : <small>No canonical events are recorded for this task.</small>}
+              <p className="entity-chat-empty">Read-only account ledger view. This does not restore browser-local workspaces, private memory, original files or local model state, and it will not resume execution. Owner review and a separate explicit resume action are required.</p>
+            </div>
+          ) : null}
         </section>
         <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
         <section className="entity-chat-workforce-outcomes" aria-label="Entity Core verified workforce outcomes">
