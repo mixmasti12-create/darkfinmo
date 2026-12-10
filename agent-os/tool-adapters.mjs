@@ -640,12 +640,12 @@ function buildDataScoutFinancialClaimReview(sourceEvidenceAssessment, evidenceFa
     const publisherDeclaredAuthors = Array.isArray(payload.publisherDeclaredAuthors)
       ? [...new Set(payload.publisherDeclaredAuthors
         .filter(value => typeof value === "string")
-        .map(value => value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180))
+        .map(value => value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180))
         .filter(Boolean))].slice(0, 5)
       : [];
     const publisherDeclaredName = typeof payload.publisherDeclaredName === "string"
-      ? payload.publisherDeclaredName.replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-        .replace(/\\s+/g, " ").trim().slice(0, 180) || null
+      ? payload.publisherDeclaredName.replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ").trim().slice(0, 180) || null
       : null;
     return {
       sourceIndex,
