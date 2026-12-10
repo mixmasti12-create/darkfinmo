@@ -596,10 +596,11 @@ test("UX Intelligence news event timeline skill is versioned and treats grouping
 });
 
 test("UX Intelligence public-news execution stays on same-origin adapters and preserves uncertainty boundaries", async () => {
-  const [runtime, helper, core] = await Promise.all([
+  const [runtime, helper, core, missionControl] = await Promise.all([
     read("src/browser-agent-os/execution-runtime.ts"),
     read("src/browser-agent-os/news-research-execution.mjs"),
     read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
   ]);
   assert.match(runtime, /executePublicNewsResearch/);
   assert.match(helper, /searchFreeResearch/);
@@ -610,6 +611,9 @@ test("UX Intelligence public-news execution stays on same-origin adapters and pr
   assert.match(helper, /independentCorroborationPerformed: false/);
   assert.match(core, /newsEvidenceContentHashesMatch/);
   assert.match(core, /newsSearchCaptureBoundaryPass/);
+  assert.match(missionControl, /requestType.*public_news_search/);
+  assert.match(missionControl, /allowlisted finance\/news sources/);
+  assert.match(runtime, /autoDispatch false/);
 });
 
 test("Browser Agent OS uses one versioned tool manifest for task routing and skill ownership", () => {
