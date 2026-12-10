@@ -223,6 +223,7 @@ test("publisher news leads enter the same auto-dispatched UX → Data Scout → 
   assert.ok(runtime.includes('publisherLeads = leads.filter((item) => item.sourceCategory === "publisher")'));
   assert.ok(runtime.includes('agentId: "ux-intelligence"'));
   assert.ok(runtime.includes('taskType: "news_research"'));
+  assert.ok(runtime.includes('taskType: "news_research",\n          priority: 5'));
   assert.ok(runtime.includes('requestType: "public_news_search"'));
   assert.ok(runtime.includes("autoDispatch: true"));
   assert.ok(runtime.includes("limit: 3"));
