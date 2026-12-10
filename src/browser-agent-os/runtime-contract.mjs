@@ -86,7 +86,18 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
   }
   const toolId = expectedToolForAgent(agentId, taskType);
   if (agentId === "data-scout") {
-    if (taskInput.requestType === "targeted_research_followup") {
+    if (taskInput.requestType === "owner_approved_news_research") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const parentTaskId = typeof taskInput.parentTaskId === "string" ? taskInput.parentTaskId.trim() : "";
+      const allowedKeys = new Set(["requestType", "query", "parentTaskId", "autoDispatch"]);
+      const prohibited = /\\b(?:place|submit|execute|route|send)\\s+(?:a\\s+)?(?:live\\s+)?(?:trade|order)|\\b(?:change|read|reveal|export|rotate|write)\\s+(?:an?\\s+)?(?:api\\s+)?(?:secrets?|passwords?|credentials?|tokens?)\\b|\\b(?:shell|terminal|production deploy(?:ment)?)\\b/i;
+      if (taskType !== "finance_research" || taskInput.autoDispatch !== false
+        || Object.keys(taskInput).some((key) => !allowedKeys.has(key))
+        || !/^[A-Za-z0-9_-]{1,120}$/.test(parentTaskId)
+        || query.length < 2 || query.length > 220 || prohibited.test(query)) {
+        throw new Error("Owner-approved UX news research requires one exact parent task, a bounded query and explicit manual-only dispatch.");
+      }
+    } else if (taskInput.requestType === "targeted_research_followup") {
       const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
       const followupId = typeof taskInput.researchFollowupId === "string" ? taskInput.researchFollowupId.trim() : "";
       const proposalHash = typeof taskInput.proposalHash === "string" ? taskInput.proposalHash.trim() : "";
@@ -157,7 +168,16 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
       throw new Error("UX Intelligence requires 1–20 bounded user-supplied UX observations with a non-empty observation field.");
     }
   } else if (agentId === "ux-intelligence") {
-    if (taskInput.requestType === "public_news_search") {
+    if (taskType === "news_research" && taskInput.newsResearchMode === "verified_data_scout") {
+      const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
+      const allowedKeys = new Set(["newsResearchMode", "query", "autoDispatch"]);
+      const prohibited = /\\b(?:place|submit|execute|route|send)\\s+(?:a\\s+)?(?:live\\s+)?(?:trade|order)|\\b(?:change|read|reveal|export|rotate|write)\\s+(?:an?\\s+)?(?:api\\s+)?(?:secrets?|passwords?|credentials?|tokens?)\\b|\\b(?:shell|terminal|production deploy(?:ment)?)\\b/i;
+      if (Object.keys(taskInput).some((key) => !allowedKeys.has(key))
+        || taskInput.autoDispatch !== false
+        || query.length < 2 || query.length > 220 || prohibited.test(query)) {
+        throw new Error("UX Intelligence verified news research requires one bounded owner-approved query and remains excluded from automatic dispatch.");
+      }
+    } else if (taskInput.requestType === "public_news_search") {
       const query = typeof taskInput.query === "string" ? taskInput.query.trim() : "";
       const prohibited = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|production deploy(?:ment)?)\b/i;
       if (query.length < 2 || query.length > 220 || prohibited.test(query) || taskInput.autoDispatch === true) {
