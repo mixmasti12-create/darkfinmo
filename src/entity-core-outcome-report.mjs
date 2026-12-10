@@ -41,7 +41,7 @@ function ratio(numerator, denominator) {
   return denominator > 0 ? Math.round((numerator / denominator) * 10_000) / 10_000 : null;
 }
 function emptyMetrics() {
-  return Object.fromEntries(AGENTS.map(agent => [agent.agentId, {
+  return new Map(AGENTS.map(agent => [agent.agentId, {
     ...agent,
     assignedTaskCount: 0,
     completedParentTaskCount: 0,
