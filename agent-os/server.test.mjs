@@ -1129,6 +1129,105 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
 
 
 
+test("owner handoff creates an idempotent UX finance-news task and permits its later Risk review", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-news-handoff-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  const companion = createLocalAgentOsServer({
+    core,
+    token: "test-agent-os-ux-news-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre: {
+      listAssignments: () => [],
+      async generate() { throw new Error("This owner-handoff test does not execute a model."); },
+      async generateLearningReview() { throw new Error("Evolution is not part of this owner-handoff test."); },
+    },
+    schedulerIntervalMs: 60_000,
+    webSearch: { search: async () => ({ results: [] }) },
+  });
+  t.after(async () => {
+    await companion.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const mission = core.createMission({
+    createdByAgentId: "commander",
+    objective: "Research finance news and official policy developments.",
+    scope: "finance_only",
+    targetRuntime: "node-agent-os",
+    sourceEntityTaskId: "entity-task-node-news-route-01",
+    sourceCoordinationMessageId: "coord-message-node-news-route-01",
+    sourceDispatchReceiptId: "dispatch_receipt_coord-message-node-news-route-01",
+  });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+  };
+
+  const invalid = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "ux-intelligence", taskType: "news_research", query: " " }),
+  });
+  assert.equal(invalid.status, 400);
+
+  const body = {
+    agentId: "ux-intelligence",
+    taskType: "news_research",
+    query: "RBI policy announcements and listed issuer developments",
+  };
+  const created = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers, body: JSON.stringify(body),
+  });
+  assert.equal(created.status, 201);
+  const createdPayload = await created.json();
+  assert.equal(createdPayload.reused, false);
+  assert.equal(createdPayload.task.agentId, "ux-intelligence");
+  assert.equal(createdPayload.task.taskType, "news_research");
+  assert.equal(createdPayload.task.status, "queued");
+  const storedTask = core.getTask(createdPayload.task.taskId);
+  assert.equal(storedTask.input.query, body.query);
+  assert.equal(storedTask.input.handoffDispatchKey.startsWith(
+    "coord-message-node-news-route-01:ux-intelligence:news_research:"
+  ), true);
+
+  const retried = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers, body: JSON.stringify(body),
+  });
+  assert.equal(retried.status, 200);
+  const retriedPayload = await retried.json();
+  assert.equal(retriedPayload.reused, true);
+  assert.equal(retriedPayload.task.taskId, createdPayload.task.taskId);
+  assert.equal(core.getMission(mission.missionId).tasks.filter(item =>
+    item.agentId === "ux-intelligence" && item.taskType === "news_research",
+  ).length, 1);
+
+  const uxRun = core.claimNextTask("ux-intelligence", storedTask.taskId);
+  core.completeTask({
+    agentId: "ux-intelligence",
+    taskId: storedTask.taskId,
+    output: {
+      summary: "Fixture UX finance-news deliverable for the owner-controlled Risk route.",
+      taskId: storedTask.taskId,
+      runId: uxRun.runId,
+      evidenceFactIds: [],
+      calculationIds: [],
+      toolResults: [],
+    },
+  });
+
+  const riskTaskResponse = await fetch(base + "/missions/" + mission.missionId + "/handoff-tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "risk-auditor", targetTaskId: storedTask.taskId }),
+  });
+  assert.equal(riskTaskResponse.status, 201);
+  const riskTask = await riskTaskResponse.json();
+  assert.equal(riskTask.task.agentId, "risk-auditor");
+  assert.equal(riskTask.task.taskType, "risk_review");
+  assert.equal(riskTask.task.status, "queued");
+  assert.equal(core.getTask(riskTask.task.taskId).input.targetTaskId, storedTask.taskId);
+});
+
 test("UX observation idempotent recovery respects the eight-entry in-memory cap", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-node-ux-memory-cap-"));
   let currentTime = Date.parse("2026-12-08T12:00:00.000Z");
