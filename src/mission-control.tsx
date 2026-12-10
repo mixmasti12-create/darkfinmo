@@ -1629,7 +1629,18 @@ export function MissionControl() {
                       <textarea value={taskObjective} onChange={event => setTaskObjective(event.target.value)} rows={3} maxLength={500} placeholder="Specify the output and success criteria." required/>
                     </label>
                     <label>Task type
-                      <select value={taskType} onChange={event => setTaskType(event.target.value)}>
+                      <select value={taskType} onChange={event => {
+                        const nextType = event.target.value;
+                        setTaskType(nextType);
+                        if (taskAgentId === "ux-intelligence" && nextType === "news_research") {
+                          setTaskInputJson(JSON.stringify({
+                            requestType: "public_news_search",
+                            query: "Latest RBI policy, Indian banking and listed-company developments",
+                          }, null, 2));
+                        } else if (taskAgentId === "ux-intelligence" && nextType === "ux_audit") {
+                          setTaskInputJson(JSON.stringify({ uxObservations: [] }, null, 2));
+                        }
+                      }}>
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
@@ -1688,6 +1699,13 @@ export function MissionControl() {
                           </label>
                         )}
                       </>
+                    ) : taskAgentId === "ux-intelligence" && taskType === "news_research" ? (
+                      <label>Public news search query · JSON
+                        <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={4} maxLength={4000}
+                          placeholder={'{"requestType":"public_news_search","query":"Latest RBI policy, Indian banking and listed-company developments"}'}
+                        />
+                        <small>On the next manual run, UX Intelligence uses DarkFinMo’s free same-origin search and approved publisher page reader. Up to three sources are recorded with publication and retrieval dates. Event dates are not inferred; snippets and captured page text remain unverified until reviewed. No API key or automatic worker is used.</small>
+                      </label>
                     ) : (
                       <label>Local tool input · JSON
                         <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}

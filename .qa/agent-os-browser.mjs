@@ -117,8 +117,13 @@ try {
   assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uxObservations/,
     "UX review input must request only user-supplied UX observations.");
   await taskTypeSelect.selectOption("news_research");
-  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /newsArticles/,
-    "News triage must retain its own article-capture input schema.");
+  const newsInput = assignmentForm.locator("textarea").last();
+  assert.match(await newsInput.inputValue(), /"requestType"\s*:\s*"public_news_search"/,
+    "News research must prefill the bounded manual public-search task schema.");
+  assert.match(await newsInput.getAttribute("placeholder") || "", /public_news_search/,
+    "News research must show the public-search input contract.");
+  assert.match(await newsInput.inputValue(), /Latest RBI policy/,
+    "News research must provide a usable starter query.");
 
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {

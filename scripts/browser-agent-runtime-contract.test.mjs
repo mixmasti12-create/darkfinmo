@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { collectPublicNewsEvidence } from "../src/browser-agent-os/news-search-workflow.mjs";
 import {
   calculateFinance,
   expectedToolForAgent,
@@ -72,6 +73,16 @@ test("Each agent task requires its own explicitly supplied input", () => {
     retrievedAtUtc: "2026-12-02T09:15:00Z",
   };
   assert.deepEqual(validateTaskInputs("ux-intelligence", { newsArticles: [article] }), { toolId: "news-source-triage" });
+  assert.deepEqual(validateTaskInputs("ux-intelligence", {
+    requestType: "public_news_search",
+    query: "Latest RBI monetary policy and Indian banking developments",
+  }, "news_research"), { toolId: "news-source-triage" });
+  assert.throws(() => validateTaskInputs("ux-intelligence", {
+    requestType: "public_news_search", query: "RBI policy", autoDispatch: true,
+  }, "news_research"), /manual-only/);
+  assert.throws(() => validateTaskInputs("ux-intelligence", {
+    requestType: "public_news_search", query: "submit a live trade now",
+  }, "news_research"), /manual-only/);
   assert.throws(() => validateTaskInputs("ux-intelligence", { newsArticles: [article, article, article, article] }), /1–3 user-supplied/);
   assert.deepEqual(validateTaskInputs("ux-intelligence", { uxObservations: [{ observation: "The primary navigation label is unclear.", severity: "medium", viewport: "390px" }] }, "ux_audit"), { toolId: "ux-experience-review" });
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
@@ -157,4 +168,149 @@ test("targeted re-research validator rejects prohibited trade, credential, shell
       "Unsafe expected-evidence instruction should be rejected: " + value,
     );
   }
+});
+
+
+test("UX Intelligence searches only approved public news sources and records unverified page provenance", async () => {
+  const recorded = [];
+  const result = await collectPublicNewsEvidence("RBI policy and Indian banking developments", {
+    taskId: "task-public-news",
+    runId: "run-public-news",
+    search: async (query) => ({
+      query,
+      provider: "Free public search",
+      searchNode: "fixture",
+      retrievedAt: "2026-12-10T10:00:00.000Z",
+      newsOnlyFallback: false,
+      warning: "Search leads are unverified.",
+      results: [
+        {
+          title: "RBI policy update",
+          url: "https://www.reuters.com/world/india/rbi-policy-update/",
+          snippet: "Search result excerpt only.",
+          engine: "Free public search",
+          publicationDate: "2026-12-10",
+          publicationDateStatus: "available",
+          retrievedAt: "2026-12-10T10:00:00.000Z",
+        },
+        {
+          title: "Unapproved source",
+          url: "https://example.invalid/private-feed",
+          snippet: "Must never enter the evidence ledger.",
+          retrievedAt: "2026-12-10T10:00:00.000Z",
+        },
+      ],
+    }),
+    isApprovedSourceUrl: (url) => url.endsWith("reuters.com/world/india/rbi-policy-update/"),
+    capture: async () => ({
+      outcome: "captured",
+      page: {
+        sourceUrl: "https://www.reuters.com/world/india/rbi-policy-update/",
+        finalUrl: "https://www.reuters.com/world/india/rbi-policy-update/",
+        canonicalUrl: "https://www.reuters.com/world/india/rbi-policy-update/",
+        title: "RBI policy update",
+        publishedAt: "2026-12-10",
+        publisherDeclaredName: "Reuters",
+        publisherAttributionStatus: "self_declared_unverified",
+        text: "A".repeat(900),
+        retrievedAt: "2026-12-10T10:01:00.000Z",
+        limitation: "Page text extraction is unverified.",
+      },
+    }),
+    recordEvidence: async (record) => {
+      recorded.push(record);
+      return {
+        ...record,
+        factId: "fact-public-news-" + recorded.length,
+        freshness: { status: "fresh" },
+        verificationStatus: "unverified_news_lead",
+      };
+    },
+  });
+
+  assert.equal(recorded.length, 1, "unapproved search results must not be persisted");
+  assert.equal(recorded[0].taskId, "task-public-news");
+  assert.equal(recorded[0].runId, "run-public-news");
+  assert.equal(recorded[0].eventDate, null, "event date must not be inferred");
+  assert.equal(recorded[0].retrievedAtUtc, "2026-12-10T10:01:00.000Z");
+  assert.match(recorded[0].content, /Search retrieval timestamp: 2026-12-10T10:00:00.000Z/);
+  assert.match(recorded[0].content, /Event date: not supplied/);
+  assert.match(recorded[0].content, /not authenticated/);
+  assert.ok(recorded[0].content.includes("Captured public page text (unverified):"));
+  assert.equal(result.retrievalMode, "free_public_search_and_page_capture");
+  assert.equal(result.articleCount, 1);
+  assert.equal(result.pageCaptureCount, 1);
+  assert.equal(result.snippetOnlyCount, 0);
+  assert.equal(result.excludedSourceCount, 1);
+  assert.equal(result.eventDateInferencePerformed, false);
+  assert.equal(result.independentCorroborationPerformed, false);
+  assert.deepEqual(result.evidence.map((item) => item.factId), ["fact-public-news-1"]);
+  assert.equal(result.evidence[0].contentExcerpt.length, 700,
+    "the model receives a bounded excerpt from the captured page rather than just an evidence ID");
+  assert.equal(result.evidence[0].excerptSource, "captured_public_page_text_unverified");
+
+  await assert.rejects(
+    collectPublicNewsEvidence("No allowlisted sources", {
+      taskId: "task-empty-news",
+      runId: "run-empty-news",
+      search: async (query) => ({
+        query, provider: "fixture", searchNode: "fixture",
+        retrievedAt: "2026-12-10T10:00:00.000Z",
+        results: [{
+          title: "Disallowed",
+          url: "https://example.invalid/story",
+          retrievedAt: "2026-12-10T10:00:00.000Z",
+        }],
+      }),
+      isApprovedSourceUrl: () => false,
+      capture: async () => { throw new Error("must not capture disallowed host"); },
+      recordEvidence: async () => { throw new Error("must not persist disallowed host"); },
+    }),
+    /no approved finance\/news publisher sources/i,
+  );
+});
+
+
+test("UX Intelligence downgrades a public page redirect outside the publisher allowlist to a snippet-only lead", async () => {
+  const recorded = [];
+  const result = await collectPublicNewsEvidence("Central bank policy headlines", {
+    taskId: "task-redirect-news",
+    runId: "run-redirect-news",
+    search: async (query) => ({
+      query, provider: "fixture", searchNode: "fixture",
+      retrievedAt: "2026-12-10T11:00:00.000Z",
+      results: [{
+        title: "Policy headlines",
+        url: "https://www.reuters.com/world/india/policy/",
+        snippet: "A bounded search result snippet.",
+        retrievedAt: "2026-12-10T11:00:00.000Z",
+      }],
+    }),
+    isApprovedSourceUrl: (url) => url.includes("reuters.com"),
+    capture: async () => ({
+      outcome: "captured",
+      page: {
+        finalUrl: "https://unapproved.example/redirected-story",
+        canonicalUrl: "https://unapproved.example/redirected-story",
+        title: "Redirected page",
+        text: "This redirected page text must not be stored or passed to the model.".repeat(5),
+        publishedAt: "2026-12-10",
+        publisherDeclaredName: "Unapproved Publisher",
+        publisherAttributionStatus: "self_declared_unverified",
+        retrievedAt: "2026-12-10T11:01:00.000Z",
+        limitation: "redirect test fixture",
+      },
+    }),
+    recordEvidence: async (row) => {
+      recorded.push(row);
+      return { ...row, factId: "fact-redirect-only", freshness: { status: "fresh" }, verificationStatus: "unverified_news_lead" };
+    },
+  });
+  assert.equal(result.pageCaptureCount, 0);
+  assert.equal(result.snippetOnlyCount, 1);
+  assert.equal(result.evidence[0].captureStatus, "search_snippet_only");
+  assert.equal(result.evidence[0].captureFailureReason, "redirected_page_outside_finance_news_allowlist");
+  assert.equal(result.evidence[0].excerptSource, "search_result_snippet_unverified");
+  assert.equal(result.evidence[0].contentExcerpt, "A bounded search result snippet.");
+  assert.doesNotMatch(recorded[0].content, /Redirected page text must not be stored/);
 });
