@@ -1175,7 +1175,7 @@ This acceptance does not collapse the runtime ledgers, merge private memory, or 
 
 On exact PR head `b63de119f098ba597c80a3de624e576296bf815e`, GitHub Actions passed all required checks: TypeScript, 1,778 repository tests, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package build/standalone entrypoint. CircleCI passed.
 
-After merge, GitHub Actions run [48568841923](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed on exact merge commit `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00), including **1,778/1,778 tests**, TypeScript, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package build/standalone entrypoint. CircleCI [workflow/job](https://app.circleci.com/workflow/35c461e3-be76-4598-ba12-0ca870613851/job/110cd484-6ac4-4de6-9ee6-21d5d97c4d20) also passed on that merge commit. The Function output was published as a build artifact only; no production deployment or worker activation occurred.
+After merge, GitHub Actions run [48568841923](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed on exact merge commit `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`, including **1,778/1,778 tests**, TypeScript, production build, built-server/API smoke, full browser regression and isolated Agent OS Function package build/standalone entrypoint. CircleCI [workflow/job](https://app.circleci.com/workflow/35c461e3-be76-4598-ba12-0ca870613851/job/110cd484-6ac4-4de6-9ee6-21d5d97c4d20) also passed on that merge commit. The Function output was published as a build artifact only; no production deployment or worker activation occurred.
 
 ### Current maturity after PR #524
 
