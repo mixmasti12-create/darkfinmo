@@ -139,6 +139,9 @@ export async function collectPublicNewsEvidence(rawQuery, options = {}) {
     ].filter(Boolean).join("\n");
     const content = (metadata + (pageText ? "\nCaptured public page text (unverified):\n" + pageText : "")).slice(0, 7_800);
     const claim = "Unverified public-news search lead: " + item.title;
+    const evidenceExcerpt = pageText
+      ? pageText.slice(0, 700)
+      : item.snippet.slice(0, 350);
     const stored = await options.recordEvidence({
       taskId, runId,
       idempotencyKey: taskId + ":public-news-search:" + index,
@@ -164,6 +167,8 @@ export async function collectPublicNewsEvidence(rawQuery, options = {}) {
       verificationStatus: stored.verificationStatus ?? "unverified_news_lead",
       captureStatus: item.captureStatus,
       captureFailureReason: item.captureFailureReason,
+      contentExcerpt: evidenceExcerpt,
+      excerptSource: pageText ? "captured_public_page_text_unverified" : "search_result_snippet_unverified",
       publisherAttributionStatus: item.publisherAttributionStatus,
       eventId: eventGroup?.eventId ?? null,
       eventIdentityBasis: eventGroup?.identityBasis ?? "unresolved",
