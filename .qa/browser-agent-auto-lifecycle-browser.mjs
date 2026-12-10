@@ -860,7 +860,20 @@ try {
         }));
     }
     if (!allPrimaryTasksReviewed || missionVerifications.length !== 4 || missionVerifications.some((item) => item.passed !== true)) {
-      throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
+      throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts: "
+        + JSON.stringify({
+          allPrimaryTasksReviewed,
+          verificationCount: missionVerifications.length,
+          primaryTasks: [...reviewedDataScoutTasks, uxTask, quantTask].map((task) => task ? ({
+            taskId: task.taskId, agentId: task.agentId, taskType: task.taskType,
+            status: task.status, verificationStatus: task.verificationStatus,
+          }) : null),
+          verifications: missionVerifications.map((item) => ({
+            taskId: item.taskId, reviewerTaskId: item.reviewerTaskId,
+            passed: item.passed, critical: item.critical,
+            checks: item.checks, reason: item.reason,
+          })),
+        }));
     }
     if (evidence.evidence.length < 2 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 8) {
       throw new Error("Both official/news source-owned evidence records, the deterministic Quant calculation or all eight completed primary/reviewer artifacts were not persisted.");
