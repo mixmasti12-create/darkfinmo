@@ -94,6 +94,8 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.equal(evolution.registrationStatus, "user-opt-in");
   assert.equal(evolution.executable, false);
   assert.equal(evolution.executionMode, "advisory");
+  assert.equal(evolution.approvalGate, "commander-human-review",
+    "The shared tool contract must retain the stricter BCL owner-approval gate.");
 
   const assistant = byExecutor.get("entity-core-general-assistance");
   assert.equal(assistant.registrationStatus, "user-opt-in");
