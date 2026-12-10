@@ -1,5 +1,5 @@
 # DarkFinMo Digital Workforce — Execution Plan
-Date: 9 December 2026
+Date: 10 December 2026
 Status: active implementation plan
 
 ## Permanent architectural principle — Digital Workforce
@@ -1006,3 +1006,27 @@ The acceptance checks the incomplete state first: after Data Scout and Quant hav
 6. Keep free-tier worker commissioning, recurring schedules, L3/L4 autonomy and any production deployment behind separate explicit approval gates.
 
 **Boundaries:** DarkFinMo remains finance-first. The human owner remains the final authority. Autonomous real-money trading is prohibited. No paid always-on worker, worker activation, production deployment, permission expansion or external action is authorized by these merges.
+
+
+## Current follow-up — 10 December 2026
+
+**Verified main:** `6f74be561735f298dfd4097130029fdea34bd515`. The Digital Workforce principle is additive to the existing DarkFinMo architecture: Entity Core remains central command and governance; the Universal Agent Runtime, six canonical roles and Model Centre remain; Node Agent OS, Browser Agent OS and Entity Core retain separate identities, stores, private memory and tool authority.
+
+**Completed since the previous checkpoint:**
+
+- PR #495 (`09bac9e96095fbf6ea81ec20fb7aab582305b8f8`) added source-bound adjacent issuer/fiscal-period context to Entity Core's real SEC Form 8-K revenue candidate. The captured source excerpt, previous-sentence context and structured issuer hint are hash-bound. Risk independently re-extracts the candidate and recalculates the illustrative arithmetic. The test leaves forecast generation abstained because market prices and validated forecast inputs are unavailable. This is extraction and calculation integrity, not claim truth.
+- PR #496 (`6f74be561735f298dfd4097130029fdea34bd515`) integrated the existing curated finance-source hostname registry into Entity Core's captured-value comparison. Registered hostname aliases receive canonical organization labels; unregistered hostnames are counted; Risk independently recomputes the identity metadata and comparison receipt; tampered labels are rejected; older comparison receipts remain verifiable. The UI treats this as hostname classification only. Claim truth and source independence remain `not_assessed`.
+- PR #496 exact-head validation passed GitHub CI [48532264146](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264146), browser/auth/account regression [48532264271](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264271), signed-in owner-review acceptance [48532264152](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532264152) and CircleCI [workflow/job](https://app.circleci.com/workflow/4a6fa4ba-aacf-4e07-ae7e-8485eec95eed/job/8a183cf8-3bf0-44f0-86b8-18d24f832d53). Post-merge mainline CI [48532934195](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532934195), browser/auth/account checks [48532934211](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48532934211) and CircleCI [workflow/job](https://app.circleci.com/workflow/063ca6fe-74f9-4045-9814-cec925a84961/job/3fd331e7-d039-437c-98a4-cef7e1fa5ce8) passed. The isolated Agent OS Function package/checksum was published to its dedicated build-artifact branch; this does not deploy or commission a worker.
+
+**Current completion assessment:** the six-role foundation, task/evidence contracts, Model Centre advisory paths, business capability catalogue and runtime-specific execution/storage paths are substantially scaffolded and tested. Three bounded real-source Data Scout→Risk→Quant→Risk chains have been accepted—one each in Node, Browser Agent OS and Entity Core. They do not yet prove broad all-six-role/all-task L2, live discovery quality, publisher authenticity, independent corroboration, factual claim truth, investment/forecast skill or cross-runtime parity. Node process-kill recovery and Browser/Entity Core reload/recovery paths have bounded evidence; host/device loss and cross-device durability remain open. The isolated worker bundle is not an activated hosted worker. Recurring operations, measured Evolution improvement, L3 autonomous departments and L4 governed organization remain unreleased.
+
+**Next implementation sequence:**
+
+1. Build a claim-level corroboration path over captured financial claims. It must compare issuer, metric, reporting period, unit, numeric values, source documents, source publication/retrieval chronology and conflicts. Keep hostname identity, publisher authentication, document authorship, beneficial ownership, editorial independence and claim truth as separately assessed dimensions; do not infer one from another.
+2. Qualify live public-source discovery and retrieval beyond fixed search leads, preserve rights/reuse limits, then connect the evidence to the existing owner-disposition workflows without merging the three runtime ledgers.
+3. Extend real permitted operational acceptance to all six roles and registered task types in Node, Browser Agent OS and Entity Core, including blocked, rejected, cancelled, stale, revoked, retried and resumed paths.
+4. Qualify Model Centre v4 on eligible real settled-task cohorts and publish sample sizes, calibration/reliability measures and uncertainty. Evolution remains advisory until measured improvement is demonstrated.
+5. Prove host/device-loss and cross-device recovery, then test free-tier worker budgets, quotas, lease fencing, retry/resume, monitoring, alerting and stop controls. Production trigger, worker and recurring schedule activation remain separately owner-approved.
+6. Commission L3 departments only after real-work L2 and reliability gates pass. L4 remains an owner-directed governance target, not present capability.
+
+**Non-negotiable boundaries:** finance-first product identity; owner remains final authority; no autonomous real-money trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes or production deployments; no claim that an agent is operational without a persisted deliverable and appropriate independent verification.
