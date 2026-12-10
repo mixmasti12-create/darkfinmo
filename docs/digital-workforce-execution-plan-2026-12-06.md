@@ -1108,3 +1108,12 @@ The earlier statement that Browser Agent OS and Entity Core owner-disposition eq
 Page-reload persistence is not cross-device durability. Browser and Entity Core owner history is not uploaded or synced between devices. Node's SQLite history is owned by its Node runtime and is not a central account ledger. No cross-runtime ledger merge is authorized.
 
 **Remaining:** account/device portability, profile-clear recovery, server-backed persistence where justified, production Neon Auth positive-path acceptance, and real-source owner outcomes plus independent factual corroboration. Human disposition remains a review position only; claim truth and source independence remain separate evidence questions.
+
+
+## Browser Agent OS task accountability alignment — PR #508 — 10 December 2026
+
+PR #508 is merged to main as af808acc513e37ec2f620a53475cf9b92741667d. Browser Agent OS now resolves the shared Business Capability Layer's exact runtime/work-unit/agent assignment before it persists root or delegated tasks, uses the same source for task-evidence cohort selection, and rechecks accountability immediately before local tool execution. This removes duplicate Browser task-type allowlists while retaining the independent permission, schema, tool-adapter and checkpoint checks. The accepted task families are Data Scout finance_research, Quant Strategist finance_calculation, Risk Auditor risk_review, and UX Intelligence news_research / ux_audit. Commander remains a coordinator; Evolution remains advisory-only.
+
+Exact-head GitHub CI [48544856976](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544856976), browser regression [48544857116](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48544857116), and CircleCI [workflow/job](https://app.circleci.com/workflow/3a818c8e-dc34-4086-bb80-1d2556060b8a/job/71f591eb-d0e1-4194-9c0c-b4bda5b57307) passed before merge. Post-merge mainline GitHub CI, browser regression and CircleCI are tracked separately; do not treat the PR-head result as post-merge validation.
+
+This is task-accountability enforcement, not a permission grant. No automatic workers, recurring schedules, external writes, deployments or trading capability were enabled.
