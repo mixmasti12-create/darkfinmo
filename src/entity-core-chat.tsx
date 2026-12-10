@@ -794,7 +794,11 @@ function buildFinanceResearchAnswer(
           ? "; " + group.registeredIdentityCount + " registered domain identity/identities; "
             + group.unregisteredHostCount + " unregistered hostname(s)"
           : "")
-        + "; normalized values: " + group.values.join(", ")),
+        + "; normalized values: " + group.values.join(", ")
+        + (group.claimAssessment
+          ? "; claim-level assessment: " + group.claimAssessment.status
+            + "; corroboration status: not assessed (publisher authenticity, document authorship, source independence, claim truth and reuse rights remain unassessed)"
+          : "")),
       ...sourceComparison.groups.flatMap((group, groupIndex) => group.sources.map((source) =>
         "Scope " + (groupIndex + 1) + " source: " + source.sourceUrl
         + (sourceComparison.identityRegistryVersion === 1

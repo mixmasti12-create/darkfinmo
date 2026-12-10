@@ -69,6 +69,15 @@ test("Risk compares matching captured claim values without asserting independent
   assert.equal(group.sourceCount, 2);
   assert.equal(group.distinctHostCount, 2);
   assert.deepEqual(group.values, [95_000_000_000]);
+  assert.equal(review.crossSourceComparison.claimAssessmentVersion, 1);
+  assert.equal(group.claimAssessment.status, "matching_values_unverified");
+  assert.equal(group.claimAssessment.valueComparisonStatus, "values_agree");
+  assert.equal(group.claimAssessment.corroborationStatus, "not_assessed");
+  assert.equal(group.claimAssessment.publisherAuthenticityStatus, "not_assessed");
+  assert.equal(group.claimAssessment.documentAuthorshipStatus, "not_assessed");
+  assert.equal(group.claimAssessment.sourceIndependenceStatus, "not_assessed");
+  assert.equal(group.claimAssessment.claimTruthStatus, "not_assessed");
+  assert.equal(group.claimAssessment.contentReuseRightsStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
   assert.equal(review.crossSourceComparison.interpretation, "observed_value_comparison_not_claim_verification");
@@ -83,6 +92,61 @@ test("Risk compares matching captured claim values without asserting independent
   assert.equal(risk.verificationStatus, "passed");
   assert.ok(risk.checks.some((item) =>
     item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "passed"));
+});
+
+test("Risk binds the claim-level assessment and preserves prior capture-lineage comparison receipts", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://investor.example.com/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://filings.example.net/company/apple/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = review.crossSourceComparison;
+  assert.equal(comparison.claimAssessmentVersion, 1);
+  assert.equal(comparison.groups[0].claimAssessment.status, "matching_values_unverified");
+  assert.equal(comparison.groups[0].claimAssessment.corroborationStatus, "not_assessed");
+
+  const tamperedComparison = {
+    ...comparison,
+    groups: comparison.groups.map((group) => ({
+      ...group,
+      claimAssessment: {
+        ...group.claimAssessment,
+        corroborationStatus: "independent_sources",
+      },
+    })),
+  };
+  const tampered = {
+    ...review,
+    crossSourceComparison: tamperedComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(tamperedComparison)),
+  };
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(tampered), null,
+    "the normalizer must reject a claim assessment that upgrades unassessed corroboration");
+  const rejected = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second], candidateReview: tampered, sensitivity: null,
+  });
+  assert.equal(rejected.verificationStatus, "failed");
+  assert.ok(rejected.checks.some((item) =>
+    item.checkId === "cross_source_value_comparison_matches_independent_reextraction" && item.status === "failed"));
+
+  const { claimAssessmentVersion, ...legacyBase } = comparison;
+  const legacyComparison = {
+    ...legacyBase,
+    groups: legacyBase.groups.map(({ claimAssessment, ...group }) => group),
+  };
+  const legacyReceipt = {
+    ...review,
+    crossSourceComparison: legacyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(legacyComparison)),
+  };
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(legacyReceipt));
+  const legacyRisk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second], candidateReview: legacyReceipt, sensitivity: null,
+  });
+  assert.equal(legacyRisk.verificationStatus, "passed",
+    "PR #498 capture-lineage receipts without the new assessment remain compatible");
 });
 
 test("repeated identical capture URLs do not count twice as distinct comparison sources", async () => {
