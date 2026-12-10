@@ -104,7 +104,11 @@ function verifyStep(input) {
     targetInvocation, toolInvocations, accountId } = input;
   if (!isRecord(verification)) return { valid: false, reason: "missing_verification" };
   const allowedScopes = VERIFICATION_SCOPE_BY_AGENT[agentId];
-  if (!allowedScopes || !allowedScopes.has(verification.reviewScope)
+  if (typeof verification.verificationId !== "string" || !verification.verificationId
+    || typeof verification.reviewedToolInvocationId !== "string" || !verification.reviewedToolInvocationId
+    || typeof verification.reviewerToolInvocationId !== "string" || !verification.reviewerToolInvocationId
+    || typeof verification.reviewerStepId !== "string" || !verification.reviewerStepId
+    || !allowedScopes || !allowedScopes.has(verification.reviewScope)
     || verification.taskId !== task.taskId
     || verification.traceId !== task.traceId
     || verification.executionRunId !== task.executionRunId
@@ -131,7 +135,8 @@ function verifyStep(input) {
     && row.executionRunId === task.executionRunId
     && row.stepId === verification.reviewerStepId
     && row.agentId === "risk-auditor" && row.accountId === accountId
-    && row.status === "succeeded" && row.resultDisposition === "completed"
+    && row.status === "succeeded"
+    && (verification.verificationStatus === "failed" || row.resultDisposition === "completed")
     && row.outputHash === verification.reviewerToolOutputHash
     && validDigest(row.outputHash)
     && validTimestamp(row.startedAtUtc) && validTimestamp(row.endedAtUtc)
