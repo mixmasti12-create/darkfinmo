@@ -139,6 +139,12 @@ test("every executable Entity Core handler has one exact BCL accountable owner",
   const contracts = getEntityCoreToolContracts(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const assignments = listBusinessCapabilityAssignments({ runtime: "entity-core" });
   const byWorkUnit = new Map(assignments.map((item) => [item.workUnitType, item]));
+  const evolution = contracts.find((item) => item.executorId === "entity-core-evolution-review");
+  assert.ok(evolution);
+  assert.equal(evolution.registrationStatus, "user-opt-in");
+  assert.equal(evolution.executable, false,
+    "Loading the local model must not turn the owner-only review action into an autonomous tool.");
+  assert.deepEqual(evolution.executableAgentIds, []);
 
   for (const contract of contracts.filter((item) => item.executable)) {
     const assignment = byWorkUnit.get(contract.executorId);
