@@ -239,15 +239,14 @@ export function createEntityCoreOutcomeReport(input = {}) {
   for (const task of tasks) {
     if (task.status === "completed") completedParentTaskCount += 1;
     if (task.status === "failed" || task.status === "interrupted") failedParentTaskCount += 1;
-    for (const agentId of Array.isArray(task.executionPlan?.selectedAgentIds) ? task.executionPlan.selectedAgentIds : task.executionPlan?.steps?.map(step => step.agentId).filter(Boolean) ?? []) {
+    const assignedAgents = Array.isArray(task.executionPlan?.selectedAgentIds)
+      ? task.executionPlan.selectedAgentIds
+      : Array.isArray(task.executionPlan?.steps)
+        ? task.executionPlan.steps.map(step => step?.agentId)
+        : [];
+    for (const agentId of new Set(assignedAgents.filter(value => typeof value === "string"))) {
       const item = metrics.get(agentId);
       if (item) item.assignedTaskCount += 1;
-    }
-    for (const agentId of Array.isArray(task.executionPlan?.steps)
-      ? [...new Set(task.executionPlan.steps.map(step => step?.agentId).filter(value => typeof value === "string"))]
-      : []) {
-      const item = metrics.get(agentId);
-      if (item) item.assignedTaskCount = Math.max(item.assignedTaskCount, 1);
     }
 
     if (typeof task.executionRunId !== "string" || !task.executionRunId) continue;
@@ -280,9 +279,7 @@ export function createEntityCoreOutcomeReport(input = {}) {
         continue;
       }
       completedStepCount += 1;
-      completedStepCount >= 0;
       agentMetric.completedStepCount += 1;
-      completedStepCount;
       const key = compositeKey(task.taskId, task.executionRunId, group.agentId, group.stepId);
       const related = verifierRowsByStep.get(key) ?? [];
       if (related.length > 1) {
