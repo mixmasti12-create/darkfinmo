@@ -1216,22 +1216,65 @@ test("agent workspace items persist across a SQLite process restart", (t) => {
   assert.deepEqual(restored.value, { pattern: "repeated executor timeout", reviewOnly: true });
 });
 
-test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
+test("scheduled triggers create BCL-mapped specialist tasks with role-matched work types", (t) => {
+  const { core } = fixture(t);
+  const expected = [
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  const schedules = expected.map(([agentId]) => core.createSchedule({
+    name: "Daily " + agentId,
+    agentId,
+    objective: "Run an approved recurring task for " + agentId + ".",
+    intervalSeconds: 3600,
+    nextRunAt: "2026-11-30T11:00:00.000Z",
+  }));
+  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
+  assert.equal(created.length, expected.length);
+  for (const [index, [agentId, taskType]] of expected.entries()) {
+    assert.equal(created[index].scheduleId, schedules[index].scheduleId);
+    const mission = core.getMission(created[index].missionId);
+    assert.equal(mission.scope, "finance_only");
+    assert.equal(mission.tasks.length, 1);
+    assert.equal(mission.tasks[0].agentId, agentId);
+    assert.equal(mission.tasks[0].taskType, taskType);
+    assert.equal(mission.tasks[0].status, "queued");
+  }
+  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+});
+
+test("recurring schedules reject coordinators and advisory agents before persistence", (t) => {
+  const { core } = fixture(t);
+  for (const agentId of ["commander", "evolution-agent"]) {
+    assert.throws(() => core.createSchedule({
+      name: "Unsupported " + agentId,
+      agentId,
+      objective: "Must not create a specialist execution schedule.",
+      intervalSeconds: 3600,
+    }), error => error.code === "business_capability_assignment_denied");
+  }
+  assert.equal(core.listSchedules().length, 0);
+});
+
+test("scheduled task creation rechecks BCL ownership for legacy schedule rows", (t) => {
   const { core } = fixture(t);
   const schedule = core.createSchedule({
-    name: "Daily RBI research", agentId: "data-scout",
+    name: "Daily RBI research",
+    agentId: "data-scout",
     objective: "Review newly published official monetary-policy documents.",
-    intervalSeconds: 3600, nextRunAt: "2026-11-30T11:00:00.000Z",
+    intervalSeconds: 3600,
+    nextRunAt: "2026-11-30T11:00:00.000Z",
   });
-  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
-  assert.equal(created.length, 1);
-  assert.equal(created[0].scheduleId, schedule.scheduleId);
-  const mission = core.getMission(created[0].missionId);
-  assert.equal(mission.scope, "finance_only");
-  assert.equal(mission.tasks.length, 1);
-  assert.equal(mission.tasks[0].agentId, "data-scout");
-  assert.equal(mission.tasks[0].status, "queued");
-  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+  // Simulate a legacy or externally modified schedule that no longer maps to
+  // an executable role; tick-time checks must block before a mission/task row.
+  core.db.prepare("UPDATE agent_schedules SET agent_id='evolution-agent' WHERE schedule_id=?")
+    .run(schedule.scheduleId);
+  assert.throws(() => core.runDueSchedules("2026-11-30T12:00:00.000Z"),
+    error => error.code === "business_capability_assignment_denied");
+  assert.equal(core.listMissions().length, 0);
+  assert.equal(core.listSchedules()[0].lastMissionId, null);
 });
 
 test("SQLite ledger survives a close and reopen", (t) => {
