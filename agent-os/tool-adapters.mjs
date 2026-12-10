@@ -1001,6 +1001,280 @@ export function buildCommanderMissionReadiness(mission, {
   };
 }
 
+function resolveRiskPassedDataScoutChild(core, parentTaskId, missionId, dataScoutTaskId) {
+  const child = core.listChildTasks(parentTaskId, "ux-intelligence")
+    .find(item => item.taskId === dataScoutTaskId);
+  if (!child || child.missionId !== missionId || child.parentTaskId !== parentTaskId
+    || child.requestedByAgentId !== "ux-intelligence"
+    || child.agentId !== "data-scout" || child.taskType !== "finance_research"
+    || child.status !== "completed" || child.verificationStatus !== "passed"
+    || !child.verifiedArtifact) {
+    throw fail("data_scout_child_not_risk_verified",
+      "UX Intelligence may consume only its own completed Data Scout finance_research child with an independently passed Risk verification.", 403);
+  }
+
+  const mission = core.getMission(missionId);
+  const targetTask = mission?.tasks?.find(item => item.taskId === dataScoutTaskId);
+  const targetArtifact = child.verifiedArtifact;
+  if (!targetTask || targetTask.agentId !== "data-scout" || targetTask.status !== "completed"
+    || targetTask.verificationStatus !== "passed"
+    || targetTask.parentTaskId !== parentTaskId
+    || targetTask.outputHash !== targetArtifact.contentHash
+    || !verifyStoredHash(targetArtifact.content, targetArtifact.contentHash)
+    || typeof targetArtifact.content?.runId !== "string"
+    || !Array.isArray(targetArtifact.content?.evidenceFactIds)
+    || targetArtifact.content.evidenceFactIds.length < 1) {
+    throw fail("data_scout_child_artifact_invalid",
+      "The Data Scout child artifact is missing its exact completed task/run/hash/evidence linkage.", 409);
+  }
+
+  const receipts = core.listTaskVerificationReceipts({ missionId, taskId: dataScoutTaskId, limit: 20 });
+  const latestReceipt = receipts[0];
+  if (!latestReceipt || (receipts[1] && receipts[1].createdAt === latestReceipt.createdAt)
+    || latestReceipt.passed !== true
+    || latestReceipt.missionId !== missionId
+    || latestReceipt.targetTaskId !== dataScoutTaskId
+    || latestReceipt.targetRunId !== targetArtifact.content.runId
+    || latestReceipt.targetArtifactId !== targetArtifact.artifactId
+    || latestReceipt.targetArtifactHash !== targetArtifact.contentHash
+    || latestReceipt.reviewerAgentId !== "risk-auditor"
+    || !latestReceipt.reviewerTaskId || !latestReceipt.reviewerRunId
+    || !latestReceipt.reviewerInvocationId
+    || !/^sha256:[a-f0-9]{64}$/.test(latestReceipt.reviewerOutputHash ?? "")
+    || !latestReceipt.checks || Object.keys(latestReceipt.checks).length === 0
+    || Object.values(latestReceipt.checks).some(value => value !== true)) {
+    throw fail("data_scout_risk_receipt_invalid",
+      "The Data Scout child does not have one unambiguous latest, invocation-bound, passed Risk receipt.", 403);
+  }
+
+  const reviewerTask = mission.tasks.find(item => item.taskId === latestReceipt.reviewerTaskId);
+  if (!reviewerTask || reviewerTask.agentId !== "risk-auditor"
+    || reviewerTask.taskType !== "risk_review" || reviewerTask.status !== "completed"
+    || reviewerTask.missionId !== missionId || reviewerTask.input?.targetTaskId !== dataScoutTaskId) {
+    throw fail("data_scout_risk_task_mismatch",
+      "The persisted Risk receipt does not reference a completed Risk Auditor task for this exact Data Scout child.", 403);
+  }
+  const reviewerRun = core.listRuns({ taskId: reviewerTask.taskId, limit: 20 })
+    .find(item => item.runId === latestReceipt.reviewerRunId);
+  if (!reviewerRun || reviewerRun.status !== "completed" || reviewerRun.agentId !== "risk-auditor"
+    || reviewerRun.finishedAt !== reviewerTask.completedAt) {
+    throw fail("data_scout_risk_run_mismatch",
+      "The persisted Risk receipt does not reference the completed reviewer run.", 403);
+  }
+  const reviewerInvocation = core.listToolInvocations({ taskId: reviewerTask.taskId, limit: 500 })
+    .find(item => item.invocationId === latestReceipt.reviewerInvocationId);
+  if (!reviewerInvocation || reviewerInvocation.missionId !== missionId
+    || reviewerInvocation.taskId !== reviewerTask.taskId
+    || reviewerInvocation.runId !== reviewerRun.runId
+    || reviewerInvocation.agentId !== "risk-auditor"
+    || reviewerInvocation.toolId !== "risk.artifact.verify"
+    || reviewerInvocation.status !== "succeeded"
+    || reviewerInvocation.outputHash !== latestReceipt.reviewerOutputHash) {
+    throw fail("data_scout_risk_invocation_mismatch",
+      "The persisted Risk receipt does not match the exact successful reviewer invocation.", 403);
+  }
+  const reviewerArtifact = core.listArtifacts(missionId)
+    .find(item => item.taskId === reviewerTask.taskId);
+  const reviewerToolResults = Array.isArray(reviewerArtifact?.content?.toolResults)
+    ? reviewerArtifact.content.toolResults.filter(item =>
+      item?.toolId === "risk.artifact.verify"
+      && item.toolInvocationId === reviewerInvocation.invocationId
+      && item.result?.targetTaskId === dataScoutTaskId
+      && item.result?.targetRunId === latestReceipt.targetRunId
+      && item.result?.targetArtifactId === latestReceipt.targetArtifactId
+      && item.result?.targetArtifactHash === latestReceipt.targetArtifactHash
+      && item.result?.verificationId === latestReceipt.verificationId
+      && item.result?.verificationPassed === true
+      && item.result?.checks
+      && Object.entries(latestReceipt.checks).every(([name, value]) => item.result.checks[name] === value))
+    : [];
+  if (!reviewerArtifact || reviewerArtifact.contentHash !== reviewerTask.outputHash
+    || !verifyStoredHash(reviewerArtifact.content, reviewerArtifact.contentHash)
+    || reviewerToolResults.length !== 1) {
+    throw fail("data_scout_risk_artifact_mismatch",
+      "The Risk reviewer artifact does not contain the exact successful verification result for this Data Scout child.", 403);
+  }
+
+  const sourceEvidenceAssessment = assessDataScoutSourceEvidence(
+    targetArtifact.content.evidenceFactIds,
+    core.listEvidence(missionId),
+  );
+  if (!sourceEvidenceAssessment.passed) {
+    throw fail("data_scout_source_evidence_invalid",
+      "The Data Scout artifact no longer passes the current evidence hash, allowlist, identity and freshness checks.", 409);
+  }
+  const pageFactIds = sourceEvidenceAssessment.sourceChecks
+    .filter(item => item.status === "official_page_capture" && item.passed === true)
+    .map(item => item.factId);
+  if (pageFactIds.length === 0) {
+    throw fail("data_scout_has_no_verified_page_capture",
+      "Data Scout produced no Risk-checked official-page capture. Search leads alone cannot be used as UX news evidence.", 422);
+  }
+  return {
+    child,
+    targetTask,
+    targetArtifact,
+    receipt: latestReceipt,
+    sourceEvidenceAssessment,
+    pageFactIds,
+  };
+}
+
+function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, evidenceFacts, toolResult) {
+  const result = toolResult?.result && isRecord(toolResult.result) ? toolResult.result : null;
+  const sources = Array.isArray(result?.sources) ? result.sources : [];
+  const artifactIds = Array.isArray(artifactFactIds) ? artifactFactIds : [];
+  const toolEvidenceIds = Array.isArray(toolResult?.evidenceFactIds) ? toolResult.evidenceFactIds : [];
+  const factsById = new Map((Array.isArray(evidenceFacts) ? evidenceFacts : []).map(fact => [fact.factId, fact]));
+  const childCache = new Map();
+  const sourceFactIds = sources.map(source => isRecord(source) && typeof source.evidenceFactId === "string"
+    ? source.evidenceFactId : null);
+  const checks = [];
+  let allBound = true;
+
+  for (const [index, source] of sources.entries()) {
+    const factId = sourceFactIds[index];
+    let child = null;
+    try {
+      if (!isRecord(source) || typeof source.dataScoutTaskId !== "string") {
+        throw fail("missing_data_scout_task_reference", "Source is missing its Data Scout task reference.");
+      }
+      child = childCache.get(source.dataScoutTaskId);
+      if (!child) {
+        child = resolveRiskPassedDataScoutChild(core, task.taskId, task.missionId, source.dataScoutTaskId);
+        childCache.set(source.dataScoutTaskId, child);
+      }
+    } catch {
+      allBound = false;
+      checks.push({ sourceIndex: index, factId, riskPassedDataScoutChildBound: false, sourceMetadataBound: false, passed: false });
+      continue;
+    }
+
+    const fact = factId ? factsById.get(factId) : null;
+    const factIsInVerifiedArtifact = child.pageFactIds.includes(factId)
+      && child.targetArtifact.content.evidenceFactIds.includes(factId);
+    let payload = null;
+    try {
+      const parsed = JSON.parse(typeof fact?.content === "string" ? fact.content : "");
+      if (isRecord(parsed)) payload = parsed;
+    } catch {
+      payload = null;
+    }
+    let allowed = null;
+    let sourceIdentity = null;
+    try {
+      allowed = allowedFinanceNewsUrl(fact?.sourceLocation);
+      sourceIdentity = getFinanceSourceIdentityForUrl(fact.sourceLocation, "official");
+    } catch {
+      allowed = null;
+      sourceIdentity = null;
+    }
+    const contentHashMatches = Boolean(fact?.content)
+      && fact.contentSha256 === "sha256:" + createHash("sha256").update(fact.content, "utf8").digest("hex");
+    const sourceName = sourceIdentity?.canonicalName ?? null;
+    const publisherIdentity = allowed && sourceName
+      ? matchFinanceSourceLabelToHostname(allowed.url, sourceName, allowed.category)
+      : { matches: false, canonicalName: null, domain: null };
+    const retrievalTimeValid = typeof fact?.retrievedAtUtc === "string"
+      && /Z$/.test(fact.retrievedAtUtc)
+      && Number.isFinite(Date.parse(fact.retrievedAtUtc))
+      && new Date(fact.retrievedAtUtc).toISOString() === fact.retrievedAtUtc;
+    const payloadBound = Boolean(fact && payload && child && allowed && sourceIdentity)
+      && fact.recordedByAgentId === "data-scout"
+      && fact.domain === "financial_research"
+      && fact.sourceLocation === source.sourceLocation
+      && allowed.url === fact.sourceLocation
+      && allowed.category === source.sourceCategory
+      && sourceName === source.sourceName
+      && publisherIdentity.matches
+      && payload.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified"
+      && payload.sourceUrl === fact.sourceLocation
+      && payload.retrievedAtUtc === fact.retrievedAtUtc
+      && payload.title === source.title
+      && payload.excerpt === source.excerpt
+      && payload.publicationDate === source.publicationDate
+      && (payload.eventDate ?? null) === source.eventDate
+      && payload.publisherDeclaredName === source.publisherDeclaredName
+      && sameJson(payload.publisherDeclaredAuthors ?? [], source.publisherDeclaredAuthors)
+      && (payload.publisherAttributionStatus ?? "not_reported") === source.publisherAttributionStatus
+      && fact.claim === source.claim
+      && source.dataScoutArtifactId === child.targetArtifact.artifactId
+      && source.dataScoutArtifactHash === child.targetArtifact.contentHash
+      && source.dataScoutVerificationId === child.receipt.verificationId
+      && source.dataScoutReviewerTaskId === child.receipt.reviewerTaskId
+      && source.dataScoutReviewerRunId === child.receipt.reviewerRunId
+      && source.dataScoutReviewerInvocationId === child.receipt.reviewerInvocationId
+      && source.verificationStatus === "risk_reviewed_integrity_only"
+      && retrievalTimeValid
+      && fact.freshness?.status === "fresh"
+      && contentHashMatches;
+    const evidenceReferenceBound = factIsInVerifiedArtifact
+      && artifactIds.includes(factId) && toolEvidenceIds.includes(factId);
+    const passed = Boolean(fact && contentHashMatches && evidenceReferenceBound
+      && payloadBound && child.receipt.passed === true);
+    allBound = allBound && passed;
+    checks.push({
+      sourceIndex: index,
+      factId,
+      riskPassedDataScoutChildBound: child.receipt.passed === true,
+      sourceArtifactBound: factIsInVerifiedArtifact,
+      contentHashMatches,
+      sourceOwnerMatches: fact?.recordedByAgentId === "data-scout",
+      urlAllowlisted: Boolean(allowed),
+      publisherIdentityMatchesHost: publisherIdentity.matches,
+      sourceMetadataBound: payloadBound,
+      sourceFresh: fact?.freshness?.status === "fresh",
+      passed,
+    });
+  }
+
+  const uniqueReferences = sourceFactIds.length === sources.length
+    && sourceFactIds.every(Boolean) && new Set(sourceFactIds).size === sourceFactIds.length;
+  const sourceCountValid = sources.length >= 1 && sources.length <= 5
+    && result?.sourceCount === sources.length;
+  const evidenceReferencesBound = uniqueReferences
+    && sourceFactIds.every(factId => artifactIds.includes(factId) && toolEvidenceIds.includes(factId));
+  const selectedTaskIds = [...new Set(sources.map(source => source?.dataScoutTaskId).filter(value => typeof value === "string"))];
+  const resultBoundaryBound = result?.status === "triaged"
+    && result?.sourceMode === "risk_verified_data_scout"
+    && result?.verificationStatus === "risk_reviewed_integrity_only"
+    && result?.independentCorroborationPerformed === false
+    && result?.sourceCapturePerformedBy === "data-scout"
+    && result?.uxRemoteFetchPerformed === false
+    && result?.remoteFetchPerformed === true
+    && sameJson(result?.dataScoutTaskIds, selectedTaskIds);
+  const passed = sourceCountValid && uniqueReferences && evidenceReferencesBound
+    && resultBoundaryBound && allBound && checks.length === sources.length;
+  return {
+    passed,
+    sourceCount: sources.length,
+    sourceFactIds: sourceFactIds.filter(Boolean),
+    contentHashesMatch: checks.length === sources.length && checks.every(item => item.contentHashMatches),
+    recordedByDataScout: checks.length === sources.length && checks.every(item => item.sourceOwnerMatches),
+    urlsAllowlisted: checks.length === sources.length && checks.every(item => item.urlAllowlisted),
+    freshnessPassed: checks.length === sources.length && checks.every(item => item.sourceFresh),
+    publisherAndSourceMetadataBound: checks.length === sources.length && checks.every(item => item.sourceMetadataBound),
+    publisherIdentityMatchesHost: checks.length === sources.length && checks.every(item => item.publisherIdentityMatchesHost),
+    uniqueReferences,
+    evidenceReferencesBound,
+    sourceCountValid,
+    resultBoundaryBound,
+    dataScoutRiskReceiptsBound: allBound,
+    remoteFetchPerformed: true,
+    remoteFetchPerformedByUx: false,
+    claimTruthStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    publisherAuthenticityStatus: "not_authenticated",
+    eventDateSemanticsStatus: "not_classified",
+    limitations: [
+      "The original Data Scout child and its exact invocation-bound Risk receipt were rechecked before this UX task consumed the source page captures.",
+      "Risk review establishes source/artifact integrity and metadata lineage only; it does not establish claim truth, publisher authenticity, source independence or permission to reuse source content.",
+      "The UX employee did not perform network retrieval. The original Data Scout remains the source owner and executor of each page capture.",
+    ],
+    sourceChecks: checks,
+  };
+}
+
 function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) {
   const result = toolResult?.result && typeof toolResult.result === "object" && !Array.isArray(toolResult.result)
     ? toolResult.result : null;
