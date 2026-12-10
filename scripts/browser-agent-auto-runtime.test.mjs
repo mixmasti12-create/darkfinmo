@@ -64,7 +64,9 @@ test("financial search results are handed to the autonomous team only after a va
   assert.match(runtime, /data-scout/);
   assert.match(runtime, /ux-intelligence/);
   assert.match(runtime, /taskType: "news_research"/);
-  assert.match(runtime, /newsArticles:/);
+  assert.match(runtime, /requestType: "public_news_search"/);
+  assert.match(runtime, /autoDispatch: true/);
+  assert.doesNotMatch(runtime, /newsArticles: publisherLeads\.map/);
   assert.match(runtime, /risk-auditor/);
   assert.match(runtime, /targetTaskId: task\.taskId/);
 });
