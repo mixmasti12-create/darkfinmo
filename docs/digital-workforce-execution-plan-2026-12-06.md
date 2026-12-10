@@ -1087,14 +1087,3 @@ Entity Core tool-contract construction now fails closed when an actually executa
 Acceptance adds a fully enabled Entity Core profile covering every executable registered handler and checks exact agreement between handler owner and BCL owner, including the previously unmapped chat, code-assistance and task-history handlers. A negative test proves a future executable handler without a mapping is refused. Exact-head and post-merge checks must be recorded only after their results complete.
 
 **Authority boundaries remain unchanged:** role accountability is not a permission grant; existing registered-executor, Core permission, tool-adapter, user-opt-in and approval checks remain authoritative. No repository write, code execution, external action, recurring schedule, hosted worker, deployment or trading capability is introduced.
-
-
-## Browser Agent OS task ownership unified with the Business Capability Layer — 10 December 2026
-
-This increment removes Browser Agent OS's duplicate role-to-task-type tables from task creation, delegated child-task creation, task-evidence cohort selection and local execution. Those boundaries now resolve the exact `(runtime, work unit, accountable agent)` tuple through the shared Business Capability Layer.
-
-The queue and delegated-task boundaries reject mismatched or advisory/disabled work before persistence. The evidence-cohort query uses the same assignment source. The execution runtime independently resolves the assignment before tool selection and continues to re-check the current task, permission snapshot and BCL mapping immediately before local tool execution. Existing single-agent ownership, task schema validation, independent Risk review and explicit user-triggered execution are unchanged.
-
-Acceptance covers every current Browser specialist task assignment (Data Scout research, Quant calculation, Risk review, UX news triage and UX audit), rejects cross-role mismatches and verifies that the duplicate task allowlists are removed. Commander remains a mission coordinator rather than a specialist executor; Evolution remains advisory-only and cannot enter the normal task queue.
-
-**Boundaries:** BCL ownership is not a permission grant. Tool contracts, live permissions, trusted local adapters, owner approval, separate runtime stores and verification receipts remain authoritative. This does not enable automatic workers, recurring schedules, external writes, deployments or trading.
