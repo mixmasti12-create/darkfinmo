@@ -12,7 +12,7 @@ export interface VerifiedDataScoutBriefOptions {
 }
 
 export interface VerifiedDataScoutBriefOutput {
-  toolId: "ux.news.consume_verified_scout";
+  toolId: "news-source-triage";
   summary: string;
   arguments: Record<string, unknown>;
   result: Record<string, unknown>;
