@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
 **Checkpoint:** 11 December 2026  
-**Verified main commit:** `e55c39abe15965bd01b9292a9b0da84894918c09`  
+**Verified main commit:** `d76821071b609449b2e1e9f2076336b09d8577a6`  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -21,7 +21,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 |---|---|---|
 | Commander | `mission_planning`, `mission_closeout_review` | **Selected workflow accepted.** Bounded mission planning/delegation and invocation-bound closeout measurement exist (#451, #510, #512). Commander remains the coordinator; the specialist tasks execute under their own identities. This is not autonomous department management. |
 | Data Scout | `finance_research` | **Selected workflow accepted.** Real permitted source collection is accepted in the Node Data Scout → Risk → Quant → Risk path (#485). Search discovery and some qualification inputs remain deterministic fixtures; source integrity does not prove claim truth. |
-| Quant Strategist | `finance_calculation`, `scenario_analysis`, `quantitative_review` | **Partial.** The deterministic `scenario_analysis` path is accepted in #485. The other registered work units must not be assumed to have the same end-to-end operational acceptance until separately evidenced. |
+| Quant Strategist | `finance_calculation`, `scenario_analysis`, `quantitative_review` | **Partial.** The deterministic `scenario_analysis` path is accepted in #485. PR #540 adds a five-case Node standard finance-calculation suite; the Node task runner and independent Risk receipt path are being added in PR #547 (open, checks pending). Neither a suite definition nor a synthetic benchmark is evidence of live financial-data analysis, forecasting quality or investment skill. The other work units remain separately qualified. |
 | Risk Auditor | `risk_review` | **Selected workflow accepted.** Invocation-bound independent verification is accepted in the Node source and Quant path (#485), and in the staged UX/Data Scout news path (#524/#529). Receipt integrity is not factual truth. |
 | UX Intelligence | `news_research`, `ux_audit`, `ux_observation_review`, `first_party_experience_review` | **Partial.** `news_research` is accepted for the staged Data Scout → Risk → UX sequence (#524/#529). Other UX observation/audit work units have narrower first-party scope and must be qualified separately; they do not imply site-wide telemetry or customer-data access. |
 | Evolution Agent | `learning-review` | **Advisory / owner-controlled.** Can review eligible outcomes and propose bounded improvements; it has no normal task-execution tool authority. Doctrine remains inactive until independent review and owner approval. |
@@ -53,7 +53,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 1. **Work-unit evidence:** every BCL tuple still requires its own accepted execution evidence. A passing sibling workflow or a shared agent persona cannot substitute for it.
 2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cancellation, bounded retry and interruption/restart.
 3. **Persistence:** Node SQLite and the Browser/Entity Core IndexedDB or account-linked projections have runtime-specific recovery; full host-loss and cross-device workspace/checkpoint reconstruction is still open. Do not merge private stores.
-4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not yet shown as quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort; standard/complex profiles still need exact benchmark suites and Risk-reviewed receipts. No model is automatically assigned.
+4. **Model Centre:** v4 exact-cohort projections exist in all three runtimes, but real settled routine cohorts are not quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort. Node Data Scout has a synthetic standard suite (#413); Node, Browser and Entity Core Quant standard suite definitions and the four-profile Risk receipt contract landed in #540–#544. Node Quant execution/Risk qualification is in PR #547 (open, checks pending); Browser and Entity Core execution acceptance remains to be verified separately. The Node v4 policy still returns `task_benchmark_required` for all standard/complex profiles; receipt consumption in policy is a further gap. No model is automatically assigned.
 5. **Evolution:** proposals are advisory. Measure subsequent settled outcomes independently before claiming an improvement; owner approval is required before any doctrine activation.
 6. **Free-tier operation:** bounded worker code and controls exist, but recurring autonomous departments are not commissioned. Prove budgets, quotas, stop/pause, lease fencing, bounded retries, monitoring and restart behavior under free-tier constraints.
 7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific; L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
@@ -61,6 +61,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 ## Evidence and implementation links
 
 - [Digital Workforce Acceptance Matrix](DIGITAL_WORKFORCE_ACCEPTANCE_MATRIX.md)
+- [PR #547 — Node Quant standard benchmark execution and Risk receipt](https://github.com/mixmasti12-create/darkfinmo/pull/547)
 - [Permanent Digital Workforce Charter](DIGITAL_WORKFORCE_CHARTER_2026-12-09.md)
 - [Digital Workforce Execution Plan](digital-workforce-execution-plan-2026-12-06.md)
 - [Task-scoped Model Centre evidence plan](TASK_SCOPED_MODEL_EVIDENCE_PLAN_2026-12-07.md)
