@@ -3357,6 +3357,10 @@ export class BrowserAgentOSCore {
       passed, critical, checks, calculationReviews: calcReviews,
       newsEvidenceDiagnostics: Array.isArray(newsIntegrity.newsEvidenceDiagnostics)
         ? newsIntegrity.newsEvidenceDiagnostics : [],
+      ...(newsIntegrity.uxVerifiedDataScoutLineageDiagnostics
+        && typeof newsIntegrity.uxVerifiedDataScoutLineageDiagnostics === "object"
+        ? { uxVerifiedDataScoutLineageDiagnostics: newsIntegrity.uxVerifiedDataScoutLineageDiagnostics }
+        : {}),
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
     };
@@ -3374,6 +3378,10 @@ export class BrowserAgentOSCore {
       passed, critical, checks, vetoId: veto?.vetoId ?? null,
       newsEvidenceDiagnostics: Array.isArray(newsIntegrity.newsEvidenceDiagnostics)
         ? newsIntegrity.newsEvidenceDiagnostics : [],
+      ...(newsIntegrity.uxVerifiedDataScoutLineageDiagnostics
+        && typeof newsIntegrity.uxVerifiedDataScoutLineageDiagnostics === "object"
+        ? { uxVerifiedDataScoutLineageDiagnostics: newsIntegrity.uxVerifiedDataScoutLineageDiagnostics }
+        : {}),
       evidenceFactIds: evidenceIds, calculationIds,
     };
     const reviewerOutputHash = await sha256Json(reviewerOutput);
