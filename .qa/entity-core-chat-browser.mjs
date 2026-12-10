@@ -129,6 +129,10 @@ try {
       && event.toolId === "entity-core-public-research-synthesis"
       && event.agentId === "commander"),
   "Commander must execute a separate synthesis step after Risk Auditor.");
+  assert.ok(publicResearchDispatch?.events.some((event) =>
+    event.eventType === "task_waiting" || event.eventType === "task_waiting_for_input"),
+  "The persisted task ledger must record its real waiting disposition: "
+    + JSON.stringify(publicResearchDispatch?.events.map((event) => event.eventType) ?? []));
   const searchCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "public-search");
   assert.equal(searchCheckpoint?.output?.sources?.[0]?.pageStatus, "retrieved-unverified",
     "The browser test exercises captured page text, not a search-snippet-only record.");
@@ -139,6 +143,7 @@ try {
   assert.equal(riskCheckpoint?.output?.audit?.sourceClaimsIndependentlyVerified, false,
     "Source metadata checks must not be represented as proof that external claims are true.");
 
+  await trace.getByText(/task waiting/i).waitFor({ state: "visible" });
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
   assert.ok(eventTypes.some((value) => value.includes("task started")), "Trace records task start.");
