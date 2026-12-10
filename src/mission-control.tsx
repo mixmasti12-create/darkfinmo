@@ -1688,6 +1688,13 @@ export function MissionControl() {
                           </label>
                         )}
                       </>
+                    ) : taskAgentId === "ux-intelligence" && taskType === "news_research" ? (
+                      <label>Public news search query · JSON
+                        <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={4} maxLength={4000}
+                          placeholder={'{"requestType":"public_news_search","query":"Latest RBI policy, Indian banking and listed-company developments"}'}
+                        />
+                        <small>On the next manual run, UX Intelligence uses DarkFinMo’s free same-origin search and approved publisher page reader. Up to three sources are recorded with publication and retrieval dates. Event dates are not inferred; snippets and captured page text remain unverified until reviewed. No API key or automatic worker is used.</small>
+                      </label>
                     ) : (
                       <label>Local tool input · JSON
                         <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
