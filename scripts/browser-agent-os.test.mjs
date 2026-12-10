@@ -7,6 +7,9 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort } from "../ag
 import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-authorization.mjs";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import {
+  rejectUnverifiedModelDigest,
+} from "../src/browser-agent-os/model-artifact-identity.mjs";
+import {
   BROWSER_AGENT_TOOL_REGISTRY,
   BROWSER_AGENT_TOOL_CONTRACTS,
   BROWSER_AGENT_TOOL_REGISTRY_VERSION,
@@ -17,6 +20,29 @@ import {
 } from "../src/browser-agent-os/tool-manifest.mjs";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+
+// A model label is not an artifact attestation; missing provenance must stay ineligible.
+test("Browser Agent OS model registration rejects caller-supplied artifact digests until trusted identity attestation exists", async () => {
+  assert.equal(rejectUnverifiedModelDigest(undefined), null);
+  assert.equal(rejectUnverifiedModelDigest(null), null);
+  for (const value of [
+    "sha256:" + "a".repeat(64),
+    "sha256:" + "b".repeat(64),
+    "unverified-model-hash",
+    "",
+    42,
+    {},
+  ]) {
+    assert.throws(
+      () => rejectUnverifiedModelDigest(value),
+      /caller-supplied model digest.*trusted loader/i,
+    );
+  }
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /rejectUnverifiedModelDigest\(input\.digest\)/);
+  assert.ok(core.includes("digest: rejectUnverifiedModelDigest(input.digest),"));
+});
 
 test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and remains advisory", async () => {
   const [core, mission] = await Promise.all([
