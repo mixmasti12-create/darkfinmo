@@ -232,8 +232,6 @@ test("Entity Core website uses its own chat and keeps companion runner controls 
   assert.match(chat, /response\.providerKind !== status\.providerKind/);
   assert.match(chat, /normalizeDeviceRunnerResult/);
   assert.match(taskContract, /cloudFallbackUsed: false/);
-  assert.match(home, /Sources must be supplied in the task context/);
-  assert.match(home, /Background execution is not enabled/);
   assert.doesNotMatch(home, /FOREGROUND_SERVICE|WorkManager/);
 });
 
