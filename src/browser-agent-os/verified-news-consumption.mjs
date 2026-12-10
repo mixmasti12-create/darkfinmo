@@ -319,8 +319,12 @@ export async function verifyDataScoutNewsIntegrity({
   allToolInvocations = [],
 } = {}) {
   const target = record(targetTask, "Risk target task");
-  const targetInput = record(target.input, "Risk target input");
-  const targetOutput = record(artifact?.content, "Risk target artifact");
+  const targetInput = target.input && typeof target.input === "object" && !Array.isArray(target.input)
+    ? target.input
+    : {};
+  const targetOutput = artifact?.content && typeof artifact.content === "object" && !Array.isArray(artifact.content)
+    ? artifact.content
+    : {};
   const toolOutput = targetOutput.toolOutput && typeof targetOutput.toolOutput === "object"
     ? targetOutput.toolOutput
     : {};
