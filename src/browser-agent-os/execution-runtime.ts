@@ -1002,6 +1002,13 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
         expectedEvidence: context.task.input.expectedEvidence,
         sourceReferences: Array.isArray(context.task.input.sourceReferences) ? context.task.input.sourceReferences.slice(0, 8) : [],
       } : null,
+      verifiedNewsResearch: verifiedNewsMode ? {
+        newsResearchMode: context.task.input?.newsResearchMode,
+        query: context.task.input?.query,
+        autoDispatch: context.task.input?.autoDispatch,
+        stage: tool.result.status,
+        existingDataScoutTaskId: typeof tool.result.dataScoutTaskId === "string" ? tool.result.dataScoutTaskId : null,
+      } : null,
     },
     privateMemory: context.privateMemories.slice(-2).map((item) => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
