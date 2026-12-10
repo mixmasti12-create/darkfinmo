@@ -83,6 +83,18 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
   assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
 
+  const evolution = byExecutor.get("entity-core-evolution-review");
+  assert.ok(evolution, "The owner-initiated Evolution work unit must be registered.");
+  assert.deepEqual(evolution.ownerAgentIds, ["evolution-agent"]);
+  assert.deepEqual(evolution.executableAgentIds, [],
+    "Evolution review cannot be invoked autonomously as a Model Centre tool.");
+  assert.deepEqual(evolution.permissionKeys, [
+    "entity.improvement.propose", "entity.agent.evaluate", "entity.workspace.read", "entity.workspace.write",
+  ]);
+  assert.equal(evolution.registrationStatus, "user-opt-in");
+  assert.equal(evolution.executable, false);
+  assert.equal(evolution.executionMode, "advisory");
+
   const assistant = byExecutor.get("entity-core-general-assistance");
   assert.equal(assistant.registrationStatus, "user-opt-in");
   assert.equal(assistant.executable, false);
@@ -315,6 +327,14 @@ test("a scoped executor rejects another capability before invoking the shared ha
     () => executor(invocation("general.first-party-experience-review", "entity-core-finance-news")),
     /refused a task or step outside its registered scope/,
   );
+  const evolutionExecutor = createEntityCoreCapabilityExecutors({
+    executeCapability: async () => undefined,
+    readOutcome: () => ({ status: "completed", summary: "Owner review only." }),
+  })["entity-core-evolution-review"];
+  await assert.rejects(
+    () => evolutionExecutor(invocation("general.first-party-experience-review", "entity-core-evolution-review")),
+    /refused a task or step outside its registered scope/,
+  );
   assert.equal(executions, 0);
 });
 
@@ -324,7 +344,7 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 19);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 20);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
@@ -343,6 +363,7 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   assert.equal(typeof registry["entity-core-ux-review-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-evolution-review"], "function");
   const output = await registry["entity-core-public-research"](
     invocation("general.public-web-research", "entity-core-public-research"),
   );
