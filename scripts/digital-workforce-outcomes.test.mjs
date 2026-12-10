@@ -37,6 +37,8 @@ test("Node report is normalized from the Node-owned invocation-bound outcome sam
     },
   });
   assert.equal(report.runtime, "node-agent-os");
+  assert.equal(report.sampleLabel, "Sampled missions");
+  assert.equal(report.reviewsLabel, "Risk review receipts");
   assert.equal(report.sampled, 4);
   assert.equal(report.completed, 3);
   assert.equal(report.riskVerified, 2);
@@ -62,6 +64,8 @@ test("Browser report requires its own runtime identity and IndexedDB outcome met
     ],
   });
   assert.equal(report.runtime, "browser-agent-os");
+  assert.equal(report.sampleLabel, "Sampled missions");
+  assert.equal(report.reviewsLabel, "Risk review receipts");
   assert.equal(report.completed, 1);
   assert.equal(report.riskVerified, 1);
   assert.equal(report.scope, "Finance-only · this browser profile's IndexedDB");
@@ -99,6 +103,8 @@ test("Entity Core uses step-level aggregates and preserves its account-local sco
     ],
   });
   assert.equal(report.runtime, "entity-core");
+  assert.equal(report.sampleLabel, "Sampled canonical tasks");
+  assert.equal(report.reviewsLabel, "Risk review records");
   assert.equal(report.sampled, 5);
   assert.equal(report.completed, 7);
   assert.equal(report.riskVerified, 4);
