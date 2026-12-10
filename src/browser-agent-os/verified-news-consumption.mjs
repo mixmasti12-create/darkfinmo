@@ -476,6 +476,9 @@ export async function verifyDataScoutNewsIntegrity({
     expectedSourceOutput = expectedSourceArtifact?.content && typeof expectedSourceArtifact.content === "object"
       ? expectedSourceArtifact.content
       : null;
+    const evidenceIds = Array.isArray(expectedSourceOutput?.evidenceFactIds)
+      ? expectedSourceOutput.evidenceFactIds.filter(value => typeof value === "string")
+      : [];
     const childRunMatches = runRows.filter(item =>
       item.taskId === expectedSourceTaskId && item.missionId === target.missionId
         && item.agentId === "data-scout" && item.status === "completed"
@@ -583,11 +586,11 @@ export async function verifyDataScoutNewsIntegrity({
         && toolOutput.eventDatePolicy === "not_inferred"
         && toolOutput.claimTruthStatus === "not_assessed"
         && toolOutput.publisherAuthenticityStatus === "not_authenticated"
-        && idsMatch(parentToolSourceIds, sourceIds)
-        && idsMatch(sourceIds, sourceIds));
-    const expectedFacts = evidence.filter(item => sourceIds.includes(String(item.factId)));
+        && idsMatch(parentToolSourceIds, evidenceIds)
+        && idsMatch(sourceIds, evidenceIds));
+    const expectedFacts = evidence.filter(item => evidenceIds.includes(String(item.factId)));
     result.newsEvidenceOwnershipPass = Boolean(result.uxVerifiedDataScoutLineagePass
-      && expectedFacts.length === sourceIds.length
+      && expectedFacts.length === evidenceIds.length
       && expectedFacts.every(item => item.taskId === expectedSourceTaskId && item.agentId === "data-scout"));
     result.newsSearchCaptureBoundaryPass = result.uxVerifiedDataScoutLineagePass;
   }
