@@ -748,6 +748,9 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /delegation_batch_committed/);
   assert.match(core, /sameRequest/);
+  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
+  assert.match(core, /childInput\.autoDispatch !== parentInput\.autoDispatch/);
+  assert.match(core, /requests\.length === 1/);
   assert.match(core, /item\.verificationStatus !== "failed"/);
   assert.match(core, /\["failed", "blocked", "cancelled"\]\.includes\(String\(item\.status\)\)/);
   assert.match(core, /delegatedTaskMatch/);
