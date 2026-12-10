@@ -748,6 +748,9 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /delegation_batch_committed/);
   assert.match(core, /sameRequest/);
+  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
+  assert.match(core, /childInput\.autoDispatch !== parentInput\.autoDispatch/);
+  assert.match(core, /requests\.length === 1/);
   assert.match(core, /item\.verificationStatus !== "failed"/);
   assert.match(core, /\["failed", "blocked", "cancelled"\]\.includes\(String\(item\.status\)\)/);
   assert.match(core, /delegatedTaskMatch/);
@@ -1012,12 +1015,19 @@ test("specialist task authorization fails closed on missing role, tool and evide
     { requestType: "public_news_search", query: "Latest RBI policy and banking updates", limit: 3, autoDispatch: false },
   );
   assert.deepEqual(publicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
+  const autoPublicSearchAuthorization = assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3, autoDispatch: true },
+  );
+  assert.deepEqual(autoPublicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
   assert.throws(() => assertAgentTaskAuthorization(
     profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
     "ux-intelligence",
     "news_research",
-    { requestType: "public_news_search", query: "Latest RBI policy", autoDispatch: true },
-  ), /excluded from automatic dispatch/);
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3 },
+  ), /explicit owner-selected dispatch mode/);
 
   const dataScout = inputs["data-scout"];
   const basePermissions = ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"];
