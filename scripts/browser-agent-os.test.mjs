@@ -22,6 +22,7 @@ import {
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 
+// A model label is not an artifact attestation; missing provenance must stay ineligible.
 test("Browser Agent OS model registration rejects caller-supplied artifact digests until trusted identity attestation exists", async () => {
   assert.equal(rejectUnverifiedModelDigest(undefined), null);
   assert.equal(rejectUnverifiedModelDigest(null), null);
