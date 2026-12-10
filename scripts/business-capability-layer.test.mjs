@@ -129,8 +129,14 @@ test("Node and Browser mappings use each runtime's supported task and learning o
   assert.ok(!browser.some((item) => item.workUnitType === "scenario_sensitivity"));
   assert.ok(node.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
   assert.ok(browser.some((item) => item.workUnitType === "learning-review" && item.agentId === "evolution-agent"));
-  assert.ok(!listBusinessCapabilityAssignments({ runtime: "entity-core" }).some((item) => item.agentId === "evolution-agent"),
-    "No standalone Evolution executor is exposed by the Entity Core capability dispatcher yet.");
+  const entityCore = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  const evolution = entityCore.find((item) => item.workUnitType === "entity-core-evolution-review");
+  assert.ok(evolution, "Entity Core must expose the owner-initiated Evolution review work unit.");
+  assert.equal(evolution.capabilityId, "organization.performance-improvement");
+  assert.equal(evolution.agentId, "evolution-agent");
+  assert.equal(evolution.executionMode, "advisory");
+  assert.equal(evolution.approvalGate, "commander-human-review");
+  assert.equal(evolution.allowed, undefined, "A catalogue assignment is not an execution permission.");
 });
 
 test("Entity Core quality review uses capability-specific registered verifier executors", () => {
