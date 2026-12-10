@@ -1283,8 +1283,15 @@ test("Risk Auditor blocks a Data Scout finance research task with no source evid
 
 test("Risk Auditor verifies stored artifact hash and mission evidence IDs before passing the task", async (t) => {
   const { core, mission, context } = fixture(t);
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "quant-strategist",
+    requestedByAgentId: "commander",
+    taskType: "finance_calculation",
+    objective: "Produce a source-linked deterministic financial calculation artifact.",
+  });
   const calculation = core.recordQuantCalculation({
-    agentId: "quant-strategist", missionId: mission.missionId,
+    agentId: "quant-strategist", missionId: mission.missionId, taskId: task.taskId,
     operation: "percent_change", formula: "((toValue-fromValue)/abs(fromValue))*100",
     inputs: { fromValue: 100, toValue: 125 },
     result: { operation: "percent_change", formula: "((toValue-fromValue)/abs(fromValue))*100", percentChange: 25 },
@@ -1294,9 +1301,8 @@ test("Risk Auditor verifies stored artifact hash and mission evidence IDs before
     claim: "A recorded source fact.", sourceLocation: "https://www.rbi.org.in/",
     retrievedAtUtc: "2026-11-30T12:00:00.000Z", ttlSeconds: 3600, content: "Fact record.",
   });
-  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Produce a source-linked research artifact." });
-  const targetRun = core.claimNextTask("data-scout");
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead and calculation.", runId: targetRun.runId, evidenceFactIds: [fact.factId], calculationIds: [calculation.calcId] } });
+  const targetRun = core.claimNextTask("quant-strategist");
+  core.completeTask({ agentId: "quant-strategist", taskId: task.taskId, output: { summary: "Source-linked Quant calculation.", runId: targetRun.runId, evidenceFactIds: [fact.factId], calculationIds: [calculation.calcId] } });
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const result = await tools["risk.artifact.verify"](
     { targetTaskId: task.taskId },
