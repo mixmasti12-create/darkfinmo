@@ -143,7 +143,7 @@ try {
   assert.equal(riskCheckpoint?.output?.audit?.sourceClaimsIndependentlyVerified, false,
     "Source metadata checks must not be represented as proof that external claims are true.");
 
-  await trace.getByText(/task waiting/i).waitFor({ state: "visible" });
+  await trace.getByText(/task waiting/i).first().waitFor({ state: "visible" });
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
   assert.ok(eventTypes.some((value) => value.includes("task started")), "Trace records task start.");
