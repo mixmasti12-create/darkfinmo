@@ -1184,3 +1184,19 @@ The shared BCL includes `news_research` accountability mappings for UX Intellige
 5. Consider L3 only after real-work L2 and recovery gates pass; L4 is a later owner-governed target.
 
 **Acceptance boundary:** PR #524 closes the staged Node UX/Data Scout/Risk news-research workflow only. It does not prove all-six-role L2, autonomous departments, factual claim truth, cross-device continuity, Model Centre v4 quality or Evolution improvement. Finance-first identity, human owner authority, no autonomous real-money trading, no paper trading, no paid always-on hosting dependency, no self-granted permissions and no unapproved external communication/security/deployment actions remain unchanged.
+
+
+## Continuation checkpoint — PR #529 and PR #531 merged — 10 December 2026
+
+**Verified main:** `c6998febf9f04257050e8d2c79c6783721b89f12`.
+
+- **PR #529** adds an end-to-end regression test through the local Node Model Centre for the Node Agent OS staged UX Intelligence → Data Scout → independent Risk Auditor → UX news workflow from PR #524. It strengthens proof of the existing Node path rather than introducing another worker or job implementation.
+- **PR #531** implements the parallel bounded Browser Agent OS path. UX Intelligence accepts a manual public-news query, delegates one exact Data Scout child, waits for that child's independent Risk review, and consumes only the exact source artifact/evidence after the persisted Risk task/run/artifact/invocation receipt passes. It reuses the existing task lifecycle, checkpoint persistence and canonical UX news tool binding.
+- Data Scout uses the existing free, fixed same-origin search and page-reader adapters with the finance/news allowlist and a three-result cap. Search snippets and captured page content remain unverified; publication and retrieval chronology are kept separate; event dates are not inferred. Risk proves recorded evidence and execution lineage, not publisher authenticity, source independence, factual truth or investment merit.
+- PR #531 exact-head GitHub CI, full browser regression, Android Companion and CircleCI all passed. Browser acceptance included Entity Core/Mission Control and a disposable mock-auth flow for account isolation. PR #528's divergent branch was closed as superseded.
+
+**Maturity update:** L2 now has two bounded staged news-research paths in different runtimes (Node via PR #524; Browser via PR #531), with PR #529 adding local Model Centre integration coverage for the Node path. This remains selected-job L2 only; all-six-role/all-work-unit commissioning, cross-device/host-loss recovery, measured Model Centre v4 quality and free-tier recurring-operation controls remain open. L3 and L4 are not commissioned.
+
+**Next work:** broaden permitted real-work L2 across all six roles and each runtime; complete recovery and cross-device continuity; validate Model Centre v4 on settled cohorts and measure Evolution impact; establish free-tier resource budgets, quotas, monitoring, stop controls and recovery before any owner-approved recurring department.
+
+**Non-negotiable boundaries:** Entity Core and Universal Agent Runtime remain distinct and connected; six specialist roles and Model Centre remain; the human owner remains final authority; no autonomous real-money trading, no paper trading, no paid always-on worker dependency, no self-granted permissions and no unapproved external writes, security changes or production deployments.
