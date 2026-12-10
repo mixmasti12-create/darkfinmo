@@ -2724,7 +2724,7 @@ export class BrowserAgentOSCore {
 
   async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(input.agentId);
-    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or UX Intelligence may record user-supplied public research leads.");
+    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or UX Intelligence may record public research evidence under an active task.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
@@ -3269,8 +3269,8 @@ export class BrowserAgentOSCore {
     );
     const newsIntegrity = await verifyDataScoutNewsIntegrity({
       targetTask,
-      targetRun,
-      artifact,
+      targetRun: targetRun ?? {},
+      artifact: artifact ?? {},
       evidence: evidence.filter((item) => item.missionId === targetTask.missionId),
       allTasks: allTasks.filter((item) => item.missionId === targetTask.missionId),
       allArtifacts: allArtifacts.filter((item) => item.missionId === targetTask.missionId),
