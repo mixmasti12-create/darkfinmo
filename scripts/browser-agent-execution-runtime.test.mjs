@@ -1656,9 +1656,9 @@ test("UX Intelligence public news research uses the bounded same-origin search a
     read("src/browser-agent-os/tool-manifest.mjs"),
     read("src/browser-agent-os/news-search-workflow.mjs"),
   ]);
-  assert.match(runtime, /collectPublicNewsEvidence\\(input\\.query/);
+  assert.ok(runtime.includes("collectPublicNewsEvidence(input.query"));
   assert.match(runtime, /requestType === "public_news_search"/);
-  assert.match(runtime, /\\/runtime\\/evidence/);
+  assert.ok(runtime.includes("/runtime/evidence"));
   assert.match(manifest, /same-origin no-key search and page-reader routes/);
   assert.match(helper, /isApprovedFinanceOrNewsSourceUrl/);
   assert.match(helper, /eventDate: null/);
