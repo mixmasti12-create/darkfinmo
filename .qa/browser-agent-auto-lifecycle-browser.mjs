@@ -275,8 +275,8 @@ try {
                   input: {
                     requestType: "owner_public_news_research",
                     targetAgentId: "data-scout",
-                    query: task.input.query,
-                    limit: task.input.limit ?? 3,
+                    query: localTool.query,
+                    limit: 3,
                     autoDispatch: true,
                   },
                 }],
@@ -680,8 +680,8 @@ try {
                 input: {
                   requestType: "owner_public_news_research",
                   targetAgentId: "data-scout",
-                  query: task.input.query,
-                  limit: task.input.limit ?? 3,
+                  query: localTool.query,
+                  limit: 3,
                   autoDispatch: true,
                 },
               }],
