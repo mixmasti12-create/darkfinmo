@@ -16,6 +16,7 @@ export type EntityCoreSkillId =
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "general.first-party-experience-review"
+  | "general.evolution-review"
   | "finance-news.direct-research"
   | "finance-news.commander-handoff";
 
@@ -27,6 +28,7 @@ export type EntityCoreSkillHandlerId =
   | "buildLocalResearchBrief"
   | "renderTaskLedger"
   | "reviewFirstPartyUX"
+  | "reviewEvolution"
   | "readGithubRepository"
   | "inspectRenderService"
   | "readConnectedApps";
@@ -181,6 +183,17 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     requiredExecutorIds: ["entity-core-ux-review", "entity-core-ux-review-risk-audit"],
     approvalGate: "user-action",
     dataBoundary: "User-entered text only, 20–5,000 characters; Risk Auditor recomputes report integrity from an ephemeral observation shared only for this task. No live-site inspection, telemetry, screenshots, WCAG conformance or usability testing.",
+  },
+  {
+    skillId: "general.evolution-review",
+    name: "Post-task Evolution review",
+    domain: "general",
+    description: "Run an owner-initiated post-mortem on an eligible terminal Entity Core task or fully completed delegated Finance mission. Evolution Agent proposes evidence-linked improvements; Commander diagnoses and Risk Auditor independently reviews each proposal. Every proposal remains advisory and requires explicit owner review.",
+    capabilityId: "general.evolution-review",
+    handlerId: "reviewEvolution",
+    requiredExecutorIds: ["entity-core-evolution-review"],
+    approvalGate: "commander-human-review",
+    dataBoundary: "Owner action only; user-loaded browser-local Model Centre; one existing task and its linked evidence; no follow-up task creation, recurring scheduling, permission change, code/deployment change, trade or model-weight update.",
   },
   {
     skillId: "finance-news.direct-research",
