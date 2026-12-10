@@ -2021,8 +2021,7 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     const onSignedIn = () => {
-      void refreshCanonicalTaskLedger();
-      void refreshEntityOutcomeReport();
+      void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
     };
     const onSignedOut = () => {
       entityOutcomeRefreshSequenceRef.current += 1;
@@ -2035,8 +2034,7 @@ export function EntityCoreChat() {
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
-    void refreshCanonicalTaskLedger();
-    void refreshEntityOutcomeReport();
+    void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport());
     return () => {
       document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
       document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
@@ -7930,10 +7928,9 @@ export function EntityCoreChat() {
         <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
           <div className="entity-chat-sidebar-head">
             <strong>Account-wide tasks</strong>
-            <button type="button" className="entity-chat-new" onClick={() => {
-              void refreshCanonicalTaskLedger();
-              void refreshEntityOutcomeReport();
-            }} disabled={loadingAccountTasks}>
+            <button type="button" className="entity-chat-new"
+              onClick={() => void refreshCanonicalTaskLedger().then(() => refreshEntityOutcomeReport())}
+              disabled={loadingAccountTasks}>
               {loadingAccountTasks ? "Refreshing…" : "Refresh"}
             </button>
           </div>
