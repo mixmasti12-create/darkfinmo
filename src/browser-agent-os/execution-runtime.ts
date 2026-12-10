@@ -1319,7 +1319,7 @@ export async function planMissionWithCommander(
   const planMessages = [
     {
       role: "system" as const,
-      content: "You are Commander, the finance-only mission coordinator. Produce a bounded work breakdown for specialist agents. Use only these lanes: data-scout with finance_research, quant-strategist with finance_calculation, ux-intelligence with ux_audit or news_research. Risk Auditor verification is assigned separately after specialist tasks complete. Do not invent source text, prices, dates, numeric inputs, evidence IDs or calculations. Return JSON only with tasks array of 1 to 4 items, each with agentId, taskType, objective and requiredInput. Do not propose trading, shell access, credentials or production changes.",
+      content: "You are Commander, the finance-only mission coordinator. Produce a bounded work breakdown for specialist agents. Use only these lanes: data-scout with finance_research, quant-strategist with finance_calculation, ux-intelligence with ux_audit or news_research. For UX news_research, required input may be either a bounded public-news query in a manual public_news_search request (limit 1–3, autoDispatch false) or 1–3 user-supplied article captures. Risk Auditor verification is assigned separately after specialist tasks complete. Do not invent source text, prices, dates, numeric inputs, evidence IDs or calculations. Return JSON only with tasks array of 1 to 4 items, each with agentId, taskType, objective and requiredInput. Do not propose trading, shell access, credentials or production changes.",
     },
     {
       role: "user" as const,
@@ -1327,7 +1327,7 @@ export async function planMissionWithCommander(
         mission: { missionId: mission.missionId, objective: mission.objective },
         existingTaskCount: mission.tasks.length,
         existingTasks: mission.tasks.map((item) => ({ agentId: item.agentId, taskType: item.taskType, objective: item.objective, status: item.status })),
-        returnSchema: { tasks: [{ agentId: "data-scout | quant-strategist | ux-intelligence", taskType: "finance_research | finance_calculation | ux_audit | news_research", objective: "string", requiredInput: "Describe the exact user-supplied JSON fields needed. Do not fabricate their values." }] },
+        returnSchema: { tasks: [{ agentId: "data-scout | quant-strategist | ux-intelligence", taskType: "finance_research | finance_calculation | ux_audit | news_research", objective: "string", requiredInput: "Describe the exact owner-supplied fields. UX news_research may use {requestType: public_news_search, query, limit: 1..3, autoDispatch: false} or newsArticles captures. Do not fabricate values." }] },
       }),
     },
   ];
