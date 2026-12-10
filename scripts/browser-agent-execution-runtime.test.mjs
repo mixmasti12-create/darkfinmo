@@ -1672,4 +1672,5 @@ test("Mission Control exposes a manual UX public-news search task composer", asy
   assert.ok(mission.includes('requestType: "public_news_search"'));
   assert.ok(mission.includes("Public news search query"));
   assert.ok(mission.includes("No API key or automatic worker is used"));
+  assert.ok(mission.includes("Latest RBI policy, Indian banking and listed-company developments"));
 });
