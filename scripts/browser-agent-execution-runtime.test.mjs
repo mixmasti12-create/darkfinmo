@@ -1375,7 +1375,7 @@ test("approved targeted Data Scout follow-up runs the free public search adapter
     assert.equal(evidenceWrites[0].eventDate, null, "the tool must not invent an event date");
     assert.match(evidenceWrites[0].content, /Retrieved page canonical URL \(reader-reported; may default to the fetched URL\)/);
     assert.match(evidenceWrites[0].content, /Publisher-declared author metadata \(self-declared, unverified; not authenticated\): RBI Research Desk/);
-    assert.match(evidenceWrites[0].content, /Publisher/site name declared by page \(self-declared, unverified; not authenticated\): Reserve Bank of India/);
+    assert.match(evidenceWrites[0].content, /Publisher\/site name declared by page \(self-declared, unverified; not authenticated\): Reserve Bank of India/);
     assert.match(evidenceWrites[0].content, /Publisher attribution status: self_declared_unverified/);
     assert.match(evidenceWrites[0].content, /Search-index publication date \(unverified metadata\): 2026-12-07/);
     assert.match(evidenceWrites[0].content, /Retrieved page publication date metadata: not reported/);
