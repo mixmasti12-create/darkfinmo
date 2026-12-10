@@ -433,6 +433,10 @@ function independentCalculationCheck(calculation) {
   }
   return { passed: Object.keys(checks).length > 0 && Object.values(checks).every(Boolean), checks };
 }
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+    && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+}
 function verifyStoredHash(value, expected) {
   return typeof expected === "string" && /^sha256:[a-f0-9]{64}$/.test(expected) &&
     "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
@@ -1121,13 +1125,13 @@ function resolveRiskPassedDataScoutChild(core, parentTaskId, missionId, dataScou
 }
 
 function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, evidenceFacts, toolResult) {
-  const result = toolResult?.result && isRecord(toolResult.result) ? toolResult.result : null;
+  const result = toolResult?.result && isPlainObject(toolResult.result) ? toolResult.result : null;
   const sources = Array.isArray(result?.sources) ? result.sources : [];
   const artifactIds = Array.isArray(artifactFactIds) ? artifactFactIds : [];
   const toolEvidenceIds = Array.isArray(toolResult?.evidenceFactIds) ? toolResult.evidenceFactIds : [];
   const factsById = new Map((Array.isArray(evidenceFacts) ? evidenceFacts : []).map(fact => [fact.factId, fact]));
   const childCache = new Map();
-  const sourceFactIds = sources.map(source => isRecord(source) && typeof source.evidenceFactId === "string"
+  const sourceFactIds = sources.map(source => isPlainObject(source) && typeof source.evidenceFactId === "string"
     ? source.evidenceFactId : null);
   const checks = [];
   let allBound = true;
@@ -1136,7 +1140,7 @@ function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, e
     const factId = sourceFactIds[index];
     let child = null;
     try {
-      if (!isRecord(source) || typeof source.dataScoutTaskId !== "string") {
+      if (!isPlainObject(source) || typeof source.dataScoutTaskId !== "string") {
         throw fail("missing_data_scout_task_reference", "Source is missing its Data Scout task reference.");
       }
       child = childCache.get(source.dataScoutTaskId);
@@ -1156,7 +1160,7 @@ function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, e
     let payload = null;
     try {
       const parsed = JSON.parse(typeof fact?.content === "string" ? fact.content : "");
-      if (isRecord(parsed)) payload = parsed;
+      if (isPlainObject(parsed)) payload = parsed;
     } catch {
       payload = null;
     }
@@ -1677,7 +1681,7 @@ export function createTrustedToolExecutors(options = {}) {
             const fact = factsById.get(factId);
             let payload;
             try { payload = JSON.parse(fact.content); } catch { payload = null; }
-            if (!isRecord(payload)) {
+            if (!isPlainObject(payload)) {
               throw fail("data_scout_page_capture_malformed", "A Risk-passed Data Scout page capture has no valid structured content.", 422);
             }
             const approved = allowedFinanceNewsUrl(fact.sourceLocation);
