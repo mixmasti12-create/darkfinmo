@@ -7902,8 +7902,10 @@ export function EntityCoreChat() {
         <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
           <div className="entity-chat-sidebar-head">
             <strong>Account-wide tasks</strong>
-            <button type="button" className="entity-chat-new" onClick={() => void refreshCanonicalTaskLedger()}
-              disabled={loadingAccountTasks}>
+            <button type="button" className="entity-chat-new" onClick={() => {
+              void refreshCanonicalTaskLedger();
+              void refreshEntityOutcomeReport();
+            }} disabled={loadingAccountTasks}>
               {loadingAccountTasks ? "Refreshing…" : "Refresh"}
             </button>
           </div>
@@ -7921,10 +7923,12 @@ export function EntityCoreChat() {
           {entityOutcomeReport?.status === "available" ? (
             <>
               <div className="entity-chat-workforce-summary">
-                <div><span>Account-linked tasks</span><b>{entityOutcomeReport.sampledTaskCount}</b></div>
+                <div><span>Account tasks sampled</span><b>{entityOutcomeReport.sampledTaskCount}</b></div>
+                <div><span>Local task records matched</span><b>{entityOutcomeReport.locallyLinkedTaskCount}</b></div>
                 <div><span>Completed parent tasks</span><b>{entityOutcomeReport.completedParentTaskCount}</b></div>
                 <div><span>Risk-verified steps</span><b>{entityOutcomeReport.riskVerifiedStepCount}</b></div>
                 <div><span>Unverified completed steps</span><b>{entityOutcomeReport.unverifiedCompletedStepCount}</b></div>
+                <div><span>Tasks without local execution context</span><b>{entityOutcomeReport.localExecutionContextMissingTaskCount}</b></div>
               </div>
               <div className="entity-chat-workforce-agents">
                 {entityOutcomeReport.agentMetrics.map((metric) => (
@@ -7945,7 +7949,9 @@ export function EntityCoreChat() {
             <p className="entity-chat-empty">
               {entityOutcomeReport?.status === "unavailable" && entityOutcomeReport.reason === "entity_state_unavailable"
                 ? "Entity Core local outcome records are currently unavailable."
-                : "Sign in to view outcomes for account-linked Entity Core work recorded in this browser profile."}
+                : entityOutcomeReport?.status === "unavailable" && entityOutcomeReport.reason === "canonical_task_ledger_unavailable"
+                  ? "The signed-in account task ledger is unavailable. Refresh and verify the account connection before interpreting local outcomes."
+                  : "Sign in to view outcomes for account-linked Entity Core work recorded in this browser profile."}
             </p>
           )}
         </section>
