@@ -276,32 +276,22 @@ test("Entity Core and Browser Agent OS use distinct profile namespaces and regis
   }), /Provider kind is not supported/);
 });
 
-test("Browser Agent OS Evolution learning review is registered but still needs five exact verified task samples", () => {
-  const modelName = models[0].modelName;
-  const result = recommendTaskModelsV4({
-    agentId: "evolution-agent",
-    taskProfile: {
-      sourceRuntime: "browser-agent-os",
-      taskType: "learning_review",
-      complexity: "routine",
-      providerId: "browser-webgpu",
-      providerKind: "browser_webllm",
-    },
-    models: [models[0]],
-    benchmarksByModel: roleBenchmarks("browser-agent-os", "evolution-agent"),
-    taskEvidenceRecords: [],
-    now: NOW,
-  });
-
-  assert.equal(result.policyVersion, MODEL_SELECTION_POLICY_V4_VERSION);
-  assert.equal(result.status, "insufficient_task_samples");
-  assert.equal(result.taskProfileId, "agent-task:learning_review");
-  assert.equal(result.recommendation, null);
-  assert.equal(result.candidates[0].distinctTaskCount, 0);
-  assert.equal(result.sampleRequirement.minimumDistinctTasks, MIN_ROUTINE_DISTINCT_TASKS);
-  assert.equal(result.autoAssignmentPerformed, false);
-  assert.equal(result.inferenceStarted, false);
-  assert.equal(result.cloudFallbackEnabled, false);
+test("Evolution learning-review stays outside ordinary task-model cohorts until it has task-correlated invocation evidence", () => {
+  for (const taskType of ["learning-review", "learning_review"]) {
+    assert.throws(() => recommendTaskModelsV4({
+      agentId: "evolution-agent",
+      taskProfile: {
+        sourceRuntime: "browser-agent-os",
+        taskType,
+        complexity: "routine",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+      },
+      models: [models[0]],
+      taskEvidenceRecords: [],
+      now: NOW,
+    }), /not registered as an accountable task-model-evidence work unit/);
+  }
 });
 
 test("Evolution Agent remains ineligible for ordinary Entity Core task evidence recommendations", () => {
@@ -417,4 +407,36 @@ test("v4 applies the explicit task-profile latency budget without falling back t
   assert.equal(result.recommendation, null);
   assert.equal(result.candidates[0].status, "latency_budget_exceeded");
   assert.equal(result.candidates[0].maxMedianLatencyMs, 1);
+});
+
+
+test("Node v4 profile validation follows Business Capability Layer role ownership", () => {
+  const uxNews = recommendTaskModelsV4({
+    agentId: "ux-intelligence",
+    taskProfile: { ...routineProfile(), taskType: "news_research" },
+    models: [],
+    now: NOW,
+  });
+  assert.equal(uxNews.taskProfileId, "agent-task:news_research");
+
+  const quantReview = recommendTaskModelsV4({
+    agentId: "quant-strategist",
+    taskProfile: {
+      sourceRuntime: "node-agent-os",
+      taskType: "quantitative_review",
+      complexity: "routine",
+      providerId: "node-agent-os.local-model-centre",
+      providerKind: "local_ollama",
+    },
+    models: [],
+    now: NOW,
+  });
+  assert.equal(quantReview.taskProfileId, "agent-task:quantitative_review");
+
+  assert.throws(() => recommendTaskModelsV4({
+    agentId: "data-scout",
+    taskProfile: { ...routineProfile(), taskType: "news_research" },
+    models: [],
+    now: NOW,
+  }), /not registered as an accountable task-model-evidence work unit/);
 });
