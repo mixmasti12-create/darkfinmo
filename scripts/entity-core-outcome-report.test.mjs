@@ -181,7 +181,7 @@ test("a valid failed Risk review is reported as rejected and never as verified",
   const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
   assert.equal(report.riskVerifiedStepCount, 0);
   assert.equal(report.riskRejectedStepCount, 1);
-  assert.equal(report.unverifiedCompletedStepCount, 1);
+  assert.equal(report.unverifiedCompletedStepCount, 0, "a recorded failed review is rejected, not missing");
   assert.equal(report.riskReviewFailedCount, 1);
   const risk = report.agentMetrics.find(item => item.agentId === "risk-auditor");
   assert.equal(risk.reviewedStepCount, 1);
