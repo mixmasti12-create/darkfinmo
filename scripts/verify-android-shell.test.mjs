@@ -152,7 +152,7 @@ test("native bridge does not return credentials or enable background execution",
   );
   assert.doesNotMatch(browserProviderSelection, /status\.loaded !== true/);
   assert.match(chat, /sharedEntityCoreModelCentre\.setDefaultProviderId\(providerId\)/);
-  assert.match(home, /Browser-local WebLLM is selected\. Load a model before submitting model-backed requests/);
+  assert.match(chat, /Load local model/);
   assert.match(termuxStart, /agent-os-token/);
   assert.match(termuxStart, /chmod 700 "\$DARKFINMO_HOME"/);
   assert.match(termuxStart, /chmod 600 "\$LOCAL_AGENT_TOKEN_FILE"/);
