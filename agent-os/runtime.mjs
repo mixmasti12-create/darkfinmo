@@ -253,7 +253,8 @@ export function createAgentRuntime(options = {}) {
       ? new Set([
         "finance.public_search", "finance.source_fetch", "finance.evidence.record",
         "agent.workspace.list", "agent.workspace.read", "agent.workspace.write",
-        "agent.task.request", "agent.task.children.inspect",
+        ...((task.parentTaskId && task.requestedByAgentId === "ux-intelligence")
+          ? [] : ["agent.task.request", "agent.task.children.inspect"]),
       ])
       : null;
     const allowedTaskTools = uxAllowedTools ?? quantAllowedTools ?? dataScoutResearchTools;
@@ -269,9 +270,9 @@ export function createAgentRuntime(options = {}) {
         skillId: skill.skillId, name: skill.name, version: skill.version,
         description: skill.description, toolIds: skill.toolIds,
       }));
-    const memory = core.listMemory(agentId, 4).map(item => ({
+    const memory = core.listMemory(agentId, 3).map(item => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
-      content: item.content.slice(0, 220), evidenceIds: item.evidenceIds,
+      content: item.content.slice(0, 140), evidenceIds: item.evidenceIds.slice(0, 4),
     }));
     const inboxMessages = typeof core.listMessages === "function"
       ? core.listMessages(agentId, 40)
@@ -340,8 +341,9 @@ export function createAgentRuntime(options = {}) {
       })),
       availableSkills: context.skills,
       eligibleEvidence: context.evidence,
-      eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
-        calcId: item.calcId, operation: item.operation, formula: item.formula,
+      eligibleCalculations: (agentId === "quant-strategist" || agentId === "risk-auditor"
+        ? core.listQuantCalculations(task.missionId, 6) : []).map(item => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula.slice(0, 180),
         inputs: item.inputs, result: item.result, inputHash: item.inputHash,
         resultHash: item.resultHash, createdAt: item.createdAt,
       })),
@@ -350,7 +352,7 @@ export function createAgentRuntime(options = {}) {
       delegatedChildren: context.delegatedChildren,
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
-        resultSummary: item.resultSummary.slice(0, 420), resultExcerpt: JSON.stringify(item.result).slice(0, 180),
+        resultSummary: item.resultSummary.slice(0, 280), resultExcerpt: JSON.stringify(item.result).slice(0, 110),
         evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds ?? [],
       })),
       currentStep: state.stepCount + 1,
