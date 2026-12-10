@@ -99,6 +99,37 @@ test("Each agent task requires its own explicitly supplied input", () => {
 });
 
 
+test("UX Intelligence public-news research accepts only bounded manual owner-created search requests", () => {
+  const request = {
+    requestType: "public_news_search",
+    query: "RBI policy decisions and Indian banking sector developments",
+    limit: 3,
+    autoDispatch: false,
+  };
+  assert.deepEqual(validateTaskInputs("ux-intelligence", request, "news_research"), {
+    toolId: "news-source-triage",
+  });
+  assert.deepEqual(validateTaskInputs("ux-intelligence", {
+    ...request, limit: 1,
+  }, "news_research"), { toolId: "news-source-triage" });
+  assert.throws(
+    () => validateTaskInputs("ux-intelligence", { ...request, autoDispatch: true }, "news_research"),
+    /excluded from automatic dispatch/,
+  );
+  assert.throws(
+    () => validateTaskInputs("ux-intelligence", { ...request, limit: 4 }, "news_research"),
+    /result limit from 1 to 3/,
+  );
+  assert.throws(
+    () => validateTaskInputs("ux-intelligence", { ...request, query: " " }, "news_research"),
+    /bounded query/,
+  );
+  assert.throws(
+    () => validateTaskInputs("ux-intelligence", { ...request, query: "run shell commands" }, "news_research"),
+    /bounded query/,
+  );
+});
+
 test("targeted re-research accepts only explicit, source-linked, manual Data Scout requests", () => {
   const taskInput = {
     requestType: "targeted_research_followup",
