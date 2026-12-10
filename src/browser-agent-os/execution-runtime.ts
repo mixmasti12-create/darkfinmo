@@ -546,11 +546,12 @@ async function executeLocalTool(
 
   if (agentId === "ux-intelligence") {
     if (task.taskType === "news_research" && input.requestType === "public_news_search") {
-      const collected = await collectPublicNewsEvidence(input.query, {
+      const query = safeSummary(input.query, "Public news search query", 220);
+      const collected = await collectPublicNewsEvidence(query, {
         taskId: task.taskId,
         runId,
         recordEvidence: (record) => api<JsonObject>("/runtime/evidence", "POST", {
-          agentId, taskId: task.taskId, runId, ...record,
+          agentId, ...record,
         }),
       });
       return {
@@ -562,7 +563,7 @@ async function executeLocalTool(
           snippetOnlyCount: collected.snippetOnlyCount,
           excludedSourceCount: collected.excludedSourceCount,
         },
-        result: collected,
+        result: collected as unknown as JsonObject,
         evidenceFactIds: collected.evidence.map((item) => String(item.factId)),
         calculationIds: [],
       };
