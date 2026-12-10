@@ -748,6 +748,9 @@ test("browser IndexedDB task lineage enforces permission, ownership, same-missio
   assert.match(core, /projectedChildCount >= MAX_CHILD_TASKS_PER_PARENT/);
   assert.match(core, /delegation_batch_committed/);
   assert.match(core, /sameRequest/);
+  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
+  assert.match(core, /childInput\.autoDispatch !== parentInput\.autoDispatch/);
+  assert.match(core, /requests\.length === 1/);
   assert.match(core, /item\.verificationStatus !== "failed"/);
   assert.match(core, /\["failed", "blocked", "cancelled"\]\.includes\(String\(item\.status\)\)/);
   assert.match(core, /delegatedTaskMatch/);
@@ -809,14 +812,20 @@ test("browser parent waits, blocks on failed descendants, and can resume only af
   assert.match(complete, /existingReview/);
   assert.match(complete, /agentId: "risk-auditor"/);
   assert.match(complete, /taskType: "risk_review"/);
-  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /autoDispatch === true/);
+  assert.match(complete, /\? \{ autoDispatch: true \}/);
+  assert.match(complete, /input: \{/);
+  assert.match(complete, /targetTaskId: taskId/);
   assert.match(complete, /delegated_child_risk_review_queued/);
   assert.match(complete, /handoffMessageId/);
   assert.match(complete, /tx\.objectStore\("messages"\)\.add\(/);
   assert.match(complete, /recipientAgentId: "risk-auditor"/);
   assert.match(complete, /handoffKind: "delegated_child_risk_review"/);
   assert.match(complete, /existingReview/);
-  assert.match(complete, /input: \{ targetTaskId: taskId \}/);
+  assert.match(complete, /autoDispatch === true/);
+  assert.match(complete, /\? \{ autoDispatch: true \}/);
+  assert.match(complete, /input: \{/);
+  assert.match(complete, /targetTaskId: taskId/);
   assert.match(complete, /requestedByAgentId: "commander"/);
   assert.match(complete, /agentId: "risk-auditor"/);
   assert.match(core, /function blockDelegationAncestors/);
@@ -1012,12 +1021,19 @@ test("specialist task authorization fails closed on missing role, tool and evide
     { requestType: "public_news_search", query: "Latest RBI policy and banking updates", limit: 3, autoDispatch: false },
   );
   assert.deepEqual(publicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
+  const autoPublicSearchAuthorization = assertAgentTaskAuthorization(
+    profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
+    "ux-intelligence",
+    "news_research",
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3, autoDispatch: true },
+  );
+  assert.deepEqual(autoPublicSearchAuthorization, { toolId: "news-source-triage", permission: "news.intelligence.readonly" });
   assert.throws(() => assertAgentTaskAuthorization(
     profile("ux-intelligence", ["tasks.execute", "tools.execute", "news.intelligence.readonly", "evidence.create"]),
     "ux-intelligence",
     "news_research",
-    { requestType: "public_news_search", query: "Latest RBI policy", autoDispatch: true },
-  ), /excluded from automatic dispatch/);
+    { requestType: "public_news_search", query: "Latest RBI policy", limit: 3 },
+  ), /explicit owner-selected dispatch mode/);
 
   const dataScout = inputs["data-scout"];
   const basePermissions = ["tasks.execute", "tools.execute", "finance.research.readonly", "evidence.create"];

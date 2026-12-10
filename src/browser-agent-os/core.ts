@@ -1291,6 +1291,28 @@ export class BrowserAgentOSCore {
           if (parent.agentId !== requesterAgentId || parent.status !== "running" || parent.missionId !== missionId) {
             throw new Error("A specialist may delegate only from its own running task in the same mission.");
           }
+          const parentInput = parent.input && typeof parent.input === "object" && !Array.isArray(parent.input)
+            ? parent.input as Record<string, unknown>
+            : {};
+          if (requesterAgentId === "ux-intelligence"
+            && parent.taskType === "news_research"
+            && parentInput.requestType === "public_news_search") {
+            const request = requests.length === 1 ? requests[0] : null;
+            const childInput = request?.input ?? {};
+            const parentLimit = parentInput.limit === undefined ? 3 : parentInput.limit;
+            const childLimit = childInput.limit === undefined ? 3 : childInput.limit;
+            if (typeof parentInput.autoDispatch !== "boolean"
+              || !request
+              || request.agentId !== "data-scout"
+              || request.taskType !== "finance_research"
+              || childInput.requestType !== "owner_public_news_research"
+              || childInput.targetAgentId !== "data-scout"
+              || childInput.query !== parentInput.query
+              || childLimit !== parentLimit
+              || childInput.autoDispatch !== parentInput.autoDispatch) {
+              throw new Error("Public-news delegation must create exactly one matching Data Scout child and preserve the parent's query, result limit and autoDispatch mode.");
+            }
+          }
           if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
           assertAgentTaskAuthorization(requester, requesterAgentId, String(parent.taskType),
             parent.input && typeof parent.input === "object" && !Array.isArray(parent.input) ? parent.input as Record<string, unknown> : {});
@@ -2993,7 +3015,13 @@ export class BrowserAgentOSCore {
               objective: reviewObjective,
               status: "queued",
               priority: Math.min(5, Math.max(1, Number(activeTask.priority ?? 3))),
-              input: { targetTaskId: taskId },
+              input: {
+                ...(activeTask.input && typeof activeTask.input === "object" &&
+                  (activeTask.input as Record<string, unknown>).autoDispatch === true
+                  ? { autoDispatch: true }
+                  : {}),
+                targetTaskId: taskId,
+              },
               output: null,
               outputHash: null,
               verificationStatus: "pending",
@@ -3327,6 +3355,12 @@ export class BrowserAgentOSCore {
       reviewerAgentId, reviewerTaskId, reviewerRunId,
       reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash: "",
       passed, critical, checks, calculationReviews: calcReviews,
+      newsEvidenceDiagnostics: Array.isArray(newsIntegrity.newsEvidenceDiagnostics)
+        ? newsIntegrity.newsEvidenceDiagnostics : [],
+      ...(newsIntegrity.uxVerifiedDataScoutLineageDiagnostics
+        && typeof newsIntegrity.uxVerifiedDataScoutLineageDiagnostics === "object"
+        ? { uxVerifiedDataScoutLineageDiagnostics: newsIntegrity.uxVerifiedDataScoutLineageDiagnostics }
+        : {}),
       reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
       createdAt: timestamp,
     };
@@ -3342,6 +3376,12 @@ export class BrowserAgentOSCore {
       targetArtifactId, targetArtifactHash, reviewerTaskId, reviewerRunId,
       reviewerAgentId, reviewerInvocationId, reviewerToolId,
       passed, critical, checks, vetoId: veto?.vetoId ?? null,
+      newsEvidenceDiagnostics: Array.isArray(newsIntegrity.newsEvidenceDiagnostics)
+        ? newsIntegrity.newsEvidenceDiagnostics : [],
+      ...(newsIntegrity.uxVerifiedDataScoutLineageDiagnostics
+        && typeof newsIntegrity.uxVerifiedDataScoutLineageDiagnostics === "object"
+        ? { uxVerifiedDataScoutLineageDiagnostics: newsIntegrity.uxVerifiedDataScoutLineageDiagnostics }
+        : {}),
       evidenceFactIds: evidenceIds, calculationIds,
     };
     const reviewerOutputHash = await sha256Json(reviewerOutput);

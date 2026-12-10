@@ -43,6 +43,11 @@ export interface DataScoutNewsIntegrityResult {
   newsEvidenceContentHashesMatch: boolean;
   newsEvidenceOwnershipPass: boolean;
   newsSearchCaptureBoundaryPass: boolean;
+  newsEvidenceDiagnostics: Array<{
+    factId: string | null;
+    checks: Record<string, boolean>;
+  }>;
+  uxVerifiedDataScoutLineageDiagnostics?: Record<string, boolean | number>;
 }
 
 export function verifyDataScoutNewsIntegrity(

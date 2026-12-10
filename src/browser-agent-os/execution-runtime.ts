@@ -223,8 +223,9 @@ async function executeLocalTool(
     if (input.requestType === "owner_public_news_research") {
       const query = safeSummary(input.query, "Owner-requested public-news query", 240);
       const parentTaskId = typeof task.parentTaskId === "string" ? task.parentTaskId : "";
-      if (!parentTaskId || input.targetAgentId !== "data-scout" || input.autoDispatch !== false) {
-        throw new Error("Data Scout public-news research requires one direct UX Intelligence parent and an explicit manual-only request.");
+      if (!parentTaskId || input.targetAgentId !== "data-scout"
+        || (input.autoDispatch !== false && input.autoDispatch !== true)) {
+        throw new Error("Data Scout public-news research requires one direct UX Intelligence parent and an explicit inherited dispatch mode.");
       }
       const missionData = await api<MissionList>("/missions?limit=120");
       const parentTask = missionData.missions.flatMap(mission => mission.tasks ?? [])
@@ -238,7 +239,8 @@ async function executeLocalTool(
         || parentTask.requestedByAgentId !== "commander"
         || !["running", "waiting_children"].includes(parentTask.status)
         || parentInput.requestType !== "public_news_search"
-        || parentInput.autoDispatch !== false
+        || (parentInput.autoDispatch !== false && parentInput.autoDispatch !== true)
+        || parentInput.autoDispatch !== input.autoDispatch
         || ownerQuery !== query
         || (input.limit === undefined ? 3 : input.limit) !== requestedLimit
         || !Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 3) {
@@ -805,6 +807,12 @@ async function restoreToolFromCheckpoint(
   // A source-bound sensitivity must resolve the exact current candidate again.
   // Never reuse a cached tool result when source freshness or Risk status may have changed.
   if (agentId === "quant-strategist" && isObject(task.input?.sourceBinding)) return null;
+  // A UX news parent must re-read its exact Data Scout child and durable Risk
+  // receipt on every resume. Its initial "awaiting_data_scout" checkpoint has
+  // no evidence IDs and must never be reused after the child later passes review.
+  // Re-execution here is a ledger read/verification, not a new public search.
+  if (agentId === "ux-intelligence" && task.taskType === "news_research"
+    && task.input?.requestType === "public_news_search") return null;
   if (!isObject(value)
     || value.taskId !== task.taskId
     || value.agentId !== agentId
@@ -866,6 +874,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     ? context.agent.operatingInstructions.slice(0, 1800)
     : "Follow the assigned finance-only specialist role.";
   const localToolResultExcerptLimit = ["targeted_research_followup", "owner_public_news_research", "public_news_search"].includes(String(context.task.input?.requestType ?? "")) ? 6_500 : 3_500;
+  const publicNewsAutoDispatch = context.task.input?.autoDispatch === true;
   const system = [
     "You are " + AGENT_NAMES[agentId] + ", an independently operating finance-only specialist in DarkFinMo.",
     roleInstructions,
@@ -881,7 +890,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     ] : []),
     ...(agentId === "ux-intelligence" && context.task.taskType === "news_research" && context.task.input?.requestType === "public_news_search" ? [
       "GOVERNED NEWS WORKFLOW: This task is the parent of one Data Scout research task. UX Intelligence does not search or fetch source pages itself.",
-      "When the local tool status is awaiting_data_scout and no child exists, delegate exactly one child to data-scout with taskType finance_research. Copy the parent query exactly into input {requestType: owner_public_news_research, targetAgentId: data-scout, query, limit, autoDispatch: false}. Do not add other children or alter the query. Yield; the runtime will wait for Data Scout.",
+      `When the local tool status is awaiting_data_scout and no child exists, delegate exactly one child to data-scout with taskType finance_research. Copy the parent query and limit exactly into input {requestType: owner_public_news_research, targetAgentId: data-scout, query, limit, autoDispatch: ${publicNewsAutoDispatch}}. The child autoDispatch value must exactly inherit the parent value; do not elevate or reduce it. Do not add other children or alter the query. Yield; the runtime will wait for Data Scout.`,
       "Data Scout completion creates a separate Risk Auditor review task. Do not consume source content while the child is pending or awaiting review. The parent resumes only after the exact Data Scout child passes its invocation-bound Risk review.",
       "When the local tool status is ready, synthesize only the exact child artifact and evidence references. Preserve publication and retrieval dates separately, do not infer event dates, and state that Risk verified capture integrity only—not publisher authenticity, source independence or claim truth. Do not delegate further.",
     ] : []),
@@ -1174,7 +1183,15 @@ export async function runBrowserAgentTask(
     });
 
     onStage?.("Running the shared local model");
-    const modelMessages = buildMessages(activeContext, tool);
+    const isolateOwnerPublicNewsEvidence = agentId === "data-scout"
+      && task.input?.requestType === "owner_public_news_research";
+    const modelEvidence = isolateOwnerPublicNewsEvidence
+      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+      : activeContext.evidence;
+    const modelContext = isolateOwnerPublicNewsEvidence
+      ? { ...activeContext, evidence: modelEvidence }
+      : activeContext;
+    const modelMessages = buildMessages(modelContext, tool);
     const promptHash = await sha256Text(JSON.stringify(modelMessages));
     const modelStatus = modelKernel.getStatus();
     if (!modelStatus.loaded || !modelStatus.modelId) {
@@ -1224,9 +1241,11 @@ export async function runBrowserAgentTask(
       status: "succeeded", safetyDisposition: "not_evaluated",
     });
     const normalized = normalizeAgentResponse(parseAgentJson(modelResult.content));
-    const evidenceVisibleToTask = agentId === "ux-intelligence" && task.taskType === "news_research"
-      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
-      : activeContext.evidence;
+    const evidenceVisibleToTask = isolateOwnerPublicNewsEvidence
+      ? modelEvidence
+      : agentId === "ux-intelligence" && task.taskType === "news_research"
+        ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+        : activeContext.evidence;
     const availableEvidence = listStrings([
       ...evidenceVisibleToTask.map((item) => String(item.factId)),
       ...tool.evidenceFactIds,
