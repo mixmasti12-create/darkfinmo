@@ -216,11 +216,29 @@ async function executeLocalTool(
   const toolId = checked.toolId;
 
   if (agentId === "data-scout") {
-    if (input.requestType === "targeted_research_followup") {
-      const query = safeSummary(input.query, "Targeted research query", 220);
-      const proposalId = safeSummary(input.researchFollowupId, "Research follow-up ID", 120);
-      const proposalHash = safeSummary(input.proposalHash, "Research follow-up proposal hash", 80);
-      const queuedValidation = await api<{
+    if (input.requestType === "targeted_research_followup"
+      || input.requestType === "owner_approved_news_research") {
+      const ownerApprovedNews = input.requestType === "owner_approved_news_research";
+      const query = safeSummary(input.query, ownerApprovedNews ? "Owner-approved news query" : "Targeted research query", 220);
+      const parentTaskId = ownerApprovedNews ? safeSummary(input.parentTaskId, "UX parent task ID", 120) : "";
+      const proposalId = ownerApprovedNews ? "" : safeSummary(input.researchFollowupId, "Research follow-up ID", 120);
+      const proposalHash = ownerApprovedNews ? "" : safeSummary(input.proposalHash, "Research follow-up proposal hash", 80);
+      if (ownerApprovedNews) {
+        const missionData = await api<MissionList>("/missions?limit=120");
+        const parentTask = missionData.missions.flatMap((mission) => mission.tasks ?? [])
+          .find((item) => item.taskId === parentTaskId && item.missionId === task.missionId);
+        if (!parentTask || parentTask.agentId !== "ux-intelligence"
+          || parentTask.taskType !== "news_research"
+          || parentTask.status !== "waiting_children"
+          || parentTask.input?.newsResearchMode !== "verified_data_scout"
+          || parentTask.input?.query !== query
+          || parentTask.input?.autoDispatch !== false
+          || parentTask.autoDispatch === true
+          || task.parentTaskId !== parentTaskId) {
+          throw new Error("Data Scout source acquisition was blocked because the exact owner-approved UX news parent is missing or mismatched.");
+        }
+      } else {
+        const queuedValidation = await api<{
         valid: boolean;
         proposalId: string;
         taskId: string;
@@ -236,6 +254,7 @@ async function executeLocalTool(
         || queuedValidation.proposalHash !== proposalHash
         || queuedValidation.query !== query) {
         throw new Error("Data Scout research execution was blocked because the stored owner-approved proposal does not match this running task.");
+      }
       }
       const search = await searchFreeResearch(query);
       if (search.results.length === 0) {
@@ -273,8 +292,9 @@ async function executeLocalTool(
           ? "Unverified public-page capture: " + page.title
           : "Unverified search lead: " + result.title;
         const contentMetadata = [
-          "Targeted Data Scout re-research proposal: " + proposalId,
-          "Proposal hash: " + proposalHash,
+          ...(ownerApprovedNews
+            ? ["Owner-approved UX news parent task: " + parentTaskId, "Owner dispatch mode: manual_only"]
+            : ["Targeted Data Scout re-research proposal: " + proposalId, "Proposal hash: " + proposalHash]),
           "Research query: " + search.query,
           "Search provider: " + search.provider,
           "Search node: " + search.searchNode,
@@ -323,7 +343,9 @@ async function executeLocalTool(
           agentId,
           taskId: task.taskId,
           runId,
-          idempotencyKey: task.taskId + ":targeted-research:" + proposalId + ":" + index,
+          idempotencyKey: ownerApprovedNews
+            ? task.taskId + ":owner-news:" + parentTaskId + ":" + index
+            : task.taskId + ":targeted-research:" + proposalId + ":" + index,
           sourceName: evidenceSourceName,
           publicationDate: evidencePublicationDate,
           eventDate: null,
@@ -358,21 +380,21 @@ async function executeLocalTool(
           engine: result.engine,
           searchProvider: search.provider,
           searchNode: search.searchNode,
-          proposalId,
-          proposalHash,
+          ...(ownerApprovedNews ? { parentTaskId } : { proposalId, proposalHash }),
         });
       }
       return {
         toolId,
         arguments: {
-          query: search.query, proposalId, proposalHash, resultCount: evidence.length,
-          pageCaptureCount, snippetOnlyCount, excludedSourceCount,
+          query: search.query,
+          ...(ownerApprovedNews ? { parentTaskId } : { proposalId, proposalHash }),
+          resultCount: evidence.length, pageCaptureCount, snippetOnlyCount, excludedSourceCount,
           searchProvider: search.provider, searchNode: search.searchNode,
         },
         result: {
+          requestType: ownerApprovedNews ? "owner_approved_news_research" : "targeted_research_followup",
           query: search.query,
-          proposalId,
-          proposalHash,
+          ...(ownerApprovedNews ? { parentTaskId } : { proposalId, proposalHash }),
           sourceCount: evidence.length,
           pageCaptureCount,
           snippetOnlyCount,
