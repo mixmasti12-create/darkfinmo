@@ -62,7 +62,7 @@ test("UX Intelligence searches only approved public finance/news hosts and recor
         verificationStatus: "unverified_news_lead",
       };
     },
-    agentId: "ux-intelligence",
+    agentId: "data-scout",
     missionId: "mission-news-test",
     taskId: "task-news-test",
     runId: "run-news-test",
@@ -104,15 +104,15 @@ test("UX Intelligence searches only approved public finance/news hosts and recor
   assert.equal(writes[0].eventDate, null, "Search results must never invent event dates.");
   assert.equal(writes[0].publicationDate, "2026-12-09T18:00:00.000Z", "Page publication metadata remains separate from retrieval time.");
   assert.equal(writes[0].retrievedAtUtc, PAGE_AT);
-  assert.match(writes[0].content, /Retrieval mode: public_news_search/);
+  assert.match(writes[0].content, /Retrieval mode: data_scout_public_news_search/);
   assert.match(writes[0].content, /Event date: not supplied; not inferred/);
   assert.match(writes[0].content, /Claim truth: not assessed/);
   assert.match(writes[0].content, /Publisher authenticity: not authenticated/);
   assert.match(writes[0].content, /Captured public page text \(unverified\)/);
 
-  assert.equal(result.toolId, "news-source-triage");
+  assert.equal(result.toolId, "public-web-search");
   assert.deepEqual(result.evidenceFactIds, ["fact-public-news-1"]);
-  assert.equal(result.result.retrievalMode, "public_news_search");
+  assert.equal(result.result.retrievalMode, "data_scout_public_news_search");
   assert.equal(result.result.sourceCount, 1);
   assert.equal(result.result.capturedPageCount, 1);
   assert.equal(result.result.snippetOnlyCount, 0);
@@ -129,7 +129,7 @@ test("UX Intelligence preserves a timestamped search lead when the allowlisted p
       writes.push(body);
       return { factId: "fact-snippet-only", sourceLocation: body.sourceLocation };
     },
-    agentId: "ux-intelligence",
+    agentId: "data-scout",
     missionId: "mission-news-snippet",
     taskId: "task-news-snippet",
     runId: "run-news-snippet",
@@ -161,7 +161,7 @@ test("public-news research rejects unapproved hosts and never writes their resul
   await assert.rejects(
     executePublicNewsResearch({
       api: async () => { evidenceWrites += 1; return { factId: "unexpected" }; },
-      agentId: "ux-intelligence",
+      agentId: "data-scout",
       missionId: "mission-news-deny",
       taskId: "task-news-deny",
       runId: "run-news-deny",
@@ -181,10 +181,10 @@ test("public-news research rejects unapproved hosts and never writes their resul
   assert.equal(evidenceWrites, 0);
 });
 
-test("public-news research enforces UX ownership, task identity, query and result bounds", async () => {
+test("public-news research enforces Data Scout ownership, task identity, query and result bounds", async () => {
   const common = {
     api: async () => ({ factId: "unused" }),
-    agentId: "ux-intelligence",
+    agentId: "data-scout",
     missionId: "mission",
     taskId: "task",
     runId: "run",
@@ -193,7 +193,7 @@ test("public-news research enforces UX ownership, task identity, query and resul
   };
   await assert.rejects(
     executePublicNewsResearch({ ...common, agentId: "data-scout" }),
-    /Only UX Intelligence/,
+    /Only Data Scout/,
   );
   await assert.rejects(
     executePublicNewsResearch({ ...common, query: "x" }),
