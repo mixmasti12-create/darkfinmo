@@ -1159,6 +1159,12 @@ PR #520 exact-head validation passed TypeScript, the full repository test suite,
 **Non-negotiable boundaries:** finance-first product identity; the human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployment. An agent is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
 
 
+## Accepted cross-runtime outcome visibility — PR #526 — 10 December 2026
+
+PR #526 is merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now presents owner-facing read-only outcomes from the Node Agent OS performance report, Browser Agent OS outcomes and Entity Core's own account-bound step report. Each projection retains its runtime identity, data scope, measurement unit, generated timestamp and sample/bounded warning; the panel does not pool private ledgers, memory, task content or source evidence. Completed and Risk-verified work remain distinct. The Android/Termux route to Node reporting is bodyless GET-only and narrowly allowlisted. Exact-head and post-merge CI, Browser smoke, Android Companion and CircleCI passed.
+
+This is cross-runtime observability—not cross-runtime execution, all-six-role L2 coverage, cross-device persistence or a shared mutable ledger. It gives owners comparable status while preserving source-runtime authority and privacy boundaries.
+
 ## Mainline continuation checkpoint — PR #524 — 10 December 2026
 
 **Current verified main:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
