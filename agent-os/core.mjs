@@ -299,6 +299,7 @@ export function createAgentOS(options = {}) {
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
     ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
+    ["ux.news.consume_verified_scout", "Consume Risk-reviewed Data Scout research", "Build a bounded finance-news brief only from an exact Data Scout child task with a passing invocation-bound Risk receipt.", "finance.research", "finance"],
     ["ux.observation.review", "UX observation review", "Triage owner-supplied financial-product UX observations against a fixed checklist; records local evidence and never inspects live pages or telemetry.", "ux.observations.readonly", "website"],
     ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
     ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
@@ -320,7 +321,7 @@ export function createAgentOS(options = {}) {
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "risk-auditor": ["risk.artifact.verify", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
-    "ux-intelligence": ["news.source.triage", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
+    "ux-intelligence": ["news.source.triage", "ux.news.consume_verified_scout", "ux.observation.review", "agent.task.request", "agent.task.children.inspect", "agent.workspace.list", "agent.workspace.read", "agent.workspace.write"],
     "evolution-agent": ["agent.workspace.list", "agent.workspace.read", "agent.workspace.write"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
