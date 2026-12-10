@@ -341,7 +341,7 @@ test("Browser public news is routed through Data Scout and exact Risk-reviewed e
   assert.match(runtime, /toolArguments: tool\.arguments/);
   assert.match(contracts, /owner_public_news_research/);
   assert.match(contracts, /news-source-triage/);
-  assert.match(manifest, /exact_risk_reviewed_data_scout_child_only/);
+  assert.match(manifest, /manual_risk_gated_public_news_and_owner_supplied_sources/);
   assert.match(newsCapture, /data_scout_public_news_search/);
   assert.match(newsCapture, /eventDate: null/);
   assert.match(verifiedConsumption, /passing Risk Auditor receipt/);
