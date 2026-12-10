@@ -865,7 +865,7 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   const roleInstructions = typeof context.agent.operatingInstructions === "string"
     ? context.agent.operatingInstructions.slice(0, 1800)
     : "Follow the assigned finance-only specialist role.";
-  const localToolResultExcerptLimit = context.task.input?.requestType === "targeted_research_followup" ? 6_500 : 3_500;
+  const localToolResultExcerptLimit = ["targeted_research_followup", "owner_public_news_research", "public_news_search"].includes(String(context.task.input?.requestType ?? "")) ? 6_500 : 3_500;
   const system = [
     "You are " + AGENT_NAMES[agentId] + ", an independently operating finance-only specialist in DarkFinMo.",
     roleInstructions,
