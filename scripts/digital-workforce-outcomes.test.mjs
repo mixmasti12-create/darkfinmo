@@ -144,5 +144,5 @@ test("Android bridge allows the Node report only as a bodyless GET", async () =>
   assert.match(native, /"\/performance"/);
   assert.match(native, /path === "\/performance" && \(method !== "GET" \|\| body !== undefined\)/);
   assert.match(activity, /!\("\/performance".equals\(path\) && "GET".equals\(method\)\s*&& \(body == null \|\| body.length\(\) == 0\)\)/);
-  assert.match(activity, /!\("\/performance".equals\(path\) && "GET".equals\(method\)\)/);
+  assert.match(activity, /!\("\\/performance".equals\(path\) && "GET".equals\(method\)\s*&& \(body == null \|\| body.length\(\) == 0\)\)/);
 });
