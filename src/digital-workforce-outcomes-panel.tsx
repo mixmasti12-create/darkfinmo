@@ -31,6 +31,8 @@ type RuntimeOutcome = {
   title: string;
   scope: string;
   unitLabel: string;
+  sampleLabel: string;
+  reviewsLabel: string;
   generatedAt: string | null;
   sampled: number;
   completed: number;
@@ -147,13 +149,13 @@ function OutcomeCard({ result }: { result: RuntimeLoad }) {
         <span className="dwo-status is-available">Available</span>
       </div>
       <div className="dwo-metrics">
-        <div><span>Sampled missions / tasks</span><strong>{outcome.sampled.toLocaleString()}</strong></div>
+        <div><span>{outcome.sampleLabel}</span><strong>{outcome.sampled.toLocaleString()}</strong></div>
         <div><span>{outcome.unitLabel}</span><strong>{outcome.completed.toLocaleString()}</strong></div>
         <div><span>Risk-verified</span><strong>{outcome.riskVerified.toLocaleString()}</strong></div>
         <div><span>Unverified completed</span><strong>{outcome.unverified.toLocaleString()}</strong></div>
       </div>
       <div className="dwo-review-line">
-        Risk review receipts: {outcome.reviewsPassed.toLocaleString()} passed · {outcome.reviewsFailed.toLocaleString()} rejected
+        {outcome.reviewsLabel}: {outcome.reviewsPassed.toLocaleString()} passed · {outcome.reviewsFailed.toLocaleString()} rejected
       </div>
       <div className="dwo-agent-list" aria-label={outcome.title + " agent outcomes"}>
         {outcome.agents.map((agent) => (
