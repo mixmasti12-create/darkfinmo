@@ -65,6 +65,63 @@ try {
     Object.defineProperty(globalThis, "Worker", { configurable: true, writable: true, value: AcceptanceWorker });
   }, { source: workerSource });
 
+  await context.route("**/api/v1/research/search*", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        query,
+        provider: "Synthetic acceptance search",
+        searchNode: "browser-agent-acceptance",
+        retrievedAt,
+        timeRange: "week",
+        newsOnlyFallback: false,
+        warning: "Synthetic search lead; not a real publisher result.",
+        results: [{
+          title: "Synthetic public financial-news report",
+          url: "https://www.reuters.com/world/markets/synthetic-acceptance/",
+          snippet: "Synthetic page content supplied only for the Browser Agent OS lifecycle test.",
+          engine: "acceptance-fixture",
+          publishedDate: "2026-12-07",
+          publicationDateStatus: "available",
+          retrievedAt,
+        }],
+      }),
+    });
+  });
+  await context.route("**/api/v1/research/page", async (route) => {
+    const payload = JSON.parse(route.request().postData() ?? "{}");
+    const sourceUrl = "https://www.reuters.com/world/markets/synthetic-acceptance/";
+    if (payload.url !== sourceUrl) {
+      await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "unexpected_acceptance_url" }) });
+      return;
+    }
+    const retrievedAt = new Date().toISOString();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "extracted_unverified_public_page",
+        sourceUrl,
+        finalUrl: sourceUrl,
+        canonicalUrl: sourceUrl,
+        retrievedAt,
+        title: "Synthetic public financial-news report",
+        description: "Synthetic acceptance content only.",
+        publishedAt: "2026-12-07",
+        publisherDeclaredName: "Synthetic publisher attribution",
+        publisherDeclaredAuthors: ["Acceptance Fixture"],
+        text: "This is synthetic public-page text used solely to exercise the Browser Agent OS acceptance workflow. It contains no real-world market claim and must not be treated as a genuine publisher report. The test verifies capture provenance, timestamps, source ownership, evidence persistence and independent Risk review before UX consumption.",
+        wordCount: 56,
+        contentType: "text/html",
+        limitation: "Synthetic acceptance response; no external publisher was contacted.",
+      }),
+    });
+  });
+
   const acceptanceUrl = baseUrl + "/__darkfinmo-auto-lifecycle-acceptance__";
   await page.route(acceptanceUrl, (route) => route.fulfill({
     status: 200,
@@ -81,6 +138,7 @@ try {
     if (!bundle) throw new Error("The production Browser Agent OS auto-runtime acceptance bundle was not installed.");
     const client = new bundle.BrowserAgentOSClient();
     const taskIdsByAgent = {};
+    const dataScoutTaskIds = new Set();
     const evidenceByTask = new Map();
     let activeClaim = null;
     let modelState = { loaded: true, modelId };
@@ -92,6 +150,15 @@ try {
       if (method === "POST" && path.endsWith("/tasks") && result.taskId
         && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
         taskIdsByAgent[body.agentId] = result.taskId;
+        if (body.agentId === "data-scout") dataScoutTaskIds.add(result.taskId);
+      }
+      if (method === "POST" && path.endsWith("/delegated-tasks") && Array.isArray(result)) {
+        for (const child of result) {
+          if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
+            taskIdsByAgent[child.agentId] = child.taskId;
+            if (child.agentId === "data-scout") dataScoutTaskIds.add(child.taskId);
+          }
+        }
       }
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
         const ids = evidenceByTask.get(body.taskId) ?? [];
@@ -140,7 +207,7 @@ try {
 
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isScout = dataScoutTaskIds.has(targetTaskId);
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
           if (!isScout && !isUx && !isQuant) throw new Error("Risk Auditor received a target outside the lifecycle mission's completed research or Quant tasks.");
@@ -192,15 +259,57 @@ try {
         }
 
         if (agentId === "ux-intelligence") {
+          const localTool = JSON.parse(payload.localTool?.resultExcerpt ?? "{}");
+          if (localTool.status === "awaiting_data_scout") {
+            return {
+              content: JSON.stringify({
+                ...shared,
+                summary: "Delegated the public-news query to Data Scout and yielded pending the exact Risk-reviewed source brief.",
+                findings: ["One bounded Data Scout child was requested with the parent's query and auto-dispatch mode unchanged."],
+                limitations: ["No source content was consumed before Data Scout retrieval and independent Risk review."],
+                openQuestions: ["Awaiting the Data Scout child and its separate Risk Auditor receipt."],
+                confidence: 0.7,
+                evidenceFactIds: [],
+                delegations: [{
+                  agentId: "data-scout",
+                  taskType: "finance_research",
+                  objective: "Search approved public finance/news sources and capture the exact owner query for Risk review.",
+                  priority: 4,
+                  input: {
+                    requestType: "owner_public_news_research",
+                    targetAgentId: "data-scout",
+                    query: localTool.query,
+                    limit: 3,
+                    autoDispatch: true,
+                  },
+                }],
+              }),
+              promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+            };
+          }
+          if (localTool.status === "ready") {
+            return {
+              content: JSON.stringify({
+                ...shared,
+                summary: "Synthesized the exact Data Scout public-news capture after its independent Risk Auditor receipt passed.",
+                findings: ["The synthetic source record is linked to its original retrieval and publication metadata."],
+                limitations: ["The source and publisher are synthetic; Risk verified record integrity, not publisher authenticity or claim truth."],
+                openQuestions: ["No real-market conclusion can be drawn from this acceptance fixture."],
+                confidence: 0.75,
+                evidenceFactIds: payload.localTool?.evidenceFactIds ?? [],
+              }),
+              promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
+            };
+          }
           return {
             content: JSON.stringify({
               ...shared,
-              summary: "Triaged one synthetic financial-news publisher capture while preserving publication, event and retrieval dates.",
-              findings: ["The lead is labelled as unverified publisher input."],
-              limitations: ["No independent publisher-claim corroboration or network access occurred."],
-              openQuestions: ["The source excerpt remains synthetic."],
-              confidence: 0.71,
-              evidenceFactIds,
+              summary: "UX Intelligence is waiting for the exact Data Scout child to complete and pass independent Risk review.",
+              findings: ["No unverified source content was consumed."],
+              limitations: ["Synthesis remains blocked until the exact review receipt exists."],
+              openQuestions: ["Awaiting Data Scout and Risk Auditor."],
+              confidence: 0.7,
+              evidenceFactIds: [],
             }),
             promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1,
           };
@@ -301,24 +410,22 @@ try {
       await wait(50);
     }
     if (!researchMission || researchMission.tasks.length !== 2) {
-      throw new Error("A validated report did not create exactly one mission with two approved specialist tasks.");
+      throw new Error("A validated report did not preserve both official-source and publisher-news work units.");
     }
-    const scoutTask = researchMission.tasks.find((task) => task.agentId === "data-scout");
     const newsTask = researchMission.tasks.find((task) => task.agentId === "ux-intelligence");
-    if (!scoutTask || !newsTask || scoutTask.input?.autoDispatch !== true || newsTask.input?.autoDispatch !== true) {
-      throw new Error("Official/news lead routing did not preserve explicit automatic-dispatch approval.");
+    const officialTask = researchMission.tasks.find((task) => task.agentId === "data-scout");
+    if (!newsTask || newsTask.input?.autoDispatch !== true
+      || newsTask.input?.requestType !== "public_news_search"
+      || newsTask.input?.query !== report.query || newsTask.input?.limit !== 3
+      || newsTask.input?.newsArticles !== undefined
+      || !officialTask || officialTask.input?.autoDispatch !== true
+      || officialTask.input?.sources?.length !== 1
+      || officialTask.input.sources[0].sourceLocation !== "https://www.rbi.org.in/") {
+      throw new Error("The report must keep official Data Scout source capture separate from the governed publisher-news parent.");
     }
-    if (scoutTask.input.sources.length !== 1 || scoutTask.input.sources.some((source) => String(source.sourceLocation).includes("untrusted.example"))) {
-      throw new Error("The report ingested an unallowlisted source into Data Scout.");
-    }
-    if (newsTask.input.newsArticles.length !== 1
-      || newsTask.input.newsArticles[0].publicationDate !== "2026-12-07"
-      || newsTask.input.newsArticles[0].eventDate !== "2026-12-06"
-      || !newsTask.input.newsArticles[0].retrievedAtUtc) {
-      throw new Error("News intake lost allowlist filtering or distinct publication/event/retrieval dates.");
-    }
-    taskIdsByAgent["data-scout"] = scoutTask.taskId;
     taskIdsByAgent["ux-intelligence"] = newsTask.taskId;
+    taskIdsByAgent["data-scout"] = officialTask.taskId;
+    dataScoutTaskIds.add(officialTask.taskId);
 
     // First prove a successful Quant Strategist job with a deterministic formula
     // and a separate Risk review; then retain the unsupported-operation failure case.
@@ -403,8 +510,13 @@ try {
     }
     const afterFirstMission = (await api("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
     const completedCount = afterFirstMission.tasks.filter((task) => task.status === "completed").length;
-    if (completedCount !== 1) {
-      throw new Error("The first site-open tick must complete one task only: " + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.status])));
+    if (completedCount !== 0
+      || afterFirstMission.tasks.length !== 5
+      || afterFirstMission.tasks.filter((task) => task.status === "waiting_children").length !== 1
+      || afterFirstMission.tasks.filter((task) => task.agentId === "data-scout" && task.status === "queued").length !== 2
+      || !afterFirstMission.tasks.some((task) => task.agentId === "data-scout" && task.parentTaskId && task.status === "queued")) {
+      throw new Error("The first site-open tick must delegate one Data Scout child and suspend the UX parent without consuming sources: "
+        + JSON.stringify(afterFirstMission.tasks.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const manualAfterFirstTick = (await api("/missions?limit=120")).missions
       .find((item) => item.missionId === manualMission.missionId)?.tasks?.find((task) => task.taskId === manualTask.taskId);
@@ -446,15 +558,20 @@ try {
     if (!bundle) throw new Error("The production auto-runtime bundle did not survive a browser reload.");
     const client = new bundle.BrowserAgentOSClient();
     const missionBefore = (await client.request("/missions?limit=120")).missions.find((item) => item.missionId === missionId);
-    if (!missionBefore || missionBefore.tasks.length !== 4
-      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 1
-      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 3) {
-      throw new Error("The first specialist's completed task and three queued research/Quant tasks did not persist across reload: "
+    if (!missionBefore || missionBefore.tasks.length !== 5
+      || missionBefore.tasks.filter((task) => task.status === "completed").length !== 0
+      || missionBefore.tasks.filter((task) => task.status === "waiting_children").length !== 1
+      || missionBefore.tasks.filter((task) => task.status === "queued").length !== 4
+      || missionBefore.tasks.filter((task) => task.agentId === "data-scout" && task.status === "queued").length !== 2) {
+      throw new Error("The official Data Scout task, delegated news child, waiting UX parent and two Quant tasks did not persist across reload: "
         + JSON.stringify(missionBefore?.tasks?.map((task) => [task.agentId, task.taskType, task.status])));
     }
     const taskIdsByAgent = Object.fromEntries(missionBefore.tasks
       .filter((task) => ["data-scout", "ux-intelligence"].includes(task.agentId))
       .map((task) => [task.agentId, task.taskId]));
+    const dataScoutTaskIds = new Set(missionBefore.tasks
+      .filter((task) => task.agentId === "data-scout")
+      .map((task) => task.taskId));
     taskIdsByAgent["quant-strategist"] = calculationTaskId;
     const evidenceByTask = new Map();
     const storedEvidence = await client.request("/evidence?missionId=" + encodeURIComponent(missionId));
@@ -471,7 +588,18 @@ try {
       const result = await client.request(path, method, body);
       if (path === "/runtime/claim-next" && result.status === "claimed") activeClaim = result;
       if (path.endsWith("/tasks") && method === "POST" && result.taskId
-        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) taskIdsByAgent[body.agentId] = result.taskId;
+        && ["data-scout", "quant-strategist", "ux-intelligence"].includes(body?.agentId)) {
+        taskIdsByAgent[body.agentId] = result.taskId;
+        if (body.agentId === "data-scout") dataScoutTaskIds.add(result.taskId);
+      }
+      if (path.endsWith("/delegated-tasks") && method === "POST" && Array.isArray(result)) {
+        for (const child of result) {
+          if (child?.taskId && ["data-scout", "quant-strategist", "ux-intelligence"].includes(child.agentId)) {
+            taskIdsByAgent[child.agentId] = child.taskId;
+            if (child.agentId === "data-scout") dataScoutTaskIds.add(child.taskId);
+          }
+        }
+      }
       if (path === "/runtime/evidence" && method === "POST" && result.factId && body?.taskId) {
         const ids = evidenceByTask.get(body.taskId) ?? [];
         ids.push(result.factId);
@@ -512,7 +640,7 @@ try {
         const shared = { requestReview: false, reviewReason: "", delegations: [], calculationIds: [] };
         if (agentId === "risk-auditor") {
           const targetTaskId = task.input?.targetTaskId;
-          const isScout = targetTaskId === taskIdsByAgent["data-scout"];
+          const isScout = dataScoutTaskIds.has(targetTaskId);
           const isUx = targetTaskId === taskIdsByAgent["ux-intelligence"];
           const isQuant = targetTaskId === taskIdsByAgent["quant-strategist"];
           if (!isScout && !isUx && !isQuant) throw new Error("Post-reload Risk Auditor received an unknown target task.");
@@ -540,15 +668,62 @@ try {
             calculationIds,
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
-        if (agentId === "data-scout" || agentId === "ux-intelligence") {
+        if (agentId === "data-scout") {
           return { content: JSON.stringify({
             ...shared,
-            summary: agentId === "data-scout" ? "Stored the synthetic official lead after reload." : "Triaged the synthetic news lead after reload.",
-            findings: ["The source-owned evidence remained linked to the specialist task."],
-            limitations: ["All source content in this acceptance is synthetic."],
+            summary: "Captured the synthetic public-news source and retained its persisted evidence lineage after reload.",
+            findings: ["The allowlisted page capture is linked to source-owned evidence and the exact public-search invocation."],
+            limitations: ["All source content in this acceptance is synthetic and unverified."],
             openQuestions: [],
             confidence: 0.78,
             evidenceFactIds: evidenceByTask.get(task.taskId) ?? [],
+          }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+        }
+        if (agentId === "ux-intelligence") {
+          const localTool = JSON.parse(payload.localTool?.resultExcerpt ?? "{}");
+          if (localTool.status === "awaiting_data_scout") {
+            return { content: JSON.stringify({
+              ...shared,
+              summary: "Delegated the exact public-news query to Data Scout and yielded.",
+              findings: ["One bounded Data Scout child was delegated."],
+              limitations: ["No source content was consumed before its independent Risk review."],
+              openQuestions: ["Awaiting the Data Scout child and Risk receipt."],
+              confidence: 0.7,
+              evidenceFactIds: [],
+              delegations: [{
+                agentId: "data-scout",
+                taskType: "finance_research",
+                objective: "Search approved public finance/news sources and capture the exact owner query for Risk review.",
+                priority: 4,
+                input: {
+                  requestType: "owner_public_news_research",
+                  targetAgentId: "data-scout",
+                  query: localTool.query,
+                  limit: 3,
+                  autoDispatch: true,
+                },
+              }],
+            }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+          }
+          if (localTool.status === "ready") {
+            return { content: JSON.stringify({
+              ...shared,
+              summary: "Synthesized the exact Risk-reviewed Data Scout brief after browser reload.",
+              findings: ["Source evidence, publication and retrieval metadata remain attached to the original Data Scout task."],
+              limitations: ["Synthetic source; Risk verified capture integrity only."],
+              openQuestions: [],
+              confidence: 0.75,
+              evidenceFactIds: payload.localTool?.evidenceFactIds ?? [],
+            }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
+          }
+          return { content: JSON.stringify({
+            ...shared,
+            summary: "Waiting for Data Scout's exact child task and passing Risk receipt.",
+            findings: ["The parent did not consume the pending source artifact."],
+            limitations: ["Synthesis is blocked until the Risk review passes."],
+            openQuestions: ["Awaiting the Risk Auditor."],
+            confidence: 0.7,
+            evidenceFactIds: [],
           }), promptTokens: 12, generatedTokens: 8, inferenceTimeMs: 1 };
         }
         throw new Error("Unexpected post-reload role: " + agentId);
@@ -572,7 +747,7 @@ try {
 
     const tickHistory = [];
     let learningReviewPersisted = false;
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 12; index += 1) {
       const beforeRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
       await controller.tick();
       const afterRuns = (await api("/runs?limit=120")).runs.filter((run) => run.missionId === missionId);
@@ -589,7 +764,13 @@ try {
       });
       const reviewList = await api("/learning/reviews?limit=120");
       learningReviewPersisted = reviewList.reviews.some((review) => review.missionId === missionId);
-      if (learningReviewPersisted) break;
+      const sourceTasks = mission.tasks.filter((task) => task.agentId === "data-scout" && task.taskType === "finance_research");
+      const uxParentTask = mission.tasks.find((task) => task.agentId === "ux-intelligence" && task.taskType === "news_research");
+      const quantTask = mission.tasks.find((task) => task.taskId === calculationTaskId);
+      const allPrimaryTasksRiskPassed = sourceTasks.length === 2
+        && sourceTasks.every((task) => task.status === "completed" && task.verificationStatus === "passed")
+        && [uxParentTask, quantTask].every((task) => task?.status === "completed" && task.verificationStatus === "passed");
+      if (learningReviewPersisted && allPrimaryTasksRiskPassed) break;
       await wait(5);
     }
 
@@ -609,13 +790,14 @@ try {
     const missionReviews = reviews.reviews.filter((item) => item.missionId === missionId);
     const missionRules = rules.rules.filter((item) => item.missionId === missionId);
     const missionVerifications = verifications.verifications;
-    const allPrimaryTasksReviewed = ["data-scout", "ux-intelligence", "quant-strategist"].every((agentId) => {
-      const task = agentId === "quant-strategist"
-        ? finalMission.tasks.find((item) => item.taskId === calculationTaskId)
-        : finalMission.tasks.find((item) => item.agentId === agentId && item.taskType !== "risk_review");
-      return task?.status === "completed" && task.verificationStatus === "passed"
-        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true);
-    });
+    const reviewedDataScoutTasks = finalMission.tasks.filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research");
+    const uxTask = finalMission.tasks.find((item) => item.agentId === "ux-intelligence" && item.taskType !== "risk_review");
+    const quantTask = finalMission.tasks.find((item) => item.taskId === calculationTaskId);
+    const allPrimaryTasksReviewed = reviewedDataScoutTasks.length === 2
+      && reviewedDataScoutTasks.every((task) => task.status === "completed" && task.verificationStatus === "passed"
+        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true))
+      && [uxTask, quantTask].every((task) => task?.status === "completed" && task.verificationStatus === "passed"
+        && missionVerifications.some((item) => item.taskId === task.taskId && item.reviewerAgentId === "risk-auditor" && item.passed === true));
     const manualTaskAfter = manualMissions.missions.find((item) => item.missionId === manualMissionId)
       ?.tasks?.find((item) => item.taskId === manualTaskId);
 
@@ -631,7 +813,7 @@ try {
       item.missionId === missionId && item.taskId === calculationTaskId
       && item.agentId === "quant-strategist" && item.status === "succeeded");
     const completedTasks = finalMission.tasks.filter((task) => task.status === "completed");
-    if (finalMission.tasks.length !== 7 || completedTasks.length !== 6
+    if (finalMission.tasks.length !== 9 || completedTasks.length !== 8
       || !failedCalculationTask || failedCalculationTask.status !== "failed"
       || !failedCalculationRun || failedCalculationRun.status !== "failed"
       || !failedToolInvocation || !String(failedToolInvocation.summary ?? "").includes("Unsupported calculation operation")
@@ -642,11 +824,11 @@ try {
       throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
         + JSON.stringify(finalMission.tasks.map((task) => [task.agentId, task.taskType, task.status, task.verificationStatus])));
     }
-    if (!allPrimaryTasksReviewed || missionVerifications.length !== 3 || missionVerifications.some((item) => item.passed !== true)) {
+    if (!allPrimaryTasksReviewed || missionVerifications.length !== 4 || missionVerifications.some((item) => item.passed !== true)) {
       throw new Error("Risk Auditor did not independently pass the Data Scout, UX Intelligence and successful Quant artifacts.");
     }
-    if (evidence.evidence.length < 2 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 6) {
-      throw new Error("Source-owned evidence, the deterministic Quant calculation or all six primary/reviewer artifacts were not persisted.");
+    if (evidence.evidence.length < 2 || calculations.calculations.length !== 1 || artifacts.artifacts.length !== 8) {
+      throw new Error("Both official/news source-owned evidence records, the deterministic Quant calculation or all eight completed primary/reviewer artifacts were not persisted.");
     }
     if (missionReviews.length !== 1 || !learningResult || learningResult.automaticReview !== true || learningResult.modelWeightsChanged !== false) {
       throw new Error("Evolution review did not run exactly once through the governed automatic-review path.");
@@ -685,14 +867,14 @@ try {
     manualTaskId: firstPage.manualTaskId,
   });
 
-  assert.equal(resumedPage.taskCount, 7);
-  assert.equal(resumedPage.completedTaskCount, 6);
-  assert.equal(resumedPage.independentRiskReviews, 3);
+  assert.equal(resumedPage.taskCount, 9);
+  assert.equal(resumedPage.completedTaskCount, 8);
+  assert.equal(resumedPage.independentRiskReviews, 4);
   assert.equal(resumedPage.evolutionReviewCount, 1);
   assert.equal(resumedPage.inactiveDoctrineCandidates, 1);
   assert.equal(resumedPage.manualTaskRemainedQueued, true);
   assert.equal(resumedPage.evolutionMemorySaved, true);
-  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 8);
+  assert.ok(resumedPage.tickHistory.length >= 4 && resumedPage.tickHistory.length <= 12);
   assert.deepEqual(pageErrors, [], "The acceptance page must not raise uncaught browser errors.");
 
   console.log(JSON.stringify({

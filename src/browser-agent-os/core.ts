@@ -1291,6 +1291,28 @@ export class BrowserAgentOSCore {
           if (parent.agentId !== requesterAgentId || parent.status !== "running" || parent.missionId !== missionId) {
             throw new Error("A specialist may delegate only from its own running task in the same mission.");
           }
+          const parentInput = parent.input && typeof parent.input === "object" && !Array.isArray(parent.input)
+            ? parent.input as Record<string, unknown>
+            : {};
+          if (requesterAgentId === "ux-intelligence"
+            && parent.taskType === "news_research"
+            && parentInput.requestType === "public_news_search") {
+            const request = requests.length === 1 ? requests[0] : null;
+            const childInput = request?.input ?? {};
+            const parentLimit = parentInput.limit === undefined ? 3 : parentInput.limit;
+            const childLimit = childInput.limit === undefined ? 3 : childInput.limit;
+            if (typeof parentInput.autoDispatch !== "boolean"
+              || !request
+              || request.agentId !== "data-scout"
+              || request.taskType !== "finance_research"
+              || childInput.requestType !== "owner_public_news_research"
+              || childInput.targetAgentId !== "data-scout"
+              || childInput.query !== parentInput.query
+              || childLimit !== parentLimit
+              || childInput.autoDispatch !== parentInput.autoDispatch) {
+              throw new Error("Public-news delegation must create exactly one matching Data Scout child and preserve the parent's query, result limit and autoDispatch mode.");
+            }
+          }
           if (["completed", "cancelled"].includes(String(mission.status))) throw new Error("Tasks cannot be added to a closed mission.");
           assertAgentTaskAuthorization(requester, requesterAgentId, String(parent.taskType),
             parent.input && typeof parent.input === "object" && !Array.isArray(parent.input) ? parent.input as Record<string, unknown> : {});
