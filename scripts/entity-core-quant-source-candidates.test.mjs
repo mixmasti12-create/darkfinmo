@@ -140,6 +140,139 @@ test("comparison keeps same-host URLs distinct but never infers publisher indepe
   assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
 });
 
+test("registered hostname aliases collapse to one domain identity without implying independence", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const group = review.crossSourceComparison.groups[0];
+
+  assert.equal(review.crossSourceComparison.identityRegistryVersion, 1);
+  assert.equal(group.sourceCount, 2);
+  assert.equal(group.distinctHostCount, 2);
+  assert.equal(group.registeredIdentityCount, 1);
+  assert.deepEqual(group.registeredIdentities.map((item) => item.canonicalName), ["BBC"]);
+  assert.equal(group.unregisteredHostCount, 0);
+  assert.ok(group.sources.every((source) => source.registeredDomainIdentity?.identityGroup === "bbc"));
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(review));
+
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: review,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+});
+
+test("registered publisher labels remain descriptive and do not promote publisher independence", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://www.reuters.com/markets/company-results",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bloomberg.com/news/company-results",
+  });
+  const unknown = await capturedSource(oneClaim, {
+    url: "https://unlisted-finance.example/results",
+  });
+  const review = await assessEntityCoreQuantSourceCandidates([first, second, unknown]);
+  const group = review.crossSourceComparison.groups[0];
+
+  assert.equal(group.registeredIdentityCount, 2);
+  assert.deepEqual(
+    group.registeredIdentities.map((item) => item.canonicalName).sort(),
+    ["Bloomberg", "Reuters"],
+  );
+  assert.equal(group.unregisteredHostCount, 1);
+  assert.equal(group.sources.find((source) => source.host === "unlisted-finance.example").registeredDomainIdentity, null);
+  assert.equal(review.crossSourceComparison.claimTruthStatus, "not_assessed");
+  assert.equal(review.crossSourceComparison.sourceIndependenceStatus, "not_assessed");
+
+  const tampered = {
+    ...review,
+    crossSourceComparison: {
+      ...review.crossSourceComparison,
+      groups: review.crossSourceComparison.groups.map((item) => ({
+        ...item,
+        sources: item.sources.map((source) => source.host === "www.reuters.com"
+          ? {
+            ...source,
+            registeredDomainIdentity: {
+              category: "publisher",
+              canonicalName: "Bloomberg",
+              domain: "bloomberg.com",
+              identityGroup: "bloomberg",
+            },
+          }
+          : source),
+      })),
+    },
+  };
+  assert.equal(normalizeEntityCoreQuantSourceCandidateReview(tampered), null);
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second, unknown],
+    candidateReview: tampered,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "failed");
+});
+
+test("legacy source-comparison receipts remain verifiable after hostname registry enrichment", async () => {
+  const first = await capturedSource(oneClaim, {
+    url: "https://news.bbc.com/business/results/fy2025",
+  });
+  const second = await capturedSource(oneClaim, {
+    url: "https://www.bbc.co.uk/business/results/fy2025",
+  });
+  const current = await assessEntityCoreQuantSourceCandidates([first, second]);
+  const comparison = current.crossSourceComparison;
+  const legacyComparison = {
+    version: comparison.version,
+    status: comparison.status,
+    candidateCount: comparison.candidateCount,
+    coverageLimited: comparison.coverageLimited,
+    groups: comparison.groups.map((group) => ({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      values: group.values,
+      sources: group.sources.map((source) => ({
+        sourceUrl: source.sourceUrl,
+        host: source.host,
+        candidateIds: source.candidateIds,
+        normalizedValues: source.normalizedValues,
+      })),
+      status: group.status,
+    })),
+    claimTruthStatus: comparison.claimTruthStatus,
+    sourceIndependenceStatus: comparison.sourceIndependenceStatus,
+    interpretation: comparison.interpretation,
+    summary: comparison.summary,
+  };
+  const legacyReceipt = {
+    ...current,
+    crossSourceComparison: legacyComparison,
+    crossSourceComparisonHash: await sha256EntityCoreSourceText(JSON.stringify(legacyComparison)),
+  };
+
+  assert.ok(normalizeEntityCoreQuantSourceCandidateReview(legacyReceipt));
+  const risk = await reviewEntityCoreQuantSourceSensitivity({
+    sources: [first, second],
+    candidateReview: legacyReceipt,
+    sensitivity: null,
+  });
+  assert.equal(risk.verificationStatus, "passed");
+});
+
 test("comparison identifies conflicting values within one captured source separately from cross-source disagreement", async () => {
   const source = await capturedSource(
     "Apple Inc. reported revenue of USD 95 billion for FY 2025. Apple Inc. reported revenue of USD 96 billion for FY 2025.",
