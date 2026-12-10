@@ -3015,7 +3015,13 @@ export class BrowserAgentOSCore {
               objective: reviewObjective,
               status: "queued",
               priority: Math.min(5, Math.max(1, Number(activeTask.priority ?? 3))),
-              input: { targetTaskId: taskId },
+              input: {
+                ...(activeTask.input && typeof activeTask.input === "object" &&
+                  (activeTask.input as Record<string, unknown>).autoDispatch === true
+                  ? { autoDispatch: true }
+                  : {}),
+                targetTaskId: taskId,
+              },
               output: null,
               outputHash: null,
               verificationStatus: "pending",
