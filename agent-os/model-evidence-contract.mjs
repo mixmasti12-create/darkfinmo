@@ -1,24 +1,35 @@
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
+
 const RUNTIMES = new Set(["node-agent-os", "browser-agent-os", "entity-core"]);
 const COMPLEXITIES = new Set(["routine", "standard", "complex"]);
 const AGENTS = new Set([
   "commander", "data-scout", "quant-strategist",
   "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
-const TASK_TYPES = Object.freeze({
-  commander: ["mission_planning"],
-  "data-scout": ["finance_research", "news_research", "company_research"],
-  "quant-strategist": ["finance_calculation", "scenario_analysis"],
-  "risk-auditor": ["risk_review"],
-  "ux-intelligence": ["news_research", "news_source_triage", "ux_audit"],
-  "evolution-agent": ["learning_review"],
+// Task-model evidence is restricted to real task-correlated work units that
+// the shared Business Capability Layer assigns to this runtime and role.
+// Purpose-specific Evolution reviews have their own advisory invocation path,
+// not the ordinary agent_task ledger. Browser Commander coordinates missions
+// but does not claim Browser Agent OS specialist execution tasks.
+const NON_TASK_MODEL_EVIDENCE_ROLES = Object.freeze({
+  "node-agent-os": new Set(["evolution-agent"]),
+  "browser-agent-os": new Set(["commander", "evolution-agent"]),
 });
-// Browser Agent OS has a stricter executable-task allowlist than Node Agent OS.
-const BROWSER_TASK_TYPES = Object.freeze({
-  "data-scout": ["finance_research"],
-  "quant-strategist": ["finance_calculation"],
-  "risk-auditor": ["risk_review"],
-  "ux-intelligence": ["news_research", "ux_audit"],
-});
+
+export function isModelEvidenceTaskAssignment(sourceRuntime, agentId, taskType) {
+  if (sourceRuntime !== "node-agent-os" && sourceRuntime !== "browser-agent-os") return false;
+  if (NON_TASK_MODEL_EVIDENCE_ROLES[sourceRuntime].has(agentId)) return false;
+  try {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: sourceRuntime,
+      workUnitType: taskType,
+      agentId,
+    });
+    return assignment.allowed === true && assignment.executionMode !== "advisory";
+  } catch {
+    return false;
+  }
+}
 const PROVIDERS = new Set([
   "local_ollama", "local_llama_cpp", "browser_webllm",
   "local_agent_os", "browser-local", "local-companion", "other_local",
@@ -60,8 +71,9 @@ function taskProfile(sourceRuntime, task, agentId) {
     return "entity-core-capability:" + capabilityId;
   }
   const taskType = text(task.taskType, "Agent OS task type", 80);
-  const allowedTypes = sourceRuntime === "browser-agent-os" ? BROWSER_TASK_TYPES[agentId] : TASK_TYPES[agentId];
-  if (!allowedTypes?.includes(taskType)) throw new TypeError("Task type is not registered for the selected agent role and runtime.");
+  if (!isModelEvidenceTaskAssignment(sourceRuntime, agentId, taskType)) {
+    throw new TypeError("Task type is not registered as an accountable task-model-evidence work unit for this role and runtime.");
+  }
   return "agent-task:" + taskType;
 }
 
@@ -157,9 +169,7 @@ export function createModelEvidenceCohortKey(value) {
   } else {
     const taskType = row.taskProfileId.startsWith("agent-task:")
       ? row.taskProfileId.slice("agent-task:".length) : "";
-    const allowedTypes = row.sourceRuntime === "browser-agent-os"
-      ? BROWSER_TASK_TYPES[row.agentId] : TASK_TYPES[row.agentId];
-    if (!allowedTypes?.includes(taskType)) return null;
+    if (!isModelEvidenceTaskAssignment(row.sourceRuntime, row.agentId, taskType)) return null;
   }
 
   return JSON.stringify([
