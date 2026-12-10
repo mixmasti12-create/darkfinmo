@@ -235,7 +235,9 @@ export function createAgentRuntime(options = {}) {
     // UX Intelligence has two distinct job families. Present only the matching
     // specialist adapter so the model context stays task-scoped and bounded.
     const uxTaskToolFamilies = {
-      news_research: new Set(["ux.news.consume_verified_scout", "agent.task.request", "agent.task.children.inspect"]),
+      news_research: new Set(typeof task.input?.query === "string"
+        ? ["ux.news.consume_verified_scout", "agent.task.request", "agent.task.children.inspect"]
+        : ["news.source.triage", "agent.task.request", "agent.task.children.inspect"]),
       ux_audit: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
       ux_observation_review: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
       first_party_experience_review: new Set(["ux.observation.review"]),
@@ -350,9 +352,11 @@ export function createAgentRuntime(options = {}) {
       ? "This Quant Strategist handoff must use only the one deterministic tool and exact toolInput in task.input.calculation. Do not change, infer, round or supplement the owner-approved numeric inputs. Run that calculation, cite its recorded calc_id and explain arithmetic only; do not forecast prices or probabilities or make buy, sell, hold or investment recommendations."
       : task.taskType === "first_party_experience_review"
         ? "This is a privacy-bounded UX Intelligence review. The raw owner observation is not present in your context and must not be requested, reconstructed or invented. Call ux.observation.review exactly once with toolInput { observationHash: task.input.observationHash }. Do not use other tools or create child tasks. Summarize only the returned six-dimension mention index and its caveats; do not claim live-site, DOM, screenshot, telemetry, customer-account, accessibility-conformance or usability-study inspection."
-        : task.taskType === "news_research"
+        : task.taskType === "news_research" && typeof task.input?.query === "string"
           ? "You are running a staged, bounded UX Intelligence ↔ Data Scout finance-news workflow. Inspect delegatedChildren first. Stage 1: if no Data Scout child exists, request exactly one child with agentId data-scout, taskType finance_research, a finance-news research objective and taskInput.query set to the exact bounded owner-provided task.input.query; do not broaden or silently replace the owner's research question. Then finish the current step sequence so the runtime yields until the child completes. Do not create the Risk child while the Data Scout child is still queued or running. Stage 2: once the exact Data Scout child is completed with verificationStatus pending, request exactly one sibling child with agentId risk-auditor, taskType risk_review and taskInput.targetTaskId set to that exact Data Scout child task ID; then yield again. The core accepts this Risk child only for the exact completed Data Scout sibling. Stage 3: after the Data Scout child is completed and verificationStatus passed, inspect the Risk sibling. It is satisfied only when it is completed and its reviewedTargetTaskIds includes the exact Data Scout task ID. If the Risk child is completed but has no such receipt-bound target, request Commander review; do not create another reviewer or consume the source. Only after the exact child has passed and the completed Risk sibling lists its target may you call ux.news.consume_verified_scout exactly once with the exact dataScoutTaskId. Do not consume, summarize or repeat Data Scout source content before that gate passes. Do not use news.source.triage or user-supplied excerpts as a substitute. Preserve source URLs, publication/retrieval times, source type and research gaps; search snippets are leads, not facts. A Risk receipt proves integrity and reviewer lineage only, not publisher authenticity, claim truth, source independence or investment merit. Complete only after the verified brief is recorded and both sibling children are satisfied."
-          : "";
+          : task.taskType === "news_research" && Array.isArray(task.input?.sources)
+            ? "This is a legacy owner-supplied news-capture task. Call news.source.triage exactly once with the bounded sources array already present in task.input.sources. Preserve publisher labels, URLs, publication/event/retrieval timestamps and stated TTLs. Do not browse, fetch additional URLs, invent publication or event dates, or claim independent corroboration. The result is an unverified owner-supplied capture; its Risk review checks evidence and invocation lineage only, not claim truth, publisher authenticity or source independence."
+            : "";
     const result = await modelCentre.generate({
       agentId,
       messages: [
