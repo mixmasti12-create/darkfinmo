@@ -824,12 +824,19 @@ try {
       throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
         + JSON.stringify({
           tasks: finalMission.tasks.map((task) => ({
+            taskId: task.taskId,
             agentId: task.agentId,
             taskType: task.taskType,
             status: task.status,
             verificationStatus: task.verificationStatus,
             parentTaskId: task.parentTaskId ?? null,
             targetTaskId: task.input?.targetTaskId ?? null,
+          })),
+          verifications: verifications.verifications.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId)).map((item) => ({
+            taskId: item.taskId, passed: item.passed, critical: item.critical, reason: item.reason, checks: item.checks,
+          })),
+          childArtifacts: artifacts.artifacts.filter((item) => finalMission.tasks.some((task) => task.taskId === item.taskId && task.agentId === "data-scout" && task.parentTaskId)).map((item) => ({
+            taskId: item.taskId, toolId: item.content?.toolId, toolArguments: item.content?.toolArguments, toolOutput: item.content?.toolOutput,
           })),
           tickHistory,
           coordinatorState: controller.getStatus(),
