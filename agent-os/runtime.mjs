@@ -235,7 +235,7 @@ export function createAgentRuntime(options = {}) {
     // UX Intelligence has two distinct job families. Present only the matching
     // specialist adapter so the model context stays task-scoped and bounded.
     const uxTaskToolFamilies = {
-      news_research: new Set(["news.source.triage", "agent.task.request", "agent.task.children.inspect"]),
+      news_research: new Set(["ux.news.consume_verified_scout", "agent.task.request", "agent.task.children.inspect"]),
       ux_audit: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
       ux_observation_review: new Set(["ux.observation.review", "agent.task.request", "agent.task.children.inspect"]),
       first_party_experience_review: new Set(["ux.observation.review"]),
@@ -349,7 +349,9 @@ export function createAgentRuntime(options = {}) {
       ? "This Quant Strategist handoff must use only the one deterministic tool and exact toolInput in task.input.calculation. Do not change, infer, round or supplement the owner-approved numeric inputs. Run that calculation, cite its recorded calc_id and explain arithmetic only; do not forecast prices or probabilities or make buy, sell, hold or investment recommendations."
       : task.taskType === "first_party_experience_review"
         ? "This is a privacy-bounded UX Intelligence review. The raw owner observation is not present in your context and must not be requested, reconstructed or invented. Call ux.observation.review exactly once with toolInput { observationHash: task.input.observationHash }. Do not use other tools or create child tasks. Summarize only the returned six-dimension mention index and its caveats; do not claim live-site, DOM, screenshot, telemetry, customer-account, accessibility-conformance or usability-study inspection."
-        : "";
+        : task.taskType === "news_research"
+          ? "You are running a real, bounded UX Intelligence ↔ Data Scout finance-news workflow. First use agent.task.request to create exactly one Data Scout child task (agentId data-scout, taskType finance_research) with a finance-news research objective and taskInput containing a bounded query. Then use agent.task.request to create one Risk Auditor child task (agentId risk-auditor, taskType risk_review) whose taskInput.targetTaskId is the exact Data Scout child task ID. Do not invent either task ID. Use agent.task.children.inspect to track the exact children. The Data Scout child must execute permitted public search/page retrieval and persist timestamped source records; the Risk Auditor child must independently execute risk.artifact.verify against that exact Data Scout task. The Risk review child is complete only when its target Data Scout child has verificationStatus passed and its exact verification receipt is present. Do not consume, summarize or repeat Data Scout source content before that gate passes. Once the Data Scout child shows status completed, verificationStatus passed and a verifiedArtifact, call ux.news.consume_verified_scout exactly once with its exact dataScoutTaskId. Do not use news.source.triage or user-supplied excerpts as a substitute for the Data Scout task. Preserve source URLs, publication/retrieval times, source type and gaps; search snippets are leads, not facts. A Risk receipt proves integrity and review lineage only, not publisher authenticity, claim truth, source independence or investment merit. Complete only after the verified Data Scout brief is recorded and both child tasks are in acceptable terminal states."
+          : "";
     const result = await modelCentre.generate({
       agentId,
       messages: [
@@ -524,6 +526,17 @@ export function createAgentRuntime(options = {}) {
               && item.result?.observationHash === expectedHash);
             if (!/^sha256:[a-f0-9]{64}$/.test(expectedHash ?? "") || !executedReview) {
               throw fail("ux_observation_review_missing", "UX Intelligence cannot complete without a recorded review of the exact owner-approved observation hash.", 409);
+            }
+          }
+          if (task.taskType === "news_research") {
+            const verifiedBriefs = state.toolResults.filter(item =>
+              item.toolId === "ux.news.consume_verified_scout"
+              && item.result?.status === "ready"
+              && item.result?.riskVerificationId
+              && Array.isArray(item.result?.sourceFactIds)
+              && item.result.sourceFactIds.length > 0);
+            if (verifiedBriefs.length !== 1) {
+              throw fail("ux_verified_scout_brief_missing", "UX Intelligence cannot complete news research without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
             }
           }
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
