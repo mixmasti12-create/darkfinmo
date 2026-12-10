@@ -140,16 +140,60 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
               actionSummary: "Completed bounded UX observation triage; the observation remains pending reproduction and independent verification.",
               resultSummary: "Owner-supplied UX observations were recorded with local evidence references. No live page, DOM, telemetry or customer record was inspected.",
             });
-          } else if (step === 1) {
-            output = runtimeAction("call_tool", {
-              actionSummary: "Triage one user-supplied financial news capture while preserving publisher provenance and separate publication, event and ingestion dates.",
-              toolId: "news.source.triage",
-              toolInput: { sources: payload.task?.input?.sources ?? [] },
-            });
+          } else if (payload.task?.type === "news_research") {
+            const verifiedScout = (payload.delegatedChildren ?? []).find(child =>
+              child.agentId === "data-scout"
+              && child.taskType === "finance_research"
+              && child.status === "completed"
+              && child.verificationStatus === "passed"
+              && child.verifiedArtifact,
+            );
+            if (verifiedScout?.taskId) {
+              if (step === 3) {
+                output = runtimeAction("call_tool", {
+                  actionSummary: "Consume the exact Data Scout child only after its source-capture artifact passed independent Risk review.",
+                  toolId: "ux.news.consume_verified_scout",
+                  toolInput: { dataScoutTaskId: verifiedScout.taskId },
+                });
+              } else {
+                output = runtimeAction("complete", {
+                  actionSummary: "Completed the finance-news brief from the exact Risk-reviewed Data Scout source records.",
+                  resultSummary: "The source-linked news brief preserves publisher URLs and retrieval chronology. Risk verified capture integrity and invocation lineage only; publisher claims remain unverified.",
+                });
+              }
+            } else if (step === 1) {
+              output = runtimeAction("call_tool", {
+                actionSummary: "Delegate permitted finance-news source discovery and official-page capture to Data Scout.",
+                toolId: "agent.task.request",
+                toolInput: {
+                  agentId: "data-scout",
+                  taskType: "finance_research",
+                  objective: "Find recent permitted official finance and financial-news sources for the mission; preserve URLs, publication dates, retrieval timestamps and missing information.",
+                  taskInput: { query: "Recent official finance policy and financial-market news developments", limit: 3 },
+                },
+              });
+            } else if (step === 2) {
+              const scoutRequest = (payload.completedSteps ?? []).find(item => item.toolId === "agent.task.request");
+              const scoutTaskId = scoutRequest ? JSON.parse(scoutRequest.resultExcerpt ?? "{}").taskId : null;
+              output = runtimeAction("call_tool", {
+                actionSummary: "Assign Risk Auditor an independent review of the exact Data Scout research child.",
+                toolId: "agent.task.request",
+                toolInput: {
+                  agentId: "risk-auditor",
+                  taskType: "risk_review",
+                  objective: "Independently verify the exact Data Scout source artifact, evidence hashes and source-capture lineage.",
+                  taskInput: { targetTaskId: scoutTaskId },
+                },
+              });
+            } else {
+              output = runtimeAction("complete", {
+                actionSummary: "Yielded the parent mission until Data Scout's source artifact and Risk Auditor's exact review are complete.",
+                resultSummary: "The workflow is waiting for its delegated Data Scout and Risk Auditor children. No source content has been consumed before Risk review.",
+              });
+            }
           } else {
-            output = runtimeAction("complete", {
-              actionSummary: "Completed bounded news source triage and retained the source as unverified evidence.",
-              resultSummary: "The user-supplied news capture was stored with publisher provenance and distinct publication, event and ingestion timestamps. No remote fetch or independent corroboration was performed.",
+            output = runtimeAction("request_review", {
+              actionSummary: "Unsupported UX Intelligence task family in the integration fixture.",
             });
           }
         } else {
