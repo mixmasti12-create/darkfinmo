@@ -1662,9 +1662,9 @@ test("UX Intelligence delegates public news research to Data Scout and waits for
   assert.match(runtime, /awaiting_data_scout/);
   assert.match(runtime, /awaiting_risk_review/);
   assert.match(runtime, /GOVERNED NEWS WORKFLOW/);
-  assert.match(runtime, /publicNewsAutoDispatch = context\\.task\\.input\\?\\.autoDispatch === true/);
-  assert.match(runtime, /autoDispatch: \\$\\{publicNewsAutoDispatch\\}/);
-  assert.match(runtime, /parentInput\\.autoDispatch !== input\\.autoDispatch/);
+  assert.ok(runtime.includes("const publicNewsAutoDispatch = context.task.input?.autoDispatch === true;"));
+  assert.ok(runtime.includes("autoDispatch: ${publicNewsAutoDispatch}"));
+  assert.ok(runtime.includes("parentInput.autoDispatch !== input.autoDispatch"));
   assert.match(manifest, /Risk-gated public news research/);
   assert.match(capture, /Only Data Scout can execute the Browser Agent OS public-news research tool/);
   assert.match(capture, /isApprovedFinanceOrNewsSourceUrl/);
