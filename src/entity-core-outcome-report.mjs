@@ -215,12 +215,39 @@ export function createEntityCoreOutcomeReport(input = {}) {
     return Object.freeze({ status: "unavailable", reason: "entity_state_unavailable" });
   }
 
+  const canonicalTaskRows = Array.isArray(input.canonicalTasks) ? input.canonicalTasks : null;
+  if (!canonicalTaskRows) {
+    return Object.freeze({ status: "unavailable", reason: "canonical_task_ledger_unavailable" });
+  }
+  const canonicalTasks = canonicalTaskRows.filter(task => isRecord(task)
+    && typeof task.taskId === "string" && ACCOUNT_UUID.test(task.taskId)
+    && typeof task.clientTaskId === "string" && task.clientTaskId.trim()
+    && Array.isArray(task.assignedAgentIds)
+    && typeof task.status === "string").slice(0, MAX_TASKS);
+  const canonicalById = new Map(canonicalTasks.map(task => [task.taskId, task]));
   const sourceTasks = Array.isArray(state.tasks) ? state.tasks : [];
-  const tasks = sourceTasks.filter(task => isRecord(task)
+  const localCandidates = sourceTasks.filter(task => isRecord(task)
     && typeof task.taskId === "string"
     && typeof task.canonicalTaskId === "string" && ACCOUNT_UUID.test(task.canonicalTaskId)
     && typeof task.canonicalAccountId === "string"
-    && task.canonicalAccountId.toLowerCase() === accountId).slice(-MAX_TASKS);
+    && task.canonicalAccountId.toLowerCase() === accountId);
+  const tasksByCanonicalId = new Map();
+  for (const task of localCandidates) {
+    const canonical = canonicalById.get(task.canonicalTaskId);
+    if (!canonical || canonical.clientTaskId !== task.taskId) continue;
+    const list = tasksByCanonicalId.get(task.canonicalTaskId) ?? [];
+    list.push(task);
+    tasksByCanonicalId.set(task.canonicalTaskId, list);
+  }
+  const tasks = [];
+  for (const canonical of canonicalTasks) {
+    const matches = tasksByCanonicalId.get(canonical.taskId) ?? [];
+    if (matches.length === 1) tasks.push(matches[0]);
+  }
+  const localExecutionContextMissingTaskCount = canonicalTasks.length - tasks.length;
+  const canonicalCompletedParentTaskCount = canonicalTasks.filter(task => task.status === "completed").length;
+  const canonicalFailedParentTaskCount = canonicalTasks.filter(task =>
+    task.status === "failed" || task.status === "interrupted").length;
   const taskIds = new Set(tasks.map(task => task.taskId));
   const traces = (Array.isArray(state.taskTrace) ? state.taskTrace : []).slice(-MAX_TRACE_EVENTS);
   const toolInvocations = (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations : [])
@@ -238,8 +265,8 @@ export function createEntityCoreOutcomeReport(input = {}) {
     verifierRowsByStep.set(key, list);
   }
 
-  let completedParentTaskCount = 0;
-  let failedParentTaskCount = 0;
+  const completedParentTaskCount = canonicalCompletedParentTaskCount;
+  const failedParentTaskCount = canonicalFailedParentTaskCount;
   let completedStepCount = 0;
   let riskVerifiedStepCount = 0;
   let riskRejectedStepCount = 0;
@@ -252,13 +279,10 @@ export function createEntityCoreOutcomeReport(input = {}) {
   const uniqueRiskReviewerInvocationIds = new Set();
 
   for (const task of tasks) {
-    if (task.status === "completed") completedParentTaskCount += 1;
-    if (task.status === "failed" || task.status === "interrupted") failedParentTaskCount += 1;
-    const assignedAgents = Array.isArray(task.executionPlan?.selectedAgentIds)
-      ? task.executionPlan.selectedAgentIds
-      : Array.isArray(task.executionPlan?.steps)
-        ? task.executionPlan.steps.map(step => step?.agentId)
-        : [];
+    const canonicalTask = canonicalById.get(task.canonicalTaskId);
+    const assignedAgents = Array.isArray(canonicalTask?.assignedAgentIds)
+      ? canonicalTask.assignedAgentIds
+      : [];
     for (const agentId of new Set(assignedAgents.filter(value => typeof value === "string"))) {
       const item = metrics.get(agentId);
       if (item) item.assignedTaskCount += 1;
@@ -347,8 +371,9 @@ export function createEntityCoreOutcomeReport(input = {}) {
     : typeof input.now === "string" && Number.isFinite(Date.parse(input.now))
       ? new Date(input.now).toISOString() : new Date().toISOString();
   const sampleFlags = {
-    taskSampleMayBeTruncated: sourceTasks.length >= MAX_TASKS,
-    traceSampleMayBeTruncated: traces.length >= MAX_TRACE_EVENTS,
+    canonicalTaskSampleMayBeTruncated: canonicalTaskRows.length >= MAX_TASKS,
+    taskSampleMayBeTruncated: localCandidates.length >= MAX_TASKS,
+    traceSampleMayBeTruncated: (Array.isArray(state.taskTrace) ? state.taskTrace.length : 0) >= MAX_TRACE_EVENTS,
     toolInvocationSampleMayBeTruncated: (Array.isArray(state.executionToolInvocations) ? state.executionToolInvocations.length : 0) >= MAX_TOOL_INVOCATIONS,
     verificationSampleMayBeTruncated: (Array.isArray(state.executionVerifications) ? state.executionVerifications.length : 0) >= MAX_VERIFICATIONS,
   };
@@ -359,7 +384,9 @@ export function createEntityCoreOutcomeReport(input = {}) {
     runtime: "entity-core",
     scope: "authenticated_account_local_state",
     generatedAt,
-    sampledTaskCount: tasks.length,
+    sampledTaskCount: canonicalTasks.length,
+    locallyLinkedTaskCount: tasks.length,
+    localExecutionContextMissingTaskCount,
     completedParentTaskCount,
     failedParentTaskCount,
     completedStepDeliverableCount: completedStepCount,
@@ -374,6 +401,7 @@ export function createEntityCoreOutcomeReport(input = {}) {
     riskReviewerInvocationCount,
     riskVerificationCoverageRatio: verificationCoverageRatio,
     sampling: {
+      canonicalTaskLimit: MAX_TASKS,
       taskLimit: MAX_TASKS,
       traceEventLimit: MAX_TRACE_EVENTS,
       toolInvocationLimit: MAX_TOOL_INVOCATIONS,
@@ -404,6 +432,6 @@ export function createEntityCoreOutcomeReport(input = {}) {
         sampleMayBeTruncated,
       };
     }),
-    interpretation: "This read-only report uses only Entity Core execution records linked to the currently signed-in account and present in this browser profile. A verified result is a specialist step with an exact same-run Risk Auditor receipt, target and reviewer tool invocations, matching hashes, account and step references, and a completed reviewer disposition. It reports step-level integrity lineage; it does not make a parent task or every task step verified. Risk checks do not establish publisher authenticity, source independence, underlying factual or market-claim truth, investment merit or model quality. Guest tasks, other accounts, other devices and Node/Browser Agent OS records are excluded. This is a bounded recent local sample, not an all-time or cross-device account KPI.",
+    interpretation: "This read-only report uses only Entity Core execution records linked to the currently signed-in account and present in this browser profile. A verified result is a specialist step with an exact same-run Risk Auditor receipt, target and reviewer tool invocations, matching hashes, account and step references, and a completed reviewer disposition. It reports step-level integrity lineage; it does not make a parent task or every task step verified. Risk checks do not establish publisher authenticity, source independence, underlying factual or market-claim truth, investment merit or model quality. Canonical account tasks without a unique local browser task link are counted separately; guest tasks, other accounts, other devices and Node/Browser Agent OS records are excluded. This is a bounded recent local sample, not an all-time or cross-device account KPI.",
   });
 }
