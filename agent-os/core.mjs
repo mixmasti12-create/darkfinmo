@@ -1548,9 +1548,10 @@ export function createAgentOS(options = {}) {
   }
   function delegatedChildSatisfied(child, parentTaskId) {
     if (child.status !== "completed") return false;
-    if (child.verification_status === "passed") return true;
-    if (child.agent_id !== "risk-auditor" || child.task_type !== "risk_review") return false;
-    return delegatedReviewTargetTaskIds(child.task_id, child.mission_id, parentTaskId).length === 1;
+    if (child.agent_id === "risk-auditor" && child.task_type === "risk_review") {
+      return delegatedReviewTargetTaskIds(child.task_id, child.mission_id, parentTaskId).length === 1;
+    }
+    return child.verification_status === "passed";
   }
   function listChildTasks(parentTaskId, requestedByAgentId) {
     const viewerId = clean(requestedByAgentId, 80, "requested_by_agent_id");
