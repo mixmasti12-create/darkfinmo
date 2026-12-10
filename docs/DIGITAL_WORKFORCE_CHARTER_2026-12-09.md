@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce Charter
 
 **Status:** Permanent architectural direction  
-**Checkpoint:** 10 December 2026  
+**Checkpoint:** 11 December 2026  
 **Product identity:** Finance-first, governed AI-operated digital organization
 
 ## 1. Strategic principle
@@ -327,3 +327,15 @@ PR #534 merged as `5538314b82d51c39534bb8ebfcd03add376cf50b`. Before each buffer
 PR-head Actions [48585582481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585582481), Browser/account-isolation [48585589562](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585589562), CircleCI, and post-merge Actions [48586483453](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483453)/[48586483435](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483435) plus CircleCI passed.
 
 **Maturity boundary:** the two PRs improve invocation provenance and the live authorization boundary; they do not confer new permissions or establish model quality, cross-device continuity, or all-six-role/all-work-unit L2.
+
+## 11 December 2026 — operational acceptance checkpoint
+
+PR #535 is merged as `e55c39abe15965bd01b9292a9b0da84894918c09`. Browser Agent OS now supports an owner-opted-in, foreground-only automatic news workflow that retains the verified UX Intelligence → Data Scout → Risk Auditor → UX Intelligence handoff. The exact merge commit passed GitHub CI, Browser smoke and CircleCI. This is a bounded lifecycle improvement, not an always-on news department.
+
+The architectural foundation remains in place: Entity Core is central command; the Universal Agent Runtime provides execution and coordination; the six specialist roles remain distinct; Model Centre remains provider/model abstraction; and the Business Capability Layer maps runtime work units to accountable agents without granting permissions. Node, Browser Agent OS and Entity Core continue to own separate task, invocation, workspace and evidence stores.
+
+**Maturity statement:** L1 assisted capability is substantially present. L2 is accepted for selected source-research, quantitative, Risk-review, UX/news, repository/service/document-review and coordination workflows, but not for every BCL work-unit tuple in every runtime. Evolution remains advisory and owner-initiated. L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
+
+**Remaining commissioning requirements:** broaden exact work-unit execution and independent outcome verification; demonstrate host/device-loss recovery and cross-device state portability; qualify Model Centre v4 with real settled cohorts and workload-specific standard/complex benchmarks; measure Evolution improvements independently; and demonstrate free-tier budgets, quotas, pause/stop, bounded retries, lease fencing, monitoring and restart/resume before recurring departments are considered.
+
+The owner remains final authority. No autonomous real-money trading, paper trading, self-granted permission, unapproved external write, security change, paid always-on dependency or unapproved production deployment is authorized by this checkpoint. The operational rule remains: an agent counts as operational only for work it actually executes, verifies and evidences.
