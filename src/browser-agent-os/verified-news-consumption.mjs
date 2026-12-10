@@ -335,6 +335,7 @@ export async function verifyDataScoutNewsIntegrity({
     newsEvidenceContentHashesMatch: true,
     newsEvidenceOwnershipPass: true,
     newsSearchCaptureBoundaryPass: true,
+    newsEvidenceDiagnostics: [],
   };
   const isDataScoutNews = target.agentId === "data-scout"
     && target.taskType === "finance_research"
@@ -351,6 +352,7 @@ export async function verifyDataScoutNewsIntegrity({
     newsEvidenceContentHashesMatch: true,
     newsEvidenceOwnershipPass: true,
     newsSearchCaptureBoundaryPass: true,
+    newsEvidenceDiagnostics: [],
   };
   const sourceIds = Array.isArray(targetOutput.evidenceFactIds)
     ? targetOutput.evidenceFactIds.filter(value => typeof value === "string")
@@ -361,30 +363,38 @@ export async function verifyDataScoutNewsIntegrity({
   const runRows = rows(allRuns, "mission runs");
   const receipts = rows(allVerifications, "mission verification receipts");
   const invocations = rows(allToolInvocations, "mission tool invocations");
-  const isValidNewsFact = async (fact, expectedTaskId) => {
-    if (!fact || fact.taskId !== expectedTaskId || fact.agentId !== "data-scout"
-      || fact.missionId !== target.missionId || fact.eventDate !== null
-      || typeof fact.content !== "string" || !fact.content.trim()
-      || !isApprovedFinanceOrNewsSourceUrl(fact.sourceLocation)
-      || !fact.retrievedAtUtc || !String(fact.retrievedAtUtc).endsWith("Z")
-      || !Number.isFinite(Date.parse(String(fact.retrievedAtUtc)))) return false;
-    const freshness = fact.freshness && typeof fact.freshness === "object" ? fact.freshness : {};
-    if (freshness.status !== "fresh" || !Number.isFinite(Date.parse(String(freshness.expiresAt ?? "")))
-      || Date.parse(String(freshness.expiresAt)) <= Date.now()) return false;
+  const inspectNewsFact = async (fact, expectedTaskId) => {
+    const freshness = fact?.freshness && typeof fact.freshness === "object" ? fact.freshness : {};
     const expectedHash = await sha256Json({
-      sourceName: fact.sourceName,
-      publicationDate: fact.publicationDate,
-      eventDate: fact.eventDate,
-      claim: fact.claim,
-      sourceLocation: fact.sourceLocation,
-      retrievedAtUtc: fact.retrievedAtUtc,
-      content: fact.content,
+      sourceName: fact?.sourceName,
+      publicationDate: fact?.publicationDate,
+      eventDate: fact?.eventDate,
+      claim: fact?.claim,
+      sourceLocation: fact?.sourceLocation,
+      retrievedAtUtc: fact?.retrievedAtUtc,
+      content: fact?.content,
     });
-    return fact.contentSha256 === expectedHash
-      && fact.content.includes("Retrieval mode: data_scout_public_news_search")
-      && fact.content.includes("Event date: not supplied; not inferred.")
-      && fact.content.includes("Claim truth: not assessed.")
-      && fact.content.includes("Publisher authenticity: not authenticated.");
+    const content = typeof fact?.content === "string" ? fact.content : "";
+    const retrievedAt = typeof fact?.retrievedAtUtc === "string" ? Date.parse(fact.retrievedAtUtc) : NaN;
+    const expiresAt = typeof freshness.expiresAt === "string" ? Date.parse(freshness.expiresAt) : NaN;
+    const checks = {
+      taskIdMatches: fact?.taskId === expectedTaskId,
+      accountableAgentIsDataScout: fact?.agentId === "data-scout",
+      missionIdMatches: fact?.missionId === target.missionId,
+      eventDateIsExplicitlyNull: fact?.eventDate === null,
+      contentIsNonEmpty: content.trim().length > 0,
+      sourceUrlIsAllowlisted: isApprovedFinanceOrNewsSourceUrl(fact?.sourceLocation),
+      retrievalTimestampIsUtc: typeof fact?.retrievedAtUtc === "string"
+        && fact.retrievedAtUtc.endsWith("Z") && Number.isFinite(retrievedAt),
+      evidenceIsFresh: freshness.status === "fresh"
+        && Number.isFinite(expiresAt) && expiresAt > Date.now(),
+      contentHashMatchesPersistedFields: fact?.contentSha256 === expectedHash,
+      retrievalModeMarkerPresent: content.includes("Retrieval mode: data_scout_public_news_search"),
+      eventDatePolicyMarkerPresent: content.includes("Event date: not supplied; not inferred."),
+      claimTruthMarkerPresent: content.includes("Claim truth: not assessed."),
+      publisherAuthenticityMarkerPresent: content.includes("Publisher authenticity: not authenticated."),
+    };
+    return { valid: Object.values(checks).every(Boolean), checks };
   };
   const idsMatch = (left, right) => {
     if (!Array.isArray(left) || !Array.isArray(right)) return false;
@@ -594,7 +604,12 @@ export async function verifyDataScoutNewsIntegrity({
     if (expectedFacts.length !== sourceIds.length) result.newsEvidenceOwnershipPass = false;
   }
   for (const fact of expectedFacts) {
-    if (!await isValidNewsFact(fact, expectedSourceTaskId ?? target.taskId)) {
+    const diagnostic = await inspectNewsFact(fact, expectedSourceTaskId ?? target.taskId);
+    result.newsEvidenceDiagnostics.push({
+      factId: typeof fact?.factId === "string" ? fact.factId : null,
+      checks: diagnostic.checks,
+    });
+    if (!diagnostic.valid) {
       result.newsEvidenceContentHashesMatch = false;
       result.newsSearchCaptureBoundaryPass = false;
       if (isDataScoutNews) result.dataScoutNewsIntegrityPass = false;
