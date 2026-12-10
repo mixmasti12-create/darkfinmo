@@ -115,6 +115,51 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   );
 });
 
+test("every executable Entity Core handler has one exact BCL accountable owner", () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  const contracts = getEntityCoreToolContracts(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
+  const assignments = listBusinessCapabilityAssignments({ runtime: "entity-core" });
+  const byWorkUnit = new Map(assignments.map((item) => [item.workUnitType, item]));
+
+  for (const contract of contracts.filter((item) => item.executable)) {
+    const assignment = byWorkUnit.get(contract.executorId);
+    assert.ok(assignment, "Executable Entity Core handler requires BCL ownership: " + contract.executorId);
+    assert.deepEqual(contract.ownerAgentIds, [assignment.agentId], contract.executorId);
+  }
+
+  for (const executorId of [
+    "entity-core-general-assistance",
+    "entity-core-coding-assistance",
+    "entity-core-task-history",
+  ]) {
+    const contract = contracts.find((item) => item.executorId === executorId);
+    assert.ok(contract?.executable, executorId + " is expected to be executable in this fully enabled test profile");
+    assert.equal(byWorkUnit.has(executorId), true);
+  }
+});
+
+test("an executable future Entity Core handler is blocked until BCL ownership is registered", () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  assert.throws(
+    () => getEntityCoreToolContracts(capabilities, ["entity-core-connected-app-review"]),
+    /has no accountable assignment for executable handler/i,
+  );
+});
+
 test("every supported chat capability resolves to its own executor and lead specialist", () => {
   for (const [capabilityId, route, executorId, agentId] of routes) {
     assert.equal(getEntityCoreCapabilityExecutorId(capabilityId, route), executorId);
