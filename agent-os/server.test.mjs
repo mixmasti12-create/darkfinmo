@@ -733,7 +733,7 @@ test("Node handoff creates idempotent specialist work and runs exact tasks throu
     missionId: mission.missionId,
     agentId: "data-scout",
     requestedByAgentId: "commander",
-    taskType: "analysis",
+    taskType: "finance_research",
     objective: "An unrelated higher-priority Data Scout task must remain untouched.",
     priority: 5,
     input: { note: "This task is not part of the owner-approved handoff." },
