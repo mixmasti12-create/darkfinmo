@@ -269,7 +269,7 @@ async function sha256(value) {
   return "sha256:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function createVerifiedBriefFixture({ childVerificationStatus = "passed", riskPassed = true } = {}) {
+async function createVerifiedBriefFixture({ childVerificationStatus = "passed", riskPassed = true, autoDispatch = false } = {}) {
   const missionId = "mission-verified-news";
   const parentTaskId = "task-ux-parent";
   const scoutTaskId = "task-data-scout";
@@ -351,7 +351,7 @@ async function createVerifiedBriefFixture({ childVerificationStatus = "passed", 
     agentId: "ux-intelligence",
     taskType: "news_research",
     status: "running",
-    input: { requestType: "public_news_search", query, limit: 3, autoDispatch: false },
+    input: { requestType: "public_news_search", query, limit: 3, autoDispatch },
   };
   const childTask = {
     taskId: scoutTaskId,
@@ -368,7 +368,7 @@ async function createVerifiedBriefFixture({ childVerificationStatus = "passed", 
       targetAgentId: "data-scout",
       query,
       limit: 3,
-      autoDispatch: false,
+      autoDispatch,
     },
   };
   const sourceRun = {
@@ -525,6 +525,20 @@ test("UX consumes the exact Data Scout artifact only after its separate passing 
   assert.equal(consumed.result.claimTruthStatus, "not_assessed");
   assert.equal(consumed.result.publisherAuthenticityStatus, "not_authenticated");
 });
+
+test("UX consumes the exact Data Scout artifact after Risk review for owner-enabled auto-dispatch", async () => {
+  const fixture = await createVerifiedBriefFixture({ autoDispatch: true });
+  const consumed = await consumeVerifiedDataScoutBrief({
+    api: fixture.api,
+    agentId: "ux-intelligence",
+    missionId: fixture.missionId,
+    parentTaskId: fixture.parentTaskId,
+    dataScoutTaskId: fixture.scoutTaskId,
+    query: "RBI policy update",
+  });
+  assert.equal(consumed.result.status, "ready");
+  assert.deepEqual(consumed.evidenceFactIds, ["fact-news-source"]);
+}); 
 
 test("UX refuses a completed Data Scout child while its independent Risk review is pending", async () => {
   const fixture = await createVerifiedBriefFixture({ childVerificationStatus: "pending" });
