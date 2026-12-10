@@ -1177,7 +1177,15 @@ export async function runBrowserAgentTask(
     });
 
     onStage?.("Running the shared local model");
-    const modelMessages = buildMessages(activeContext, tool);
+    const isolateOwnerPublicNewsEvidence = agentId === "data-scout"
+      && task.input?.requestType === "owner_public_news_research";
+    const modelEvidence = isolateOwnerPublicNewsEvidence
+      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+      : activeContext.evidence;
+    const modelContext = isolateOwnerPublicNewsEvidence
+      ? { ...activeContext, evidence: modelEvidence }
+      : activeContext;
+    const modelMessages = buildMessages(modelContext, tool);
     const promptHash = await sha256Text(JSON.stringify(modelMessages));
     const modelStatus = modelKernel.getStatus();
     if (!modelStatus.loaded || !modelStatus.modelId) {
@@ -1227,9 +1235,11 @@ export async function runBrowserAgentTask(
       status: "succeeded", safetyDisposition: "not_evaluated",
     });
     const normalized = normalizeAgentResponse(parseAgentJson(modelResult.content));
-    const evidenceVisibleToTask = agentId === "ux-intelligence" && task.taskType === "news_research"
-      ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
-      : activeContext.evidence;
+    const evidenceVisibleToTask = isolateOwnerPublicNewsEvidence
+      ? modelEvidence
+      : agentId === "ux-intelligence" && task.taskType === "news_research"
+        ? activeContext.evidence.filter((item) => item.taskId === task.taskId)
+        : activeContext.evidence;
     const availableEvidence = listStrings([
       ...evidenceVisibleToTask.map((item) => String(item.factId)),
       ...tool.evidenceFactIds,
