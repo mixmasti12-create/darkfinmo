@@ -792,6 +792,15 @@ try {
     const missionVerifications = verifications.verifications;
     const reviewedDataScoutTasks = finalMission.tasks.filter((item) => item.agentId === "data-scout" && item.taskType === "finance_research");
     const uxTask = finalMission.tasks.find((item) => item.agentId === "ux-intelligence" && item.taskType !== "risk_review");
+    const delegatedNewsTask = reviewedDataScoutTasks.find((item) => item.parentTaskId === uxTask?.taskId);
+    const delegatedNewsFactIds = evidence.evidence
+      .filter((item) => item.taskId === delegatedNewsTask?.taskId && item.agentId === "data-scout")
+      .map((item) => String(item.factId)).sort();
+    const delegatedOutputFactIds = Array.isArray(delegatedNewsTask?.output?.evidenceFactIds)
+      ? delegatedNewsTask.output.evidenceFactIds.map((item) => String(item)).sort()
+      : [];
+    const delegatedEvidenceOwnershipPass = Boolean(delegatedNewsTask) && delegatedNewsFactIds.length > 0
+      && JSON.stringify(delegatedOutputFactIds) === JSON.stringify(delegatedNewsFactIds);
     const quantTask = finalMission.tasks.find((item) => item.taskId === calculationTaskId);
     const allPrimaryTasksReviewed = reviewedDataScoutTasks.length === 2
       && reviewedDataScoutTasks.every((task) => task.status === "completed" && task.verificationStatus === "passed"
@@ -820,7 +829,7 @@ try {
       || !successfulCalculationTask || successfulCalculationTask.status !== "completed" || successfulCalculationTask.verificationStatus !== "passed"
       || !successfulCalculation || successfulCalculation.result.percentChange !== 5
       || !successfulCalculation.inputHash || !successfulCalculation.resultHash
-      || !successfulCalculationInvocation) {
+      || !successfulCalculationInvocation || !delegatedEvidenceOwnershipPass) {
       throw new Error("The full lifecycle must complete and Risk-review the deterministic Quant task, retain the failed calculator task/run/tool receipt, and preserve all other specialist work: "
         + JSON.stringify({
           tasks: finalMission.tasks.map((task) => ({
