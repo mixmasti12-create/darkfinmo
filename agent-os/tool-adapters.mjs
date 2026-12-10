@@ -2156,8 +2156,11 @@ export function createTrustedToolExecutors(options = {}) {
         independentRecalculationsPass,
         dataScoutSourceEvidenceIntegrity: !isDataScoutFinanceResearchTask || sourceEvidenceAssessment.passed,
         dataScoutClaimCandidateReviewBound,
-        dataScoutBenchmarkArtifactIntegrity: !isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed,
-        quantBenchmarkArtifactIntegrity: !isQuantStandardBenchmarkTask || quantBenchmarkArtifactReview.passed,
+        // Keep the shared verification receipt within its 16-check contract.
+        // This legacy slot covers the registered task-benchmark artifact for
+        // either Data Scout or Quant without increasing the persisted check set.
+        dataScoutBenchmarkArtifactIntegrity: (!isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed)
+          && (!isQuantStandardBenchmarkTask || quantBenchmarkArtifactReview.passed),
         benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
         uxObservationHashBound,
