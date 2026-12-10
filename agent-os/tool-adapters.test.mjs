@@ -1737,6 +1737,7 @@ test("UX Intelligence consumes only its exact Risk-passed Data Scout child and r
     agentId: "data-scout",
     taskId: scout.taskId,
     output: {
+      taskId: scout.taskId,
       summary: "Captured one permitted official-source page with retrieval metadata.",
       runId: scoutRun.runId,
       evidenceFactIds: [fact.factId],
