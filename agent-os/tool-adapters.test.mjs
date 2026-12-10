@@ -1013,6 +1013,8 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
       excerpt: "The Reserve Bank of India reported its repo rate at 6.50 percent on 8 December 2026 for FY 2026 in its official monetary policy statement.",
       publicationDate: "2026-12-07",
       publicationDateSource: "meta:article:published_time",
+      publisherDeclaredAuthors: ["RBI Research Desk"],
+      publisherDeclaredName: "Reserve Bank of India",
     },
     {
       url: "https://www.worldbank.org/en/news/press-release/finance-policy",
@@ -1028,6 +1030,10 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
       excerpt: row.excerpt, extraction: "bounded_plain_text",
       publicationDate: row.publicationDate, publicationDateStatus: "metadata_extracted_not_independently_verified",
       publicationDateSource: row.publicationDateSource,
+      publisherDeclaredAuthors: row.publisherDeclaredAuthors ?? [],
+      publisherDeclaredName: row.publisherDeclaredName ?? null,
+      publisherAttributionStatus: (row.publisherDeclaredAuthors?.length || row.publisherDeclaredName)
+        ? "self_declared_unverified" : "not_reported",
       evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
     };
     return core.recordEvidence({
@@ -1073,6 +1079,24 @@ test("Risk Auditor extracts unverified numeric financial candidates linked to ex
   assert.equal(result.result.checks.dataScoutClaimCandidateReviewBound, true);
   assert.equal(review.sourceCount, 2);
   assert.deepEqual(review.sourceFactIds, pageFacts.map(item => item.factId));
+  assert.deepEqual(review.sourceAttributionProvenance, [
+    {
+      sourceIndex: 0,
+      sourceFactId: pageFacts[0].factId,
+      publisherDeclaredAuthors: ["RBI Research Desk"],
+      publisherDeclaredName: "Reserve Bank of India",
+      publisherAttributionStatus: "self_declared_unverified",
+      publisherAuthenticityStatus: "not_authenticated",
+    },
+    {
+      sourceIndex: 1,
+      sourceFactId: pageFacts[1].factId,
+      publisherDeclaredAuthors: [],
+      publisherDeclaredName: null,
+      publisherAttributionStatus: "not_reported",
+      publisherAuthenticityStatus: "not_authenticated",
+    },
+  ]);
   assert.deepEqual(review.sourceDateProvenance, [
     {
       sourceIndex: 0,
