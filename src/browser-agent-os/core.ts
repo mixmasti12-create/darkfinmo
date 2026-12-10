@@ -531,6 +531,34 @@ export class BrowserAgentOSCore {
     return value;
   }
 
+  private async getLatestFromIndex<T>(
+    storeName: keyof typeof STORES,
+    indexName: string,
+    limit: number,
+  ): Promise<T[]> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
+    const maximum = Math.max(1, Math.min(2000, Math.floor(limit)));
+    const rows = await new Promise<T[]>((resolve, reject) => {
+      const values: T[] = [];
+      const request = tx.objectStore(storeName).index(indexName).openCursor(null, "prev");
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor || values.length >= maximum) {
+          resolve(values);
+          return;
+        }
+        values.push(cursor.value as T);
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB cursor read failed."));
+    });
+    await done;
+    return rows;
+  }
+
+
+
   private async getOne<T>(storeName: keyof typeof STORES, key: IDBValidKey): Promise<T | undefined> {
     const tx = this.db().transaction([storeName], "readonly");
     const done = transactionDone(tx);
@@ -3834,20 +3862,62 @@ export class BrowserAgentOSCore {
   }
 
   async operationalOutcomeReport(missionLimit = 80): Promise<Record<string, unknown>> {
-    const [agents, missions, tasks, artifacts, evidence, runs, verifications, toolInvocations, riskVetoes] = await Promise.all([
+    const safeMissionLimit = Math.max(1, Math.min(100, Math.floor(Number(missionLimit) || 80)));
+    const [agents, recentMissions] = await Promise.all([
       this.listAgents(),
-      this.getAll<Record<string, unknown>>("missions"),
-      this.getAll<Record<string, unknown>>("tasks"),
-      this.getAll<Record<string, unknown>>("artifacts"),
-      this.getAll<Record<string, unknown>>("evidence"),
-      this.getAll<Record<string, unknown>>("runs"),
-      this.getAll<Record<string, unknown>>("verifications"),
-      this.getAll<Record<string, unknown>>("toolInvocations"),
-      this.getAll<Record<string, unknown>>("riskVetoes"),
+      this.getLatestFromIndex<Record<string, unknown>>("missions", "createdAt", safeMissionLimit + 1),
     ]);
+    const reportMissions = recentMissions.filter((mission) => mission.scope === BROWSER_AGENT_OS_SCOPE);
+    const selectedMissions = reportMissions.slice(0, safeMissionLimit);
+    const stores: Array<keyof typeof STORES> = [
+      "tasks", "artifacts", "evidence", "runs", "verifications", "toolInvocations", "riskVetoes",
+    ];
+    const tx = this.db().transaction(stores, "readonly");
+    const done = transactionDone(tx);
+    const indexedRows = (storeName: keyof typeof STORES, indexName: string, missionId: string, limit: number) =>
+      requestValue(tx.objectStore(storeName).index(indexName).getAll(IDBKeyRange.only(missionId), limit + 1))
+        as Promise<Array<Record<string, unknown>>>;
+    const groupsPromise = Promise.all(selectedMissions.map(async (mission) => {
+      const missionId = String(mission.missionId);
+      const [tasks, artifacts, evidence, verifications, riskVetoes] = await Promise.all([
+        indexedRows("tasks", "missionId", missionId, 500),
+        indexedRows("artifacts", "missionId", missionId, 300),
+        indexedRows("evidence", "missionId", missionId, 300),
+        indexedRows("verifications", "missionId", missionId, 200),
+        indexedRows("riskVetoes", "missionId", missionId, 100),
+      ]);
+      return { tasks, artifacts, evidence, verifications, riskVetoes };
+    }));
+    const readLatestCursor = (storeName: keyof typeof STORES, indexName: string, limit: number) =>
+      new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+        const rows: Array<Record<string, unknown>> = [];
+        const request = tx.objectStore(storeName).index(indexName).openCursor(null, "prev");
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor || rows.length >= limit + 1) {
+            resolve(rows);
+            return;
+          }
+          rows.push(cursor.value as Record<string, unknown>);
+          cursor.continue();
+        };
+        request.onerror = () => reject(request.error ?? new Error("IndexedDB outcome cursor read failed."));
+      });
+    const [groups, runs, toolInvocations] = await Promise.all([
+      groupsPromise,
+      readLatestCursor("runs", "startedAt", 2000),
+      readLatestCursor("toolInvocations", "createdAt", 1200),
+    ]);
+    await done;
+    const tasks = groups.flatMap((group) => group.tasks);
+    const artifacts = groups.flatMap((group) => group.artifacts);
+    const evidence = groups.flatMap((group) => group.evidence);
+    const verifications = groups.flatMap((group) => group.verifications);
+    const riskVetoes = groups.flatMap((group) => group.riskVetoes);
+    const runtimeReadSampleMayBeTruncated = runs.length > 2000 || toolInvocations.length > 1200;
     return createBrowserOperationalOutcomeReport({
       agents,
-      missions: missions.filter((mission) => mission.scope === BROWSER_AGENT_OS_SCOPE),
+      missions: reportMissions,
       tasks,
       artifacts,
       evidence,
@@ -3855,7 +3925,18 @@ export class BrowserAgentOSCore {
       verifications,
       toolInvocations,
       riskVetoes,
-      missionLimit,
+      missionLimit: safeMissionLimit,
+      runtimeReadSampleMayBeTruncated,
+      sourceReadLimits: {
+        missionRows: safeMissionLimit + 1,
+        tasksPerMission: 501,
+        artifactsPerMission: 301,
+        evidencePerMission: 301,
+        verificationsPerMission: 201,
+        riskVetoesPerMission: 101,
+        latestRuns: 2001,
+        latestToolInvocations: 1201,
+      },
     });
   }
 
