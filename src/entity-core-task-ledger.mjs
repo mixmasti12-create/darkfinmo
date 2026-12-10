@@ -752,7 +752,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   }
 
   return Object.freeze({
-    createTask, getTask, listTasks, listTaskModelEvidence, listTaskModelEvidenceCohort, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
+    createTask, getTask, listTasks, listTaskModelEvidence, listTaskModelEvidenceCohort, listEvents, listCheckpoints, recordEvent, saveCheckpoint, readRecoveryBundle,
     claimExecution, renewExecutionClaim, releaseExecutionClaim,
   });
 }
