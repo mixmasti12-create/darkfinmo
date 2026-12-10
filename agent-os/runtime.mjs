@@ -533,7 +533,7 @@ export function createAgentRuntime(options = {}) {
               throw fail("ux_observation_review_missing", "UX Intelligence cannot complete without a recorded review of the exact owner-approved observation hash.", 409);
             }
           }
-          if (task.taskType === "news_research") {
+          if (task.taskType === "news_research" && typeof task.input?.query === "string") {
             const verifiedBriefs = state.toolResults.filter(item =>
               item.toolId === "ux.news.consume_verified_scout"
               && item.result?.status === "ready"
@@ -541,7 +541,7 @@ export function createAgentRuntime(options = {}) {
               && Array.isArray(item.result?.sourceFactIds)
               && item.result.sourceFactIds.length > 0);
             if (verifiedBriefs.length !== 1) {
-              throw fail("ux_verified_scout_brief_missing", "UX Intelligence cannot complete news research without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
+              throw fail("ux_verified_scout_brief_missing", "Query-led UX Intelligence news research cannot complete without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
             }
           }
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
