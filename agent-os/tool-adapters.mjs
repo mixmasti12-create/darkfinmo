@@ -3,6 +3,7 @@ import { createFreeWebSearchService } from "../web-search.mjs";
 import { buildEvidenceReview, extractPublicationDateMetadata } from "./evidence-review.mjs";
 import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 import { reviewDataScoutStandardBenchmarkArtifact } from "./task-benchmark-suite.mjs";
+import { reviewQuantStandardBenchmarkArtifact } from "./quant-standard-finance-benchmark-suite.mjs";
 import { getFinanceSourceIdentityForUrl, matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
@@ -2012,15 +2013,30 @@ export function createTrustedToolExecutors(options = {}) {
       const targetRun = targetRunId
         ? core.listRuns({ taskId: targetTaskId, limit: 20 }).find(item => item.runId === targetRunId)
         : null;
-      const isDataScoutBenchmarkTask = task.agentId === "data-scout"
-        && task.taskType === "finance_research"
-        && task.input?.taskPurpose === "model_task_benchmark";
+      const isModelTaskBenchmark = task.input?.taskPurpose === "model_task_benchmark";
+      const isDataScoutBenchmarkTask = isModelTaskBenchmark
+        && task.agentId === "data-scout" && task.taskType === "finance_research";
+      const isQuantStandardBenchmarkTask = isModelTaskBenchmark
+        && task.agentId === "quant-strategist" && task.taskType === "finance_calculation";
       const dataScoutBenchmarkArtifactReview = isDataScoutBenchmarkTask
         ? reviewDataScoutStandardBenchmarkArtifact(artifact?.content)
         : null;
-      const benchmarkTaskIdentityMatches = !isDataScoutBenchmarkTask || Boolean(
-        artifact?.content?.artifactType === "data_scout_standard_task_benchmark"
+      const quantBenchmarkArtifactReview = isQuantStandardBenchmarkTask
+        ? reviewQuantStandardBenchmarkArtifact(artifact?.content)
+        : null;
+      const expectedBenchmarkArtifactType = isDataScoutBenchmarkTask
+        ? "data_scout_standard_task_benchmark"
+        : isQuantStandardBenchmarkTask
+          ? "quant_standard_finance_calculation_benchmark"
+          : null;
+      const benchmarkArtifactReview = dataScoutBenchmarkArtifactReview ?? quantBenchmarkArtifactReview;
+      const benchmarkTaskIdentityMatches = !isModelTaskBenchmark || Boolean(
+        expectedBenchmarkArtifactType
+        && artifact?.content?.artifactType === expectedBenchmarkArtifactType
         && artifact.content.taskPurpose === task.input.taskPurpose
+        && artifact.content.sourceRuntime === "node-agent-os"
+        && artifact.content.agentId === task.agentId
+        && artifact.content.taskType === task.taskType
         && artifact.content.suiteId === task.input.benchmarkSuiteId
         && artifact.content.suiteVersion === task.input.benchmarkSuiteVersion
         && artifact.content.modelName === task.input.modelName
@@ -2031,8 +2047,10 @@ export function createTrustedToolExecutors(options = {}) {
         && task.input.toolExecutionPerformed === false
         && artifact.content.liveSourcesRetrieved === false
         && task.input.liveSourcesRetrieved === false
+        && (!task.input.workUnitType || artifact.content.workUnitType === task.input.workUnitType)
+        && (!task.input.taskProfileId || artifact.content.taskProfileId === task.input.taskProfileId)
         && targetRun?.taskId === task.taskId
-        && targetRun?.agentId === "data-scout"
+        && targetRun?.agentId === task.agentId
         && targetRun?.status === "completed"
       );
       const isDataScoutFinanceResearchTask = task.agentId === "data-scout"
@@ -2140,6 +2158,7 @@ export function createTrustedToolExecutors(options = {}) {
         dataScoutSourceEvidenceIntegrity: !isDataScoutFinanceResearchTask || sourceEvidenceAssessment.passed,
         dataScoutClaimCandidateReviewBound,
         dataScoutBenchmarkArtifactIntegrity: !isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed,
+        quantBenchmarkArtifactIntegrity: !isQuantStandardBenchmarkTask || quantBenchmarkArtifactReview.passed,
         benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
         uxObservationHashBound,
@@ -2156,7 +2175,9 @@ export function createTrustedToolExecutors(options = {}) {
           : isUxNewsResearchTask
             ? "UX Intelligence news-capture integrity passed for " + uxNewsSourceAssessment.sourceCount + " user-supplied source(s): the allowlisted URL, exact evidence content hashes, owning task/tool invocation, freshness, publisher label and publication/event/retrieval field lineage passed. No remote fetch or independent corroboration was performed. Claim truth, publisher identity, source independence and event-date semantics remain unassessed."
             : isDataScoutBenchmarkTask
-            ? "Risk Auditor independently replayed the registered synthetic Data Scout benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic scores. This does not establish live-source quality or model accuracy."
+              ? "Risk Auditor independently replayed the registered synthetic Data Scout benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic scoring. This does not establish live-source quality or model accuracy."
+              : isQuantStandardBenchmarkTask
+                ? "Risk Auditor independently replayed the registered synthetic Quant Strategist benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic calculations. This does not establish market-data accuracy, forecast skill or investment merit."
             : isDataScoutFinanceResearchTask
               ? "Data Scout integrity passed for " + sourceEvidenceAssessment.sourceFactCount + " source record(s): content hashes, URL/timestamp binding, ownership, allowlist and freshness passed. Risk extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page(s). Candidate comparisons are not verified; claim truth, source independence and conflicts remain unassessed."
               : "Integrity checks passed against the exact completed target run, persisted artifact and mission evidence/calculation records. Factual truth and forecast quality are not established."
@@ -2168,7 +2189,9 @@ export function createTrustedToolExecutors(options = {}) {
             : isUxNewsResearchTask
               ? "UX Intelligence source-capture integrity and invocation lineage passed; source claims remain unverified and were not independently corroborated."
               : isDataScoutBenchmarkTask
-              ? "Risk independently replayed the five-case synthetic Data Scout benchmark artifact. The receipt verifies deterministic scoring and lineage only, not model factual accuracy or live research quality."
+                ? "Risk independently replayed the five-case synthetic Data Scout benchmark artifact. The receipt verifies deterministic scoring and lineage only, not model factual accuracy or live research quality."
+                : isQuantStandardBenchmarkTask
+                  ? "Risk independently replayed the five-case synthetic Quant Strategist benchmark artifact. The receipt verifies deterministic calculations and lineage only, not market-data accuracy, forecast quality or investment merit."
               : isDataScoutFinanceResearchTask
                 ? "Data Scout source-capture integrity passed (" + sourceEvidenceAssessment.sourceCaptureStatus + "). Risk also extracted " + dataScoutFinancialClaimReview.candidateCount + " unverified numeric claim candidate(s) from " + dataScoutFinancialClaimReview.sourceCount + " official page capture(s). Candidate comparisons remain unverified; claim truth, source independence and cross-source conflicts are not assessed."
                 : "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
@@ -2178,6 +2201,7 @@ export function createTrustedToolExecutors(options = {}) {
           targetArtifactHash: artifact?.contentHash ?? null,
           checks, calculationReviews,
           ...(dataScoutBenchmarkArtifactReview ? { benchmarkArtifactReview: dataScoutBenchmarkArtifactReview } : {}),
+          ...(quantBenchmarkArtifactReview ? { quantBenchmarkArtifactReview } : {}),
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment: compactDataScoutSourceEvidenceAssessment(sourceEvidenceAssessment) } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview: compactDataScoutFinancialClaimReview(dataScoutFinancialClaimReview) } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
