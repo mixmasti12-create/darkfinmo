@@ -201,6 +201,110 @@ test("agent Model Centre calls are bound to immutable role, task, run, step and 
   assert.deepEqual(calls.map((call) => call.method), ["generate", "generateStreaming"]);
 });
 
+test("all six Entity Core roles bind Model Centre inference to the exact task, run, step, account and selected provider", async () => {
+  const calls = [];
+  const providerId = "browser-webgpu";
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const centre = {
+    defaultProviderId: providerId,
+    generate: async (messages, options) => {
+      calls.push({ messages, options });
+      return { content: "Bound result for " + options.agentId + "." };
+    },
+    recommendModels: async () => {
+      throw new Error("Role handlers must not receive model recommendation controls.");
+    },
+    setDefaultProviderId: () => {
+      throw new Error("Role handlers must not receive provider mutation controls.");
+    },
+  };
+  const handlers = Object.fromEntries(ENTITY_CORE_AGENT_IDS.map((agentId) => [
+    agentId,
+    async ({ identity, task, step, modelCentre }) => {
+      assert.equal(identity.agentId, agentId);
+      assert.equal(task.agentId, agentId);
+      assert.equal(step.agentId, agentId);
+      assert.equal(typeof modelCentre.recommendModels, "undefined");
+      assert.equal(typeof modelCentre.setDefaultProviderId, "undefined");
+      const response = await modelCentre.generate(
+        [{ role: "user", content: "Complete only the bounded " + agentId + " task." }],
+        { temperature: 0.1, maxTokens: 128 },
+      );
+      assert.equal(response.content, "Bound result for " + agentId + ".");
+      return { summary: response.content, evidenceRefs: [] };
+    },
+  ]));
+  const { runtime } = makeRuntime({
+    handlers,
+    modelCentre: centre,
+    authorize: async () => true,
+  });
+
+  const invocations = [];
+  for (const [index, agentId] of ENTITY_CORE_AGENT_IDS.entries()) {
+    const request = {
+      task: {
+        taskId: "task-model-centre-" + agentId,
+        traceId: "trace-model-centre-" + agentId,
+        executionRunId: "run-model-centre-" + agentId,
+        agentId,
+        objective: "Complete the bounded " + agentId + " model-provenance task.",
+        capabilityId: "entity-core.role-acceptance",
+        status: "running",
+      },
+      step: {
+        stepId: "step-model-centre-" + agentId,
+        instruction: "Perform only the registered role responsibility.",
+        expectedOutcome: "One bounded role-owned result.",
+        agentId,
+        executorId: "entity-core-agent:" + agentId,
+        attempt: index + 1,
+        status: "running",
+      },
+      context: {
+        userInitiated: true,
+        entityCoreCanonicalAccountId: accountId,
+      },
+      priorOutputs: [],
+    };
+    const result = await runtime.getExecutors()["entity-core-agent:" + agentId](request);
+    assert.equal(result.summary, "Bound result for " + agentId + ".");
+    invocations.push({
+      agentId,
+      taskId: request.task.taskId,
+      runId: request.task.executionRunId,
+      stepId: request.step.stepId,
+    });
+  }
+
+  assert.equal(calls.length, 6);
+  assert.deepEqual(calls.map((call) => call.options.agentId), ENTITY_CORE_AGENT_IDS);
+  for (const invocation of invocations) {
+    const matching = calls.filter((call) => call.options.agentId === invocation.agentId);
+    assert.equal(matching.length, 1, invocation.agentId + " must emit one invocation for this bounded step.");
+    const options = matching[0].options;
+    assert.equal(options.system, "entity-core");
+    assert.equal(options.sourceRuntime, "entity-core");
+    assert.equal(options.agentId, invocation.agentId);
+    assert.equal(options.sourceTaskId, invocation.taskId);
+    assert.equal(options.sourceExecutionRunId, invocation.runId);
+    assert.equal(options.sourceStepId, invocation.stepId);
+    assert.equal(options.sourceAccountId, accountId);
+    assert.equal(options.providerId, providerId);
+  }
+
+  const evolution = calls.find((call) => call.options.agentId === "evolution-agent");
+  assert.ok(evolution);
+  assert.match(
+    ENTITY_CORE_AGENT_PROFILES["evolution-agent"].autonomy,
+    /Advisory only/,
+    "Evolution's model invocation remains an advisory review, not a normal specialist execution privilege.",
+  );
+  assert.ok(!ENTITY_CORE_AGENT_PROFILES["evolution-agent"].permissions.some((permission) =>
+    /task\.execute|tool\.execute|trade|deploy|permission\.manage/i.test(permission),
+  ));
+});
+
 test("agent Model Centre refuses an account ID when authenticated task context is absent", async () => {
   let providerCalls = 0;
   const { runtime } = makeRuntime({
