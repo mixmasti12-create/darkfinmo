@@ -2754,6 +2754,90 @@ export function createAgentOS(options = {}) {
     return db.prepare("SELECT * FROM task_verification_receipts" + where + " ORDER BY created_at DESC,verification_id ASC LIMIT ?")
       .all(...values, limit).map(parseTaskVerificationReceipt);
   }
+  function listTaskBenchmarkRecords(input = {}) {
+    const requestedByAgentId = clean(input.requestedByAgentId ?? "commander", 80, "requested_by_agent_id");
+    hasPermission(requestedByAgentId, "models.manage");
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const filters = [
+      "json_extract(input_json,'$.taskPurpose')='model_task_benchmark'",
+      "status='completed'",
+    ];
+    const values = [];
+    if (input.agentId != null && input.agentId !== "") {
+      filters.push("agent_id=?");
+      values.push(clean(input.agentId, 80, "agent_id"));
+    }
+    if (input.taskType != null && input.taskType !== "") {
+      filters.push("task_type=?");
+      values.push(clean(input.taskType, 80, "task_type"));
+    }
+    if (input.complexity != null && input.complexity !== "") {
+      filters.push("COALESCE(complexity,'unclassified')=?");
+      values.push(clean(input.complexity, 24, "complexity"));
+    }
+    if (input.suiteId != null && input.suiteId !== "") {
+      filters.push("json_extract(input_json,'$.benchmarkSuiteId')=?");
+      values.push(clean(input.suiteId, 180, "benchmark_suite_id"));
+    }
+    const taskRows = db.prepare(
+      "SELECT * FROM agent_tasks WHERE " + filters.join(" AND ")
+        + " ORDER BY COALESCE(completed_at,updated_at) DESC,task_id ASC LIMIT ?",
+    ).all(...values, limit);
+    return taskRows.map(taskRowValue => {
+      const task = parseTask(taskRowValue);
+      const artifactRow = db.prepare(
+        "SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?",
+      ).get(task.taskId, task.missionId);
+      const artifact = artifactRow ? {
+        artifactId: artifactRow.artifact_id,
+        missionId: artifactRow.mission_id,
+        taskId: artifactRow.task_id,
+        artifactType: artifactRow.artifact_type,
+        content: json(artifactRow.content_json) ?? {},
+        contentHash: artifactRow.content_hash,
+        createdAt: artifactRow.created_at,
+      } : null;
+      const verificationRows = db.prepare(
+        "SELECT * FROM task_verification_receipts WHERE target_task_id=? ORDER BY created_at DESC,verification_id ASC LIMIT 10",
+      ).all(task.taskId);
+      const verificationRecords = verificationRows.map(verificationRow => {
+        const verification = parseTaskVerificationReceipt(verificationRow);
+        const reviewerTaskRow = db.prepare(
+          "SELECT * FROM agent_tasks WHERE task_id=? AND mission_id=?",
+        ).get(verification.reviewerTaskId, task.missionId);
+        const reviewerTask = reviewerTaskRow ? parseTask(reviewerTaskRow) : null;
+        const reviewerArtifactRow = reviewerTask ? db.prepare(
+          "SELECT * FROM task_artifacts WHERE task_id=? AND mission_id=?",
+        ).get(reviewerTask.taskId, task.missionId) : null;
+        const reviewerArtifact = reviewerArtifactRow ? {
+          artifactId: reviewerArtifactRow.artifact_id,
+          missionId: reviewerArtifactRow.mission_id,
+          taskId: reviewerArtifactRow.task_id,
+          artifactType: reviewerArtifactRow.artifact_type,
+          content: json(reviewerArtifactRow.content_json) ?? {},
+          contentHash: reviewerArtifactRow.content_hash,
+          createdAt: reviewerArtifactRow.created_at,
+        } : null;
+        const invocationRow = db.prepare(
+          "SELECT * FROM agent_tool_invocations WHERE invocation_id=?",
+        ).get(verification.reviewerInvocationId);
+        const reviewerInvocation = invocationRow ? parseToolInvocation(invocationRow) : null;
+        const toolResults = Array.isArray(reviewerArtifact?.content?.toolResults)
+          ? reviewerArtifact.content.toolResults.filter(item =>
+              item?.toolId === "risk.artifact.verify"
+              && item.toolInvocationId === verification.reviewerInvocationId)
+          : [];
+        return {
+          verification,
+          reviewerTask,
+          reviewerArtifact,
+          reviewerInvocation,
+          reviewerToolResults: toolResults,
+        };
+      });
+      return { task, artifact, verificationRecords };
+    });
+  }
   function recordQuantCalculation(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     hasPermission(agentId, "finance.calculate");
@@ -3072,7 +3156,7 @@ export function createAgentOS(options = {}) {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, listTaskModelEvidence, listTaskModelEvidenceCohort, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, authorizeToolInvocation, startToolInvocation, completeToolInvocation, failToolInvocation, listToolInvocations, registerTool, setToolEnabled, bindTool, proposeSkill, getSkillRegistryTestContext, recordSkillTestAttestation, listSkills, listExecutableSkills, reviewSkill, createMission, getMission, getMissionBySourceCoordinationMessageId, listMissions, enqueueTask, listChildTasks, claimNextTask,
     completeTask, failTask, blockTaskForReview, waitForChildren, verifyTask, hasCriticalVeto, listRiskVetoes, listRuns, getTask, claimTask: (agentId, taskId) => claimNextTask(agentId, taskId), saveCheckpoint, listCheckpoints, recordEvidence, listEvidence, recordEvidenceClaimDisposition, listEvidenceClaimDispositions,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory, listWorkspace, readWorkspace, writeWorkspace,
-    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, getSnapshot,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, listTaskVerificationReceipts, listTaskBenchmarkRecords, getSnapshot,
     close() { db.close(); },
   };
 }
