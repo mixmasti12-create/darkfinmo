@@ -278,6 +278,12 @@ These projections intentionally remain runtime-specific. Do not combine private 
 **Non-negotiable boundaries:** human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes, paid resources or production deployments. A role is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
 
 
+### PR #526 — read-only three-runtime workforce outcomes in Entity Core [MERGED]
+
+PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agent OS finance-only performance report, Browser Agent OS outcomes report and Entity Core's account-bound specialist-step report through separate read-only projections. It preserves each runtime's identity, generated time, sample size, measurement unit and bounded/unavailable warning; it does not pool the runtime databases, task content, private memories or raw evidence. The Node Android/Termux bridge exposes only the allowlisted bodyless GET for the Node report; Browser and Entity Core read their existing runtime-owned sources. Completed work remains distinct from Risk-verified work, and the panel does not treat a Risk receipt as proof of claim truth, source independence, publisher authenticity or investment merit.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
+
 ## PR #524 — staged UX Intelligence finance-news research — 10 December 2026
 
 PR #524 merged to `main` as `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`. It implements one bounded Node Agent OS operational workflow in which UX Intelligence delegates source acquisition to Data Scout, then creates a Risk Auditor review child for the exact completed Data Scout deliverable, and only then consumes the verified source package into a finance-news brief.
