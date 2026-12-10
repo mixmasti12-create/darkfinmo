@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executePublicNewsResearch } from "../src/browser-agent-os/news-research-execution.mjs";
-import { verifyDataScoutNewsIntegrity } from "../src/browser-agent-os/verified-news-consumption.mjs";
+import { consumeVerifiedDataScoutBrief, verifyDataScoutNewsIntegrity } from "../src/browser-agent-os/verified-news-consumption.mjs";
 
 const SEARCH_AT = "2026-12-10T10:00:00.000Z";
 const PAGE_AT = "2026-12-10T10:02:00.000Z";
