@@ -1394,7 +1394,7 @@ function verifyUxNewsToolInvocationReceipt(core, task, targetRunId, toolResult, 
     || typeof toolResult.toolInvocationId !== "string"
     || !sourceAssessment?.passed || !targetRunId) return false;
   const invocations = core.listToolInvocations({ taskId: task.taskId, limit: 500 })
-    .filter(invocation => invocation.toolId === "news.source.triage");
+    .filter(invocation => invocation.toolId === expectedToolId);
   if (invocations.length !== 1) return false;
   const invocation = invocations[0];
   const invocationOutput = {
