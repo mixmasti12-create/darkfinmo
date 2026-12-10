@@ -56,6 +56,11 @@ async function verifyBrowserRiskReceipt(input) {
   }
   if (task.verificationStatus !== (verification.passed === true ? "passed" : "failed")
     || typeof verification.passed !== "boolean" || typeof verification.critical !== "boolean"
+    || verification.reviewerAgentId !== "risk-auditor"
+    || verification.reviewerToolId !== "evidence-validator"
+    || typeof verification.reviewerTaskId !== "string" || !verification.reviewerTaskId
+    || typeof verification.reviewerRunId !== "string" || !verification.reviewerRunId
+    || typeof verification.reviewerInvocationId !== "string" || !verification.reviewerInvocationId
     || typeof verification.reason !== "string" || !verification.reason.trim()
     || !isRecord(verification.checks) || Object.keys(verification.checks).length === 0
     || Object.values(verification.checks).some(value => typeof value !== "boolean")) {
@@ -68,7 +73,8 @@ async function verifyBrowserRiskReceipt(input) {
     && row.taskId === task.taskId && row.missionId === task.missionId
     && row.agentId === task.agentId && row.status === "completed"
     && row.finishedAt === task.completedAt));
-  if (!targetRun || !timestamp(targetRun.startedAt) || !timestamp(targetRun.finishedAt)) {
+  if (!targetRun || !timestamp(targetRun.startedAt) || !timestamp(targetRun.finishedAt)
+    || Date.parse(targetRun.startedAt) > Date.parse(targetRun.finishedAt)) {
     return { valid: false, reason: "target_run_not_bound" };
   }
 
@@ -104,7 +110,8 @@ async function verifyBrowserRiskReceipt(input) {
   }
 
   const reviewerArtifact = one(artifacts.filter(row => row.taskId === reviewerTask.taskId
-    && row.missionId === task.missionId && row.artifactType === "risk_verification_result"));
+    && row.missionId === task.missionId && row.agentId === "risk-auditor"
+    && row.artifactType === "risk_verification_result"));
   if (!reviewerArtifact || reviewerArtifact.createdAt !== verification.createdAt
     || reviewerArtifact.contentHash !== verification.reviewerOutputHash
     || reviewerArtifact.outputHash !== verification.reviewerOutputHash
@@ -150,9 +157,9 @@ async function verifyBrowserRiskReceipt(input) {
     return { valid: false, reason: "reviewer_output_evidence_binding_mismatch" };
   }
 
-  const veto = riskVetoes.find(row => row.taskId === task.taskId
+  const veto = one(riskVetoes.filter(row => row.taskId === task.taskId
     && row.missionId === task.missionId && row.issuedByAgentId === "risk-auditor"
-    && row.createdAt === verification.createdAt);
+    && row.createdAt === verification.createdAt));
   const expectedVetoId = !verification.passed && verification.critical ? veto?.vetoId ?? null : null;
   if ((reviewerOutput.vetoId ?? null) !== expectedVetoId) {
     return { valid: false, reason: "reviewer_veto_binding_mismatch" };
@@ -260,10 +267,11 @@ export async function createBrowserAgentOutcomeReport(input = {}) {
 
   const verificationsByTask = new Map();
   for (const row of verifications) {
-    if (typeof row.taskId !== "string") continue;
-    const list = verificationsByTask.get(row.taskId) ?? [];
+    if (typeof row.taskId !== "string" || typeof row.missionId !== "string") continue;
+    const key = row.missionId + "::" + row.taskId;
+    const list = verificationsByTask.get(key) ?? [];
     list.push(row);
-    verificationsByTask.set(row.taskId, list);
+    verificationsByTask.set(key, list);
   }
 
   const completedTasks = tasks.filter(row => row.status === "completed" && row.agentId !== "risk-auditor");
@@ -280,7 +288,7 @@ export async function createBrowserAgentOutcomeReport(input = {}) {
     const item = metrics.get(task.agentId);
     if (!item) continue;
     item.completedDeliverableCount += 1;
-    const latest = latestVerificationForTask(verificationsByTask.get(task.taskId) ?? []);
+    const latest = latestVerificationForTask(verificationsByTask.get(task.missionId + "::" + task.taskId) ?? []);
     if (latest.ambiguous) {
       item.ambiguousReviewReceiptCount += 1;
       item.unverifiedCompletedDeliverableCount += 1;
