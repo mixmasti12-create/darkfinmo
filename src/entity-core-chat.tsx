@@ -1579,6 +1579,8 @@ export function EntityCoreChat() {
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
   const [entityOutcomeReport, setEntityOutcomeReport] = useState<EntityCoreOutcomeReportResult | null>(null);
   const entityOutcomeRefreshGenerationRef = useRef(0);
+  const canonicalOutcomeTasksRef = useRef<EntityCoreTaskRecord[] | null>(null);
+  const canonicalOutcomeAccountIdRef = useRef<string | null>(null);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
   const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
@@ -1943,12 +1945,28 @@ export function EntityCoreChat() {
         setUnavailable("signed_in_account_required");
         return;
       }
-      const canonicalResult = await listCanonicalEntityCoreTasks(100);
-      if (canonicalResult.status !== "listed" || canonicalResult.accountId.toLowerCase() !== accountId.toLowerCase()) {
-        setUnavailable("canonical_task_ledger_unavailable");
-        return;
-      }
       const state = stateOverride === undefined ? await loadEntityState() : stateOverride;
+      const localCanonicalIds = new Set((state?.tasks ?? [])
+        .filter(task => typeof task.canonicalTaskId === "string"
+          && typeof task.canonicalAccountId === "string"
+          && task.canonicalAccountId.toLowerCase() === accountId.toLowerCase())
+        .map(task => task.canonicalTaskId as string));
+      let canonicalTasks = canonicalOutcomeAccountIdRef.current?.toLowerCase() === accountId.toLowerCase()
+        ? canonicalOutcomeTasksRef.current
+        : null;
+      const cacheCoversLocalTasks = Boolean(canonicalTasks)
+        && [...localCanonicalIds].every(taskId => canonicalTasks?.some(task => task.taskId === taskId));
+      if (!canonicalTasks || !cacheCoversLocalTasks) {
+        const canonicalResult = await listCanonicalEntityCoreTasks(100);
+        if (canonicalResult.status !== "listed"
+          || canonicalResult.accountId.toLowerCase() !== accountId.toLowerCase()) {
+          setUnavailable("canonical_task_ledger_unavailable");
+          return;
+        }
+        canonicalTasks = canonicalResult.tasks ?? [];
+        canonicalOutcomeTasksRef.current = canonicalTasks;
+        canonicalOutcomeAccountIdRef.current = canonicalResult.accountId;
+      }
       const currentSession = await neonClient.auth.getSession();
       const currentAccountId = currentSession.data?.session?.user?.id;
       if (generation !== entityOutcomeRefreshGenerationRef.current) return;
@@ -1960,7 +1978,7 @@ export function EntityCoreChat() {
       setEntityOutcomeReport(createEntityCoreOutcomeReport({
         state,
         accountId,
-        canonicalTasks: canonicalResult.tasks,
+        canonicalTasks,
         now: new Date(),
       }));
     } catch {
@@ -1970,21 +1988,29 @@ export function EntityCoreChat() {
   const refreshCanonicalTaskLedger = useCallback(async () => {
     setLoadingAccountTasks(true);
     try {
-      const result = await listCanonicalEntityCoreTasks(20);
+      const result = await listCanonicalEntityCoreTasks(100);
       if (result.status === "listed") {
         const tasks = result.tasks ?? [];
+        canonicalOutcomeTasksRef.current = tasks;
+        canonicalOutcomeAccountIdRef.current = result.accountId;
         setAccountTasks(tasks);
         setAccountTaskNotice(tasks.length
           ? "Showing " + tasks.length + " recent tasks from the signed-in account."
           : "No account-wide tasks have been recorded yet.");
       } else if (result.reason === "migration_not_installed") {
+        canonicalOutcomeTasksRef.current = null;
+        canonicalOutcomeAccountIdRef.current = null;
         setAccountTasks([]);
         setAccountTaskNotice("The shared task ledger is not installed on this deployment yet. Browser-local task history remains available.");
       } else {
+        canonicalOutcomeTasksRef.current = null;
+        canonicalOutcomeAccountIdRef.current = null;
         setAccountTasks([]);
         setAccountTaskNotice("Sign in to view tasks across the website and Android companion.");
       }
     } catch (error) {
+      canonicalOutcomeTasksRef.current = null;
+      canonicalOutcomeAccountIdRef.current = null;
       setAccountTaskNotice(error instanceof Error
         ? "Account task history could not be loaded: " + error.message.slice(0, 160)
         : "Account task history could not be loaded.");
@@ -2003,6 +2029,8 @@ export function EntityCoreChat() {
       setAccountTasks([]);
       setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
       entityOutcomeRefreshGenerationRef.current += 1;
+      canonicalOutcomeTasksRef.current = null;
+      canonicalOutcomeAccountIdRef.current = null;
       setEntityOutcomeReport({ status: "unavailable", reason: "signed_in_account_required" });
     };
     document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
