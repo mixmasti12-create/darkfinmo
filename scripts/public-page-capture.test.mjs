@@ -14,6 +14,8 @@ function publicPage(sourceUrl = "https://issuer.example/filing") {
     title: "Issuer public filing",
     description: "A public issuer filing page.",
     publishedAt: "2026-12-08",
+    publisherDeclaredAuthors: ["Issuer Research Desk"],
+    publisherDeclaredName: "Issuer Company",
     text: "The filing describes a financial result, reporting period, audited statements and material assumptions. ".repeat(4),
     wordCount: 64,
     contentType: "text/html; charset=utf-8",
@@ -39,9 +41,24 @@ test("captures only through the fixed same-origin public-page reader and validat
   assert.equal(result.page.sourceUrl, "https://issuer.example/filing");
   assert.equal(result.page.finalUrl, "https://issuer.example/filing");
   assert.equal(result.page.publishedAt, "2026-12-08");
+  assert.deepEqual(result.page.publisherDeclaredAuthors, ["Issuer Research Desk"]);
+  assert.equal(result.page.publisherDeclaredName, "Issuer Company");
+  assert.equal(result.page.publisherAttributionStatus, "self_declared_unverified");
   assert.equal(result.page.retrievedAt, "2026-12-09T04:15:00.000Z");
   assert.equal(result.page.status, "extracted_unverified_public_page");
   assert.match(result.page.text, /audited statements/);
+});
+
+test("does not promote a missing or sender-supplied attribution status into authenticated authorship", async () => {
+  const payload = publicPage();
+  delete payload.publisherDeclaredAuthors;
+  delete payload.publisherDeclaredName;
+  payload.publisherAttributionStatus = "authenticated";
+  const result = await capturePublicResearchPage("https://issuer.example/filing", async () => fakeResponse(payload));
+  assert.equal(result.outcome, "captured");
+  assert.deepEqual(result.page.publisherDeclaredAuthors, []);
+  assert.equal(result.page.publisherDeclaredName, null);
+  assert.equal(result.page.publisherAttributionStatus, "not_reported");
 });
 
 test("never sends insecure, credentialed, IP-literal, local or nonstandard-port URLs to the page reader", async () => {
@@ -92,10 +109,16 @@ test("caps publisher metadata and page text before returning source content to t
   const payload = {
     ...publicPage(),
     description: "description ".repeat(200),
+    publisherDeclaredAuthors: ["A".repeat(250), "B".repeat(250), "C", "D", "E", "F", "G"],
+    publisherDeclaredName: "P".repeat(250),
     text: "financial disclosure ".repeat(2_000),
   };
   const result = await capturePublicResearchPage("https://issuer.example/filing", async () => fakeResponse(payload));
   assert.equal(result.outcome, "captured");
   assert.equal(result.page.description.length, 900);
+  assert.equal(result.page.publisherDeclaredAuthors.length, 5);
+  assert.equal(result.page.publisherDeclaredAuthors[0].length, 180);
+  assert.equal(result.page.publisherDeclaredName.length, 180);
+  assert.equal(result.page.publisherAttributionStatus, "self_declared_unverified");
   assert.equal(result.page.text.length, 18_000);
 });

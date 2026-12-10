@@ -5,6 +5,9 @@ export interface PublicResearchPageCapture {
   title: string;
   description: string;
   publishedAt: string | null;
+  publisherDeclaredAuthors: string[];
+  publisherDeclaredName: string | null;
+  publisherAttributionStatus: "self_declared_unverified" | "not_reported";
   text: string;
   wordCount: number;
   contentType: string;
