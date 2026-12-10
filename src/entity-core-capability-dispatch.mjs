@@ -302,6 +302,7 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
         throw new Error("Entity Core capability " + executor.capabilityId + " has an unsupported availability state.");
       }
       const executableAgentIds = ["available", "session-only"].includes(capability.status) ? [executor.agentId] : [];
+      const assignment = ENTITY_CORE_BCL_ASSIGNMENTS.get(executor.executorId);
       const approvalGate = assignment?.approvalGate === "commander-human-review"
         ? "commander-human-review"
         : capability.executionMode === "user-opt-in"
