@@ -1224,12 +1224,13 @@ test("scheduled triggers create BCL-mapped specialist tasks with role-matched wo
     ["risk-auditor", "risk_review"],
     ["ux-intelligence", "ux_audit"],
   ];
-  const schedules = expected.map(([agentId]) => core.createSchedule({
+  const firstDueAt = Date.parse("2026-11-30T11:00:00.000Z");
+  const schedules = expected.map(([agentId], index) => core.createSchedule({
     name: "Daily " + agentId,
     agentId,
     objective: "Run an approved recurring task for " + agentId + ".",
     intervalSeconds: 3600,
-    nextRunAt: "2026-11-30T11:00:00.000Z",
+    nextRunAt: new Date(firstDueAt + index * 1000).toISOString(),
   }));
   const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
   assert.equal(created.length, expected.length);
