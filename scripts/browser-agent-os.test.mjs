@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { normalizeAgentResponse, validateTaskInputs } from "../src/browser-agent-os/runtime-contract.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 import { createModelEvidenceProjection, groupModelEvidenceByCohort } from "../agent-os/model-evidence-contract.mjs";
 import { assertAgentTaskAuthorization } from "../src/browser-agent-os/task-authorization.mjs";
 import { validateSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
@@ -33,6 +34,50 @@ test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and 
   assert.ok(mission.includes("at least five distinct settled tasks"));
   assert.ok(!mission.includes("recommendLocalModels"));
   assert.ok(!mission.includes("models/invocations?agentId="));
+});
+
+
+test("Browser Agent OS task intake, delegation, evidence cohorts and execution use BCL ownership", async () => {
+  const workUnits = [
+    ["data-scout", "finance_research"],
+    ["quant-strategist", "finance_calculation"],
+    ["risk-auditor", "risk_review"],
+    ["ux-intelligence", "news_research"],
+    ["ux-intelligence", "ux_audit"],
+  ];
+  for (const [agentId, workUnitType] of workUnits) {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os", agentId, workUnitType,
+    });
+    assert.equal(assignment.allowed, true, agentId + " / " + workUnitType);
+    assert.equal(assignment.externalWriteAllowed, false);
+  }
+  for (const [agentId, workUnitType] of [
+    ["data-scout", "news_research"],
+    ["quant-strategist", "risk_review"],
+    ["risk-auditor", "finance_calculation"],
+    ["ux-intelligence", "finance_research"],
+  ]) {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os", agentId, workUnitType,
+    });
+    assert.equal(assignment.allowed, false, agentId + " / " + workUnitType);
+  }
+
+  const [core, runtime] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+  ]);
+  assert.match(core, /import \{ resolveBusinessCapabilityTaskAssignment, type BusinessCapabilityAgentId \}/);
+  assert.match(core, /function assertBrowserBusinessCapabilityTaskAssignment\(/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Task creation"\)/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Delegated task"\)/);
+  assert.match(core, /assertBrowserBusinessCapabilityTaskAssignment\(agentId, taskType, "Task evidence profile"\)/);
+  assert.doesNotMatch(core, /const allowedTypes: Record<string, string\[\]> =/);
+  assert.doesNotMatch(core, /SAFE_TASK_TYPES/);
+  assert.doesNotMatch(runtime, /expectedTaskTypes:/);
+  assert.match(runtime, /resolveBusinessCapabilityTaskAssignment\(/);
+  assert.match(runtime, /business capability mapping is missing or mismatched/);
 });
 
 test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
