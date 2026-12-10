@@ -125,7 +125,7 @@ async function sha256Text(value: string): Promise<string> {
 function getToolId(agentId: RuntimeAgentId, taskType: string, input: JsonObject = {}): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
   if (agentId === "ux-intelligence" && taskType === "news_research" && input.requestType === "public_news_search") {
-    return "ux.news.consume_verified_scout";
+    return "news-source-triage";
   }
   return expectedToolForAgent(agentId, taskType);
 }
