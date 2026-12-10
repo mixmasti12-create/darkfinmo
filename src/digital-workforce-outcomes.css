@@ -12,7 +12,7 @@
 .dwo-card-head h4{margin:0;color:var(--text,inherit);font-size:12px}
 .dwo-card-head p{overflow-wrap:anywhere}
 .dwo-status{flex:0 0 auto;padding:3px 7px;border:1px solid var(--line,#dedee8);border-radius:99px;font-size:9px;font-weight:700}
-.dwo-status.is-available{color:var(--mint,#2c8f74)}
+.dwo-status.is-available{color:var(--accent,#8b6be8)}
 .dwo-status.is-unavailable{color:var(--muted,#707080)}
 .dwo-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .dwo-metrics>div{display:grid;gap:3px;min-width:0;padding:8px;border:1px solid var(--line,#dedee8);border-radius:8px}
