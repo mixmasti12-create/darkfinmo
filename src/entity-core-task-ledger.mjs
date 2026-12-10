@@ -500,6 +500,74 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     });
   }
 
+
+  /**
+   * Reads one owner-scoped, read-only recovery bundle from the canonical ledger.
+   * It does not include browser-local workspaces, private memory or original files,
+   * and it never claims an execution lease or resumes the task.
+   */
+  async function readRecoveryBundle(taskId, options = {}) {
+    if (typeof taskId !== "string" || !UUID.test(taskId)) {
+      throw new TypeError("taskId must be a UUID.");
+    }
+    const expectedAccountId = options.accountId ?? undefined;
+    if (expectedAccountId !== undefined && (typeof expectedAccountId !== "string" || !UUID.test(expectedAccountId))) {
+      throw new TypeError("accountId must be a UUID.");
+    }
+    const eventLimit = Number.isInteger(options.eventLimit)
+      ? Math.max(1, Math.min(200, options.eventLimit)) : 100;
+    const checkpointLimit = Number.isInteger(options.checkpointLimit)
+      ? Math.max(1, Math.min(200, options.checkpointLimit)) : 100;
+
+    const taskResult = await getTask(taskId);
+    if (taskResult.status !== "listed") return taskResult;
+    const accountId = taskResult.accountId;
+    if (expectedAccountId && accountId !== expectedAccountId.toLowerCase()) {
+      throw new Error("The active account changed before the recovery bundle could be read.");
+    }
+
+    const eventResult = await listEvents(taskId, 0, eventLimit);
+    if (eventResult.status !== "listed") return eventResult;
+    if (eventResult.accountId !== accountId) {
+      throw new Error("The active account changed while reading canonical task events.");
+    }
+
+    const checkpointResult = await listCheckpoints(taskId, 0, checkpointLimit);
+    if (checkpointResult.status !== "listed") return checkpointResult;
+    if (checkpointResult.accountId !== accountId) {
+      throw new Error("The active account changed while reading canonical task checkpoints.");
+    }
+
+    const currentAccount = await authenticatedAccount();
+    if (!currentAccount || currentAccount !== accountId) {
+      throw new Error("The active account changed before the recovery bundle was finalized.");
+    }
+
+    const terminal = ["completed", "failed", "cancelled", "expired"].includes(taskResult.task.status);
+    return Object.freeze({
+      status: "recovery_bundle",
+      task: taskResult.task,
+      events: Object.freeze(eventResult.events.slice()),
+      checkpoints: Object.freeze(checkpointResult.checkpoints.slice()),
+      accountId,
+      eventsTruncated: eventResult.events.length >= eventLimit,
+      checkpointsTruncated: checkpointResult.checkpoints.length >= checkpointLimit,
+      resumeDisposition: terminal ? "terminal_review_only" : "owner_review_required",
+      resumeRequiresExplicitOwnerAction: true,
+      automaticExecutionStarted: false,
+      executionClaimAcquired: false,
+      privateWorkspaceIncluded: false,
+      privateMemoryIncluded: false,
+      attachmentsIncluded: false,
+      limitations: Object.freeze([
+        "This bundle contains only the canonical account-owned task record, event history and bounded checkpoints.",
+        "Browser-local agent workspaces, private memory, local model state, original attachments and file bytes are not included.",
+        "Reading a bundle does not claim an execution lease, restore a local workspace, or resume task execution.",
+        "A terminal task is review-only; a non-terminal task still requires explicit owner review before any separately authorized resume.",
+      ]),
+    });
+  }
+
   async function recordEvent(input) {
     const taskId = input?.taskId;
     if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
