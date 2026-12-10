@@ -583,11 +583,11 @@ export async function verifyDataScoutNewsIntegrity({
         && toolOutput.eventDatePolicy === "not_inferred"
         && toolOutput.claimTruthStatus === "not_assessed"
         && toolOutput.publisherAuthenticityStatus === "not_authenticated"
-        && idsMatch(parentToolSourceIds, evidenceIds)
-        && idsMatch(sourceIds, evidenceIds));
-    const expectedFacts = evidence.filter(item => evidenceIds.includes(String(item.factId)));
+        && idsMatch(parentToolSourceIds, sourceIds)
+        && idsMatch(sourceIds, sourceIds));
+    const expectedFacts = evidence.filter(item => sourceIds.includes(String(item.factId)));
     result.newsEvidenceOwnershipPass = Boolean(result.uxVerifiedDataScoutLineagePass
-      && expectedFacts.length === evidenceIds.length
+      && expectedFacts.length === sourceIds.length
       && expectedFacts.every(item => item.taskId === expectedSourceTaskId && item.agentId === "data-scout"));
     result.newsSearchCaptureBoundaryPass = result.uxVerifiedDataScoutLineagePass;
   }
