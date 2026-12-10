@@ -1275,7 +1275,7 @@ function assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, e
   };
 }
 
-function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) {
+function assessUxUserSuppliedNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) {
   const result = toolResult?.result && typeof toolResult.result === "object" && !Array.isArray(toolResult.result)
     ? toolResult.result : null;
   const sources = Array.isArray(result?.sources) ? result.sources : [];
@@ -1431,6 +1431,14 @@ function assessUxNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult) 
     ],
     sourceChecks,
   };
+}
+
+function assessUxNewsSourceEvidence(core, task, artifactFactIds, evidenceFacts, toolResult) {
+  const sourceMode = toolResult?.result?.sourceMode;
+  if (sourceMode === "risk_verified_data_scout") {
+    return assessUxRiskVerifiedDataScoutNewsSources(core, task, artifactFactIds, evidenceFacts, toolResult);
+  }
+  return assessUxUserSuppliedNewsSourceEvidence(artifactFactIds, evidenceFacts, toolResult);
 }
 
 function verifyUxNewsToolInvocationReceipt(core, task, targetRunId, toolResult, sourceAssessment) {
@@ -1648,6 +1656,98 @@ export function createTrustedToolExecutors(options = {}) {
     "news.source.triage": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only UX Intelligence can use the finance-news triage capability.", 403);
+      if (input.verifiedDataScoutTaskIds !== undefined) {
+        if (input.sources !== undefined || input.newsArticles !== undefined
+          || !Array.isArray(input.verifiedDataScoutTaskIds)
+          || input.verifiedDataScoutTaskIds.length < 1 || input.verifiedDataScoutTaskIds.length > 3
+          || input.verifiedDataScoutTaskIds.some(value => typeof value !== "string" || !value.trim())
+          || new Set(input.verifiedDataScoutTaskIds).size !== input.verifiedDataScoutTaskIds.length) {
+          throw fail("invalid_verified_data_scout_references",
+            "Use one to three distinct verifiedDataScoutTaskIds only; do not mix delegated captures with user-supplied excerpts.");
+        }
+        const selectedTaskIds = input.verifiedDataScoutTaskIds.map(value => record(value, "data_scout_task_id", 100));
+        const evidenceFacts = core.listEvidence(context.missionId);
+        const sources = [];
+        const verifiedChildren = [];
+        for (const dataScoutTaskId of selectedTaskIds) {
+          const verified = resolveRiskPassedDataScoutChild(core, context.taskId, context.missionId, dataScoutTaskId);
+          verifiedChildren.push(verified);
+          const factsById = new Map(evidenceFacts.map(fact => [fact.factId, fact]));
+          for (const factId of verified.pageFactIds) {
+            const fact = factsById.get(factId);
+            let payload;
+            try { payload = JSON.parse(fact.content); } catch { payload = null; }
+            if (!isRecord(payload)) {
+              throw fail("data_scout_page_capture_malformed", "A Risk-passed Data Scout page capture has no valid structured content.", 422);
+            }
+            const approved = allowedFinanceNewsUrl(fact.sourceLocation);
+            const sourceIdentity = getFinanceSourceIdentityForUrl(fact.sourceLocation, "official");
+            if (!approved || !sourceIdentity || approved.url !== fact.sourceLocation) {
+              throw fail("data_scout_source_not_allowed", "A Data Scout page capture no longer matches the official finance-source allowlist.", 403);
+            }
+            sources.push({
+              sourceName: sourceIdentity.canonicalName,
+              sourceCategory: approved.category,
+              title: record(payload.title, "source_title", 240),
+              claim: record(fact.claim, "source_claim", 500),
+              sourceLocation: approved.url,
+              excerpt: record(payload.excerpt, "source_excerpt", 3500),
+              publicationDate: typeof payload.publicationDate === "string" ? payload.publicationDate : null,
+              publicationDateStatus: typeof payload.publicationDateStatus === "string" ? payload.publicationDateStatus : "not_extracted",
+              publicationDateSource: typeof payload.publicationDateSource === "string" ? payload.publicationDateSource : null,
+              eventDate: typeof payload.eventDate === "string" ? payload.eventDate : null,
+              retrievedAtUtc: fact.retrievedAtUtc,
+              publisherDeclaredAuthors: Array.isArray(payload.publisherDeclaredAuthors)
+                ? payload.publisherDeclaredAuthors.filter(value => typeof value === "string").slice(0, 5)
+                : [],
+              publisherDeclaredName: typeof payload.publisherDeclaredName === "string" ? payload.publisherDeclaredName : null,
+              publisherAttributionStatus: payload.publisherAttributionStatus === "self_declared_unverified"
+                ? "self_declared_unverified" : "not_reported",
+              publisherAuthenticityStatus: "not_authenticated",
+              evidenceFactId: fact.factId,
+              dataScoutTaskId,
+              dataScoutArtifactId: verified.targetArtifact.artifactId,
+              dataScoutArtifactHash: verified.targetArtifact.contentHash,
+              dataScoutVerificationId: verified.receipt.verificationId,
+              dataScoutReviewerTaskId: verified.receipt.reviewerTaskId,
+              dataScoutReviewerRunId: verified.receipt.reviewerRunId,
+              dataScoutReviewerInvocationId: verified.receipt.reviewerInvocationId,
+              verificationStatus: "risk_reviewed_integrity_only",
+            });
+            if (sources.length > 5) {
+              throw fail("too_many_verified_news_sources", "UX Intelligence may consume no more than five verified official-page captures per task.", 422);
+            }
+          }
+        }
+        if (sources.length === 0) {
+          throw fail("no_risk_verified_page_captures",
+            "The selected Data Scout child tasks have no Risk-passed official-page captures. Search leads and user-supplied excerpts cannot be promoted to verified page evidence.", 422);
+        }
+        const pageFactIds = sources.map(source => source.evidenceFactId);
+        const dataScoutTaskIds = selectedTaskIds;
+        return {
+          summary: "UX Intelligence assembled a finance-news source brief from " + sources.length
+            + " original official-page capture(s) produced by Data Scout and checked by its independent Risk Auditor. No evidence was re-recorded and no network retrieval was performed by UX Intelligence.",
+          result: {
+            status: "triaged",
+            sourceMode: "risk_verified_data_scout",
+            verificationStatus: "risk_reviewed_integrity_only",
+            sourceCount: sources.length,
+            sources,
+            dataScoutTaskIds,
+            sourceCapturePerformedBy: "data-scout",
+            independentCorroborationPerformed: false,
+            remoteFetchPerformed: true,
+            uxRemoteFetchPerformed: false,
+            claimTruthStatus: "not_assessed",
+            sourceIndependenceStatus: "not_assessed",
+            publisherAuthenticityStatus: "not_authenticated",
+            eventDateSemanticsStatus: "not_classified",
+          },
+          evidenceFactIds: pageFactIds,
+        };
+      }
+
       const rawSources = Array.isArray(input.sources) ? input.sources
         : Array.isArray(input.newsArticles) ? input.newsArticles : [];
       if (!rawSources.length || rawSources.length > 5) {
@@ -2131,7 +2231,7 @@ export function createTrustedToolExecutors(options = {}) {
       const uxNewsToolResult = isUxNewsResearchTask && uxNewsToolResults.length === 1
         ? uxNewsToolResults[0] : null;
       const uxNewsSourceAssessment = isUxNewsResearchTask
-        ? assessUxNewsSourceEvidence(factIds, missionEvidence, uxNewsToolResult)
+        ? assessUxNewsSourceEvidence(core, task, factIds, missionEvidence, uxNewsToolResult)
         : null;
       const uxNewsToolInvocationBound = !isUxNewsResearchTask || Boolean(
         uxNewsToolResults.length === 1
