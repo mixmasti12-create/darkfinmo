@@ -278,6 +278,18 @@ These projections intentionally remain runtime-specific. Do not combine private 
 **Non-negotiable boundaries:** human owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes, paid resources or production deployments. A role is operational only for the specific job/runtime whose authorized execution, persisted deliverable, independent verification and measurable outcome have been demonstrated.
 
 
+### PR #526 — read-only three-runtime workforce outcomes in Entity Core [MERGED]
+
+PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agent OS finance-only performance report, Browser Agent OS outcomes report and Entity Core's account-bound specialist-step report through separate read-only projections. It preserves each runtime's identity, generated time, sample size, measurement unit and bounded/unavailable warning; it does not pool the runtime databases, task content, private memories or raw evidence. The Node Android/Termux bridge exposes only the allowlisted bodyless GET for the Node report; Browser and Entity Core read their existing runtime-owned sources. Completed work remains distinct from Risk-verified work, and the panel does not treat a Risk receipt as proof of claim truth, source independence, publisher authenticity or investment merit.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
+
+### PR #526 — read-only three-runtime outcomes [MERGED]
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Entity Core now provides an owner-facing read-only panel over the Node Agent OS performance report, Browser Agent OS outcomes and its own account-bound specialist-step report. The three projections preserve their runtime identity, timestamp, sample and persistence boundaries; private ledgers and task content are not pooled. Completed work is not conflated with Risk-verified work. The Android/Termux bridge to Node reporting is an allowlisted bodyless GET only. This supports operational visibility; it does not prove all-six-role L2, cross-device durability, factual truth or a shared mutable workforce ledger.
+
+Exact-head and post-merge DarkFinMo CI, browser regression, Android Companion and CircleCI passed.
+
 ## PR #524 — staged UX Intelligence finance-news research — 10 December 2026
 
 PR #524 merged to `main` as `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`. It implements one bounded Node Agent OS operational workflow in which UX Intelligence delegates source acquisition to Data Scout, then creates a Risk Auditor review child for the exact completed Data Scout deliverable, and only then consumes the verified source package into a finance-news brief.
@@ -289,3 +301,14 @@ This is a bounded operational workflow, not an autonomous department. Risk check
 **Post-merge validation:** [DarkFinMo CI](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48568841923) passed the full typecheck/test/build/server/browser sequence and isolated Agent OS Function package checks; [CircleCI](https://app.circleci.com/workflow/03640279-b8bb-4d34-9097-6251fbe112d8/job/704e70ae-51e2-4eef-8c17-c31383c8d869) passed on the merge checkpoint.
 
 **Updated maturity:** L1 remains substantially present. L2 has improved for selected job/runtime combinations, including this specific Node Agent OS workflow, but broad all-six-role/all-task/all-runtime operational acceptance remains open. L3 and L4 remain uncommissioned. Next priorities are real-work L2 coverage and negative/recovery tests across all six roles, cross-device/host-loss recovery, Model Centre v4 settled-cohort validation, and free-tier quota/budget/stop-control acceptance. The owner remains final authority; no autonomous real-money trading, paper trading, paid always-on worker dependency or unapproved external action is introduced.
+
+
+## Browser Agent OS Digital Workforce acceptance — PR #531 — 10 December 2026
+
+PR #531 is merged to main as `c6998febf9f04257050e8d2c79c6783721b89f12`. Browser Agent OS now supports one bounded manual UX Intelligence public-news job that delegates exact source acquisition to Data Scout, waits for an independent Risk Auditor review of that exact child, and resumes UX consumption only when the persisted artifact/evidence/invocation/reviewer receipt lineage matches and passes. The flow uses the existing Browser task/checkpoint lifecycle, fixed same-origin free search/page-reader adapters, an approved finance/news allowlist and the existing canonical UX news tool binding.
+
+This acceptance is bounded to that specific job. Search results and page extracts remain unverified; publication and retrieval times stay distinct; event dates are not inferred. Risk establishes execution and evidence integrity only, not source authenticity, factual truth, source independence or investment merit. The path is owner-initiated and manual-only: it does not enable a recurring worker, paid API, external write, financial transaction or trading permission.
+
+Together with PR #524, the staged Node path now has a corresponding Browser Agent OS implementation. PR #529 adds a Node local Model Centre end-to-end regression test for the staged flow. This raises selected-job L2 evidence but does not complete all-six-role L2, cross-device recovery, Model Centre v4 quality validation or Evolution's causal improvement requirement. L3 and L4 remain uncommissioned.
+
+**Authority remains unchanged:** the owner is final decision-maker; Entity Core, Universal Agent Runtime, six specialist identities and Model Centre remain distinct architectural components; no autonomous real-money trading, no paper trading, no paid always-on worker dependency, no self-granted permissions and no unapproved production deployment.

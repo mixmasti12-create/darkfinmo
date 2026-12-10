@@ -1,5 +1,4 @@
-**Current status — 10 December 2026:** verified main is `b970b665beb7a877bb24f0f8ff5d325708372ff3`. PR #510 enforces Node Agent OS Business Capability Layer ownership at task intake and recurring-schedule dispatch; this is accountability, not permission or worker activation. PR #511 retains publisher-declared author/site fields as `self_declared_unverified`; publisher authenticity remains `not_authenticated`. PR #512 provides Node-only invocation-bound verified-deliverable outcome reporting; PR #517 adds a separate Browser Agent OS IndexedDB-sourced task/run/artifact/Risk receipt report; PR #520 adds an authenticated-account/canonical-task-linked Entity Core step-level report from its own browser-local execution records. These ledgers are not pooled. PR #520 counts specialist steps rather than parent tasks and reports canonical tasks without matching local execution context separately. All three reports measure integrity/reviewer lineage, not source or claim truth, publisher authentication, source independence, investment merit or model quality. The bounded real-source Data Scout→Risk→Quant→Risk workflows remain accepted separately in Node (#485), Browser Agent OS (#490) and Entity Core (#491); broad all-six-role L2 remains open. The permanent operating contract remains in [the Digital Workforce Charter](DIGITAL_WORKFORCE_CHARTER_2026-12-09.md).
-
+**Current status — 10 December 2026:** verified main is `c6998febf9f04257050e8d2c79c6783721b89f12`. PR #510 enforces Node Agent OS Business Capability Layer accountability; PR #511 preserves publisher attribution as self-declared/unverified; PRs #512/#517/#520 provide separate source-owned outcome reports for Node, Browser and Entity Core; and PR #526 adds a read-only Entity Core panel presenting those three reports without pooling runtime ledgers or task content. PRs #524 and #529 accept the staged Node UX Intelligence → Data Scout → exact Risk review → UX news-brief workflow and its local Model Centre end-to-end test. PR #525 provides manual Browser public-news research; PR #531 extends Browser execution with the same staged UX → Data Scout → Risk → UX consumption gate. The Node real-source Data Scout→Risk→Quant→Risk workflow (#485), Browser workflow (#490) and Entity Core workflow (#491) remain separately accepted. These are selected job/runtime slices; broad all-six-role/all-work-unit L2, cross-device recovery, Model Centre v4 settled-cohort quality and free-tier operations remain open. Risk receipts prove integrity/reviewer lineage only—not claim truth, publisher authenticity, source independence, investment merit or model quality. The permanent operating contract remains in [the Digital Workforce Charter](DIGITAL_WORKFORCE_CHARTER_2026-12-09.md).
 **Accepted integration since the previous checkpoint:**
 - **PR #460 — Browser Agent OS six-role Risk-gated mission [MERGED as `dc6bba5cb59808dc6bf47f0d2403b016396be9f7`]:** bounded six-role synthetic workflow acceptance with task/invocation/Risk paths and governed Evolution review. It does not establish real-source truth or model quality.
 - **PR #462 — Browser owner claim dispositions [MERGED as `da5874f233a21b0e383667270f55782ee8cb2fdb`]:** separate append-only IndexedDB-local ledger for Browser source claims. It supports the three human dispositions, idempotency and stale-revision protection; local owner decisions are excluded from Browser cloud snapshots.
@@ -1259,9 +1258,21 @@ The reports are separate read-only projections, not a shared mutable ledger. Int
 **Next:** real UX Intelligence ↔ Data Scout verified news research, broader real permitted L2 across six roles and task types, host-loss/cross-device recovery, Model Centre v4 settled-cohort evaluation, and free-tier resource/stop-control acceptance. L3/L4 remain uncommissioned.
 
 
+### PR #526 — read-only three-runtime workforce outcomes in Entity Core [MERGED]
+
+PR #526 adds an Entity Core owner-facing outcomes panel that reads the Node Agent OS finance-only performance report, Browser Agent OS outcomes report and Entity Core's account-bound specialist-step report through separate read-only projections. It preserves each runtime's identity, generated time, sample size, measurement unit and bounded/unavailable warning; it does not pool the runtime databases, task content, private memories or raw evidence. The Node Android/Termux bridge exposes only the allowlisted bodyless GET for the Node report; Browser and Entity Core read their existing runtime-owned sources. Completed work remains distinct from Risk-verified work, and the panel does not treat a Risk receipt as proof of claim truth, source independence, publisher authenticity or investment merit.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head validation and post-merge validation passed DarkFinMo CI, TypeScript, repository tests, production build, built-server/browser checks, Android Companion and CircleCI. This is read-only observability, not an all-six-role acceptance result or cross-device storage upgrade.
+
 ## Mainline continuation checkpoint — PR #524 — 10 December 2026
 
 **Verified main commit:** `cbc7fd8fdb69b7b91774ae248d6c609c8e497b00`.
+
+### PR #526 — owner-facing read-only outcomes across three runtimes [MERGED]
+
+PR #526 adds a read-only outcomes panel in Entity Core that presents the Node Agent OS report, Browser Agent OS report and Entity Core account-bound step report as three separate source-owned projections. The panel retains each runtime's timestamp, sample size, data scope, measure and unavailable/bounded status; it does not combine the private ledgers or task content. Completed and Risk-verified results remain distinct. The Node Android/Termux bridge exposes only the explicitly allowlisted bodyless GET. This is observability, not shared state, cross-runtime execution, or acceptance of all six roles.
+
+PR #526 merged as `f398917cd0e4f50882409d33b01c57dda6b6c954`. Exact-head and post-merge DarkFinMo CI, browser acceptance, Android Companion and CircleCI passed. The report remains bounded to each runtime's existing sample and storage scope.
 
 ### PR #524 — staged UX Intelligence ↔ Data Scout ↔ Risk Auditor news research [MERGED]
 
@@ -1297,3 +1308,65 @@ The legacy `news.source.triage` tool remains for legacy owner-supplied capture t
 5. Consider L3 only after L2 coverage and recovery gates pass; L4 remains a later governance objective.
 
 **Continuing boundaries:** keep Entity Core, Universal Agent Runtime, six roles, Model Centre and runtime-owned stores distinct; finance-first identity; owner remains final authority; no autonomous real-money trading; no paper trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communication, security changes, paid resource usage or production deployments.
+
+
+## Mainline continuation checkpoint — PR #529 and PR #531 — 10 December 2026
+
+**Current main commit:** `c6998febf9f04257050e8d2c79c6783721b89f12`.
+
+### PR #529 — Node Model Centre staged-news integration test [MERGED]
+
+PR #529 adds an end-to-end regression test that exercises the existing Node Agent OS staged UX Intelligence → Data Scout → independent Risk Auditor → UX consumption path through the local Model Centre. It strengthens integration evidence for the Node workflow already delivered in PR #524; it is test coverage, not a second implementation of the Node workflow.
+
+### PR #531 — Browser Agent OS staged public-news execution [MERGED]
+
+PR #531 extends the same governed responsibility pattern to Browser Agent OS:
+
+1. An owner manually creates one bounded UX Intelligence public-news task. The task remains manual-only and caps the request at three search results.
+2. UX Intelligence delegates the exact query and limit to one Data Scout `finance_research` child. UX does not perform public search or fetch source pages itself.
+3. Data Scout uses the fixed same-origin, no-key public-search and page-reader adapters, with the existing finance/news hostname allowlist. Search leads and captured page text remain unverified; publication metadata and retrieval timestamps are separate, and event dates are not inferred.
+4. The Browser Agent OS lifecycle creates a separate top-level Risk Auditor review for the exact Data Scout child. The UX parent waits; it cannot consume the child's evidence while Risk is pending or failed.
+5. UX resumes only after the exact Data Scout child, source artifact, search invocation, Risk reviewer task/run/artifact/invocation and persisted receipt match. The Risk checks establish evidence and execution integrity only; they do not authenticate a publisher, prove a claim true, establish source independence or corroboration, or establish investment merit.
+
+The implementation reuses the canonical UX news tool binding and existing task/checkpoint/Risk lifecycle. It introduces no extra tool-binding authority, always-on worker, paid API, external write or financial transaction. The positive and negative acceptance fixtures exercise exact persisted lineage and reject pending or failed Risk review.
+
+**Validation:** PR #531 merged as `c6998febf9f04257050e8d2c79c6783721b89f12`. On exact PR head `91476614158ce81044a37ef098fa89e799b091bc`, DarkFinMo CI `48581538526`, Browser smoke `48581538356`, Android Companion `48581539353`, and CircleCI all passed. The browser suite included Entity Core/Mission Control acceptance and disposable mock-auth sign-up, sign-in, persistence, sign-out and account-isolation checks. The old divergent PR #528 was closed as superseded.
+
+### Updated maturity interpretation
+
+- **L1 — Assisted employee:** substantially present across the six identities, with depth and executable scope still varying by role.
+- **L2 — Bounded operational employee:** demonstrated for selected jobs and specific runtimes. The Node staged news handoff is in PR #524; PR #529 adds its local Model Centre end-to-end test. Browser Agent OS now has a separate Risk-gated Data Scout news workflow in PR #531. These are specific operational jobs, not proof that every agent can perform every job in every runtime.
+- **L3 — Autonomous department:** not commissioned. Both news workflows are owner initiated, manual and task bounded. No recurring department or always-on worker is enabled.
+- **L4 — Governed AI organization:** not achieved.
+
+### Next acceptance sequence
+
+1. Expand real permitted L2 coverage for all six canonical roles and all supported work units in each runtime, including denied/revoked permissions, role mismatch, rejected work, stale evidence, retry, cancellation, interruption and recovery.
+2. Prove host-loss, profile-loss and cross-device reconstruction of canonical tasks, checkpoints and permitted workspaces. Browser Agent OS and Entity Core local IndexedDB state must not be described as cross-device durable.
+3. Validate Model Centre v4 on eligible settled-task cohorts with sample sizes, reliability/calibration, latency, uncertainty and explicit limitations. Evolution remains advisory until causal improvement is independently measured.
+4. Prove free-tier budgets, quotas, lease fencing, retry ceilings, monitoring, escalation, pause and stop controls before considering recurring L3 work.
+5. Consider L3 only after real-work L2 and recovery gates pass; L4 remains a later governance target.
+
+**Continuing boundaries:** keep Entity Core, Universal Agent Runtime, the six specialist roles, Model Centre and runtime-owned stores distinct; retain finance-first identity and human owner authority; no autonomous real-money trading, no paper trading, no paid always-on hosting dependency, no self-granted permissions, and no unapproved external communication, security changes or production deployment.
+
+
+## Role-by-runtime operational coverage snapshot — 10 December 2026
+
+This is an evidence index for the next L2 increment, not a blanket L2 certificate. “Accepted” means the named bounded job has an execution/test path; it does not mean every assigned work unit, provider, source, model or failure mode is accepted.
+
+| Canonical role | Node Agent OS | Browser Agent OS | Entity Core |
+|---|---|---|---|
+| **Commander** | Selected mission planning and Risk-gated closeout (PRs #414/#416); the local Model Centre mission also exercises Commander planning/debate/closeout (PR #451). | Bounded mission preview/planning and coordination (PR #460 synthetic six-role acceptance; Browser planning remains preview-only until owner dispatch). | Finance & News synthesis/report publication after specialist and Risk dependencies (PR #491); owner task orchestration and account-scoped approval gates. |
+| **Data Scout** | Real allowlisted source retrieval with exact invocation lineage (PR #485); delegated query-led UX finance-news child (PR #524/#529). | Real SEC capture and source-bound Quant flow (PR #490); manual public-news search and page capture under UX delegation (PR #531). | Real SEC source capture and Finance & News manifest (PR #491); separate public research, local-document and connector read-only handlers. |
+| **Quant Strategist** | Deterministic explicit-input sensitivity after Data Scout Risk review, then separate Quant Risk review (PR #485). | Explicit hypothetical sensitivity from Risk-approved source candidates with its own Risk check (PR #490). | Finance & News quantitative analysis with source/step-bound Risk review; unsupported or missing market input remains abstain (PR #491). |
+| **Risk Auditor** | Independent source and Quant artifact checks with exact task/run/tool-invocation receipts (PRs #485/#524). | Independent Data Scout and Quant review, with the exact reviewer task/run/artifact/invocation chain (PRs #490/#531). | Independent source-provenance, Quant-output and report verification across Finance & News and other supported capabilities (PR #491 and the Entity Core report acceptance tests). |
+| **UX Intelligence** | Query-led finance-news brief only after the Data Scout child and exact sibling Risk review; legacy owner-capture and bounded owner-supplied observation review remain separate (PR #524/#529). | Manual query-led public-news workflow delegates capture to Data Scout and waits for independent Risk before UX consumption (PR #531); first-party UX observations remain owner supplied. | Dedicated first-party experience-review capability for owner-supplied observations; no customer telemetry or unapproved live-site inspection (PR #253 and subsequent Entity Core UX-review tests). |
+| **Evolution Agent** | Terminal-outcome post-mortem and doctrine proposals remain advisory, with Risk review and Commander approval; no normal specialist task/tool authority (PR #417/#451). | Stable identity and governance record; no normal task/tool execution is enabled. Any learning review remains bounded and non-executing. | Explicit local-model improvement review/proposal path; proposals remain inactive until Risk/owner review, with no tool, deployment or permission authority (Entity Core Evolution review tests). |
+
+### What this snapshot does and does not establish
+
+The three execution runtimes have a selected real-source Data Scout → Risk → Quant → Risk path (Node PR #485, Browser PR #490 and Entity Core PR #491). Node and Browser additionally have the staged UX Intelligence → Data Scout → Risk → UX news workflow (PRs #524/#529 and #531). The Node local Model Centre E2E test runs the six canonical role responsibilities in one deterministic local-gateway mission; Browser has synthetic six-role acceptance; Entity Core has six identity-scoped executor acceptance plus separate capability-level Finance & News/public-research integration. Evolution is deliberately advisory-only, not a normal task-executing specialist.
+
+The remaining all-six-role L2 gap is therefore not missing identities. It is breadth and depth of accepted work: each BCL work-unit tuple needs a successful persisted artifact and the correct reviewer/approval path, plus role-mismatch, permission revocation, disabled/unavailable tool, malformed/stale evidence, cancellation, retry, interruption and restart/resume cases. The evidence level must be labelled per workflow as synthetic, controlled-source qualification or owner-reviewed permitted source; these categories are not interchangeable.
+
+Do not infer that a task family is operational merely because its identity, capability assignment, tool contract, unit test or sample execution exists. Evolution remains a governance/research proposal role; Risk remains reviewer-only for a target it did not author; Commander coordinates/approves rather than silently executing specialist tasks; and UX review never implies access to private customer telemetry.
