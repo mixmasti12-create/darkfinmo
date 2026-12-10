@@ -312,3 +312,18 @@ This acceptance is bounded to that specific job. Search results and page extract
 Together with PR #524, the staged Node path now has a corresponding Browser Agent OS implementation. PR #529 adds a Node local Model Centre end-to-end regression test for the staged flow. This raises selected-job L2 evidence but does not complete all-six-role L2, cross-device recovery, Model Centre v4 quality validation or Evolution's causal improvement requirement. L3 and L4 remain uncommissioned.
 
 **Authority remains unchanged:** the owner is final decision-maker; Entity Core, Universal Agent Runtime, six specialist identities and Model Centre remain distinct architectural components; no autonomous real-money trading, no paper trading, no paid always-on worker dependency, no self-granted permissions and no unapproved production deployment.
+
+
+## PR #533 — six-role Model Centre identity provenance — 10 December 2026
+
+PR #533 merged as `5f51972d85f5f6a60b55b54c1bbde1f3ed0fab2a`. Entity Core acceptance now exercises a scoped Model Centre inference through each of the six canonical roles and binds each call to the exact Entity Core runtime, role, authenticated account, task, execution run, step and selected provider. Handlers do not receive provider mutation or model recommendation controls. Evolution remains advisory and does not receive ordinary task/tool, trading, deployment or permission-management authority.
+
+This validates identity and invocation lineage in the deterministic harness; it is not proof of factual reasoning, model quality, forecast calibration or broad all-work-unit L2. PR-head GitHub Actions [48584317263](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48584317263), CircleCI and post-merge GitHub Actions [48585197576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585197576)/CircleCI passed.
+
+## PR #534 — reauthorize Entity Core model inference at call time — 10 December 2026
+
+PR #534 merged as `5538314b82d51c39534bb8ebfcd03add376cf50b`. Before each buffered or streaming Model Centre call, Entity Core now re-checks the current role status and the original Core execution authorization. A role paused or permission revoked after its task begins cannot start another model call. The runtime keeps the same selected-provider and task/run/step/account bindings and records a rejected inference attempt as failed.
+
+PR-head Actions [48585582481](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585582481), Browser/account-isolation [48585589562](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48585589562), CircleCI, and post-merge Actions [48586483453](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483453)/[48586483435](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48586483435) plus CircleCI passed.
+
+**Maturity boundary:** the two PRs improve invocation provenance and the live authorization boundary; they do not confer new permissions or establish model quality, cross-device continuity, or all-six-role/all-work-unit L2.
