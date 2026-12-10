@@ -704,7 +704,8 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   const riskToolResult = riskArtifact?.content?.toolResults?.find(item => item.toolId === "risk.artifact.verify");
   assert.ok(riskToolResult, "Risk task artifact must contain the registered verifier's result.");
   assert.equal(riskToolResult.result.verificationPassed, true);
-  assert.equal(riskToolResult.result.checks.quantBenchmarkArtifactIntegrity, true);
+  assert.equal(riskToolResult.result.checks.dataScoutBenchmarkArtifactIntegrity, true,
+    "The bounded task-benchmark artifact integrity check must cover the Quant suite as well.");
   assert.equal(riskToolResult.result.checks.benchmarkTaskIdentityMatches, true);
   assert.equal(riskToolResult.result.quantBenchmarkArtifactReview.passed, true);
   assert.equal(riskToolResult.result.taskBenchmarkReceiptQualification.qualified, true);
