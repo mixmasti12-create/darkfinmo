@@ -198,7 +198,11 @@ test("comparison source indexes join each captured claim to Risk-verified public
 
   assert.equal(comparison.captureLineageVersion, 1);
   assert.equal(group.sources.length, 2);
-  assert.deepEqual(group.sources.map((source) => source.sourceIndices), [[0], [1]]);
+  assert.deepEqual(
+    group.sources.flatMap((source) => source.sourceIndices).sort((left, right) => left - right),
+    [0, 1],
+    "Each captured claim source must link to its original source index regardless of URL display ordering.",
+  );
   for (const source of group.sources) {
     for (const sourceIndex of source.sourceIndices) {
       const lineage = review.sourceDateLineage.find((item) => item.sourceIndex === sourceIndex);
