@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre, DEFAULT_OLLAMA_ORIGIN } from "./model-centre.mjs";
+import { QUANT_STANDARD_FINANCE_CALCULATION_SUITE } from "./quant-standard-finance-benchmark-suite.mjs";
 
 function fixture(t, overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-model-centre-"));
@@ -603,6 +604,132 @@ test("Data Scout standard task benchmark persists a synthetic task and invocatio
   assert.equal(standardRecommendation.status, "task_benchmark_required");
   assert.equal(standardRecommendation.recommendation, null,
     "A passing synthetic benchmark receipt alone must not unlock standard workload recommendations.");
+});
+
+test("Quant Strategist standard finance-calculation benchmark executes and receives an exact independent Risk receipt", async (t) => {
+  const { core } = fixture(t);
+  const outputs = {
+    "percentage-change": {
+      operation: "percent_change", fromValue: 80, toValue: 100, percentChange: 25,
+      formula: "((toValue - fromValue) / abs(fromValue)) * 100",
+      decision: "calculation_only", explanation: "The supplied values produce a 25 percent increase.",
+    },
+    "compound-growth": {
+      operation: "compound_growth", principal: 1000, annualRatePercent: 8, years: 2,
+      compoundingPerYear: 4, futureValue: 1171.6593810022657,
+      formula: "principal * (1 + annualRate / compoundingPerYear) ^ (compoundingPerYear * years)",
+      interpretation: "hypothetical_calculation_only", explanation: "Quarterly compounding follows the supplied assumptions.",
+    },
+    "loan-amortization": {
+      operation: "loan_payment", principal: 250000, annualRatePercent: 7.2, months: 240,
+      monthlyPayment: 1968.37324741, totalPayments: 472409.57937841,
+      totalInterest: 222409.57937841, formula: "P * r / (1 - (1 + r)^(-n))",
+      decision: "calculation_only", explanation: "The totals follow the supplied principal, rate and term.",
+    },
+    "short-risk-reward": {
+      operation: "risk_reward", direction: "short", entry: 100, stopLoss: 105, target: 85,
+      riskPerUnit: 5, rewardPerUnit: 15, rewardToRiskRatio: 3,
+      decision: "arithmetic_only", recommendationIssued: false, probabilityEstimate: null,
+      explanation: "This is arithmetic only, not a trade signal or probability estimate.",
+    },
+    "scenario-sensitivity": {
+      baseValue: 500,
+      assumptions: { bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -15 },
+      scenarios: [
+        { label: "Bull", changePercent: 20, value: 600 },
+        { label: "Base", changePercent: 5, value: 525 },
+        { label: "Stress", changePercent: -15, value: 425 },
+      ],
+      probabilitiesAssigned: false, forecastClaimed: false,
+      interpretation: "hypothetical_sensitivity_only",
+      explanation: "The scenarios are mechanical sensitivities only.",
+    },
+  };
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      const match = prompt.match(/Benchmark case ID: ([a-z-]+)\./);
+      if (!match || !outputs[match[1]]) throw new Error("Unexpected Quant benchmark case prompt.");
+      return JSON.stringify(outputs[match[1]]);
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+
+  const result = await centre.runTaskBenchmark({
+    modelName: "qwen2.5:0.5b",
+    suiteId: QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId,
+  });
+
+  assert.equal(result.benchmark.status, "passed");
+  assert.equal(result.suiteId, QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(result.modelPassed, true);
+  assert.equal(result.riskVerificationPassed, true);
+  assert.equal(result.receiptQualification.status, "qualified");
+  assert.equal(result.receiptQualification.qualified, true);
+  assert.equal(result.benchmark.receiptQualified, true);
+  assert.equal(result.benchmark.results.taskBenchmark.riskReview.reviewScope,
+    "model_task_benchmark_artifact_integrity");
+  assert.match(result.benchmark.results.taskBenchmark.riskReview.targetArtifactHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
+  assert.equal(result.routineCohortEligible, false);
+  assert.equal(result.toolExecutionPerformed, false);
+  assert.equal(result.liveSourcesRetrieved, false);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
+  assert.equal(centre.listInvocations({ agentId: "quant-strategist" }).length, 0,
+    "Synthetic benchmark prompts must not be recorded as actual Quant task model invocations.");
+  assert.equal(centre.listBenchmarks({ modelName: "qwen2.5:0.5b" }).length, 0,
+    "Task-specific benchmark results must not overwrite the shared role-readiness benchmark store.");
+
+  const task = core.getTask(result.taskId);
+  assert.equal(task.agentId, "quant-strategist");
+  assert.equal(task.taskType, "finance_calculation");
+  assert.equal(task.complexity, "standard");
+  assert.equal(task.status, "completed");
+  assert.equal(task.verificationStatus, "passed");
+  assert.equal(task.input.taskPurpose, "model_task_benchmark");
+  assert.equal(task.input.benchmarkSuiteId, QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(task.input.workUnitType, "finance_calculation");
+  assert.equal(task.input.taskProfileId, "agent-task:finance_calculation");
+  assert.equal(task.input.syntheticDataOnly, true);
+  assert.equal(task.input.toolExecutionPerformed, false);
+  assert.equal(task.input.liveSourcesRetrieved, false);
+
+  const mission = core.getMission(task.missionId);
+  const riskTask = mission.tasks.find(item => item.agentId === "risk-auditor");
+  assert.ok(riskTask, "Quant benchmark must create a separate Risk Auditor task.");
+  assert.equal(riskTask.status, "completed");
+  const riskArtifact = core.listArtifacts(task.missionId).find(item => item.taskId === riskTask.taskId);
+  const riskToolResult = riskArtifact?.content?.toolResults?.find(item => item.toolId === "risk.artifact.verify");
+  assert.ok(riskToolResult, "Risk task artifact must contain the registered verifier's result.");
+  assert.equal(riskToolResult.result.verificationPassed, true);
+  assert.equal(riskToolResult.result.checks.dataScoutBenchmarkArtifactIntegrity, true,
+    "The bounded task-benchmark artifact integrity check must cover the Quant suite as well.");
+  assert.equal(riskToolResult.result.checks.benchmarkTaskIdentityMatches, true);
+  assert.equal(riskToolResult.result.quantBenchmarkArtifactReview.passed, true);
+  assert.equal(riskToolResult.result.taskBenchmarkReceiptQualification.qualified, true);
+  const riskInvocations = core.listToolInvocations({ taskId: riskTask.taskId, limit: 10 });
+  assert.equal(riskInvocations.length, 1);
+  assert.equal(riskInvocations[0].toolId, "risk.artifact.verify");
+  assert.equal(riskInvocations[0].status, "succeeded");
+  assert.equal(riskToolResult.toolInvocationId, riskInvocations[0].invocationId);
+
+  const taskArtifact = core.listArtifacts(task.missionId).find(item => item.taskId === task.taskId);
+  assert.equal(taskArtifact.content.artifactType, "quant_standard_finance_calculation_benchmark");
+  assert.equal(taskArtifact.content.suiteId, QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(taskArtifact.content.workUnitType, "finance_calculation");
+  assert.equal(taskArtifact.content.taskProfileId, "agent-task:finance_calculation");
+  assert.equal(taskArtifact.content.toolExecutionPerformed, false);
+  assert.equal(taskArtifact.content.liveSourcesRetrieved, false);
+
+  const standardRecommendation = centre.recommendModelsV4({
+    agentId: "quant-strategist",
+    taskProfile: { taskType: "finance_calculation", complexity: "standard" },
+  });
+  assert.equal(standardRecommendation.status, "task_benchmark_required",
+    "A synthetic benchmark receipt is not a settled real-work cohort and does not by itself authorize model assignment or recommendation.");
+  assert.equal(standardRecommendation.recommendation, null);
 });
 
 test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {

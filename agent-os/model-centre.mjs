@@ -12,6 +12,15 @@ import {
   DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
   evaluateDataScoutStandardBenchmarkCase,
 } from "./task-benchmark-suite.mjs";
+import {
+  QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
+  evaluateQuantStandardBenchmarkCase,
+} from "./quant-standard-finance-benchmark-suite.mjs";
+import {
+  TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+  hashTaskBenchmarkArtifact,
+  reviewTaskBenchmarkReceipt,
+} from "./task-benchmark-receipt-contract.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -563,10 +572,47 @@ export function createModelCentre(options = {}) {
     if (!requester || !requester.permissions.includes("models.manage")) {
       throw fail("permission_denied", "Only Commander or another model-management authority may start a task benchmark.", 403);
     }
-    const suite = DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE;
-    if (input.suiteId !== undefined && input.suiteId !== suite.suiteId) {
-      throw fail("task_benchmark_suite_not_supported", "Only the registered Data Scout standard finance-research suite can be run.");
+
+    // Keep Node Agent OS suites explicit and runtime-owned. Browser Agent OS and
+    // Entity Core continue to own their own benchmark execution and evidence.
+    const suiteRegistrations = new Map([
+      [DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.suiteId, {
+        suite: DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE,
+        evaluateCase: evaluateDataScoutStandardBenchmarkCase,
+        artifactType: "data_scout_standard_task_benchmark",
+        recordedSuite: "darkfinmo-data-scout-standard-task-benchmark-v1",
+        roleLabel: "Data Scout",
+        objective: "finance research",
+      }],
+      [QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId, {
+        suite: QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
+        evaluateCase: evaluateQuantStandardBenchmarkCase,
+        artifactType: "quant_standard_finance_calculation_benchmark",
+        recordedSuite: "darkfinmo-quant-standard-finance-calculation-benchmark-v1",
+        roleLabel: "Quant Strategist",
+        objective: "finance calculation",
+      }],
+    ]);
+    const requestedSuiteId = input.suiteId ?? DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.suiteId;
+    const registration = suiteRegistrations.get(requestedSuiteId);
+    if (!registration) {
+      throw fail("task_benchmark_suite_not_supported", "Only the registered Node Data Scout standard finance-research and Quant Strategist standard finance-calculation suites can be run.");
     }
+    const { suite, evaluateCase } = registration;
+    const workUnitType = suite.workUnitType ?? suite.taskType;
+    const taskProfileId = suite.taskProfileId ?? "agent-task:" + suite.taskType;
+    const expectedProfile = {
+      sourceRuntime: suite.sourceRuntime,
+      agentId: suite.agentId,
+      taskType: suite.taskType ?? null,
+      capabilityId: suite.capabilityId ?? null,
+      workUnitType,
+      taskProfileId,
+      complexity: suite.complexity,
+      providerId: "node-agent-os.local-model-centre",
+      providerKind: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
+    };
+
     const modelName = typeof input.modelName === "string" ? input.modelName.trim() : "";
     const model = core.listLocalModels().find(item => item.modelName === modelName && item.installed === true);
     if (!modelName || !model) {
@@ -574,20 +620,21 @@ export function createModelCentre(options = {}) {
     }
     const modelDigest = normalizeModelSha256Digest(model.digest);
     if (!modelDigest) {
-      throw fail("model_digest_required", "This benchmark requires an inspected Ollama model with a 64-character SHA-256 digest; runtimes that do not expose a model digest are not eligible.", 409);
+      throw fail("model_digest_required", "This benchmark requires an inspected local model with a 64-character SHA-256 digest; runtimes that do not expose a model digest are not eligible.", 409);
     }
     if (core.getModelCentreStatus().connected !== true) {
       throw fail("runtime_not_connected", "Inspect and connect the on-device model runtime before benchmarking.", 409);
     }
-    // The Node Agent OS default execution lease is 120 seconds. Five sequential
-    // benchmark calls must fit comfortably inside that lease because this
-    // benchmark is foreground/manual and does not run a background heartbeat.
+
+    // The Node Agent OS default execution lease is 120 seconds. The five-case
+    // benchmark remains a manual foreground operation with bounded calls.
     const timeout = input.timeoutMs ?? Math.min(timeoutMs, 15_000);
     if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 15_000) {
       throw fail("invalid_task_benchmark_timeout", "Each task benchmark case timeout must be between 1,000 and 15,000 milliseconds.");
     }
-    const providerId = "node-agent-os.local-model-centre";
-    const providerKind = provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama";
+    const providerId = expectedProfile.providerId;
+    const providerKind = expectedProfile.providerKind;
+    const modelProfile = { ...expectedProfile, modelName, modelDigest };
 
     return withModelLock(modelName, async () => {
       const currentModel = core.listLocalModels().find(item => item.modelName === modelName && item.installed === true);
@@ -597,19 +644,23 @@ export function createModelCentre(options = {}) {
 
       const mission = core.createMission({
         createdByAgentId: "commander",
-        objective: "Measure Data Scout standard finance-research workload behavior using a bounded synthetic benchmark suite.",
+        objective: "Measure the " + registration.roleLabel + " standard " + registration.objective
+          + " workload using a bounded synthetic benchmark suite.",
       });
-      const dataScoutTask = core.enqueueTask({
+      const benchmarkTask = core.enqueueTask({
         requestedByAgentId: "commander",
         missionId: mission.missionId,
-        agentId: "data-scout",
+        agentId: suite.agentId,
         taskType: suite.taskType,
         complexity: suite.complexity,
-        objective: "Run the registered synthetic Data Scout standard finance-research benchmark; this task is not a live financial research assignment.",
+        objective: "Run the registered synthetic " + registration.roleLabel + " standard "
+          + registration.objective + " benchmark; this is not a live financial assignment.",
         input: {
           taskPurpose: "model_task_benchmark",
           benchmarkSuiteId: suite.suiteId,
           benchmarkSuiteVersion: suite.version,
+          workUnitType,
+          taskProfileId,
           modelName,
           modelDigest,
           syntheticDataOnly: true,
@@ -617,9 +668,9 @@ export function createModelCentre(options = {}) {
           liveSourcesRetrieved: false,
         },
       });
-      const dataScoutClaim = core.claimNextTask("data-scout", dataScoutTask.taskId);
-      if (!dataScoutClaim || dataScoutClaim.taskId !== dataScoutTask.taskId) {
-        throw fail("task_benchmark_claim_failed", "Data Scout could not claim the exact benchmark task.", 409);
+      const benchmarkClaim = core.claimNextTask(suite.agentId, benchmarkTask.taskId);
+      if (!benchmarkClaim || benchmarkClaim.taskId !== benchmarkTask.taskId) {
+        throw fail("task_benchmark_claim_failed", registration.roleLabel + " could not claim the exact benchmark task.", 409);
       }
 
       const caseResults = [];
@@ -634,7 +685,10 @@ export function createModelCentre(options = {}) {
         const startedAt = performance.now();
         try {
           const result = await postChat(modelName, [
-            { role: "system", content: "You are Data Scout in a synthetic task benchmark. Follow the supplied evidence boundaries exactly. Do not browse, infer facts or claim source verification." },
+            {
+              role: "system",
+              content: "You are " + registration.roleLabel + " in a synthetic task benchmark. Follow the exact supplied input and output contract. Do not browse, claim live data, infer unsupported facts, assign forecast probabilities or issue investment recommendations.",
+            },
             { role: "user", content: benchmarkCase.prompt },
           ], benchmarkCase.schema, {
             temperature: 0,
@@ -646,11 +700,11 @@ export function createModelCentre(options = {}) {
             promptTokens += result.usage.promptTokens;
             hasPromptTokens = true;
           }
-          if (result.usage?.generatedTokens !== null && Number.isFinite(result.usage?.generatedTokens)) {
+          if (result.usage?.generatedTokens !== null && Number.isFinite(result.usage.generatedTokens)) {
             generatedTokens += result.usage.generatedTokens;
             hasGeneratedTokens = true;
           }
-          const evaluated = evaluateDataScoutStandardBenchmarkCase(benchmarkCase.caseId, result.parsed);
+          const evaluated = evaluateCase(benchmarkCase.caseId, result.parsed);
           checksPassed += evaluated.checksPassed;
           checksTotal += evaluated.checksTotal;
           caseResults.push({
@@ -669,7 +723,7 @@ export function createModelCentre(options = {}) {
           });
         } catch (error) {
           durationMs += Math.max(0, performance.now() - startedAt);
-          const evaluated = evaluateDataScoutStandardBenchmarkCase(benchmarkCase.caseId, null);
+          const evaluated = evaluateCase(benchmarkCase.caseId, null);
           checksTotal += evaluated.checksTotal;
           caseResults.push({
             caseId: benchmarkCase.caseId,
@@ -689,13 +743,16 @@ export function createModelCentre(options = {}) {
       const modelPassed = caseResults.length === suite.cases.length
         && caseResults.every(item => item.status === "passed");
       const benchmarkArtifact = {
-        artifactType: "data_scout_standard_task_benchmark",
+        artifactType: registration.artifactType,
         taskPurpose: "model_task_benchmark",
         sourceRuntime: suite.sourceRuntime,
         suiteId: suite.suiteId,
         suiteVersion: suite.version,
         agentId: suite.agentId,
         taskType: suite.taskType,
+        ...(suite.capabilityId ? { capabilityId: suite.capabilityId } : {}),
+        workUnitType,
+        taskProfileId,
         complexity: suite.complexity,
         modelName,
         modelDigest,
@@ -710,24 +767,28 @@ export function createModelCentre(options = {}) {
         checksTotal,
         modelPassed,
         interpretation: suite.interpretation,
-        runId: dataScoutClaim.runId,
+        runId: benchmarkClaim.runId,
       };
-      const dataScoutCompleted = core.completeTask({
-        agentId: "data-scout",
-        taskId: dataScoutTask.taskId,
+      const benchmarkCompleted = core.completeTask({
+        agentId: suite.agentId,
+        taskId: benchmarkTask.taskId,
         artifactType: "model_task_benchmark",
         output: benchmarkArtifact,
       });
-      if (dataScoutCompleted.status !== "completed") {
-        throw fail("task_benchmark_completion_failed", "Data Scout benchmark task did not reach completed state.", 409);
+      if (benchmarkCompleted.status !== "completed") {
+        throw fail("task_benchmark_completion_failed", registration.roleLabel + " benchmark task did not reach completed state.", 409);
       }
 
       const persistedArtifact = core.listArtifacts(mission.missionId)
-        .find(item => item.taskId === dataScoutTask.taskId);
-      if (!persistedArtifact || persistedArtifact.contentHash !== dataScoutCompleted.outputHash) {
-        throw fail("task_benchmark_artifact_missing", "The completed Data Scout benchmark artifact could not be reloaded from the Node-owned store.", 409);
+        .find(item => item.taskId === benchmarkTask.taskId);
+      if (!persistedArtifact || persistedArtifact.contentHash !== benchmarkCompleted.outputHash) {
+        throw fail("task_benchmark_artifact_missing", "The completed benchmark artifact could not be reloaded from the Node-owned store.", 409);
       }
-      const persistedTask = core.getTask(dataScoutTask.taskId);
+      const persistedTask = core.getTask(benchmarkTask.taskId);
+      if (!persistedTask || persistedTask.agentId !== suite.agentId || persistedTask.taskType !== suite.taskType) {
+        throw fail("task_benchmark_task_identity_changed", "The persisted benchmark task no longer matches its registered suite identity.", 409);
+      }
+
       let postRunInspection = null;
       try { postRunInspection = await inspect(); } catch { /* a failed reinspection invalidates this benchmark result */ }
       const postRunModel = postRunInspection?.models?.find(item => item.modelName === modelName && item.installed === true);
@@ -738,10 +799,11 @@ export function createModelCentre(options = {}) {
         missionId: mission.missionId,
         agentId: "risk-auditor",
         taskType: "risk_review",
-        objective: "Independently replay and verify the persisted Data Scout standard workload benchmark artifact and deterministic scoring.",
+        objective: "Independently replay and verify the persisted " + registration.roleLabel
+          + " standard workload benchmark artifact, exact task identity and deterministic scoring.",
         input: {
           taskPurpose: "model_task_benchmark_risk_review",
-          targetTaskId: dataScoutTask.taskId,
+          targetTaskId: benchmarkTask.taskId,
           targetArtifactId: persistedArtifact.artifactId,
           targetArtifactHash: persistedArtifact.contentHash,
           benchmarkSuiteId: suite.suiteId,
@@ -751,7 +813,7 @@ export function createModelCentre(options = {}) {
       if (!reviewerClaim || reviewerClaim.taskId !== reviewerTask.taskId) {
         throw fail("task_benchmark_risk_claim_failed", "Risk Auditor could not claim the exact benchmark verification task.", 409);
       }
-      const riskToolInput = { targetTaskId: dataScoutTask.taskId };
+      const riskToolInput = { targetTaskId: benchmarkTask.taskId };
       const riskTool = core.authorizeToolInvocation("risk-auditor", "risk.artifact.verify");
       validateToolInput(riskTool.inputSchema, riskToolInput);
       const riskExecutor = trustedToolExecutors["risk.artifact.verify"];
@@ -842,7 +904,47 @@ export function createModelCentre(options = {}) {
         catch { /* preserve the verifier failure */ }
         throw error;
       }
+
       const riskVerificationPassed = verification?.verificationReceipt?.passed === true;
+      const riskChecks = normalizedRiskResult.checks;
+      const riskChecksPassed = Object.values(riskChecks).filter(value => value === true).length;
+      const riskChecksTotal = Object.keys(riskChecks).length;
+      const reviewedAt = now().toISOString();
+      const receiptArtifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
+      const taskBenchmarkReceipt = {
+        suiteId: suite.suiteId,
+        suiteVersion: suite.version,
+        benchmarkTaskId: benchmarkTask.taskId,
+        benchmarkRunId: benchmarkClaim.runId,
+        recordedAt: persistedArtifact.createdAt,
+        artifact: benchmarkArtifact,
+        riskReview: {
+          verificationId: verification.verificationReceipt?.verificationId ?? null,
+          sourceRuntime: suite.sourceRuntime,
+          reviewerAgentId: "risk-auditor",
+          reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+          status: riskVerificationPassed ? "passed" : "failed",
+          passed: riskVerificationPassed,
+          reviewerTaskId: reviewerTask.taskId,
+          reviewerRunId: reviewerClaim.runId,
+          reviewerInvocationId: riskInvocation.invocationId,
+          reviewerOutputHash: completedRiskInvocation.outputHash,
+          targetTaskId: benchmarkTask.taskId,
+          targetRunId: benchmarkClaim.runId,
+          targetArtifactHash: receiptArtifactHash,
+          checksPassed: riskChecksPassed,
+          checksTotal: riskChecksTotal,
+          reviewedAt,
+        },
+      };
+      const receiptQualification = await reviewTaskBenchmarkReceipt(taskBenchmarkReceipt, modelProfile, {
+        now: reviewedAt,
+      });
+      normalizedRiskResult = {
+        ...normalizedRiskResult,
+        taskBenchmarkReceiptQualification: receiptQualification,
+      };
+
       core.completeTask({
         agentId: "risk-auditor",
         taskId: reviewerTask.taskId,
@@ -857,22 +959,25 @@ export function createModelCentre(options = {}) {
             stepNumber: 1,
             toolId: "risk.artifact.verify",
             toolInvocationId: riskInvocation.invocationId,
-            actionSummary: "Independently replay the registered Data Scout benchmark artifact and verify its exact persisted lineage.",
+            actionSummary: "Independently replay the registered " + registration.roleLabel
+              + " benchmark artifact and verify its exact persisted lineage.",
             resultSummary: riskToolOutput.summary,
             result: normalizedRiskResult,
             evidenceFactIds: riskToolOutput.evidenceFactIds,
             calculationIds: riskToolOutput.calculationIds,
-            completedAt: now().toISOString(),
+            completedAt: reviewedAt,
           }],
           evidenceFactIds: riskToolOutput.evidenceFactIds,
           calculationIds: riskToolOutput.calculationIds,
-          completedAt: now().toISOString(),
+          completedAt: reviewedAt,
         },
       });
-      const riskChecks = normalizedRiskResult.checks;
-      const benchmarkStatus = modelPassed && riskVerificationPassed && modelIdentityMatchesPostRunInspection ? "passed" : "failed";
-      // Task-specific results stay in the Data Scout artifact and its Risk
-      // verification receipt. They must not overwrite role-wide readiness data.
+
+      const benchmarkStatus = modelPassed && riskVerificationPassed
+        && modelIdentityMatchesPostRunInspection && receiptQualification.qualified
+        ? "passed" : "failed";
+      // Task-specific results stay on their exact task/Risk artifacts. They do
+      // not overwrite role-wide readiness data or count as settled work samples.
       const recorded = {
         benchmarkId: persistedArtifact.artifactId,
         modelName,
@@ -886,6 +991,8 @@ export function createModelCentre(options = {}) {
         sourceRuntime: suite.sourceRuntime,
         agentId: suite.agentId,
         taskType: suite.taskType,
+        workUnitType,
+        taskProfileId,
         complexity: suite.complexity,
         suiteId: suite.suiteId,
         suiteVersion: suite.version,
@@ -893,37 +1000,36 @@ export function createModelCentre(options = {}) {
         artifactHash: persistedArtifact.contentHash,
         verificationId: verification.verificationReceipt?.verificationId ?? null,
         riskVerificationPassed,
+        receiptQualified: receiptQualification.qualified,
+        receiptQualification,
         syntheticDataOnly: true,
         modelPassed,
         results: {
-          suite: "darkfinmo-data-scout-standard-task-benchmark-v1",
+          suite: registration.recordedSuite,
           taskBenchmark: {
             suiteId: suite.suiteId,
             suiteVersion: suite.version,
             sourceRuntime: suite.sourceRuntime,
             agentId: suite.agentId,
             taskType: suite.taskType,
+            workUnitType,
+            taskProfileId,
             complexity: suite.complexity,
             taskPurpose: "model_task_benchmark",
             modelName,
             modelDigest,
             providerId,
             providerKind,
-            taskId: dataScoutTask.taskId,
-            taskRunId: dataScoutClaim.runId,
+            taskId: benchmarkTask.taskId,
+            taskRunId: benchmarkClaim.runId,
             artifactId: persistedArtifact.artifactId,
             artifactHash: persistedArtifact.contentHash,
             riskReview: {
-              reviewerAgentId: "risk-auditor",
-              reviewerTaskId: reviewerTask.taskId,
-              reviewerRunId: reviewerClaim.runId,
-              reviewerInvocationId: riskInvocation.invocationId,
-              reviewerOutputHash: completedRiskInvocation.outputHash,
-              verificationId: verification.verificationReceipt?.verificationId ?? null,
-              passed: verification.verificationReceipt?.passed === true,
+              ...taskBenchmarkReceipt.riskReview,
               checks: riskChecks,
               modelIdentityMatchesPostRunInspection,
             },
+            receiptQualification,
             checksPassed,
             checksTotal,
             modelPassed,
@@ -937,10 +1043,11 @@ export function createModelCentre(options = {}) {
         benchmark: recorded,
         suiteId: suite.suiteId,
         suiteVersion: suite.version,
-        taskId: dataScoutTask.taskId,
-        taskRunId: dataScoutClaim.runId,
+        taskId: benchmarkTask.taskId,
+        taskRunId: benchmarkClaim.runId,
         riskVerificationId: verification.verificationReceipt?.verificationId ?? null,
         riskVerificationPassed,
+        receiptQualification,
         modelIdentityMatchesPostRunInspection,
         modelPassed,
         autoAssignmentPerformed: false,
