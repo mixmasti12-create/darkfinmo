@@ -507,34 +507,60 @@ test("full local Ollama HTTP workflow exercises all six roles and requires invoc
   assert.equal(quantRiskReceiptAfterRestart.reviewerOutputHash, quantRiskInvocationAfterRestart.outputHash);
   assert.equal(calculationAfterRestart.result.percentChange, 5);
 
-  const retrievalTime = new Date().toISOString();
   const uxTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
     agentId: "ux-intelligence", requestedByAgentId: "commander", taskType: "news_research",
-    objective: "Triage a user-supplied financial news capture, preserve source provenance and distinguish publication, event and ingestion timestamps.",
-    input: {
-      sources: [{
-        sourceName: "Reuters",
-        title: "Synthetic DarkFinMo integration fixture",
-        claim: "Synthetic test capture only; not a real-world event.",
-        sourceLocation: "https://www.reuters.com/world/asia-pacific/darkfinmo-integration-fixture/",
-        publicationDate: "2026-12-03",
-        eventDate: "2026-12-02",
-        retrievedAtUtc: retrievalTime,
-        ttlSeconds: 3600,
-        content: "Synthetic test text used only to validate source provenance. It is not a real article and makes no factual claim about markets or policy.",
-      }],
-    },
+    objective: "Produce a finance-news research brief by delegating public-source acquisition to Data Scout and requiring exact Risk Auditor verification before consuming the captures.",
+    input: {},
   });
+  const uxYield = await api("/agents/ux-intelligence/run-next", "POST", {});
+  assert.equal(uxYield.status, "waiting_for_children",
+    "UX Intelligence must yield while its Data Scout and Risk Auditor child tasks execute: " + JSON.stringify(uxYield));
+  assert.equal(uxYield.taskId, uxTask.taskId);
+
+  const delegated = companion.core.listChildTasks(uxTask.taskId, "ux-intelligence");
+  const uxDataScoutChild = delegated.find(item => item.agentId === "data-scout" && item.taskType === "finance_research");
+  const uxRiskChild = delegated.find(item => item.agentId === "risk-auditor" && item.taskType === "risk_review");
+  assert.ok(uxDataScoutChild, "UX Intelligence must delegate one exact Data Scout research child.");
+  assert.ok(uxRiskChild, "UX Intelligence must delegate an independent Risk Auditor review child.");
+  assert.equal(uxRiskChild.parentTaskId, uxTask.taskId);
+  assert.equal(uxRiskChild.verifiedArtifact, null);
+
+  const uxDataScoutResult = await api("/agents/data-scout/run-next", "POST", {});
+  assert.equal(uxDataScoutResult.status, "completed",
+    "UX Data Scout child failed: " + JSON.stringify(uxDataScoutResult));
+  assert.equal(uxDataScoutResult.taskId, uxDataScoutChild.taskId);
+  assert.ok(uxDataScoutResult.artifact.evidenceFactIds.length >= 1);
+  assert.equal(companion.core.getTask(uxDataScoutChild.taskId).verificationStatus, "pending");
+
+  const uxRiskResult = await api("/agents/risk-auditor/run-next", "POST", {});
+  assert.equal(uxRiskResult.status, "completed",
+    "UX Risk Auditor child failed: " + JSON.stringify(uxRiskResult));
+  assert.equal(uxRiskResult.taskId, uxRiskChild.taskId);
+  const uxDataScoutReceipt = companion.core.listTaskVerificationReceipts({
+    missionId: mission.missionId, taskId: uxDataScoutChild.taskId,
+  })[0];
+  assert.ok(uxDataScoutReceipt?.passed, "The exact Data Scout child requires a passing Risk receipt.");
+  assert.equal(uxDataScoutReceipt.reviewerTaskId, uxRiskChild.taskId);
+  assert.equal(companion.core.getTask(uxTask.taskId).status, "queued",
+    "The UX parent must resume only after its Risk-review child is complete and the exact receipt is persisted.");
+
   const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
   assert.equal(uxResult.status, "completed", "UX Intelligence run failed: " + JSON.stringify(uxResult));
   assert.equal(uxResult.taskId, uxTask.taskId);
-  assert.equal(uxResult.artifact.toolResults[0].toolId, "news.source.triage");
-  assert.equal(uxResult.artifact.toolResults[0].result.status, "triaged");
-  assert.equal(uxResult.artifact.toolResults[0].result.sourceCount, 1);
-  assert.equal(uxResult.artifact.toolResults[0].result.independentCorroborationPerformed, false);
-  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].publicationDate, "2026-12-03");
-  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].eventDate, "2026-12-02");
-  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].retrievedAtUtc, retrievalTime);
+  assert.equal(uxResult.artifact.toolResults.length, 1);
+  assert.equal(uxResult.artifact.toolResults[0].toolId, "ux.news.consume_verified_scout");
+  assert.equal(uxResult.artifact.toolResults[0].result.status, "ready");
+  assert.equal(uxResult.artifact.toolResults[0].result.dataScoutTaskId, uxDataScoutChild.taskId);
+  assert.equal(uxResult.artifact.toolResults[0].result.riskVerificationId, uxDataScoutReceipt.verificationId);
+  assert.equal(uxResult.artifact.toolResults[0].result.claimTruthStatus, "not_assessed");
+  assert.equal(uxResult.artifact.toolResults[0].result.publisherAuthenticityStatus, "not_authenticated");
+  assert.equal(uxResult.artifact.toolResults[0].result.sourceIndependenceStatus, "not_assessed");
+  assert.ok(uxResult.artifact.toolResults[0].result.sourceCount >= 1);
+  assert.deepEqual(
+    [...uxResult.artifact.toolResults[0].evidenceFactIds].sort(),
+    [...uxDataScoutResult.artifact.evidenceFactIds].sort(),
+    "UX Intelligence must consume the exact Data Scout evidence set rather than separate user-supplied sources.",
+  );
   assert.ok(uxResult.artifact.evidenceFactIds.length >= 1);
 
   const uxObservationTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
