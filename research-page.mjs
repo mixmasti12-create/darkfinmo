@@ -124,13 +124,13 @@ function extractMetadata(html, sourceUrl) {
       publishedAt = validPublishedDate(value);
     }
     if (authorMetaKeys.has(key)) {
-      const author = cleanInline(value, 180).replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 180);
+      const author = cleanInline(value, 180).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 180);
       if (author && !publisherDeclaredAuthors.some(item => item.toLowerCase() === author.toLowerCase())
         && publisherDeclaredAuthors.length < 5) publisherDeclaredAuthors.push(author);
     }
     if (!publisherDeclaredName && publisherMetaKeys.has(key)) {
       publisherDeclaredName = cleanInline(value, 180)
-        .replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 180) || null;
+        .replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 180) || null;
     }
   }
   const publisherAttributionStatus = publisherDeclaredAuthors.length || publisherDeclaredName
