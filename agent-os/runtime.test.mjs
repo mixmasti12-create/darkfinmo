@@ -812,10 +812,13 @@ test("Node Agent Runtime blocks a role-mismatched task before model inference", 
     missionId: mission.missionId,
     agentId: "data-scout",
     requestedByAgentId: "commander",
-    taskType: "risk_review",
-    objective: "A Data Scout must not execute a Risk Auditor work unit.",
+    taskType: "finance_research",
+    objective: "A legacy queued task is being checked again at the local execution boundary.",
     input: { targetTaskId: "not-a-real-risk-target" },
   });
+  // Simulate an old/corrupted persisted row. The queue now refuses this mismatch
+  // at intake, so the worker test deliberately exercises its independent guard.
+  core.db.prepare("UPDATE agent_tasks SET task_type='risk_review' WHERE task_id=?").run(task.taskId);
   let modelCalls = 0;
   const runtime = createAgentRuntime({
     core,
