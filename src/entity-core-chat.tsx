@@ -59,6 +59,7 @@ import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecu
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
+  BROWSER_WEBLLM_PROVIDER_ID,
   createBrowserWebLLMProvider,
   createEntityCoreModelCentre,
   createLocalAgentOSModelProvider,
@@ -366,7 +367,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         const result = await model.generate(messages, {
           temperature: options.temperature,
           maxTokens: options.maxTokens,
-          system: "entity-core",
+          system: options.system === "agent-os" ? "agent-os" : "entity-core",
         });
         return { ...result, modelId: model.getStatus().modelId };
       },
@@ -375,7 +376,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         const result = await model.generateStreaming(messages, {
           temperature: options.temperature,
           maxTokens: options.maxTokens,
-          system: "entity-core",
+          system: options.system === "agent-os" ? "agent-os" : "entity-core",
         }, onPartialText);
         return { ...result, modelId: model.getStatus().modelId };
       },
@@ -1163,7 +1164,7 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
   ], {
     temperature: 0.15,
     maxTokens: 512,
-    system: "entity-core",
+    system: options.system === "agent-os" ? "agent-os" : "entity-core",
     agentId,
     responseSchema: DEVICE_RUNNER_RESPONSE_SCHEMA,
     providerId: status.providerId,
@@ -1746,7 +1747,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.15,
             maxTokens: 512,
-            system: "entity-core",
+            system: options.system === "agent-os" ? "agent-os" : "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_VOICE_RESPONSE_SCHEMA,
             ...(message.taskId ? { sourceTaskId: message.taskId, sourceStepId: "speech-translation" } : {}),
@@ -3781,7 +3782,7 @@ export function EntityCoreChat() {
           const generated = await modelCentre.generate(request.messages, {
             temperature: 0.1,
             maxTokens: 512,
-            system: "entity-core",
+            system: options.system === "agent-os" ? "agent-os" : "entity-core",
             agentId: "data-scout",
             responseSchema: request.responseSchema,
             promptTemplateId: "entity-core.data-scout-synthesis.v1",
@@ -3929,7 +3930,7 @@ export function EntityCoreChat() {
           const generated = await modelCentre.generate(request.messages, {
             temperature: 0.1,
             maxTokens: 512,
-            system: "entity-core",
+            system: options.system === "agent-os" ? "agent-os" : "entity-core",
             agentId: "quant-strategist",
             responseSchema: request.responseSchema,
             promptTemplateId: "entity-core.quant-strategist-synthesis.v1",
@@ -4987,7 +4988,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.25,
             maxTokens: 512,
-            system: "entity-core",
+            system: options.system === "agent-os" ? "agent-os" : "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
@@ -5230,7 +5231,7 @@ export function EntityCoreChat() {
           ], {
             temperature: 0.25,
             maxTokens: 768,
-            system: "entity-core",
+            system: options.system === "agent-os" ? "agent-os" : "entity-core",
             agentId: "commander",
             responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
             sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
@@ -5473,7 +5474,7 @@ export function EntityCoreChat() {
       ], {
         temperature: 0.25,
         maxTokens: codeAssistanceRequested ? 768 : 512,
-        system: "entity-core",
+        system: options.system === "agent-os" ? "agent-os" : "entity-core",
         agentId: "commander",
         responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
         sourceTaskId: activeTask.canonicalTaskId ?? activeTask.taskId,
@@ -7506,16 +7507,50 @@ export function EntityCoreChat() {
         && workspace.taskId === task.taskId
         && workspace.traceId === task.traceId)?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
       if (existingReview) throw new Error("This task already has an Evolution review saved. The saved findings remain in its task workspace.");
-      const model = await loadEntityBrowserModelKernel();
-      if (model.getStatus().loaded !== true) {
-        throw new Error("The browser-local model is no longer loaded. No review was run.");
+      const modelStatus = await sharedEntityCoreModelCentre.getProviderStatus(BROWSER_WEBLLM_PROVIDER_ID);
+      if (modelStatus.loaded !== true) {
+        throw new Error("The browser-local Model Centre provider is no longer loaded. No review was run.");
       }
       const traceEvents = (sourceState?.taskTrace ?? []).filter((event) =>
         event.taskId === task.taskId && event.traceId === task.traceId);
+      const randomRunId = globalThis.crypto?.randomUUID?.();
+      if (typeof randomRunId !== "string" || !randomRunId.trim()) {
+        throw new Error("A secure Evolution review run identity could not be created.");
+      }
+      let sourceAccountId: string | undefined;
+      if (authConfigured && neonClient) {
+        try {
+          const session = await neonClient.auth.getSession();
+          const accountId = !session.error ? session.data?.user?.id : null;
+          if (typeof accountId === "string"
+            && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) {
+            sourceAccountId = accountId;
+          }
+        } catch {
+          sourceAccountId = undefined;
+        }
+      }
       const review = await runEntityCoreEvolutionReview({
-        task, traceEvents, model,
+        task,
+        traceEvents,
+        model: sharedEntityCoreModelCentre,
+        providerId: BROWSER_WEBLLM_PROVIDER_ID,
+        executionRunId: "entity-core-evolution-review-" + randomRunId,
+        ...(sourceAccountId ? { accountId: sourceAccountId } : {}),
         ...(linkedMission ? { linkedMissionSnapshot: linkedMission.snapshot } : {}),
       });
+      const persistedModelInvocations = await listEntityModelInvocations({ taskId: task.taskId, limit: 100 });
+      const missingModelInvocations = review.modelInvocations.filter((invocation: {
+        agentId: string; stepId: string; invocationId: string; outputHash: string;
+      }) => !persistedModelInvocations.some((record) =>
+        record.agentId === invocation.agentId
+        && record.stepId === invocation.stepId
+        && record.invocationId === invocation.invocationId
+        && record.executionRunId === review.executionRunId
+        && record.outputHash === invocation.outputHash));
+      if (missingModelInvocations.length) {
+        throw new Error("Evolution review model-call provenance could not be read back from Model Centre storage. The review was not saved.");
+      }
       const latestState = entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState();
       const latestTask = latestState.tasks?.find((item) => item.taskId === task.taskId);
       const taskUnchanged = latestTask !== undefined
