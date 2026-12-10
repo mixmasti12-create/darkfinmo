@@ -1327,6 +1327,8 @@ function assessUxVerifiedScoutNewsEvidence(core, task, toolResult) {
     const expected = resolveVerifiedScoutNewsBrief(core, parentTask, toolResult?.result?.dataScoutTaskId);
     const outputMatches = JSON.stringify(toolResult?.result) === JSON.stringify(expected);
     const evidenceRefsMatch = JSON.stringify(toolResult?.evidenceFactIds ?? []) === JSON.stringify(expected.sourceFactIds);
+    const searchPerformed = expected.sources.some(source => source.sourceKind === "search_lead");
+    const officialPageRetrievalPerformed = expected.sources.some(source => source.sourceKind === "official_page_capture");
     return {
       passed: outputMatches && evidenceRefsMatch,
       sourceCount: expected.sourceCount,
@@ -1335,6 +1337,9 @@ function assessUxVerifiedScoutNewsEvidence(core, task, toolResult) {
       sourceMetadataBound: true,
       riskReceiptBound: true,
       freshnessPassed: true,
+      searchPerformed,
+      officialPageRetrievalPerformed,
+      independentCorroborationPerformed: false,
       claimTruthStatus: "not_assessed",
       publisherAuthenticityStatus: "not_authenticated",
       sourceIndependenceStatus: "not_assessed",
@@ -1352,6 +1357,9 @@ function assessUxVerifiedScoutNewsEvidence(core, task, toolResult) {
       passed: false, sourceCount: 0, sourceFactIds: [],
       contentHashesMatch: false, sourceMetadataBound: false,
       riskReceiptBound: false, freshnessPassed: false,
+      searchPerformed: false,
+      officialPageRetrievalPerformed: false,
+      independentCorroborationPerformed: false,
       claimTruthStatus: "not_assessed",
       publisherAuthenticityStatus: "not_authenticated",
       sourceIndependenceStatus: "not_assessed",
@@ -2127,7 +2135,9 @@ export function createTrustedToolExecutors(options = {}) {
         ? isUxObservationTask
           ? "UX artifact integrity passed: the observation hash is task-bound; the timestamp, character-count range, ordered dimensions, fixed labels/prompts and caveats match the registered schema; no extra raw-text fields are present. This does not verify the semantic accuracy of the coverage labels or establish usability/accessibility conformance."
           : isUxNewsResearchTask
-            ? "UX Intelligence news-capture integrity passed for " + uxNewsSourceAssessment.sourceCount + " user-supplied source(s): the allowlisted URL, exact evidence content hashes, owning task/tool invocation, freshness, publisher label and publication/event/retrieval field lineage passed. No remote fetch or independent corroboration was performed. Claim truth, publisher identity, source independence and event-date semantics remain unassessed."
+            ? uxNewsVerifiedScoutMode
+              ? "UX Intelligence's brief was reconstructed from the exact completed Data Scout child after its source facts, artifact hash, passing Risk receipt, reviewer task/artifact and successful reviewer invocation correlated. Data Scout performed permitted public search and official-page retrieval where present; this Risk review verifies capture integrity and workflow lineage, not claim truth, publisher authenticity or source independence."
+              : "UX Intelligence news-capture integrity passed for " + uxNewsSourceAssessment.sourceCount + " user-supplied source(s): the allowlisted URL, exact evidence content hashes, owning task/tool invocation, freshness, publisher label and publication/event/retrieval field lineage passed. No remote fetch or independent corroboration was performed. Claim truth, publisher identity, source independence and event-date semantics remain unassessed."
             : isDataScoutBenchmarkTask
             ? "Risk Auditor independently replayed the registered synthetic Data Scout benchmark cases and verified the exact task, suite, model digest, persisted artifact and deterministic scores. This does not establish live-source quality or model accuracy."
             : isDataScoutFinanceResearchTask
@@ -2139,7 +2149,9 @@ export function createTrustedToolExecutors(options = {}) {
           ? isUxObservationTask
             ? "UX artifact structure and observation-hash lineage passed. The review only indexes topics mentioned in owner-supplied text; it is not an independent semantic review, live-site inspection or conformance test."
             : isUxNewsResearchTask
-              ? "UX Intelligence source-capture integrity and invocation lineage passed; source claims remain unverified and were not independently corroborated."
+              ? uxNewsVerifiedScoutMode
+                ? "UX Intelligence consumed the exact Risk-reviewed Data Scout source package. Capture and invocation lineage passed; publisher claims remain unverified and were not independently corroborated."
+                : "UX Intelligence source-capture integrity and invocation lineage passed; source claims remain unverified and were not independently corroborated."
               : isDataScoutBenchmarkTask
               ? "Risk independently replayed the five-case synthetic Data Scout benchmark artifact. The receipt verifies deterministic scoring and lineage only, not model factual accuracy or live research quality."
               : isDataScoutFinanceResearchTask
