@@ -289,7 +289,7 @@ async function executeLocalTool(
             "Retrieved page title: " + page.title,
             "Retrieved page description (publisher metadata, unverified): " + (page.description || "not provided").slice(0, 400),
             "Publisher-declared author metadata (self-declared, unverified; not authenticated): " + (page.publisherDeclaredAuthors.join("; ") || "not reported"),
-            "Publisher-declared publisher name (self-declared, unverified; not authenticated): " + (page.publisherDeclaredName || "not reported"),
+            "Publisher/site name declared by page (self-declared, unverified; not authenticated): " + (page.publisherDeclaredName || "not reported"),
             "Publisher attribution status: " + page.publisherAttributionStatus,
             "Retrieved page final URL: " + page.finalUrl.slice(0, 1_000),
             "Retrieved page canonical URL (reader-reported; may default to the fetched URL): " + page.canonicalUrl.slice(0, 1_000),
