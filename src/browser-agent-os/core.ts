@@ -5,6 +5,7 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
+import { rejectUnverifiedModelDigest } from "./model-artifact-identity.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { verifyDataScoutNewsIntegrity } from "./verified-news-consumption.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
@@ -3749,7 +3750,7 @@ export class BrowserAgentOSCore {
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
-      digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
+      digest: rejectUnverifiedModelDigest(input.digest),
       family: variant.family,
       parameterSize: variant.parameterSize,
       quantizationLevel: variant.quantizationLevel,
