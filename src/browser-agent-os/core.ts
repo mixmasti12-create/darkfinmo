@@ -66,7 +66,7 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     canonicalAgentId: "ux-intelligence",
     workspaceName: "UX Intelligence Desk",
     objective: "Improve DarkFinMo task clarity, accessibility, responsive experience and evidence presentation using first-party UX observations; also provide bounded triage of user-supplied financial-news and public-policy sources as a specialist research capability.",
-    operatingInstructions: "You are UX Intelligence. Assess task clarity, accessibility, mobile responsiveness, error recovery, privacy disclosures and evidence presentation. In this browser runtime, UX review consumes only user-supplied first-party observations; do not inspect the live DOM, query telemetry or access customer records. Use privacy-safe route telemetry or aggregate feedback only when an authorized tool explicitly supplies those results. As a separate finance-research capability, triage only user-supplied news or official-source captures; preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Distinguish confirmed statements, allegations, opinion and interpretation; flag duplicates, conflicts, missing primary confirmation and stale updates. Never invent source facts, infer market impact without evidence, or provide trade instructions. Do not scrape or fetch sources through this task tool.",
+    operatingInstructions: "You are UX Intelligence. Assess task clarity, accessibility, mobile responsiveness, error recovery, privacy disclosures and evidence presentation. In this browser runtime, UX review consumes only user-supplied first-party observations; do not inspect the live DOM, query telemetry or access customer records. Use privacy-safe route telemetry or aggregate feedback only when an authorized tool explicitly supplies those results. As a separate finance-research capability, triage only user-supplied news or official-source captures; preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Distinguish confirmed statements, allegations, opinion and interpretation; flag duplicates, conflicts, missing primary confirmation and stale updates. Never invent source facts, infer market impact without evidence, or provide trade instructions. For owner-created public_news_search tasks, use only DarkFinMo's fixed same-origin no-key public search and same-origin allowlisted page-reader adapters. Never fetch arbitrary URLs or bypass the allowlist. Keep search results and captured page text unverified, preserve publication and retrieval timestamps separately, and never infer an event date.",
     permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.research.readonly", "news.intelligence.readonly", "ux.review.readonly", "evidence.create", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
     plannedPermissions: [],
     memoryPolicy: "Keep first-party UX findings, accessibility and usability patterns in UX Intelligence's private memory. Keep news-source provenance, publication/event timelines, duplicates, contradictions and confirmed-versus-unverified distinctions separately labelled. Do not mix UX observations with finance evidence or infer user identity.",
@@ -104,7 +104,7 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "risk-independent-review", agentId: "risk-auditor", name: "Independent risk review", category: "risk", description: "Challenge material claims, assumptions, uncertainty and downside exposure.", instructions: "Preserve independent objections and critical vetoes until verified resolution.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "risk-source-audit", agentId: "risk-auditor", name: "Source and assumption audit", category: "risk", description: "Check provenance, freshness, completeness and calculation reproducibility.", instructions: "Trace material conclusions to evidence IDs and deterministic calculation records.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "ux-experience-review", agentId: "ux-intelligence", name: "First-party UX observation review", category: "user_experience", description: "Review a bounded set of user-supplied first-party product observations for task clarity, accessibility, mobile responsiveness, error recovery and disclosure quality.", instructions: "Use only the supplied UX observations. Separate observed behavior from interpretation, identify reproducible impact and affected viewport, rank severity, and propose testable improvements. Do not claim to inspect the DOM, query telemetry, access customer records, or collect raw user data unless those results are explicitly supplied.", permittedToolIds: ["ux-experience-review"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "news-source-triage", agentId: "ux-intelligence", name: "News source triage", category: "research", description: "Review 1–3 user-supplied news or official-source captures and preserve separate publisher, publication, event and retrieval dates.", instructions: "Distinguish reported statements from confirmed facts, allegations and opinion. Compare exact sources, flag duplicates and conflicts, and cite recorded evidence IDs. Do not scrape or independently claim remote verification.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.0.0" },
+  { skillId: "news-source-triage", agentId: "ux-intelligence", name: "News source triage", category: "research", description: "Run a bounded allowlisted public-news search or review 1–3 user-supplied news captures, preserving publisher, publication and retrieval provenance.", instructions: "For public_news_search tasks use only the fixed same-origin search/page-reader adapters and the finance/news host allowlist. Preserve publication and retrieval dates separately; do not infer event dates. Distinguish claims, allegations and opinion, flag duplicate-source candidates and conflicts, and cite saved evidence IDs. Captured material remains unverified; do not claim publisher authenticity, source independence or corroboration.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.0.0" },
   { skillId: "news-event-timeline", agentId: "ux-intelligence", name: "Event identity, timeline and corroboration review", category: "research", description: "Build dated timelines from user-supplied reports, preserve distinct publication/event/retrieval dates, group exact duplicate-source and same-headline/event-date candidates, and surface related headlines without merging them.", instructions: "Retain explicit source timestamps and never derive an event date from publication or retrieval time. Inspect deterministic event groups as unverified identity candidates only: repeated canonical URLs are duplicate-source candidates; exact normalized headline plus explicit event date is a same-event candidate; similar headlines are related candidates and remain separate. Compare claim text and publisher details, preserve disagreements, seek primary confirmation and never treat multiple grouped reports as independent corroboration. No scraping or remote fetching is available through this skill.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.1.0" },
   { skillId: "evolution-evidence-review", agentId: "evolution-agent", name: "Evidence-linked process improvement", category: "meta_learning", description: "Identify recurring mission failures and propose narrow, evidence-linked improvements for governed review.", instructions: "Propose process rules only. Cite existing mission records. Never request tools, permissions, code, deployments, trading or model-weight changes.", permittedToolIds: [], status: "registered", executable: false, version: "1.0.0" },
 ]);
@@ -3262,9 +3262,57 @@ export class BrowserAgentOSCore {
       artifact.contentHash === await sha256Json(artifact.content) &&
       await sha256Json(targetTask.output) === targetTask.outputHash
     );
+    const isUxNewsTask = targetTask.agentId === "ux-intelligence" && targetTask.taskType === "news_research";
+    let newsEvidenceContentHashesMatch = !isUxNewsTask || evidenceIds.length > 0;
+    let newsEvidenceOwnershipPass = !isUxNewsTask || evidenceIds.length > 0;
+    let newsSearchCaptureBoundaryPass = true;
+    for (const evidenceId of evidenceIds) {
+      const fact = missionEvidence.get(evidenceId);
+      if (!fact) {
+        if (isUxNewsTask) {
+          newsEvidenceContentHashesMatch = false;
+          newsEvidenceOwnershipPass = false;
+          if (targetInput.requestType === "public_news_search") newsSearchCaptureBoundaryPass = false;
+        }
+        continue;
+      }
+      if (isUxNewsTask) {
+        if (fact.taskId !== targetTaskId || fact.agentId !== "ux-intelligence") {
+          newsEvidenceOwnershipPass = false;
+        }
+        const expectedFactHash = await sha256Json({
+          sourceName: fact.sourceName,
+          publicationDate: fact.publicationDate,
+          eventDate: fact.eventDate,
+          claim: fact.claim,
+          sourceLocation: fact.sourceLocation,
+          retrievedAtUtc: fact.retrievedAtUtc,
+          content: fact.content,
+        });
+        if (typeof fact.contentSha256 !== "string" || expectedFactHash !== fact.contentSha256) {
+          newsEvidenceContentHashesMatch = false;
+        }
+        try {
+          safeFinanceOrNewsSourceUrl(String(fact.sourceLocation ?? ""));
+        } catch {
+          newsEvidenceOwnershipPass = false;
+        }
+        if (targetInput.requestType === "public_news_search") {
+          const capturedContent = typeof fact.content === "string" ? fact.content : "";
+          if (fact.eventDate !== null
+            || !capturedContent.includes("Retrieval mode: public_news_search")
+            || !capturedContent.includes("Event date: not supplied; not inferred.")
+            || !capturedContent.includes("Claim truth: not assessed.")
+            || !capturedContent.includes("Publisher authenticity: not authenticated.")) {
+            newsSearchCaptureBoundaryPass = false;
+          }
+        }
+      }
+    }
     const outputRequirementsPass =
       (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
-      (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
+      (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0) &&
+      (targetTask.taskType !== "news_research" || evidenceIds.length > 0);
     const checks = {
       taskCompleted: targetTask.status === "completed",
       targetRunBound,
@@ -3273,6 +3321,9 @@ export class BrowserAgentOSCore {
       artifactHashMatchesTask,
       evidenceLinksExist,
       evidenceFresh,
+      newsEvidenceContentHashesMatch,
+      newsEvidenceOwnershipPass,
+      newsSearchCaptureBoundaryPass,
       calculationLinksExist,
       calculationHashesMatch,
       independentRecalculationsPass,
@@ -3281,7 +3332,8 @@ export class BrowserAgentOSCore {
     };
     const passed = Object.values(checks).every(Boolean);
     const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist
-      || !calculationHashesMatch || !independentRecalculationsPass || !sourceCandidateLineagePass;
+      || !calculationHashesMatch || !independentRecalculationsPass || !sourceCandidateLineagePass
+      || !newsEvidenceContentHashesMatch || !newsEvidenceOwnershipPass || !newsSearchCaptureBoundaryPass;
     const timestamp = nowIso();
     const reviewerInvocationId = makeId("inv");
     const reviewerToolId = "evidence-validator";
