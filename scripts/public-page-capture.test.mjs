@@ -49,6 +49,18 @@ test("captures only through the fixed same-origin public-page reader and validat
   assert.match(result.page.text, /audited statements/);
 });
 
+test("does not promote a missing or sender-supplied attribution status into authenticated authorship", async () => {
+  const payload = publicPage();
+  delete payload.publisherDeclaredAuthors;
+  delete payload.publisherDeclaredName;
+  payload.publisherAttributionStatus = "authenticated";
+  const result = await capturePublicResearchPage("https://issuer.example/filing", async () => fakeResponse(payload));
+  assert.equal(result.outcome, "captured");
+  assert.deepEqual(result.page.publisherDeclaredAuthors, []);
+  assert.equal(result.page.publisherDeclaredName, null);
+  assert.equal(result.page.publisherAttributionStatus, "not_reported");
+});
+
 test("never sends insecure, credentialed, IP-literal, local or nonstandard-port URLs to the page reader", async () => {
   let calls = 0;
   for (const url of [
