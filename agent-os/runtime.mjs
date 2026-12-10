@@ -533,17 +533,6 @@ export function createAgentRuntime(options = {}) {
               throw fail("ux_observation_review_missing", "UX Intelligence cannot complete without a recorded review of the exact owner-approved observation hash.", 409);
             }
           }
-          if (task.taskType === "news_research" && typeof task.input?.query === "string") {
-            const verifiedBriefs = state.toolResults.filter(item =>
-              item.toolId === "ux.news.consume_verified_scout"
-              && item.result?.status === "ready"
-              && item.result?.riskVerificationId
-              && Array.isArray(item.result?.sourceFactIds)
-              && item.result.sourceFactIds.length > 0);
-            if (verifiedBriefs.length !== 1) {
-              throw fail("ux_verified_scout_brief_missing", "Query-led UX Intelligence news research cannot complete without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
-            }
-          }
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
           const childGate = core.waitForChildren({ agentId, taskId: task.taskId, runId });
           if (childGate.waiting) {
@@ -562,6 +551,17 @@ export function createAgentRuntime(options = {}) {
               failedChildTaskIds: childGate.failedChildTaskIds,
               messageId: childGate.messageId ?? null,
             };
+          }
+          if (task.taskType === "news_research" && typeof task.input?.query === "string") {
+            const verifiedBriefs = state.toolResults.filter(item =>
+              item.toolId === "ux.news.consume_verified_scout"
+              && item.result?.status === "ready"
+              && item.result?.riskVerificationId
+              && Array.isArray(item.result?.sourceFactIds)
+              && item.result.sourceFactIds.length > 0);
+            if (verifiedBriefs.length !== 1) {
+              throw fail("ux_verified_scout_brief_missing", "Query-led UX Intelligence news research cannot complete without exactly one brief derived from an invocation-bound Risk-passed Data Scout child task.", 409);
+            }
           }
           const usedEvidence = [...new Set([...state.toolResults.flatMap(item => item.evidenceFactIds), ...evidenceIds])];
           const usedCalculations = [...new Set(state.toolResults.flatMap(item => item.calculationIds ?? []))];
