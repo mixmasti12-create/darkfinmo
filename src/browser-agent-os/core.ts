@@ -557,7 +557,7 @@ export class BrowserAgentOSCore {
     return rows;
   }
 
-  private async operationalOutcomeReport(): Promise<Record<string, unknown>> {
+  private async operationalOutcomeReport() {
     const limits = BROWSER_OUTCOME_REPORT_LIMITS;
     const missionCandidates = await this.getLatestFromIndex<Record<string, unknown>>(
       "missions", "createdAt", limits.missions + 1,
