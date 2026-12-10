@@ -215,29 +215,29 @@ test("publisher news leads enter the same auto-dispatched UX → Data Scout → 
     read("src/browser-agent-os/runtime-contract.mjs"),
     read("src/browser-agent-os/learning-gate.mjs"),
   ]);
-  assert.match(runtime, /"reuters\\.com"/);
-  assert.match(runtime, /"ft\\.com"/);
-  assert.match(runtime, /sourceCategory: approved\\.category/);
-  assert.match(runtime, /publisherLeads = leads\\.filter\\(\\(item\\) => item\\.sourceCategory === "publisher"\\)/);
-  assert.match(runtime, /agentId: "ux-intelligence"/);
-  assert.match(runtime, /taskType: "news_research"/);
-  assert.match(runtime, /requestType: "public_news_search"/);
-  assert.match(runtime, /autoDispatch: true/);
-  assert.match(runtime, /limit: 3/);
-  assert.doesNotMatch(runtime, /newsArticles: publisherLeads\\.map/);
-  assert.match(execution, /awaiting_data_scout/);
-  assert.match(execution, /awaiting_risk_review/);
-  assert.match(execution, /consumeVerifiedDataScoutBrief/);
-  assert.match(execution, /autoDispatch: \\$\\{publicNewsAutoDispatch\\}/);
-  assert.match(execution, /parentInput\\.autoDispatch !== input\\.autoDispatch/);
-  assert.match(core, /Public-news delegation must create exactly one matching Data Scout child/);
-  assert.match(core, /childInput\\.autoDispatch !== parentInput\\.autoDispatch/);
-  assert.match(contract, /explicit inherited autoDispatch boolean/);
-  assert.match(gate, /review\\.input\\.targetTaskId === task\\.taskId/);
-  assert.match(gate, /task\\.verificationStatus === "passed"/);
+  assert.ok(runtime.includes('"reuters.com"'));
+  assert.ok(runtime.includes('"ft.com"'));
+  assert.ok(runtime.includes("sourceCategory: approved.category"));
+  assert.ok(runtime.includes('publisherLeads = leads.filter((item) => item.sourceCategory === "publisher")'));
+  assert.ok(runtime.includes('agentId: "ux-intelligence"'));
+  assert.ok(runtime.includes('taskType: "news_research"'));
+  assert.ok(runtime.includes('requestType: "public_news_search"'));
+  assert.ok(runtime.includes("autoDispatch: true"));
+  assert.ok(runtime.includes("limit: 3"));
+  assert.ok(!runtime.includes("newsArticles: publisherLeads.map"));
+  assert.ok(execution.includes('status: "awaiting_data_scout"'));
+  assert.ok(execution.includes('status: "awaiting_risk_review"'));
+  assert.ok(execution.includes("consumeVerifiedDataScoutBrief"));
+  assert.ok(execution.includes("autoDispatch: ${publicNewsAutoDispatch}"));
+  assert.ok(execution.includes("parentInput.autoDispatch !== input.autoDispatch"));
+  assert.ok(core.includes("Public-news delegation must create exactly one matching Data Scout child"));
+  assert.ok(core.includes("childInput.autoDispatch !== parentInput.autoDispatch"));
+  assert.ok(contract.includes("explicit inherited autoDispatch boolean"));
+  assert.ok(gate.includes("review.input.targetTaskId === task.taskId"));
+  assert.ok(gate.includes('task.verificationStatus === "passed"'));
 });
 
-est("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
+test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
   const runtime = await read("src/browser-agent-os/auto-runtime.ts");
   const methodStart = runtime.indexOf("  setEnabled(enabled: boolean): void {");
   const methodEnd = runtime.indexOf("\n  private readonly onVisibilityChange", methodStart);
