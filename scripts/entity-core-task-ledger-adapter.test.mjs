@@ -1084,8 +1084,8 @@ test("read-only recovery bundle joins canonical task, events and checkpoints for
   assert.equal(bundle.task.status, "interrupted");
   assert.equal(bundle.events[0].sequence, 4);
   assert.equal(bundle.checkpoints[0].stepId, "collect-public-sources");
-  assert.equal(bundle.eventsTruncated, true);
-  assert.equal(bundle.checkpointsTruncated, true);
+  assert.equal(bundle.eventsMayBeTruncated, true);
+  assert.equal(bundle.checkpointsMayBeTruncated, true);
   assert.equal(bundle.resumeDisposition, "owner_review_required");
   assert.equal(bundle.resumeRequiresExplicitOwnerAction, true);
   assert.equal(bundle.automaticExecutionStarted, false);
@@ -1119,8 +1119,8 @@ test("terminal recovery bundles are review-only and never imply that a completed
   assert.equal(bundle.resumeRequiresExplicitOwnerAction, true);
   assert.equal(bundle.automaticExecutionStarted, false);
   assert.equal(bundle.executionClaimAcquired, false);
-  assert.equal(bundle.eventsTruncated, false);
-  assert.equal(bundle.checkpointsTruncated, false);
+  assert.equal(bundle.eventsMayBeTruncated, false);
+  assert.equal(bundle.checkpointsMayBeTruncated, false);
 });
 
 test("recovery bundle aborts if the authenticated owner changes between canonical task and event reads", async () => {
