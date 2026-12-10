@@ -1,0 +1,243 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEntityCoreOutcomeReport } from "../src/entity-core-outcome-report.mjs";
+
+const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_ACCOUNT_ID = "22222222-2222-4222-8222-222222222222";
+const TASK_ID = "entity-task-private-1";
+const TRACE_ID = "entity-trace-private-1";
+const RUN_ID = "entity-run-private-1";
+const TARGET_INVOCATION_ID = "entity-target-invocation-private";
+const REVIEW_INVOCATION_ID = "entity-review-invocation-private";
+const VERIFICATION_ID = "entity-verification-private";
+const HASH = "sha256:" + "a".repeat(64);
+
+function stepEvent(orchestrationEventType, stepId, agentId, occurredAt) {
+  return {
+    eventId: orchestrationEventType + "-" + stepId,
+    taskId: TASK_ID,
+    traceId: TRACE_ID,
+    executionRunId: RUN_ID,
+    eventType: "execution_event",
+    orchestrationEventType,
+    stepId,
+    agentId,
+    toolId: "entity-core-" + agentId,
+    occurredAt,
+    summary: "PRIVATE step summary must not appear in output",
+    evidenceMemoryIds: [],
+  };
+}
+
+function toolInvocation(invocationId, stepId, agentId, startedAtUtc, endedAtUtc, overrides = {}) {
+  return {
+    invocationId,
+    taskId: TASK_ID,
+    traceId: TRACE_ID,
+    executionRunId: RUN_ID,
+    stepId,
+    agentId,
+    toolId: "entity-core-" + agentId,
+    capabilityId: "finance-news.direct-research",
+    accountId: ACCOUNT_ID,
+    permissionKeys: ["entity.test.permission"],
+    inputHash: HASH,
+    outputHash: HASH,
+    status: "succeeded",
+    startedAtUtc,
+    endedAtUtc,
+    durationMs: 1_000,
+    resultDisposition: "completed",
+    ...overrides,
+  };
+}
+
+function fixture({ verificationStatus = "passed", accountId = ACCOUNT_ID } = {}) {
+  const task = {
+    taskId: TASK_ID,
+    traceId: TRACE_ID,
+    query: "PRIVATE financial research request",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    status: "completed",
+    summary: "PRIVATE parent task result",
+    evidenceMemoryIds: ["private-memory-id"],
+    executionRunId: RUN_ID,
+    executionPlan: {
+      version: 1,
+      route: "finance-news",
+      capabilityId: "finance-news.direct-research",
+      approvalGate: "commander-human-review",
+      createdAt: "2026-12-10T10:00:00.000Z",
+      selectedAgentIds: ["commander", "data-scout", "risk-auditor", "quant-strategist"],
+      steps: [],
+    },
+    canonicalTaskId: "33333333-3333-4333-8333-333333333333",
+    canonicalAccountId: accountId,
+    createdAt: "2026-12-10T10:00:00.000Z",
+    updatedAt: "2026-12-10T10:05:00.000Z",
+    completedAt: "2026-12-10T10:05:00.000Z",
+  };
+  const reviewPassed = verificationStatus === "passed";
+  const riskChecks = reviewPassed
+    ? [{ checkId: "source_manifest_bound", status: "passed" }]
+    : [{ checkId: "source_manifest_bound", status: "failed" }];
+  const verification = {
+    verificationId: VERIFICATION_ID,
+    taskId: TASK_ID,
+    traceId: TRACE_ID,
+    executionRunId: RUN_ID,
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "data-scout",
+    reviewedStepId: "collect-finance-evidence",
+    reviewerStepId: "audit-finance-evidence",
+    reviewedToolInvocationId: TARGET_INVOCATION_ID,
+    reviewedToolOutputHash: HASH,
+    reviewerToolInvocationId: REVIEW_INVOCATION_ID,
+    reviewerToolOutputHash: HASH,
+    accountId,
+    reviewScope: "source-provenance",
+    verificationStatus,
+    reviewedOutputHash: HASH,
+    reviewOutputHash: HASH,
+    claimsIndependentlyVerified: false,
+    reviewChecks: riskChecks,
+    evidenceRefs: [],
+    recordedAtUtc: "2026-12-10T10:04:05.000Z",
+  };
+  const state = {
+    schemaVersion: 1,
+    entityId: "darkfinmo-autonomous-entity",
+    tasks: [task],
+    taskTrace: [
+      stepEvent("step_started", "collect-finance-evidence", "data-scout", "2026-12-10T10:01:00.000Z"),
+      stepEvent("step_completed", "collect-finance-evidence", "data-scout", "2026-12-10T10:02:30.000Z"),
+      stepEvent("step_started", "audit-finance-evidence", "risk-auditor", "2026-12-10T10:03:00.000Z"),
+      stepEvent("step_completed", "audit-finance-evidence", "risk-auditor", "2026-12-10T10:04:00.000Z"),
+    ],
+    executionToolInvocations: [
+      toolInvocation(TARGET_INVOCATION_ID, "collect-finance-evidence", "data-scout",
+        "2026-12-10T10:01:10.000Z", "2026-12-10T10:02:00.000Z"),
+      toolInvocation(REVIEW_INVOCATION_ID, "audit-finance-evidence", "risk-auditor",
+        "2026-12-10T10:03:10.000Z", "2026-12-10T10:04:00.000Z"),
+    ],
+    executionVerifications: [verification],
+  };
+  return { state, task, verification };
+}
+
+test("Entity Core outcome report counts account-bound steps only when exact Risk lineage passes", () => {
+  const input = fixture();
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID, now: "2026-12-10T10:06:00.000Z" });
+  assert.equal(report.status, "available");
+  assert.equal(report.runtime, "entity-core");
+  assert.equal(report.scope, "authenticated_account_local_state");
+  assert.equal(report.sampledTaskCount, 1);
+  assert.equal(report.completedParentTaskCount, 1);
+  assert.equal(report.completedStepDeliverableCount, 1);
+  assert.equal(report.riskVerifiedStepCount, 1);
+  assert.equal(report.riskRejectedStepCount, 0);
+  assert.equal(report.unverifiedCompletedStepCount, 0);
+  assert.equal(report.riskVerificationCoverageRatio, 1);
+  const scout = report.agentMetrics.find(item => item.agentId === "data-scout");
+  assert.equal(scout.completedStepCount, 1);
+  assert.equal(scout.riskVerifiedStepCount, 1);
+  const risk = report.agentMetrics.find(item => item.agentId === "risk-auditor");
+  assert.equal(risk.completedStepCount, 1);
+  assert.equal(risk.reviewedStepCount, 1);
+  assert.equal(risk.passedReviewCount, 1);
+  assert.equal(risk.reviewerToolInvocationCount, 1);
+  const serialized = JSON.stringify(report);
+  for (const privateValue of [TASK_ID, TRACE_ID, RUN_ID, TARGET_INVOCATION_ID,
+    REVIEW_INVOCATION_ID, VERIFICATION_ID, "PRIVATE", "private-memory-id", ACCOUNT_ID]) {
+    assert.equal(serialized.includes(privateValue), false);
+  }
+  assert.match(report.interpretation, /does not make a parent task or every task step verified/);
+  assert.match(report.interpretation, /underlying factual or market-claim truth/);
+});
+
+test("Entity Core report fails closed when target tool output hash does not match Risk", () => {
+  const input = fixture();
+  input.state.executionToolInvocations[0].outputHash = "sha256:" + "b".repeat(64);
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+  assert.equal(report.invalidStepReceiptCount, 1);
+});
+
+test("a completed step without a Risk record is visible but unverified", () => {
+  const input = fixture();
+  input.state.executionVerifications = [];
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.completedStepDeliverableCount, 1);
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+  assert.equal(report.riskVerificationCoverageRatio, 0);
+});
+
+test("a valid failed Risk review is reported as rejected and never as verified", () => {
+  const input = fixture({ verificationStatus: "failed" });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.riskRejectedStepCount, 1);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+  assert.equal(report.riskReviewFailedCount, 1);
+  const scout = report.agentMetrics.find(item => item.agentId === "data-scout");
+  assert.equal(scout.riskRejectedStepCount, 1);
+});
+
+test("ambiguous duplicate Risk records are not arbitrarily selected", () => {
+  const input = fixture();
+  input.state.executionVerifications.push({ ...input.verification, verificationId: "duplicate-verification" });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.riskVerifiedStepCount, 0);
+  assert.equal(report.ambiguousStepReceiptCount, 1);
+  assert.equal(report.unverifiedCompletedStepCount, 1);
+});
+
+test("account filtering excludes guest tasks and other accounts' local execution records", () => {
+  const input = fixture();
+  const other = {
+    ...input.task,
+    taskId: "other-account-task",
+    traceId: "other-account-trace",
+    canonicalTaskId: "44444444-4444-4444-8444-444444444444",
+    canonicalAccountId: OTHER_ACCOUNT_ID,
+  };
+  input.state.tasks.push(other);
+  input.state.tasks.push({
+    ...input.task,
+    taskId: "guest-task",
+    traceId: "guest-trace",
+    canonicalTaskId: null,
+    canonicalAccountId: null,
+  });
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.sampledTaskCount, 1);
+  assert.equal(report.completedParentTaskCount, 1);
+  assert.equal(report.riskVerifiedStepCount, 1);
+});
+
+test("missing or invalid account identity makes the report unavailable", () => {
+  const input = fixture();
+  assert.deepEqual(createEntityCoreOutcomeReport({ state: input.state }), {
+    status: "unavailable",
+    reason: "signed_in_account_required",
+  });
+  assert.deepEqual(createEntityCoreOutcomeReport({ state: input.state, accountId: "not-a-uuid" }), {
+    status: "unavailable",
+    reason: "signed_in_account_required",
+  });
+});
+
+test("report marks bounded local ledgers as potentially truncated", () => {
+  const input = fixture();
+  input.state.executionToolInvocations = Array.from({ length: 1_000 }, (_, index) => ({
+    ...input.state.executionToolInvocations[0],
+    invocationId: "sample-" + index,
+  }));
+  const report = createEntityCoreOutcomeReport({ state: input.state, accountId: ACCOUNT_ID });
+  assert.equal(report.sampling.toolInvocationSampleMayBeTruncated, true);
+  assert.equal(report.sampling.sampleMayBeTruncated, true);
+  assert.equal(report.sampling.allTimeTotals, false);
+});
