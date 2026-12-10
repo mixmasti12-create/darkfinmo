@@ -1032,3 +1032,46 @@ The acceptance checks the incomplete state first: after Data Scout and Quant hav
 6. Commission L3 departments only after real-work L2 and reliability gates pass. L4 remains an owner-directed governance target, not present capability.
 
 **Non-negotiable boundaries:** finance-first product identity; owner remains final authority; no autonomous real-money trading; no paid always-on hosting dependency; no self-granted permissions; no unapproved external communications, security changes or production deployments; no claim that an agent is operational without a persisted deliverable and appropriate independent verification.
+
+
+
+## Continuation checkpoint after PR #501 — 10 December 2026
+
+**Verified main:** `0cfe262ea65d814793e95fff74eb66eac784cacd`. PR #501 is merged. The permanent Digital Workforce architecture remains unchanged: Entity Core remains the central command/governance interface; Universal Agent Runtime, six canonical roles and Model Centre remain; Node Agent OS, Browser Agent OS and Entity Core continue to own separate runtimes, stores and private memory.
+
+### Delivered: PR #501 — Risk-verified claim-level assessment
+
+Entity Core's captured-value comparison now carries a versioned assessment per issuer/metric/reporting-period/unit scope. It distinguishes a single-source-only observation, matching but unverified captured values, cross-source value conflict and within-source conflict. The owner-facing research report exposes the classification.
+
+The assessment keeps corroboration, publisher authenticity, document authorship, source independence, claim truth and content-reuse rights separate and explicitly `not_assessed`. Risk recomputes the comparison and assessment from the captured source set, binds them to the receipt hash, rejects altered statuses and preserves compatibility with the previous PR #498 capture-lineage receipt. This does not verify external claims or establish independent publishers.
+
+Exact PR-head checks passed: GitHub CI [48538105340](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105340), browser regression [48538105380](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105380), signed-in owner-review acceptance [48538105361](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538105361), and [CircleCI](https://app.circleci.com/workflow/6ffb90d7-687f-4c7f-a73b-5a9baabfefbe/job/d33993ee-7de7-485f-8dd6-fda631ce87f3). Exact merge-commit post-merge validation was still pending at this checkpoint: GitHub CI [48538717334](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538717334), browser regression [48538717342](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48538717342), and [CircleCI](https://app.circleci.com/workflow/c2d2ad1e-5546-4daf-a76c-665c9571b21c/job/c615056b-c4bf-4e06-8a1a-bd11dedd1197).
+
+### Work in parallel: PR #502
+
+PR #502 is a separate draft for Business Capability Layer enforcement. It introduces strict runtime/work-unit/accountable-agent resolution and checks Node and Browser task execution before specialist tool execution, with internal-only Commander mission coordination and a distinct Evolution learning-review mapping. Its authority boundary explicitly says BCL assignment is not a permission grant. It remains unmerged until its GitHub Actions, browser and CircleCI checks pass. It does not replace Entity Core's registered-executor checks or merge runtime ledgers.
+
+### Next work sequence
+
+1. Finish post-merge validation of PR #501 and record the exact outcome.
+2. Complete PR #502 only after all required checks pass; audit every runtime's actual task types against the capability catalogue so strict enforcement does not reject legitimate registered work or permit ambiguous ownership.
+3. Extend corroboration beyond structural value comparison. Require evidence for source document, issuer, metric, period, unit, chronology, authenticity, authorship and editorial independence; keep unknown states explicit and preserve conflicts.
+4. Broaden real permitted L2 acceptance to all six agents and all three runtimes, with negative paths, failure, cancellation, retry and resume acceptance.
+5. Validate Model Centre v4 on eligible real settled-task cohorts; measured Evolution improvement remains a release gate.
+6. Keep recurring tasks, hosted workers, L3 departments and L4 organizational autonomy behind free-tier resource validation and separate explicit owner approval.
+
+**Boundaries:** finance-first product identity, owner authority, no autonomous real-money trading, no paid always-on dependency, no self-granted permissions and no unapproved external writes, security changes or production deployments.
+
+
+
+## Continuation update — PR #502 merged — 10 December 2026
+
+**Verified main head:** `ce159f75f35a0fcfced0adce998a15a60779aced`. PR #502 adds strict Business Capability Layer tuple resolution for `(runtime, work unit, accountable agent)`. The Node Agent Runtime rejects missing/mismatched accountability before model inference. Browser Agent OS checks the tuple at its local tool-execution boundary. The catalogue includes internal-only Commander mission coordination, the previously missing Node Quant/UX mappings, and Evolution's separate advisory learning-review responsibility.
+
+This is an accountability mapping, not an execution permission. Current runtime permissions, live schemas, trusted tool adapters, owner approvals, Risk verification and source-owned stores remain authoritative. Entity Core's separate registered-executor checks remain unchanged. No external actions, recurring automation, paid workers or autonomous trading were enabled.
+
+Exact PR-head GitHub Actions and CircleCI passed. Post-merge runs on `ce159f7` were still pending at this checkpoint: GitHub CI [48539113576](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48539113576), browser regression [48539113597](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48539113597), and [CircleCI](https://app.circleci.com/workflow/8b313832-c719-45a6-aab0-257b22ef70e6/job/a870247d-ce50-4f68-89c5-dda7f001801f).
+
+PR #501's merge-commit main CI had been cancelled when PR #502's mainline update began; its PR-head checks passed, and the PR #501 browser and CircleCI merge checks passed. The combined current-mainline validation is the next authoritative gate for the two changes together.
+
+**Next:** verify all BCL assignments against actual runtime task types; broaden real permitted work and negative role-mismatch / failure / cancellation / retry / resume acceptance for all six roles across Node, Browser and Entity Core; only then move toward department commissioning.
