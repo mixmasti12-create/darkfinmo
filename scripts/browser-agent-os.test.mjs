@@ -320,6 +320,35 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   assert.match(mission, /Open workspace/);
 });
 
+test("Browser public news is routed through Data Scout and exact Risk-reviewed evidence before UX consumption", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const contracts = await read("src/browser-agent-os/runtime-contract.mjs");
+  const manifest = await read("src/browser-agent-os/tool-manifest.mjs");
+  const newsCapture = await read("src/browser-agent-os/news-research-execution.mjs");
+  const verifiedConsumption = await read("src/browser-agent-os/verified-news-consumption.mjs");
+
+  assert.match(core, /verifyDataScoutNewsIntegrity/);
+  assert.match(core, /newsEvidenceContentHashesMatch/);
+  assert.match(core, /uxVerifiedDataScoutLineagePass/);
+  assert.match(core, /Consume Risk-reviewed Data Scout brief/);
+  assert.match(core, /automatically queued, independent Risk Auditor review/);
+  assert.match(runtime, /executePublicNewsResearch/);
+  assert.match(runtime, /consumeVerifiedDataScoutBrief/);
+  assert.match(runtime, /awaiting_data_scout/);
+  assert.match(runtime, /awaiting_risk_review/);
+  assert.match(runtime, /evidenceVisibleToTask/);
+  assert.match(runtime, /toolArguments: tool\.arguments/);
+  assert.match(contracts, /owner_public_news_research/);
+  assert.match(contracts, /ux\.news\.consume_verified_scout/);
+  assert.match(manifest, /exact_risk_reviewed_data_scout_child_only/);
+  assert.match(newsCapture, /data_scout_public_news_search/);
+  assert.match(newsCapture, /eventDate: null/);
+  assert.match(verifiedConsumption, /passing Risk Auditor receipt/);
+  assert.match(verifiedConsumption, /reviewerInvocationId/);
+});
+
+
 test("private memory APIs require one agent identity and prevent cross-agent references", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
