@@ -790,11 +790,24 @@ function buildFinanceResearchAnswer(
         (index + 1) + ". " + group.entityLabel + " / " + group.metricKey + " / " + group.reportingPeriodKey
         + " (" + group.unitKey + "): " + group.status
         + "; " + group.sourceCount + " distinct URL(s), " + group.distinctHostCount + " hostname(s)"
+        + (sourceComparison.identityRegistryVersion === 1
+          ? "; " + group.registeredIdentityCount + " registered domain identity/identities; "
+            + group.unregisteredHostCount + " unregistered hostname(s)"
+          : "")
         + "; normalized values: " + group.values.join(", ")),
       ...sourceComparison.groups.flatMap((group, groupIndex) => group.sources.map((source) =>
         "Scope " + (groupIndex + 1) + " source: " + source.sourceUrl
+        + (sourceComparison.identityRegistryVersion === 1
+          ? source.registeredDomainIdentity
+            ? " — registry label: " + source.registeredDomainIdentity.canonicalName
+              + " (" + source.registeredDomainIdentity.category + "; " + source.registeredDomainIdentity.domain + ")"
+            : " — no registered domain identity"
+          : "")
         + " — candidate value(s): " + source.normalizedValues.join(", "))),
       "Matching values do not establish factual truth or independent corroboration. Different URLs or hostnames do not prove separate publisher ownership or editorial independence.",
+      ...(sourceComparison.identityRegistryVersion === 1
+        ? ["Registered domain identities are curated hostname labels only. They do not authenticate a publisher, document, beneficial owner or editorial relationship."]
+        : []),
       sourceComparison.coverageLimited ? "Comparison coverage is partial: the three-candidate extraction limit was reached." : "",
     );
   }

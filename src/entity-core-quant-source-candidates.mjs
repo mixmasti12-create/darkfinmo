@@ -1,3 +1,5 @@
+import { getFinanceSourceIdentityForUrl } from "../agent-os/finance-source-identity.mjs";
+
 const MAX_SOURCE_EXCERPT_CHARS = 2_200;
 const MAX_CANDIDATES = 3;
 const MAX_SOURCE_CAPTURE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -589,6 +591,16 @@ export async function extractEntityCoreQuantSourceCandidates(sources) {
   return candidates;
 }
 
+function getRegisteredDomainIdentity(sourceUrl) {
+  const identity = getFinanceSourceIdentityForUrl(sourceUrl);
+  return identity ? {
+    category: identity.category,
+    canonicalName: identity.canonicalName,
+    domain: identity.domain,
+    identityGroup: identity.identityGroup,
+  } : null;
+}
+
 function createEntityCoreQuantSourceComparison(candidates) {
   const uniqueCandidates = [...new Map(candidates.slice(0, MAX_CANDIDATES)
     .map((candidate) => [candidate.candidateId, candidate])).values()];
@@ -616,6 +628,7 @@ function createEntityCoreQuantSourceComparison(candidates) {
           byUrl.set(sourceUrl, {
             sourceUrl,
             host: new URL(sourceUrl).hostname.toLowerCase(),
+            registeredDomainIdentity: getRegisteredDomainIdentity(sourceUrl),
             candidateIds: [],
             normalizedValues: [],
           });
@@ -633,6 +646,17 @@ function createEntityCoreQuantSourceComparison(candidates) {
         .sort((left, right) => left - right);
       const sourceCount = sources.length;
       const distinctHostCount = new Set(sources.map((source) => source.host)).size;
+      const registeredIdentities = [...new Map(sources
+        .filter((source) => source.registeredDomainIdentity)
+        .map((source) => [
+          source.registeredDomainIdentity.identityGroup,
+          source.registeredDomainIdentity,
+        ])).values()]
+        .sort((left, right) => left.identityGroup.localeCompare(right.identityGroup));
+      const registeredIdentityCount = registeredIdentities.length;
+      const unregisteredHostCount = new Set(sources
+        .filter((source) => !source.registeredDomainIdentity)
+        .map((source) => source.host)).size;
       const withinSourceConflict = sources.some((source) => source.normalizedValues.length > 1);
       const status = withinSourceConflict ? "within_source_conflict"
         : sourceCount < 2 ? "single_source"
@@ -646,6 +670,9 @@ function createEntityCoreQuantSourceComparison(candidates) {
         candidateCount: items.length,
         sourceCount,
         distinctHostCount,
+        registeredIdentityCount,
+        registeredIdentities,
+        unregisteredHostCount,
         values,
         sources,
         status,
@@ -658,6 +685,7 @@ function createEntityCoreQuantSourceComparison(candidates) {
   const coverageLimited = candidates.length >= MAX_CANDIDATES;
   return {
     version: 1,
+    identityRegistryVersion: 1,
     status,
     candidateCount,
     coverageLimited,
@@ -668,7 +696,7 @@ function createEntityCoreQuantSourceComparison(candidates) {
     summary: groups.length === 0
       ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
       : "Compared up to " + candidateCount + " bounded numeric claim candidate(s) across " + groups.length
-        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; registered domain identities are hostname labels, not publisher authentication or independence evidence."
         + (coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
   };
 }
@@ -676,7 +704,10 @@ function createEntityCoreQuantSourceComparison(candidates) {
 function normalizeEntityCoreQuantSourceComparison(value) {
   const statuses = ["not_available", "single_source", "values_agree", "values_conflict", "within_source_conflict", "multiple_scopes"];
   const groupStatuses = ["single_source", "values_agree", "values_conflict", "within_source_conflict"];
-  if (!isRecord(value) || value.version !== 1 || !statuses.includes(value.status)
+  const identityRegistryPresent = Object.prototype.hasOwnProperty.call(value ?? {}, "identityRegistryVersion");
+  if (!isRecord(value) || value.version !== 1
+    || (identityRegistryPresent && value.identityRegistryVersion !== 1)
+    || !statuses.includes(value.status)
     || !Number.isInteger(value.candidateCount) || value.candidateCount < 0 || value.candidateCount > MAX_CANDIDATES
     || typeof value.coverageLimited !== "boolean"
     || !Array.isArray(value.groups) || value.groups.length > MAX_CANDIDATES
@@ -697,6 +728,11 @@ function normalizeEntityCoreQuantSourceComparison(value) {
       || !Number.isInteger(group.candidateCount) || group.candidateCount < 1 || group.candidateCount > MAX_CANDIDATES
       || !Number.isInteger(group.sourceCount) || group.sourceCount < 1 || group.sourceCount > 6
       || !Number.isInteger(group.distinctHostCount) || group.distinctHostCount < 1 || group.distinctHostCount > group.sourceCount
+      || (identityRegistryPresent && (
+        !Number.isInteger(group.registeredIdentityCount) || group.registeredIdentityCount < 0 || group.registeredIdentityCount > group.sourceCount
+        || !Array.isArray(group.registeredIdentities) || group.registeredIdentities.length > group.sourceCount
+        || !Number.isInteger(group.unregisteredHostCount) || group.unregisteredHostCount < 0 || group.unregisteredHostCount > group.sourceCount
+      ))
       || !Array.isArray(group.values) || group.values.length < 1 || group.values.length > MAX_CANDIDATES
       || group.values.some((number) => !Number.isFinite(number) || number <= 0 || number > 1e15)
       || !Array.isArray(group.sources) || group.sources.length !== group.sourceCount
@@ -716,6 +752,9 @@ function normalizeEntityCoreQuantSourceComparison(value) {
         || source.candidateIds.some((id) => typeof id !== "string" || !/^entity_claim_[a-f0-9]{20}$/.test(id))
         || !Array.isArray(source.normalizedValues) || source.normalizedValues.length < 1 || source.normalizedValues.length > MAX_CANDIDATES
         || source.normalizedValues.some((number) => !Number.isFinite(number) || number <= 0 || number > 1e15)) return null;
+      const registeredDomainIdentity = getRegisteredDomainIdentity(sourceUrl);
+      if (identityRegistryPresent && (!Object.prototype.hasOwnProperty.call(source, "registeredDomainIdentity")
+        || JSON.stringify(source.registeredDomainIdentity) !== JSON.stringify(registeredDomainIdentity))) return null;
       sourceUrls.add(sourceUrl);
       hosts.add(source.host);
       for (const id of source.candidateIds) {
@@ -727,6 +766,7 @@ function normalizeEntityCoreQuantSourceComparison(value) {
       sources.push({
         sourceUrl,
         host: source.host,
+        ...(identityRegistryPresent ? { registeredDomainIdentity } : {}),
         candidateIds: [...source.candidateIds].sort(),
         normalizedValues: [...new Set(source.normalizedValues)].sort((left, right) => left - right),
       });
@@ -735,10 +775,25 @@ function normalizeEntityCoreQuantSourceComparison(value) {
     const expectedStatus = sourceConflict ? "within_source_conflict"
       : sourceUrls.size < 2 ? "single_source"
         : values.length === 1 ? "values_agree" : "values_conflict";
+    const registeredIdentities = [...new Map(sources
+      .filter((source) => source.registeredDomainIdentity)
+      .map((source) => [
+        source.registeredDomainIdentity.identityGroup,
+        source.registeredDomainIdentity,
+      ])).values()]
+      .sort((left, right) => left.identityGroup.localeCompare(right.identityGroup));
+    const unregisteredHostCount = new Set(sources
+      .filter((source) => !source.registeredDomainIdentity)
+      .map((source) => source.host)).size;
     if (group.status !== expectedStatus
       || group.candidateCount !== candidateIds.size
       || group.distinctHostCount !== hosts.size
-      || JSON.stringify([...group.values].sort((left, right) => left - right)) !== JSON.stringify(values)) return null;
+      || JSON.stringify([...group.values].sort((left, right) => left - right)) !== JSON.stringify(values)
+      || (identityRegistryPresent && (
+        group.registeredIdentityCount !== registeredIdentities.length
+        || group.unregisteredHostCount !== unregisteredHostCount
+        || JSON.stringify(group.registeredIdentities) !== JSON.stringify(registeredIdentities)
+      ))) return null;
     countedCandidates += group.candidateCount;
     groups.push({
       entityKey: group.entityKey,
@@ -749,6 +804,11 @@ function normalizeEntityCoreQuantSourceComparison(value) {
       candidateCount: group.candidateCount,
       sourceCount: group.sourceCount,
       distinctHostCount: group.distinctHostCount,
+      ...(identityRegistryPresent ? {
+        registeredIdentityCount: registeredIdentities.length,
+        registeredIdentities,
+        unregisteredHostCount,
+      } : {}),
       values,
       sources: sources.sort((left, right) => left.sourceUrl.localeCompare(right.sourceUrl)),
       status: expectedStatus,
@@ -760,6 +820,7 @@ function normalizeEntityCoreQuantSourceComparison(value) {
     || value.status !== expectedOverallStatus) return null;
   return {
     version: 1,
+    ...(identityRegistryPresent ? { identityRegistryVersion: 1 } : {}),
     status: expectedOverallStatus,
     candidateCount: value.candidateCount,
     coverageLimited: value.coverageLimited,
@@ -768,6 +829,41 @@ function normalizeEntityCoreQuantSourceComparison(value) {
     sourceIndependenceStatus: "not_assessed",
     interpretation: "observed_value_comparison_not_claim_verification",
     summary: value.summary.trim(),
+  };
+}
+
+function toLegacyEntityCoreQuantSourceComparison(value) {
+  return {
+    version: 1,
+    status: value.status,
+    candidateCount: value.candidateCount,
+    coverageLimited: value.coverageLimited,
+    groups: value.groups.map((group) => ({
+      entityKey: group.entityKey,
+      entityLabel: group.entityLabel,
+      metricKey: group.metricKey,
+      reportingPeriodKey: group.reportingPeriodKey,
+      unitKey: group.unitKey,
+      candidateCount: group.candidateCount,
+      sourceCount: group.sourceCount,
+      distinctHostCount: group.distinctHostCount,
+      values: group.values,
+      sources: group.sources.map((source) => ({
+        sourceUrl: source.sourceUrl,
+        host: source.host,
+        candidateIds: source.candidateIds,
+        normalizedValues: source.normalizedValues,
+      })),
+      status: group.status,
+    })),
+    claimTruthStatus: value.claimTruthStatus,
+    sourceIndependenceStatus: value.sourceIndependenceStatus,
+    interpretation: value.interpretation,
+    summary: value.groups.length === 0
+      ? "No hash-matched numeric claims were available for source-value comparison. Claim truth and source independence remain unassessed."
+      : "Compared up to " + value.candidateCount + " bounded numeric claim candidate(s) across " + value.groups.length
+        + " entity/metric/period/unit scope(s). Agreement or conflict describes captured values only; it does not establish claim truth or source independence."
+        + (value.coverageLimited ? " The three-candidate extraction limit was reached, so additional claims may be unexamined." : ""),
   };
 }
 
@@ -1005,12 +1101,16 @@ export async function reviewEntityCoreQuantSourceSensitivity({ sources, candidat
     || Object.prototype.hasOwnProperty.call(candidateReview ?? {}, "crossSourceComparisonHash");
   let crossSourceComparisonMatches = null;
   if (comparisonFieldsPresent) {
-    const expectedComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(rechecked.crossSourceComparison));
+    const usesIdentityRegistry = candidateReview.crossSourceComparison?.identityRegistryVersion === 1;
+    const expectedComparison = usesIdentityRegistry
+      ? rechecked.crossSourceComparison
+      : toLegacyEntityCoreQuantSourceComparison(rechecked.crossSourceComparison);
+    const expectedComparisonHash = await sha256EntityCoreSourceText(JSON.stringify(expectedComparison));
     crossSourceComparisonMatches = Boolean(
       normalizeEntityCoreQuantSourceComparison(candidateReview.crossSourceComparison)
       && typeof candidateReview.crossSourceComparisonHash === "string"
       && candidateReview.crossSourceComparisonHash === expectedComparisonHash
-      && JSON.stringify(candidateReview.crossSourceComparison) === JSON.stringify(rechecked.crossSourceComparison),
+      && JSON.stringify(candidateReview.crossSourceComparison) === JSON.stringify(expectedComparison),
     );
   }
   checks.push({

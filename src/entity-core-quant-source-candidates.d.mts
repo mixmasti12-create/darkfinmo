@@ -55,9 +55,18 @@ export interface EntityCoreQuantSourceCandidate {
 export type EntityCoreQuantSourceComparisonGroupStatus =
   | "single_source" | "values_agree" | "values_conflict" | "within_source_conflict";
 
+export interface EntityCoreRegisteredDomainIdentity {
+  category: "publisher" | "official";
+  canonicalName: string;
+  domain: string;
+  identityGroup: string;
+}
+
 export interface EntityCoreQuantSourceComparisonSource {
   sourceUrl: string;
   host: string;
+  /** Optional for compatibility with comparison receipts created before registry enrichment. */
+  registeredDomainIdentity?: EntityCoreRegisteredDomainIdentity | null;
   candidateIds: string[];
   normalizedValues: number[];
 }
@@ -71,6 +80,10 @@ export interface EntityCoreQuantSourceComparisonGroup {
   candidateCount: number;
   sourceCount: number;
   distinctHostCount: number;
+  /** Count of canonical names present in the curated hostname identity registry, not independent publishers. */
+  registeredIdentityCount?: number;
+  registeredIdentities?: EntityCoreRegisteredDomainIdentity[];
+  unregisteredHostCount?: number;
   values: number[];
   sources: EntityCoreQuantSourceComparisonSource[];
   status: EntityCoreQuantSourceComparisonGroupStatus;
@@ -78,6 +91,8 @@ export interface EntityCoreQuantSourceComparisonGroup {
 
 export interface EntityCoreQuantSourceComparison {
   version: 1;
+  /** Present on comparisons enriched with the current finance-source hostname registry. */
+  identityRegistryVersion?: 1;
   status: "not_available" | EntityCoreQuantSourceComparisonGroupStatus | "multiple_scopes";
   candidateCount: number;
   coverageLimited: boolean;
