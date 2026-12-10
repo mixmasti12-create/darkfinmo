@@ -96,7 +96,7 @@ export async function consumeVerifiedDataScoutBrief({
     || childInput.autoDispatch !== parentInput.autoDispatch
     || typeof childTask.completedAt !== "string"
     || !/^sha256:[a-f0-9]{64}$/.test(String(childTask.outputHash ?? ""))) {
-    fail("The exact Data Scout child is incomplete, unverified, or does not match the parent's unchanged query and manual-only scope.");
+    fail("The exact Data Scout child is incomplete, unverified, or does not match the parent's unchanged query, result limit and dispatch mode.");
   }
 
   const artifacts = rows(record(artifactPayload, "artifact response").artifacts, "artifacts");
