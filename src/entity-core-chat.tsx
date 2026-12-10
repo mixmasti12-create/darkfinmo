@@ -59,7 +59,6 @@ import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecu
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
-  BROWSER_WEBLLM_PROVIDER_ID,
   createBrowserWebLLMProvider,
   createEntityCoreModelCentre,
   createLocalAgentOSModelProvider,
