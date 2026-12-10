@@ -3874,9 +3874,16 @@ export class BrowserAgentOSCore {
     ];
     const tx = this.db().transaction(stores, "readonly");
     const done = transactionDone(tx);
-    const indexedRows = (storeName: keyof typeof STORES, indexName: string, missionId: string, limit: number) =>
-      requestValue(tx.objectStore(storeName).index(indexName).getAll(IDBKeyRange.only(missionId), limit + 1))
-        as Promise<Array<Record<string, unknown>>>;
+    const indexedRows = (
+      storeName: keyof typeof STORES,
+      indexName: string,
+      missionId: string,
+      limit: number,
+    ): Promise<Array<Record<string, unknown>>> => {
+      const request = tx.objectStore(storeName).index(indexName)
+        .getAll(IDBKeyRange.only(missionId), limit + 1) as IDBRequest<Array<Record<string, unknown>>>;
+      return requestValue(request);
+    };
     const groupsPromise = Promise.all(selectedMissions.map(async (mission) => {
       const missionId = String(mission.missionId);
       const [tasks, artifacts, evidence, verifications, riskVetoes] = await Promise.all([
