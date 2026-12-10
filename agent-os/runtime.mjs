@@ -299,10 +299,12 @@ export function createAgentRuntime(options = {}) {
   }
 
   async function askNextAction(agentId, task, context, state) {
-    const availableTools = context.tools.map(tool => ({
-      toolId: tool.toolId, description: tool.description, inputSchema: tool.inputSchema,
-    }));
     const isDataScoutResearch = agentId === "data-scout" && task.taskType === "finance_research";
+    const availableTools = context.tools.map(tool => ({
+      toolId: tool.toolId,
+      description: String(tool.description ?? "").slice(0, isDataScoutResearch ? 240 : 520),
+      inputSchema: tool.inputSchema,
+    }));
     const eligibleCalculations = isDataScoutResearch ? [] : core.listQuantCalculations(task.missionId, 12).map(item => ({
       calcId: item.calcId, operation: item.operation, formula: item.formula,
       inputs: item.inputs, result: item.result, inputHash: item.inputHash,
@@ -322,8 +324,6 @@ export function createAgentRuntime(options = {}) {
       // and evidence boundaries without repeating the full contract envelope.
       availableToolContracts: context.toolContracts.map(contract => ({
         toolId: contract.toolId,
-        ownerAgentIds: contract.ownerAgentIds,
-        executableAgentIds: contract.executableAgentIds,
         permissionKeys: contract.permissionKeys,
         executionMode: contract.executionMode,
         dataBoundary: contract.dataBoundary,
@@ -332,15 +332,27 @@ export function createAgentRuntime(options = {}) {
         registrationStatus: contract.registrationStatus,
         executable: contract.executable,
       })),
-      availableSkills: context.skills,
+      availableSkills: context.skills.slice(0, isDataScoutResearch ? 3 : 8).map(skill => ({
+        skillId: skill.skillId, name: skill.name, version: skill.version,
+        description: String(skill.description ?? "").slice(0, isDataScoutResearch ? 180 : 360),
+        toolIds: skill.toolIds.slice(0, 8),
+      })),
       // Data Scout source-acquisition prompts do not need the mission-wide
       // quantitative calculation ledger. Bound their context to reduce
       // repeated facts/memory pushing local model prompts over the gateway cap.
-      eligibleEvidence: context.evidence.slice(0, isDataScoutResearch ? 4 : 8),
+      eligibleEvidence: context.evidence.slice(0, isDataScoutResearch ? 3 : 8),
       eligibleCalculations,
       privateMemory: context.memory.slice(0, isDataScoutResearch ? 2 : 4),
-      inboxMessages: context.inboxMessages.slice(0, isDataScoutResearch ? 4 : 8),
-      delegatedChildren: context.delegatedChildren.slice(0, 4),
+      inboxMessages: context.inboxMessages.slice(0, isDataScoutResearch ? 2 : 8),
+      delegatedChildren: context.delegatedChildren.slice(0, 4).map(child => ({
+        ...child,
+        objective: String(child.objective ?? "").slice(0, 220),
+        verifiedArtifact: child.verifiedArtifact ? {
+          ...child.verifiedArtifact,
+          summary: typeof child.verifiedArtifact.summary === "string"
+            ? child.verifiedArtifact.summary.slice(0, 260) : null,
+        } : null,
+      })),
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, skillId: item.skillId ?? null, actionSummary: item.actionSummary,
         resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 360),
