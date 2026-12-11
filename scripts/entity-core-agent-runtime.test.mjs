@@ -376,34 +376,89 @@ test("Entity Core reauthorizes each Model Centre inference and blocks permission
   }
 });
 
-test("Entity Core blocks Model Centre inference immediately when its role is paused during a running step", async () => {
-  let agentStatus = "active";
-  let providerCalls = 0;
-  const { runtime } = makeRuntime({
-    getAgentStatus: async () => agentStatus,
-    modelCentre: {
-      defaultProviderId: "browser-webgpu",
-      generate: async () => {
-        providerCalls += 1;
-        return { content: "Paused agents must not reach the provider." };
-      },
-    },
-    handlers: {
-      "data-scout": async ({ modelCentre }) => {
-        // Simulate the owner pausing the role after its task began.
-        agentStatus = "paused";
-        return modelCentre.generate([{ role: "user", content: "Continue research." }], { maxTokens: 64 });
-      },
-    },
-  });
-  const request = invocation();
-  request.task.executionRunId = "run-role-pause-before-inference";
+test("all six Entity Core roles block inference after pause or cancellation at the model boundary", async () => {
+  const modes = [
+    "role-paused-before-inference",
+    "task-cancelled-before-inference",
+    "role-paused-during-authorization",
+    "task-cancelled-during-authorization",
+  ];
+  const methods = ["generate", "generateStreaming"];
 
-  await assert.rejects(
-    () => runtime.getExecutors()["entity-core-agent:data-scout"](request),
-    /Core permission check denied data-scout Model Centre inference/,
-  );
-  assert.equal(providerCalls, 0, "A role paused mid-step must not start a new Model Centre inference.");
+  for (const agentId of ENTITY_CORE_AGENT_IDS) {
+    for (const method of methods) {
+      for (const mode of modes) {
+        let agentStatus = "active";
+        let providerCalls = 0;
+        let executeAuthorizationCalls = 0;
+        const controller = new AbortController();
+        const modelCentre = {
+          defaultProviderId: "browser-webgpu",
+          generate: async () => {
+            providerCalls += 1;
+            return { content: "A cancelled or paused role must not reach the provider." };
+          },
+          generateStreaming: async () => {
+            providerCalls += 1;
+            return { content: "A cancelled or paused role must not reach the provider." };
+          },
+        };
+        const authorize = async (request) => {
+          if (request.operation === "agent.execute") {
+            executeAuthorizationCalls += 1;
+            // The first agent.execute check is the task-start authorization.
+            // The second, when reached, is the Model Centre pre-inference check.
+            if (executeAuthorizationCalls === 2) {
+              if (mode === "role-paused-during-authorization") agentStatus = "paused";
+              if (mode === "task-cancelled-during-authorization") {
+                controller.abort("Owner requested cancellation during model authorization.");
+              }
+            }
+          }
+          return true;
+        };
+        const handler = async ({ modelCentre: scopedModelCentre }) => {
+          if (mode === "role-paused-before-inference") agentStatus = "paused";
+          if (mode === "task-cancelled-before-inference") {
+            controller.abort("Owner requested cancellation before model authorization.");
+          }
+          if (method === "generate") {
+            return scopedModelCentre.generate(
+              [{ role: "user", content: "Continue the bounded task." }],
+              { maxTokens: 64 },
+            );
+          }
+          return scopedModelCentre.generateStreaming(
+            [{ role: "user", content: "Continue the bounded task." }],
+            { maxTokens: 64 },
+          );
+        };
+        const { runtime, calls } = makeRuntime({
+          getAgentStatus: async () => agentStatus,
+          modelCentre,
+          authorize,
+          handlers: { [agentId]: handler },
+        });
+        const request = invocation(agentId, "entity-core-agent:" + agentId);
+        request.task.executionRunId = "run-" + agentId + "-" + method + "-" + mode;
+        request.context.signal = controller.signal;
+
+        await assert.rejects(
+          () => runtime.getExecutors()["entity-core-agent:" + agentId](request),
+          new RegExp("Core permission check denied " + agentId + " Model Centre inference"),
+          agentId + "/" + method + "/" + mode + " must deny the provider call.",
+        );
+        assert.equal(providerCalls, 0, agentId + "/" + method + "/" + mode + " must not reach Model Centre.");
+        assert.equal(calls.checkpoints[0].phase, "started");
+        assert.equal(calls.checkpoints.at(-1).phase, "failed",
+          agentId + "/" + method + "/" + mode + " must remain a failed checkpoint, never a success.");
+        assert.deepEqual(calls.memoryWrites, [],
+          agentId + "/" + method + "/" + mode + " must not persist model-derived private memory.");
+        assert.deepEqual(calls.workspaceWrites, [],
+          agentId + "/" + method + "/" + mode + " must not persist a successful workspace artifact.");
+      }
+    }
+  }
 });
 
 test("agent Model Centre refuses an account ID when authenticated task context is absent", async () => {
