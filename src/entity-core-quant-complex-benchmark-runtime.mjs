@@ -6,8 +6,8 @@ import {
 import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
-export const ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID = "run-entity-core-quant-standard-benchmark";
-export const ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID = "audit-entity-core-quant-standard-benchmark";
+export const ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID = "run-entity-core-quant-complex-benchmark";
+export const ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID = "audit-entity-core-quant-complex-benchmark";
 export const ENTITY_CORE_QUANT_COMPLEX_RISK_CHECK_IDS = Object.freeze([
   "benchmark_artifact_replay_passed",
   "all_five_model_cases_passed",
@@ -60,8 +60,8 @@ function contextAccount(task, step, context, agentId, expectedStepId) {
   if (!step || step.agentId !== agentId || step.stepId !== expectedStepId) {
     throw new Error("The complex Quant benchmark step is not bound to its registered employee and step identity.");
   }
-  if (context?.entityCoreQuantStandardBenchmark !== true
-    || context?.entityCoreQuantStandardBenchmarkSuiteId !== SUITE.suiteId) {
+  if (context?.entityCoreQuantComplexBenchmark !== true
+    || context?.entityCoreQuantComplexBenchmarkSuiteId !== SUITE.suiteId) {
     throw new Error("The complex Quant benchmark requires its explicit owner-initiated Entity Core task context.");
   }
   const accountId = typeof context.entityCoreCanonicalAccountId === "string"
@@ -240,7 +240,7 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
   const artifactHash = await digest(artifact);
   return {
     taskDisposition: "completed",
-    summary: "Quant Strategist executed all five synthetic standard finance-calculation cases against " + modelName
+    summary: "Quant Strategist executed all five synthetic complex finance-calculation cases against " + modelName
       + ". " + caseResults.filter((item) => item.status === "passed").length + "/5 cases passed deterministic replay. This benchmark used no live sources or finance tools.",
     modelInvocation: {
       invocationId: firstInvocation.invocationId,
