@@ -280,7 +280,7 @@ test("Browser Model Centre persists one approved model and independent per-agent
   assert.match(core, /Register and load the shared browser model before assigning it to an agent/);
   assert.match(mission, /modelKernel\.load\(selectedModel\.modelId\)/);
   assert.match(mission, /BROWSER_MODEL_CATALOG/);
-  assert.match(mission, /await api\("\/models\/register", "POST", \{ modelName \}\)/);
+  assert.ok(mission.includes("...(attestation ? { attestation } : {})"));
   assert.match(mission, /selfTest\.status !== "ready"/);
   assert.match(mission, /browserCompatibilityNote/);
   assert.match(mission, /recommendedBrowserModelId/);
