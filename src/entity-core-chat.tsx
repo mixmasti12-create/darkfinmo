@@ -7747,6 +7747,7 @@ export function EntityCoreChat() {
         const riskReview = {
           status: "passed",
           passed: true,
+          accountId: verification.accountId,
           reviewerAgentId: "risk-auditor",
           sourceRuntime: "entity-core",
           reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
@@ -7763,6 +7764,7 @@ export function EntityCoreChat() {
           reviewedAt: verification.recordedAtUtc,
         };
         const receipt = await recordEntityCoreTaskBenchmarkReceipt({
+          accountId: persistedTask.canonicalAccountId,
           suiteId: benchmarkArtifact.suiteId,
           suiteVersion: benchmarkArtifact.suiteVersion,
           sourceRuntime: "entity-core",
@@ -8152,6 +8154,18 @@ export function EntityCoreChat() {
         runtimeStatus.modelAttestation,
         runtimeStatus.modelId,
       );
+      let benchmarkAccountId: string | null = null;
+      if (entityModelRecommendationAgentId === "quant-strategist") {
+        if (!authConfigured || !neonClient) {
+          throw new Error("Entity Core standard Quant receipts are private to a signed-in account; sign in before requesting this recommendation.");
+        }
+        const session = await neonClient.auth.getSession();
+        const accountId = !session.error ? session.data?.user?.id : null;
+        if (typeof accountId !== "string" || !accountId.trim() || accountId.length > 80) {
+          throw new Error("The current signed-in account could not be verified for Entity Core standard Quant receipt lookup.");
+        }
+        benchmarkAccountId = accountId;
+      }
       const [readinessRows, taskEvidence, taskBenchmarkReceipts] = await Promise.all([
         listEntityModelBenchmarks({
           agentId: entityModelRecommendationAgentId,
@@ -8171,6 +8185,7 @@ export function EntityCoreChat() {
         }),
         entityModelRecommendationAgentId === "quant-strategist"
           ? listEntityCoreTaskBenchmarkReceipts({
+              accountId: benchmarkAccountId!,
               agentId: "quant-strategist",
               modelName: runtimeStatus.modelId,
               taskProfileId: "entity-core-capability:" + entityModelRecommendationCapabilityId,
