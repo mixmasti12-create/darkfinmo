@@ -158,10 +158,10 @@ test("every tensor-cache shard for all four approved models has a pinned LFS SHA
 test("a tampered Cache API hit is rejected and evicted before WebLLM can consume it", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
   const files = getBrowserModelIntegrityFiles(modelId);
-  const shard = files.find((file) => file.path === "params_shard_0.bin");
-  assert.ok(shard);
-  const url = getBrowserModelIntegrityFileUrl(modelId, shard);
-  const content = Buffer.from("cached-but-corrupt");
+  const merges = files.find((file) => file.path === "merges.txt");
+  assert.ok(merges);
+  const url = getBrowserModelIntegrityFileUrl(modelId, merges);
+  const content = Buffer.alloc(merges.size, 0x41);
   let deleted = 0;
   const cache = {
     match: async (request) => {
