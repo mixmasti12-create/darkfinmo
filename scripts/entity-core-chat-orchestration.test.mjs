@@ -226,6 +226,21 @@ test("general conversation assistance is an independent Commander handler with e
     "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
 });
 
+test("Entity Core standard Quant receipts are isolated to the currently signed-in account", async () => {
+  const [chat, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /const session = await neonClient\.auth\.getSession\(\)/);
+  assert.match(chat, /accountId: benchmarkAccountId!/);
+  assert.match(chat, /accountId: persistedTask\.canonicalAccountId/);
+  assert.match(chat, /accountId: verification\.accountId/);
+  assert.match(store, /input\.artifact\.accountId !== input\.accountId/);
+  assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
+  assert.match(store, /\.index\("accountId"\)\.getAll\(input\.accountId\)/);
+  assert.match(store, /item\.accountId === input\.accountId/);
+});
+
 test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
