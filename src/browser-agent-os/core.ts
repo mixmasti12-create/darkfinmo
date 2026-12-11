@@ -3502,7 +3502,7 @@ export class BrowserAgentOSCore {
     const targetArtifactRunBound = artifact.createdAt === targetTask.completedAt;
     const targetTaskInput = targetTask.input && typeof targetTask.input === "object" && !Array.isArray(targetTask.input)
       ? targetTask.input as Record<string, unknown> : {};
-    const isQuantBenchmarkTask = targetTask.agentId === "quant-strategist"
+    const isQuantStandardBenchmarkTask = targetTask.agentId === "quant-strategist"
       && targetTask.taskType === BROWSER_QUANT_STANDARD_SUITE.taskType
       && targetTaskInput.taskPurpose === "model_task_benchmark"
       && targetTask.complexity === "standard"
@@ -3512,7 +3512,7 @@ export class BrowserAgentOSCore {
       && targetTaskInput.taskPurpose === "model_task_benchmark"
       && targetTask.complexity === "complex"
       && targetTaskInput.benchmarkSuiteId === BROWSER_QUANT_COMPLEX_SUITE.suiteId;
-    const isQuantBenchmarkTask = isQuantBenchmarkTask || isQuantComplexBenchmarkTask;
+    const isQuantBenchmarkTask = isQuantStandardBenchmarkTask || isQuantComplexBenchmarkTask;
     const quantBenchmarkSuite = isQuantComplexBenchmarkTask
       ? BROWSER_QUANT_COMPLEX_SUITE : BROWSER_QUANT_STANDARD_SUITE;
     const quantBenchmarkTaskProfilePass = !isQuantBenchmarkTask || (
@@ -3531,7 +3531,7 @@ export class BrowserAgentOSCore {
     );
     const quantBenchmarkArtifactReview = isQuantComplexBenchmarkTask
       ? reviewQuantComplexBenchmarkArtifact(output)
-      : isQuantBenchmarkTask ? reviewQuantStandardBenchmarkArtifact(output) : null;
+      : isQuantStandardBenchmarkTask ? reviewQuantStandardBenchmarkArtifact(output) : null;
     const quantBenchmarkModel = isQuantBenchmarkTask
       ? await this.getOne<Record<string, unknown>>("models", String(output.modelName ?? ""))
       : null;
