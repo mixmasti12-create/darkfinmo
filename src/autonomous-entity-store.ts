@@ -1,11 +1,13 @@
 import { createInitialEntityAgentOperationalState, createInitialEntityModelUsage, normalizeEntityAgentWorkspaces, setEntityAgentOperationalStatus } from "./autonomous-entity-core";
+import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-os/task-benchmark-receipt-contract.mjs";
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 const STORE_NAME = "entity-state";
 const MODEL_INVOCATION_STORE = "model-invocations";
 const MODEL_BENCHMARK_STORE = "model-benchmarks";
+const TASK_BENCHMARK_RECEIPT_STORE = "task-benchmark-receipts";
 const ENTITY_AGENT_MEMORY_OWNERS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -112,6 +114,14 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!benchmarks.indexNames.contains("modelName")) benchmarks.createIndex("modelName", "modelName");
       if (!benchmarks.indexNames.contains("agentId")) benchmarks.createIndex("agentId", "agentId");
       if (!benchmarks.indexNames.contains("createdAt")) benchmarks.createIndex("createdAt", "createdAt");
+      const taskReceipts = db.objectStoreNames.contains(TASK_BENCHMARK_RECEIPT_STORE)
+        ? request.transaction!.objectStore(TASK_BENCHMARK_RECEIPT_STORE)
+        : db.createObjectStore(TASK_BENCHMARK_RECEIPT_STORE, { keyPath: "receiptId" });
+      if (!taskReceipts.indexNames.contains("agentId")) taskReceipts.createIndex("agentId", "agentId");
+      if (!taskReceipts.indexNames.contains("accountId")) taskReceipts.createIndex("accountId", "accountId");
+      if (!taskReceipts.indexNames.contains("modelName")) taskReceipts.createIndex("modelName", "modelName");
+      if (!taskReceipts.indexNames.contains("recordedAt")) taskReceipts.createIndex("recordedAt", "recordedAt");
+      if (!taskReceipts.indexNames.contains("taskProfileId")) taskReceipts.createIndex("taskProfileId", "taskProfileId");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open private entity memory."));
@@ -528,6 +538,186 @@ export async function listEntityModelBenchmarks(input: {
   });
 }
 
+export interface EntityCoreTaskBenchmarkReceiptRecord extends Record<string, unknown> {
+  receiptId: string;
+  accountId: string;
+  suiteId: string;
+  suiteVersion: number;
+  sourceRuntime: "entity-core";
+  agentId: "quant-strategist";
+  taskType: null;
+  capabilityId: string;
+  workUnitType: string;
+  taskProfileId: string;
+  complexity: "standard";
+  modelName: string;
+  modelDigest: string;
+  providerId: "browser-webgpu";
+  providerKind: "browser_webllm";
+  syntheticDataOnly: true;
+  modelPassed: true;
+  benchmarkTaskId: string;
+  benchmarkRunId: string;
+  verificationId: string;
+  recordedAt: string;
+  reviewedAt: string;
+  artifactHash: string;
+  artifact: Record<string, unknown>;
+  status: "qualified";
+  qualified: true;
+  checksPassed: number;
+  checksTotal: number;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+/**
+ * Persist a receipt only after the Entity Core agent-dispatch layer has written
+ * its same-run, account-bound Risk Auditor verification. This store is private
+ * to Entity Core's local IndexedDB and is never imported by the other runtimes.
+ */
+export async function recordEntityCoreTaskBenchmarkReceipt(
+  input: Record<string, unknown>,
+): Promise<EntityCoreTaskBenchmarkReceiptRecord> {
+  if (!isPlainObject(input) || input.sourceRuntime !== "entity-core"
+    || input.agentId !== "quant-strategist"
+    || input.taskType !== null
+    || input.complexity !== "standard"
+    || input.providerId !== "browser-webgpu"
+    || input.providerKind !== "browser_webllm"
+    || input.syntheticDataOnly !== true
+    || input.modelPassed !== true
+    || typeof input.suiteId !== "string" || !input.suiteId.trim()
+    || !Number.isInteger(input.suiteVersion)
+    || typeof input.capabilityId !== "string" || !input.capabilityId.trim()
+    || typeof input.workUnitType !== "string" || !input.workUnitType.trim()
+    || typeof input.taskProfileId !== "string" || !input.taskProfileId.trim()
+    || typeof input.modelName !== "string" || !input.modelName.trim()
+    || typeof input.modelDigest !== "string" || !/^sha256:[a-f0-9]{64}$/i.test(input.modelDigest)
+    || typeof input.benchmarkTaskId !== "string" || !input.benchmarkTaskId.trim()
+    || typeof input.benchmarkRunId !== "string" || !input.benchmarkRunId.trim()
+    || typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80
+    || !isPlainObject(input.artifact) || !isPlainObject(input.riskReview)
+    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId) {
+    throw new Error("Entity Core task benchmark receipt is incomplete or crosses a runtime boundary.");
+  }
+  const expectedProfile = {
+    sourceRuntime: "entity-core",
+    agentId: "quant-strategist",
+    taskType: null,
+    capabilityId: input.capabilityId,
+    workUnitType: input.workUnitType,
+    taskProfileId: input.taskProfileId,
+    complexity: "standard",
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    modelName: input.modelName,
+    modelDigest: input.modelDigest,
+  };
+  const qualification = await reviewTaskBenchmarkReceipt(input, expectedProfile, { maxAgeDays: 30 });
+  if (!qualification.qualified || qualification.status !== "qualified") {
+    throw new Error("Entity Core refuses to persist a standard Quant receipt without a fresh, exact, independently Risk-verified benchmark artifact.");
+  }
+  const artifactHash = await hashTaskBenchmarkArtifact(input.artifact);
+  if (input.artifactHash !== artifactHash || input.riskReview.targetArtifactHash !== artifactHash) {
+    throw new Error("Entity Core standard Quant receipt does not match the exact Risk-reviewed artifact hash.");
+  }
+  const riskReview = input.riskReview;
+  const record: EntityCoreTaskBenchmarkReceiptRecord = {
+    ...input,
+    ...qualification,
+    receiptId: input.benchmarkTaskId + ":" + input.benchmarkRunId + ":" + input.suiteId,
+    accountId: input.accountId,
+    suiteId: input.suiteId,
+    suiteVersion: input.suiteVersion as number,
+    sourceRuntime: "entity-core",
+    agentId: "quant-strategist",
+    taskType: null,
+    capabilityId: input.capabilityId,
+    workUnitType: input.workUnitType,
+    taskProfileId: input.taskProfileId,
+    complexity: "standard",
+    modelName: input.modelName,
+    modelDigest: input.modelDigest,
+    providerId: "browser-webgpu",
+    providerKind: "browser_webllm",
+    syntheticDataOnly: true,
+    modelPassed: true,
+    benchmarkTaskId: input.benchmarkTaskId,
+    benchmarkRunId: input.benchmarkRunId,
+    verificationId: String(riskReview.verificationId),
+    recordedAt: String(input.recordedAt),
+    reviewedAt: String(riskReview.reviewedAt),
+    artifactHash,
+    artifact: input.artifact,
+    riskReview,
+    status: "qualified",
+    qualified: true,
+    checksPassed: qualification.checksPassed,
+    checksTotal: qualification.checksTotal,
+  };
+  if (JSON.stringify(record).length > 40_000) {
+    throw new Error("Entity Core standard Quant receipt exceeds its bounded local storage size.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(TASK_BENCHMARK_RECEIPT_STORE, "readwrite");
+    const store = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE);
+    const request = store.get(record.receiptId);
+    let result = record;
+    request.onsuccess = () => {
+      const existing = request.result as EntityCoreTaskBenchmarkReceiptRecord | undefined;
+      if (existing) {
+        if (JSON.stringify(existing) !== JSON.stringify(record)) {
+          try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+        } else {
+          result = existing;
+        }
+        return;
+      }
+      store.add(record);
+    };
+    request.onerror = () => {
+      try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+    };
+    transaction.oncomplete = () => resolve(result);
+    transaction.onerror = () => reject(transaction.error ?? new Error("Could not persist Entity Core's private standard Quant receipt."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Entity Core standard Quant receipt write was aborted."));
+  });
+}
+
+export async function listEntityCoreTaskBenchmarkReceipts(input: {
+  accountId: string;
+  agentId?: "quant-strategist" | null;
+  modelName?: string | null;
+  taskProfileId?: string | null;
+  limit?: number;
+}): Promise<EntityCoreTaskBenchmarkReceiptRecord[]> {
+  if (typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80) {
+    throw new TypeError("Entity Core standard Quant receipt lookup requires the currently signed-in account identity.");
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(TASK_BENCHMARK_RECEIPT_STORE, "readonly");
+    const request = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE).index("accountId").getAll(input.accountId);
+    request.onsuccess = () => {
+      const rows = (request.result as EntityCoreTaskBenchmarkReceiptRecord[])
+        .filter((item) => item.accountId === input.accountId
+          && item.sourceRuntime === "entity-core"
+          && item.status === "qualified" && item.qualified === true
+          && (!input.agentId || item.agentId === input.agentId)
+          && (!input.modelName || item.modelName === input.modelName)
+          && (!input.taskProfileId || item.taskProfileId === input.taskProfileId))
+        .sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt))
+        .slice(0, Number.isInteger(input.limit) ? Math.max(1, Math.min(100, Number(input.limit))) : 30);
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core's private standard Quant receipts."));
+  });
+}
+
 export async function listEntityExecutionToolInvocations(input: { taskId: string; limit?: number }): Promise<EntityCoreToolInvocation[]> {
   if (typeof input?.taskId !== "string" || !input.taskId.trim() || input.taskId.length > 240) {
     throw new TypeError("Entity Core tool-invocation lookup requires a bounded task identity.");
@@ -575,10 +765,11 @@ export async function clearEntityState(): Promise<void> {
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction([STORE_NAME, MODEL_INVOCATION_STORE, MODEL_BENCHMARK_STORE], "readwrite");
+      const transaction = db.transaction([STORE_NAME, MODEL_INVOCATION_STORE, MODEL_BENCHMARK_STORE, TASK_BENCHMARK_RECEIPT_STORE], "readwrite");
       transaction.objectStore(STORE_NAME).delete(PRIMARY_KEY);
       transaction.objectStore(MODEL_INVOCATION_STORE).clear();
       transaction.objectStore(MODEL_BENCHMARK_STORE).clear();
+      transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE).clear();
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not clear entity memory and model invocation history."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Entity memory clear transaction was aborted."));

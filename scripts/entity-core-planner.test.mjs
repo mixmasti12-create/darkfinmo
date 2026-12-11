@@ -214,3 +214,21 @@ test("planner does not misclassify common all-caps finance stop words as stock s
   const result = planEntityCoreRequest({ query: "US" }, fixedNow);
   assert.equal(result.domain, "general");
 });
+
+
+test("planner routes the explicit standard Quant benchmark through a dedicated owner-initiated Entity Core task", () => {
+  const result = planEntityCoreRequest({
+    query: "Run the Entity Core standard Quant finance benchmark",
+  }, fixedNow);
+  assert.equal(result.domain, "finance-news");
+  assert.equal(result.capabilityId, "finance-news.direct-research");
+  assert.equal(result.route, "entity-core-quant-standard-benchmark");
+  assert.equal(result.shouldResearch, false);
+  assert.equal(result.approvalGate, "user-action");
+  assert.deepEqual(result.plan.steps.map((step) => [
+    step.stepId, step.agentId, step.executorId, step.dependsOn,
+  ]), [
+    ["run-entity-core-quant-standard-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
+    ["audit-entity-core-quant-standard-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-standard-benchmark"]],
+  ]);
+});

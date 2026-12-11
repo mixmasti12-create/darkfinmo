@@ -59,7 +59,7 @@ async function assertNoHorizontalOverflow() {
 async function readLatestTaskDispatch(capabilityId) {
   return page.evaluate(async (expectedCapabilityId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -173,7 +173,7 @@ try {
   // the explicit recovery control in the same originating conversation.
   const interrupted = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -218,7 +218,7 @@ try {
   // transition itself, then assert the React recovery panel.
   await page.waitForFunction(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -247,7 +247,7 @@ try {
   // Verify through the exact task ID returned by the interruption checkpoint.
   const persistedResume = await page.evaluate(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -395,7 +395,7 @@ try {
 
   const interruptedDocument = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -475,7 +475,7 @@ try {
   });
   await originalDocumentMessage.waitFor({ state: "visible", timeout: 30_000 });
   await page.waitForFunction(async (taskId) => {
-    const opening = indexedDB.open("darkfinmo-entity-memory", 3);
+    const opening = indexedDB.open("darkfinmo-entity-memory", 4);
     const db = await new Promise((resolve, reject) => {
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
@@ -489,7 +489,7 @@ try {
     return state?.tasks?.some((task) => task.taskId === taskId && task.status === "interrupted") ?? false;
   }, interruptedDocument.taskId, { timeout: 30_000 });
   const recoveryState = await page.evaluate(async (taskId) => {
-    const opening = indexedDB.open("darkfinmo-entity-memory", 3);
+    const opening = indexedDB.open("darkfinmo-entity-memory", 4);
     const db = await new Promise((resolve, reject) => {
       opening.onsuccess = () => resolve(opening.result);
       opening.onerror = () => reject(opening.error);
@@ -551,7 +551,7 @@ try {
   });
   const resumedDocument = await page.evaluate(async (taskId) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -614,7 +614,7 @@ try {
   );
   const duplicateTaskState = await page.evaluate(async (query) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

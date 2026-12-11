@@ -731,7 +731,7 @@ async function handleConnector(route) {
 async function latestConnectorTask(page, capabilityId, requestText, expectedForbiddenText = null) {
   const task = await page.evaluate(async ({ expectedCapabilityId, expectedText, forbiddenText }) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

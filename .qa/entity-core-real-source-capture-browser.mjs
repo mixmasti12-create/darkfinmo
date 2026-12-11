@@ -24,7 +24,7 @@ page.on("request", (request) => {
 async function readFinanceTask() {
   return page.evaluate(async (targetQuery) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

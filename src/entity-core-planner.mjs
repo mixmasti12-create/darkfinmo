@@ -28,6 +28,8 @@ export function planEntityCoreRequest(input, now = new Date()) {
   if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
   const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
   const hasAttachments = input.hasAttachments === true;
+  const quantStandardBenchmark = !connector && !hasAttachments
+    && /\b(?:run|start|execute)\b.{0,100}\bquant(?:itative)?\b.{0,60}\bbenchmark\b/i.test(query);
   const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
   const codeIntent = codingIntent(query) || input.containsSourceCode === true;
   const explicitResearchIntent = input.researchEnabled === true || searchIntent(query);
@@ -38,11 +40,33 @@ export function planEntityCoreRequest(input, now = new Date()) {
   // wording takes precedence unless the user also asks to change or debug code.
   const coding = !connector && !experience && !activity && codeIntent
     && (!explicitResearchIntent || explicitCodeChangeIntent);
-  const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || hasTickerToken(query));
+  const finance = !connector && !experience && !activity && !coding && (quantStandardBenchmark || input.financeDomain === true || hasTickerToken(query));
   const domain = finance ? "finance-news" : "general";
-  const research = !connector && !experience && !activity && (explicitResearchIntent || (finance && financeLookup(query)));
+  const research = !quantStandardBenchmark && !connector && !experience && !activity && (explicitResearchIntent || (finance && financeLookup(query)));
   let route, capabilityId, approvalGate, planSteps;
-  if (connector) {
+  if (quantStandardBenchmark) {
+    route = "entity-core-quant-standard-benchmark";
+    capabilityId = C.finance;
+    approvalGate = "user-action";
+    planSteps = [
+      {
+        stepId: "run-entity-core-quant-standard-benchmark",
+        instruction: "Quant Strategist executes the registered five-case standard synthetic finance-calculation suite against the already-loaded Entity Core local model. No live sources or finance tools are permitted.",
+        expectedOutcome: "A model-identified, invocation-bound five-case calculation artifact with deterministic case results and explicit limitations.",
+        agentId: "quant-strategist",
+        executorId: "entity-core-finance-news-quant",
+        dependsOn: [],
+      },
+      {
+        stepId: "audit-entity-core-quant-standard-benchmark",
+        instruction: "Risk Auditor independently replays the exact Quant artifact, checks the attested model digest and five same-run model invocations, and records a separate account-bound verification.",
+        expectedOutcome: "A passing or failed quantitative-output-integrity receipt bound to the exact Quant task, run, step and tool invocation.",
+        agentId: "risk-auditor",
+        executorId: "entity-core-finance-news-risk-audit",
+        dependsOn: ["run-entity-core-quant-standard-benchmark"],
+      },
+    ];
+  } else if (connector) {
     route = connector === "github" ? "github-readonly" : connector === "render" ? "render-readonly" : "connected-app-readonly";
     capabilityId = connector === "github" ? C.github : connector === "render" ? C.render : C.connected;
     approvalGate = "user-action";

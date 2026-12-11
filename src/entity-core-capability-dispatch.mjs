@@ -1,6 +1,10 @@
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import { listBusinessCapabilityAssignments, validateBusinessCapabilityAssignment } from "../shared/business-capability-contract.mjs";
 import { ENTITY_CORE_AGENT_PROFILES } from "./entity-core-agent-runtime.mjs";
+import {
+  QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
+  reviewQuantStandardBenchmarkArtifact,
+} from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
 
 const AGENT_IDS = new Set([
   "commander",
@@ -71,7 +75,7 @@ const CAPABILITIES = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
-    routes: ["finance-news-direct-research"],
+    routes: ["finance-news-direct-research", "entity-core-quant-standard-benchmark"],
     executorId: "entity-core-finance-news",
     agentId: "data-scout",
   },
@@ -378,20 +382,44 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
+  const isQuantStandardBenchmark = isFinanceNews && route === "entity-core-quant-standard-benchmark";
   const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
+  const requiredAgentIds = isQuantStandardBenchmark
+    ? ["quant-strategist", "risk-auditor"]
+    : isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
-  const selectedAgentIds = [...new Set([
-    "commander",
-    definition.agentId,
-    ...requiredAgentIds,
-    ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
-  ])];
-  const steps = isPublicResearch
+  const selectedAgentIds = isQuantStandardBenchmark
+    ? ["commander", "quant-strategist", "risk-auditor"]
+    : [...new Set([
+        "commander",
+        definition.agentId,
+        ...requiredAgentIds,
+        ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
+      ])];
+  const steps = isQuantStandardBenchmark
+    ? [
+        {
+          stepId: "run-entity-core-quant-standard-benchmark",
+          instruction: "Quant Strategist runs the five registered synthetic standard finance-calculation cases against the already-loaded Entity Core local model, without live data or finance tools.",
+          expectedOutcome: "A model-attested five-case result with exact task/run and per-case model-invocation receipts.",
+          agentId: "quant-strategist",
+          executorId: "entity-core-finance-news-quant",
+          dependsOn: [],
+        },
+        {
+          stepId: "audit-entity-core-quant-standard-benchmark",
+          instruction: "Risk Auditor independently replays the Quant artifact, verifies the same-run model invocation lineage, and records an account-bound quantitative-output-integrity decision.",
+          expectedOutcome: "A distinct Risk verification for the exact Quant artifact; no model recommendation or live financial action.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-finance-news-risk-audit",
+          dependsOn: ["run-entity-core-quant-standard-benchmark"],
+        },
+      ]
+    : isPublicResearch
     ? [
         {
           stepId: "collect-public-evidence",
@@ -950,6 +978,73 @@ function capabilityOutput(outcome) {
       checks: rawFinanceReportUxReview.checks.map((check) => ({ checkId: check.checkId, status: check.status })),
     };
   }
+  const rawQuantStandardBenchmarkArtifact = outcome.quantStandardBenchmarkArtifact;
+  const quantStandardBenchmarkArtifactReview = rawQuantStandardBenchmarkArtifact
+    && typeof rawQuantStandardBenchmarkArtifact === "object"
+    && !Array.isArray(rawQuantStandardBenchmarkArtifact)
+    && (() => {
+      try {
+        return JSON.stringify(rawQuantStandardBenchmarkArtifact).length <= 32_000
+          && reviewQuantStandardBenchmarkArtifact(rawQuantStandardBenchmarkArtifact).passed === true;
+      } catch { return false; }
+    })()
+    ? rawQuantStandardBenchmarkArtifact : null;
+  const quantStandardBenchmarkArtifactHash = typeof outcome.quantStandardBenchmarkArtifactHash === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(outcome.quantStandardBenchmarkArtifactHash)
+    ? outcome.quantStandardBenchmarkArtifactHash : null;
+  const quantStandardBenchmarkStatus = outcome.quantStandardBenchmarkStatus === "passed"
+    || outcome.quantStandardBenchmarkStatus === "failed"
+      ? outcome.quantStandardBenchmarkStatus : null;
+  const quantStandardBenchmarkArtifactValid = Boolean(quantStandardBenchmarkArtifactReview
+    && quantStandardBenchmarkArtifactReview.suiteId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId
+    && quantStandardBenchmarkArtifactReview.suiteVersion === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.version
+    && quantStandardBenchmarkArtifactReview.sourceRuntime === "entity-core"
+    && quantStandardBenchmarkArtifactReview.agentId === "quant-strategist"
+    && quantStandardBenchmarkArtifactReview.capabilityId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.capabilityId
+    && quantStandardBenchmarkArtifactReview.workUnitType === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.workUnitType
+    && quantStandardBenchmarkArtifactReview.taskProfileId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.taskProfileId
+    && quantStandardBenchmarkArtifactReview.complexity === "standard"
+    && quantStandardBenchmarkArtifactReview.modelPassed === (quantStandardBenchmarkStatus === "passed")
+    && quantStandardBenchmarkArtifactHash);
+  const rawQuantStandardBenchmarkRiskReview = outcome.quantStandardBenchmarkRiskReview;
+  const quantStandardBenchmarkRiskReview = rawQuantStandardBenchmarkRiskReview
+    && typeof rawQuantStandardBenchmarkRiskReview === "object"
+    && !Array.isArray(rawQuantStandardBenchmarkRiskReview)
+    && ["passed", "failed"].includes(rawQuantStandardBenchmarkRiskReview.status)
+    && rawQuantStandardBenchmarkRiskReview.passed === (rawQuantStandardBenchmarkRiskReview.status === "passed")
+    && rawQuantStandardBenchmarkRiskReview.reviewerAgentId === "risk-auditor"
+    && rawQuantStandardBenchmarkRiskReview.sourceRuntime === "entity-core"
+    && rawQuantStandardBenchmarkRiskReview.reviewScope === "model_task_benchmark_artifact_integrity"
+    && typeof rawQuantStandardBenchmarkRiskReview.targetTaskId === "string"
+    && typeof rawQuantStandardBenchmarkRiskReview.targetRunId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantStandardBenchmarkRiskReview.targetArtifactHash ?? "")
+    && Number.isFinite(Date.parse(rawQuantStandardBenchmarkRiskReview.reviewedAt))
+    && rawQuantStandardBenchmarkRiskReview.modelInvocation
+    && typeof rawQuantStandardBenchmarkRiskReview.modelInvocation.invocationId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantStandardBenchmarkRiskReview.modelInvocation.outputHash ?? "")
+    && Array.isArray(rawQuantStandardBenchmarkRiskReview.checks)
+    && rawQuantStandardBenchmarkRiskReview.checks.length > 0
+    && rawQuantStandardBenchmarkRiskReview.checks.length <= 20
+    && rawQuantStandardBenchmarkRiskReview.checks.every((item) => item && typeof item.checkId === "string"
+      && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId) && ["passed", "failed"].includes(item.status))
+    ? {
+        status: rawQuantStandardBenchmarkRiskReview.status,
+        passed: rawQuantStandardBenchmarkRiskReview.passed,
+        reviewerAgentId: "risk-auditor",
+        sourceRuntime: "entity-core",
+        reviewScope: rawQuantStandardBenchmarkRiskReview.reviewScope,
+        targetTaskId: rawQuantStandardBenchmarkRiskReview.targetTaskId,
+        targetRunId: rawQuantStandardBenchmarkRiskReview.targetRunId,
+        targetArtifactHash: rawQuantStandardBenchmarkRiskReview.targetArtifactHash,
+        reviewedAt: rawQuantStandardBenchmarkRiskReview.reviewedAt,
+        response: rawQuantStandardBenchmarkRiskReview.response,
+        modelInvocation: {
+          invocationId: rawQuantStandardBenchmarkRiskReview.modelInvocation.invocationId,
+          outputHash: rawQuantStandardBenchmarkRiskReview.modelInvocation.outputHash,
+        },
+        checks: rawQuantStandardBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+      }
+    : null;
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -969,19 +1064,38 @@ function capabilityOutput(outcome) {
       ["reviewType", "generatedAt", "characterCount", "dimensions", "caveats"].includes(key))
     && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
     ? rawExperienceReviewMaterial : null;
+  const quantStandardBenchmarkBlocked = outcome.quantStandardBenchmarkArtifact !== undefined
+    && !quantStandardBenchmarkArtifactValid;
+  const quantStandardBenchmarkRiskBlocked = outcome.quantStandardBenchmarkRiskReview !== undefined
+    && (!quantStandardBenchmarkRiskReview || quantStandardBenchmarkRiskReview.status !== "passed");
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
+      || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : quantSynthesisBlocked
-        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent Risk review is blocked."
+        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
           ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
-          : summary,
+          : quantStandardBenchmarkBlocked
+            ? "Entity Core standard Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
+            : quantStandardBenchmarkRiskBlocked
+              ? "Risk Auditor did not pass the independent Entity Core standard Quant benchmark review."
+              : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(quantStandardBenchmarkArtifactValid ? {
+      quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
+      quantStandardBenchmarkArtifactHash,
+      quantStandardBenchmarkStatus,
+    } : {}),
+    ...(quantStandardBenchmarkRiskReview ? {
+      quantStandardBenchmarkRiskReview,
+      verificationStatus: quantStandardBenchmarkRiskReview.status,
+      reviewChecks: quantStandardBenchmarkRiskReview.checks,
+    } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),

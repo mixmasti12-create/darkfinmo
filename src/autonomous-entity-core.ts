@@ -336,6 +336,10 @@ export interface EntityCapabilityCheckpointOutput {
   quantitativeSynthesis?: EntityCapabilityCheckpointQuantitativeSynthesis;
   /** Whitelisted Quant metadata used for deterministic integrity review; excludes raw source text and prices. */
   quantitativeReviewMaterial?: Record<string, unknown> | null;
+  /** Compact local checkpoint for the owner-triggered synthetic Quant benchmark. */
+  quantStandardBenchmark?: Record<string, unknown> | null;
+  /** Independent Risk Auditor result for the synthetic Quant benchmark. */
+  quantStandardBenchmarkRiskReview?: Record<string, unknown> | null;
   /** Hash-bound, lexically extracted numeric claim; the claim itself is not verified. */
   quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
   /** Deterministic sensitivity derived only from the single candidate passed by Risk Auditor. */

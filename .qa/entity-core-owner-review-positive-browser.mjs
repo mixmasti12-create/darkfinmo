@@ -265,7 +265,7 @@ async function buildOwnerReviewFixture() {
 async function seedBrowserStorage(fixture) {
   await page.evaluate(async ({ state, conversation }) => {
     const openEntity = () => new Promise((resolve, reject) => {
-      const request = indexedDB.open("darkfinmo-entity-memory", 3);
+      const request = indexedDB.open("darkfinmo-entity-memory", 4);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains("entity-state")) {
@@ -408,7 +408,7 @@ try {
   async function readOwnerDispositions() {
     return page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("darkfinmo-entity-memory", 3);
+        const request = indexedDB.open("darkfinmo-entity-memory", 4);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
