@@ -96,7 +96,181 @@ const LINKED_MISSION_TERMINAL_TASK_STATUSES = new Set([
   "completed", "failed", "blocked", "cancelled", "needs_review",
 ]);
 
-function buildLinkedMissionSnapshot(task, value, allowedReferences) {
+async function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value) {
+  const fail = (message) => { throw new Error("Completed linked-mission receipt " + message); };
+  const receipt = task.linkedMissionProgress?.terminalReceipt;
+  const summary = task.linkedMissionProgress?.receiptSummary;
+  const sourceTaskId = task.taskId;
+  const coordinationMessageId = task.coordinationMessageId;
+  const missionId = mission.missionId;
+  const targetRuntime = receipt?.targetMissionRef?.runtime;
+  const sha256 = /^sha256:[a-f0-9]{64}$/i;
+  const validTimestamp = (input) => typeof input === "string"
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(input)
+    && Number.isFinite(Date.parse(input));
+  const validRef = (ref, runtime, kind, id) => Boolean(ref)
+    && ref.runtime === runtime && ref.kind === kind
+    && typeof ref.id === "string" && ref.id === id;
+
+  if (task.status !== "completed" || !sourceTaskId || !coordinationMessageId
+    || task.linkedMissionId !== missionId
+    || mission.sourceEntityTaskId !== sourceTaskId
+    || mission.sourceCoordinationMessageId !== coordinationMessageId) {
+    fail("does not match the completed Entity Core task and accepted handoff.");
+  }
+  if (targetRuntime !== "browser-agent-os"
+    || !validRef(receipt.targetMissionRef, targetRuntime, "mission", missionId)
+    || !validRef(receipt.sourceTaskRef, "entity-core", "task", sourceTaskId)
+    || !validRef(receipt.sourceMessageRef, "entity-core", "message", coordinationMessageId)) {
+    fail("contains mismatched source or target references.");
+  }
+  if (receipt.version !== 1 || receipt.outcome !== "completed"
+    || !/^mission_execution_[a-f0-9]{32}$/i.test(receipt.receiptId ?? "")
+    || !sha256.test(receipt.resultHash ?? "")
+    || !validTimestamp(receipt.recordedAtUtc)
+    || receipt.openCriticalVetoCount !== 0
+    || !Array.isArray(receipt.targetExecutionReceiptRefs)
+    || receipt.targetTaskCount !== missionTasks.length
+    || receipt.receiptCount !== receipt.targetExecutionReceiptRefs.length
+    || receipt.receiptCount !== receipt.targetTaskCount
+    || !summary || summary.version !== 1
+    || summary.targetRuntime !== targetRuntime
+    || summary.sourceTaskId !== sourceTaskId
+    || summary.coordinationMessageId !== coordinationMessageId
+    || summary.missionId !== missionId
+    || summary.targetTaskCount !== receipt.targetTaskCount
+    || summary.taskCoverage !== "complete"
+    || summary.receiptCoverage !== "complete"
+    || summary.riskVetoCoverage !== "complete"
+    || summary.closeoutAssessment?.ready !== true
+    || summary.closeoutAssessment?.outcome !== "completed"
+    || summary.closeoutAssessment?.openCriticalVetoCount !== 0
+    || task.linkedMissionProgress?.missionStatus !== "completed") {
+    fail("is incomplete, non-terminal or not Risk-qualified.");
+  }
+  if (!["running", "completed"].includes(mission.status) || mission.scope !== "finance_only") {
+    fail("does not point to a closeout-eligible finance-only mission.");
+  }
+  if (!Array.isArray(missionTasks) || missionTasks.length < 1 || missionTasks.length > 500) {
+    fail("does not contain a bounded, non-empty specialist task set.");
+  }
+
+  const tasksById = new Map();
+  for (const item of missionTasks) {
+    if (typeof item.taskId !== "string" || !item.taskId.trim()
+      || item.missionId !== missionId || item.status !== "completed"
+      || !sha256.test(item.outputHash ?? "") || tasksById.has(item.taskId)) {
+      fail("contains an unfinished, duplicate or malformed specialist task.");
+    }
+    tasksById.set(item.taskId, item);
+  }
+  const refsByTask = new Map();
+  const receiptIds = new Set();
+  const runIds = new Set();
+  for (const ref of receipt.targetExecutionReceiptRefs) {
+    const taskRefId = ref?.targetTaskRef?.id;
+    if (!validRef(ref?.targetTaskRef, targetRuntime, "task", taskRefId)
+      || !tasksById.has(taskRefId) || refsByTask.has(taskRefId)
+      || !validRef(ref?.receiptRef, targetRuntime, "execution-receipt", ref?.receiptRef?.id)
+      || !validRef(ref?.runRef, targetRuntime, "run", ref?.runRef?.id)
+      || receiptIds.has(ref.receiptRef.id) || runIds.has(ref.runRef.id)
+      || ref.outcome !== "completed" || !sha256.test(ref.resultHash ?? "")
+      || typeof ref.resultArtifactId !== "string" || !ref.resultArtifactId.trim()) {
+      fail("contains an invalid, duplicate or cross-mission execution receipt reference.");
+    }
+    receiptIds.add(ref.receiptRef.id);
+    runIds.add(ref.runRef.id);
+    refsByTask.set(taskRefId, ref);
+  }
+  if (refsByTask.size !== tasksById.size
+    || [...tasksById.keys()].some((taskId) => !refsByTask.has(taskId))) {
+    fail("does not cover every exact target-mission task.");
+  }
+
+  const runs = Array.isArray(value.runs) ? value.runs : [];
+  const artifacts = Array.isArray(value.artifacts) ? value.artifacts : [];
+  const verifications = Array.isArray(value.verifications) ? value.verifications : [];
+  const riskVetoes = Array.isArray(value.riskVetoes) ? value.riskVetoes : [];
+  if (riskVetoes.some((veto) => veto?.critical === true && veto?.status === "open")) {
+    fail("has an open critical Risk Auditor veto.");
+  }
+  let verifiedSpecialistTaskCount = 0;
+  let riskReviewTaskCount = 0;
+  for (const [taskId, ref] of refsByTask) {
+    const item = tasksById.get(taskId);
+    if (ref.agentId !== item.agentId || ref.taskType !== item.taskType
+      || ref.resultHash !== item.outputHash) {
+      fail("does not match the target task identity or output hash.");
+    }
+    const run = runs.find((entry) => entry?.runId === ref.runRef.id);
+    if (!run || run.missionId !== missionId || run.taskId !== taskId
+      || run.agentId !== item.agentId || run.status !== "completed"
+      || !validTimestamp(run.finishedAt)
+      || (item.completedAt && run.finishedAt !== item.completedAt)) {
+      fail("does not match the exact completed specialist run.");
+    }
+    const artifact = artifacts.find((entry) => entry?.artifactId === ref.resultArtifactId);
+    if (!artifact || artifact.missionId !== missionId || artifact.taskId !== taskId
+      || artifact.contentHash !== ref.resultHash) {
+      fail("does not match the exact persisted task artifact and content hash.");
+    }
+    if (ref.agentId === "risk-auditor") {
+      if (ref.taskType !== "risk_review") fail("contains a non-review Risk Auditor task.");
+      riskReviewTaskCount += 1;
+      continue;
+    }
+    if (ref.verificationStatus !== "passed" || ref.reviewerAgentId !== "risk-auditor"
+      || !validRef(ref.verificationRef, targetRuntime, "verification", ref.verificationRef?.id)
+      || !validTimestamp(ref.verificationAtUtc)
+      || item.verificationStatus !== "passed") {
+      fail("contains a specialist deliverable without its independent Risk Auditor verification.");
+    }
+    const verification = verifications.find((entry) => entry?.verificationId === ref.verificationRef.id);
+    if (!verification || verification.missionId !== missionId
+      || verification.taskId !== taskId || verification.passed !== true
+      || verification.reviewerAgentId !== "risk-auditor") {
+      fail("does not match the persisted Risk Auditor verification record.");
+    }
+    verifiedSpecialistTaskCount += 1;
+  }
+  if (verifiedSpecialistTaskCount !== receipt.verifiedSpecialistTaskCount
+    || riskReviewTaskCount !== receipt.riskReviewTaskCount
+    || summary.closeoutAssessment.verifiedSpecialistTaskCount !== verifiedSpecialistTaskCount
+    || summary.closeoutAssessment.riskReviewTaskCount !== riskReviewTaskCount) {
+    fail("has inconsistent Risk Auditor coverage counts.");
+  }
+  if (!globalThis.crypto?.subtle || typeof TextEncoder !== "function") {
+    fail("cannot be cryptographically revalidated because secure hashing is unavailable.");
+  }
+  const material = {
+    version: 1,
+    sourceTaskRef: receipt.sourceTaskRef,
+    sourceMessageRef: receipt.sourceMessageRef,
+    targetMissionRef: receipt.targetMissionRef,
+    outcome: "completed",
+    targetTaskCount: receipt.targetTaskCount,
+    verifiedSpecialistTaskCount: receipt.verifiedSpecialistTaskCount,
+    riskReviewTaskCount: receipt.riskReviewTaskCount,
+    targetExecutionReceiptRefs: receipt.targetExecutionReceiptRefs,
+  };
+  const digestBytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(material)));
+  const digest = Array.from(new Uint8Array(digestBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (receipt.resultHash !== "sha256:" + digest
+    || receipt.receiptId !== "mission_execution_" + digest.slice(0, 32)) {
+    fail("hash does not match its canonical task, execution and Risk verification references.");
+  }
+  return {
+    receiptId: receipt.receiptId,
+    resultHash: receipt.resultHash,
+    targetRuntime,
+    targetTaskCount: receipt.targetTaskCount,
+    verifiedSpecialistTaskCount,
+    riskReviewTaskCount,
+    recordedAtUtc: receipt.recordedAtUtc,
+  };
+}
+
+async function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("A linked Finance mission snapshot is required for delegated-task review.");
   }
@@ -107,7 +281,9 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   const missionId = requiredText(mission.missionId, 120, "Linked mission ID");
   const sourceEntityTaskId = requiredText(mission.sourceEntityTaskId, 120, "Linked mission source task ID");
   const sourceCoordinationMessageId = requiredText(mission.sourceCoordinationMessageId, 120, "Linked mission coordination message ID");
-  if (task.status !== "delegated" || missionId !== task.linkedMissionId
+  const delegatedSourceTask = task.status === "delegated";
+  const completedSourceTask = task.status === "completed";
+  if ((!delegatedSourceTask && !completedSourceTask) || missionId !== task.linkedMissionId
     || sourceEntityTaskId !== task.taskId
     || sourceCoordinationMessageId !== task.coordinationMessageId) {
     throw new Error("The linked Finance mission does not match this Entity Core task and coordination handoff.");
@@ -116,6 +292,9 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   const rawTasks = Array.isArray(value.tasks) ? value.tasks : [];
   const missionTasks = rawTasks.filter((item) => item && typeof item === "object" && !Array.isArray(item)
     && item.missionId === missionId);
+  const terminalReceipt = completedSourceTask
+    ? await assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
+    : null;
   if (!missionTasks.length) {
     throw new Error("The linked Finance mission has no specialist task outcomes to review.");
   }
@@ -221,13 +400,14 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
       objective: text(mission.objective ?? "", 360, "Mission objective"),
       specialistTaskCount: missionTasks.length,
       terminalTaskCount: missionTasks.length,
+      ...(terminalReceipt ? { terminalReceipt } : {}),
     },
     tasks, runs, trace, evidence, calculations, artifacts, verifications, riskVetoes,
     availableSourceReferences: sourceReferences.slice(0, 120),
   };
 }
 
-function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
+async function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
   const allowedReferences = new Map();
   allowedReferences.set("task:" + task.taskId, { type: "task", id: task.taskId });
   const trace = traceEvents.slice(-40).map((event) => {
@@ -284,7 +464,7 @@ function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
     })),
   } : null;
   const linkedMission = linkedMissionInput
-    ? buildLinkedMissionSnapshot(task, linkedMissionInput, allowedReferences)
+    ? await buildLinkedMissionSnapshot(task, linkedMissionInput, allowedReferences)
     : null;
   return {
     generatedAt: now.toISOString(),
@@ -449,16 +629,23 @@ function makeArtifact(title, content, references, recordedAt) {
 export async function runEntityCoreEvolutionReview(input) {
   const task = input?.task;
   if (!task || typeof task !== "object") throw new Error("A recorded Entity Core task is required.");
-  const standaloneTerminal = ["completed", "failed", "interrupted"].includes(task.status);
+  const standaloneTerminal = ["completed", "failed", "interrupted", "cancelled"].includes(task.status);
   const delegatedMissionTask = task.status === "delegated";
+  const completedLinkedMissionTask = task.status === "completed"
+    && Boolean(task.linkedMissionId || task.coordinationMessageId);
+  const linkedMissionTask = delegatedMissionTask || completedLinkedMissionTask;
   if (!standaloneTerminal && !delegatedMissionTask) {
     throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
   }
-  if (delegatedMissionTask && !input?.linkedMissionSnapshot) {
-    throw new Error("A verified, completed linked Finance mission is required to review a delegated task.");
+  if (linkedMissionTask && !input?.linkedMissionSnapshot) {
+    throw new Error("A verified, completed linked Finance mission is required to review a linked Entity Core task.");
   }
-  if (!delegatedMissionTask && input?.linkedMissionSnapshot) {
-    throw new Error("A linked mission snapshot can be used only for the matching delegated Entity Core task.");
+  if (!linkedMissionTask && input?.linkedMissionSnapshot) {
+    throw new Error("A linked mission snapshot can be used only for the matching linked Entity Core task.");
+  }
+  if (completedLinkedMissionTask && (!task.linkedMissionId || !task.coordinationMessageId
+    || !task.linkedMissionProgress?.terminalReceipt)) {
+    throw new Error("A completed linked Entity Core task requires its persisted terminal mission receipt.");
   }
   const taskId = requiredText(task.taskId, 120, "Task ID");
   const traceId = requiredText(task.traceId, 120, "Trace ID");
@@ -478,7 +665,7 @@ export async function runEntityCoreEvolutionReview(input) {
       && typeof event.eventId === "string" && typeof event.summary === "string");
   if (!traceEvents.length) throw new Error("This task has no matching trace records to review.");
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const snapshot = buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
+  const snapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
   const allowedReferences = new Map(snapshot.availableSourceReferences.map((reference) => [
     reference.type + ":" + reference.id, reference,
   ]));
@@ -564,6 +751,9 @@ export async function runEntityCoreEvolutionReview(input) {
     "Diagnostic themes: " + (diagnosticThemes.join(" | ") || "None recorded."),
     snapshot.linkedMission
       ? "Linked Finance mission: " + snapshot.linkedMission.mission.missionId + " · " + snapshot.linkedMission.mission.terminalTaskCount + " terminal specialist task(s) reviewed."
+        + (snapshot.linkedMission.mission.terminalReceipt
+          ? " · source terminal receipt " + snapshot.linkedMission.mission.terminalReceipt.receiptId
+          : "")
       : "",
     "Recommendations: " + recommendations.length + " · all require explicit human review.",
     "Model Centre: " + modelInvocations.length + " role-attributed invocation receipt(s) recorded for review run " + executionRunId + ".",
