@@ -210,7 +210,7 @@ async function verifyGitBlobResponse(
   }
 }
 
-async function createSha256Response(
+async async function createSha256Response(
   response: Response,
   file: BrowserModelIntegrityFile,
   onFailure?: FailureHandler,
