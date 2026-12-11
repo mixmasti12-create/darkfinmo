@@ -343,7 +343,7 @@ test("orchestrator refuses duplicate execution claims and unsafe cancellation of
   const planned = orchestrator.plan({ query: "Hello." });
   const running = { ...planned.task, status: "running" };
   await assert.rejects(() => orchestrator.execute(running), /cannot be claimed a second time/);
-  assert.throws(() => orchestrator.cancel(running), /active executor cancellation signal/);
+  assert.throws(() => orchestrator.cancel(running), /cancelActive\(\).*cooperative cancellation/);
 });
 
 

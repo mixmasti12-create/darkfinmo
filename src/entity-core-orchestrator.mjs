@@ -555,7 +555,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
     }
     if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be cancelled again.");
     if (taskInput.status === "running") {
-      throw new Error("Use cancelActive() to request cooperative cancellation of an in-flight task.");
+      throw new Error("An in-flight task requires its active executor cancellation signal.");
     }
     const task = structuredClone(taskInput);
     const events = [];

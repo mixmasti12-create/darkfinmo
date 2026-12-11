@@ -3125,10 +3125,10 @@ export function EntityCoreChat() {
     const taskCapability = executionPlan.capabilityId;
 
     submitInFlightRef.current = true;
+    setBusy(true);
     activeTaskCancellationRef.current = null;
     setCancellableTaskId(null);
     setCancellationPending(false);
-    setBusy(true);
     setStreamingText("");
     setError("");
     let working: EntityChatConversation = existing;
