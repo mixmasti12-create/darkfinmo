@@ -364,7 +364,9 @@ export function recommendTaskModelsV4(input = {}) {
           && receiptIsFresh(receipt, nowTimestamp, maxAgeDays));
       candidates.push({
         modelName: model.modelName,
-        status: exactComplexReceiptPresent ? "role_readiness_blocked" : "task_benchmark_required",
+        status: profile.complexity === "complex"
+          ? (exactComplexReceiptPresent ? "role_readiness_blocked" : "task_benchmark_required")
+          : "role_readiness_blocked",
         roleReadinessStatus: roleCandidate?.status ?? "unbenchmarked",
         reason: exactComplexReceiptPresent
           ? (roleCandidate?.reason ?? "No fresh, complete role-level readiness benchmark is available.")
@@ -590,6 +592,7 @@ export function recommendTaskModelsV4(input = {}) {
       : candidates.some((candidate) => candidate.status === "insufficient_task_samples") ? "insufficient_task_samples"
       : candidates.some((candidate) => candidate.status === "low_task_reliability") ? "low_task_reliability"
       : candidates.some((candidate) => candidate.status === "task_benchmark_required") ? "task_benchmark_required"
+      : profile.complexity === "complex" ? "task_benchmark_required"
       : "no_eligible_model",
     taskProfile: {
       sourceRuntime: profile.sourceRuntime,
