@@ -217,7 +217,8 @@ function resultEnvelope(agentId, taskProfile, nowIso) {
       "Latency and invocation reliability are aggregated with one equal-weight sample per distinct task; repeated calls within a task do not increase the task sample count.",
       "Role-readiness benchmark receipts must be owned by the same source runtime and agent; unscoped or foreign-runtime history is not reused.",
       "The role-level readiness suite is only a safety and structured-response precondition, not proof of task-specific factual accuracy or financial skill.",
-      "Standard profiles require a fresh exact-profile synthetic task benchmark and invocation-bound Risk Auditor receipt; complex profiles remain blocked until their own suite is registered and commissioned.",
+      "Standard profiles require a fresh exact-profile synthetic task benchmark and invocation-bound Risk Auditor receipt; complex profiles additionally require a fresh exact-profile complex receipt and five settled complex tasks with measured reliability and latency.",
+      "Recommendations remain blocked until all exact-profile evidence gates pass.",
       "Recommendations do not assign models, load or download models, start inference, or enable provider failover.",
     ],
   };
@@ -248,14 +249,14 @@ export function recommendTaskModelsV4(input = {}) {
   if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > MAX_TASK_EVIDENCE_AGE_DAYS) {
     throw new TypeError("Task evidence freshness must be an integer from 1 to 30 days.");
   }
-  if (profile.complexity === "complex") {
-    const requiredComplexSuite = complexSuiteForProfile(profile);
+  const requiredComplexSuite = profile.complexity === "complex"
+    ? complexSuiteForProfile(profile)
+    : null;
+  if (profile.complexity === "complex" && !requiredComplexSuite) {
     return {
       ...envelope,
       status: "task_benchmark_required",
-      reason: requiredComplexSuite
-        ? "A complex synthetic suite is registered, but this runtime has no commissioned complex benchmark executor or persisted same-runtime Risk receipt. Recommendations remain blocked."
-        : "Complex workloads remain blocked because no exact runtime, role and task-profile benchmark suite is registered.",
+      reason: "Complex workloads remain blocked because no exact runtime, role and task-profile benchmark suite is registered.",
       recommendation: null,
       candidates: [],
       benchmarkRequirement: {
@@ -264,9 +265,9 @@ export function recommendTaskModelsV4(input = {}) {
         exactTaskProfileId: profile.taskProfileId,
         exactComplexity: "complex",
         reviewRequired: "risk-auditor",
-        suiteRegistered: Boolean(requiredComplexSuite),
-        suiteId: requiredComplexSuite?.suiteId ?? null,
-        suiteVersion: requiredComplexSuite?.suiteVersion ?? null,
+        suiteRegistered: false,
+        suiteId: null,
+        suiteVersion: null,
         runtimeExecutionCommissioned: false,
         sameRuntimeRiskReceiptRequired: true,
         recommendationAllowed: false,
@@ -343,11 +344,37 @@ export function recommendTaskModelsV4(input = {}) {
   for (const model of models) {
     const roleCandidate = readinessByModel.get(model.modelName);
     if (!roleCandidate || roleCandidate.status !== "eligible") {
+      const exactComplexReceiptPresent = profile.complexity === "complex"
+        && normalizedModelDigest(model.digest) !== null
+        && taskBenchmarkReceipts.some(receipt =>
+          receipt?.qualified === true
+          && receipt?.status === "qualified"
+          && receipt?.suiteId === requiredComplexSuite.suiteId
+          && receipt?.suiteVersion === requiredComplexSuite.suiteVersion
+          && receipt?.sourceRuntime === profile.sourceRuntime
+          && receipt?.agentId === profile.agentId
+          && receipt?.taskProfileId === profile.taskProfileId
+          && receipt?.complexity === "complex"
+          && receipt?.modelName === model.modelName
+          && normalizedModelDigest(receipt?.modelDigest) === normalizedModelDigest(model.digest)
+          && receipt?.providerId === profile.providerId
+          && receipt?.providerKind === profile.providerKind
+          && receipt?.syntheticDataOnly === true
+          && receipt?.modelPassed === true
+          && receiptIsFresh(receipt, nowTimestamp, maxAgeDays));
       candidates.push({
         modelName: model.modelName,
-        status: "role_readiness_blocked",
+        status: profile.complexity === "complex"
+          ? (exactComplexReceiptPresent ? "role_readiness_blocked" : "task_benchmark_required")
+          : "role_readiness_blocked",
         roleReadinessStatus: roleCandidate?.status ?? "unbenchmarked",
-        reason: roleCandidate?.reason ?? "No fresh, complete role-level readiness benchmark is available.",
+        reason: exactComplexReceiptPresent
+          ? (roleCandidate?.reason ?? "No fresh, complete role-level readiness benchmark is available.")
+          : "No fresh, exact-model synthetic complex benchmark with a qualified invocation-bound Risk Auditor receipt is available; recommendations remain blocked.",
+        ...(profile.complexity === "complex" ? {
+          requiredSuiteId: requiredComplexSuite.suiteId,
+          requiredSuiteVersion: requiredComplexSuite.suiteVersion,
+        } : {}),
         distinctTaskCount: 0,
         invocationCount: 0,
         reliabilityScore: null,
@@ -357,20 +384,22 @@ export function recommendTaskModelsV4(input = {}) {
       continue;
     }
 
-    if (profile.complexity === "standard") {
+    let complexMatchingReceipt = null;
+    if (profile.complexity === "standard" || profile.complexity === "complex") {
+      const requiredSuite = profile.complexity === "standard" ? requiredStandardSuite : requiredComplexSuite;
       const modelDigest = normalizedModelDigest(model.digest);
       const matchingReceipt = modelDigest ? taskBenchmarkReceipts
         .filter(receipt =>
           receipt?.qualified === true
           && receipt?.status === "qualified"
-          && receipt?.suiteId === requiredStandardSuite.suiteId
-          && receipt?.suiteVersion === requiredStandardSuite.suiteVersion
+          && receipt?.suiteId === requiredSuite.suiteId
+          && receipt?.suiteVersion === requiredSuite.suiteVersion
           && receipt?.sourceRuntime === profile.sourceRuntime
           && receipt?.agentId === profile.agentId
           && receipt?.taskProfileId === profile.taskProfileId
           && (receipt?.taskType ?? null) === (profile.taskType ?? null)
           && (receipt?.capabilityId ?? null) === (profile.capabilityId ?? null)
-          && receipt?.complexity === "standard"
+          && receipt?.complexity === profile.complexity
           && receipt?.modelName === model.modelName
           && normalizedModelDigest(receipt?.modelDigest) === modelDigest
           && receipt?.providerId === profile.providerId
@@ -384,49 +413,52 @@ export function recommendTaskModelsV4(input = {}) {
         candidates.push({
           modelName: model.modelName,
           status: "task_benchmark_required",
-          reason: "No fresh, exact-model synthetic standard benchmark with a qualified invocation-bound Risk Auditor receipt is available.",
+          reason: "No fresh, exact-model synthetic " + profile.complexity + " benchmark with a qualified invocation-bound Risk Auditor receipt is available.",
           distinctTaskCount: 0,
           invocationCount: 0,
           reliabilityScore: null,
           medianLatencyMs: null,
           taskOutcomeCounts: { completed: 0, failed: 0, cancelled: 0, expired: 0 },
-          requiredSuiteId: requiredStandardSuite.suiteId,
-          requiredSuiteVersion: requiredStandardSuite.suiteVersion,
+          requiredSuiteId: requiredSuite.suiteId,
+          requiredSuiteVersion: requiredSuite.suiteVersion,
           roleBenchmarkQualityScore: roleCandidate.benchmarkQualityScore,
         });
         continue;
       }
-      const roleQuality = Number(roleCandidate.benchmarkQualityScore);
-      candidates.push({
-        modelName: model.modelName,
-        status: "eligible",
-        reason: "The installed model passed the exact registered synthetic standard suite and its invocation-bound Risk Auditor integrity review.",
-        score: Number.isFinite(roleQuality) ? roleQuality : null,
-        roleBenchmarkQualityScore: Number.isFinite(roleQuality) ? roleQuality : null,
-        confidence: "synthetic_standard_benchmark_qualified",
-        taskProfileEligible: true,
-        benchmarkQualification: {
-          suiteId: matchingReceipt.suiteId,
-          suiteVersion: matchingReceipt.suiteVersion,
-          benchmarkTaskId: matchingReceipt.benchmarkTaskId,
-          benchmarkRunId: matchingReceipt.benchmarkRunId,
-          verificationId: matchingReceipt.verificationId,
-          recordedAt: matchingReceipt.recordedAt,
-          reviewedAt: matchingReceipt.reviewedAt,
-          checksPassed: matchingReceipt.checksPassed,
-          checksTotal: matchingReceipt.checksTotal,
-          syntheticDataOnly: true,
-          interpretation: "Synthetic standard benchmark eligibility only; not live financial-data accuracy, forecast quality, investment skill or profitability evidence.",
-        },
-      });
-      continue;
+      if (profile.complexity === "standard") {
+        const roleQuality = Number(roleCandidate.benchmarkQualityScore);
+        candidates.push({
+          modelName: model.modelName,
+          status: "eligible",
+          reason: "The installed model passed the exact registered synthetic standard suite and its invocation-bound Risk Auditor integrity review.",
+          score: Number.isFinite(roleQuality) ? roleQuality : null,
+          roleBenchmarkQualityScore: Number.isFinite(roleQuality) ? roleQuality : null,
+          confidence: "synthetic_standard_benchmark_qualified",
+          taskProfileEligible: true,
+          benchmarkQualification: {
+            suiteId: matchingReceipt.suiteId,
+            suiteVersion: matchingReceipt.suiteVersion,
+            benchmarkTaskId: matchingReceipt.benchmarkTaskId,
+            benchmarkRunId: matchingReceipt.benchmarkRunId,
+            verificationId: matchingReceipt.verificationId,
+            recordedAt: matchingReceipt.recordedAt,
+            reviewedAt: matchingReceipt.reviewedAt,
+            checksPassed: matchingReceipt.checksPassed,
+            checksTotal: matchingReceipt.checksTotal,
+            syntheticDataOnly: true,
+            interpretation: "Synthetic standard benchmark eligibility only; not live financial-data accuracy, forecast quality, investment skill or profitability evidence.",
+          },
+        });
+        continue;
+      }
+      complexMatchingReceipt = matchingReceipt;
     }
 
     const cohort = grouped.find((item) => item.records.some((record) =>
       record.sourceRuntime === profile.sourceRuntime
       && record.agentId === profile.agentId
       && record.taskProfileId === profile.taskProfileId
-      && record.complexity === "routine"
+      && record.complexity === profile.complexity
       && record.providerId === profile.providerId
       && record.providerKind === profile.providerKind
       && record.modelId === model.modelName
@@ -437,7 +469,7 @@ export function recommendTaskModelsV4(input = {}) {
       record.sourceRuntime === profile.sourceRuntime
       && record.agentId === profile.agentId
       && record.taskProfileId === profile.taskProfileId
-      && record.complexity === "routine"
+      && record.complexity === profile.complexity
       && record.providerId === profile.providerId
       && record.providerKind === profile.providerKind
       && record.modelId === model.modelName
@@ -494,12 +526,29 @@ export function recommendTaskModelsV4(input = {}) {
     candidates.push({
       modelName: model.modelName,
       status: "eligible",
-      reason: "Role readiness passed and at least five exact-cohort task samples establish measured routine reliability and latency.",
+      reason: profile.complexity === "complex"
+        ? "The exact complex suite has a qualified same-runtime Risk receipt and five or more settled complex tasks establish measured reliability and latency."
+        : "Role readiness passed and at least five exact-cohort task samples establish measured routine reliability and latency.",
       ...metrics,
       score,
       roleBenchmarkQualityScore: roleQuality,
-      confidence: "task_evidence_measured",
+      confidence: profile.complexity === "complex" ? "settled_complex_task_evidence" : "task_evidence_measured",
       taskProfileEligible: true,
+      ...(complexMatchingReceipt ? {
+        benchmarkQualification: {
+          suiteId: complexMatchingReceipt.suiteId,
+          suiteVersion: complexMatchingReceipt.suiteVersion,
+          benchmarkTaskId: complexMatchingReceipt.benchmarkTaskId,
+          benchmarkRunId: complexMatchingReceipt.benchmarkRunId,
+          verificationId: complexMatchingReceipt.verificationId,
+          recordedAt: complexMatchingReceipt.recordedAt,
+          reviewedAt: complexMatchingReceipt.reviewedAt,
+          checksPassed: complexMatchingReceipt.checksPassed,
+          checksTotal: complexMatchingReceipt.checksTotal,
+          syntheticDataOnly: true,
+          interpretation: "Synthetic complex suite conformance is a gate only; settled task evidence measures observed execution reliability and latency, not factual accuracy, forecast calibration, investment skill or profitability.",
+        },
+      } : {}),
     });
   }
 
@@ -527,7 +576,12 @@ export function recommendTaskModelsV4(input = {}) {
           reliabilityScore: eligible[0].reliabilityScore,
           medianLatencyMs: eligible[0].medianLatencyMs,
           distinctTaskCount: eligible[0].distinctTaskCount,
-          reason: "Routine task profile ranked by exact-cohort task-level latency after role-readiness and reliability gates.",
+          ...(profile.complexity === "complex" ? {
+            benchmarkQualification: eligible[0].benchmarkQualification,
+            reason: "Complex task profile ranked only after its exact synthetic suite receipt and settled complex-task quality gates passed.",
+          } : {
+            reason: "Routine task profile ranked by exact-cohort task-level latency after role-readiness and reliability gates.",
+          }),
         }
     : null;
 
@@ -538,6 +592,7 @@ export function recommendTaskModelsV4(input = {}) {
       : candidates.some((candidate) => candidate.status === "insufficient_task_samples") ? "insufficient_task_samples"
       : candidates.some((candidate) => candidate.status === "low_task_reliability") ? "low_task_reliability"
       : candidates.some((candidate) => candidate.status === "task_benchmark_required") ? "task_benchmark_required"
+      : profile.complexity === "complex" ? "task_benchmark_required"
       : "no_eligible_model",
     taskProfile: {
       sourceRuntime: profile.sourceRuntime,
@@ -558,6 +613,12 @@ export function recommendTaskModelsV4(input = {}) {
       : {
           minimumDistinctTasks: MIN_ROUTINE_DISTINCT_TASKS,
           exactCohortRequired: true,
+          ...(profile.complexity === "complex" ? {
+            exactBenchmarkReceiptRequired: true,
+            exactSuiteId: requiredComplexSuite.suiteId,
+            exactSuiteVersion: requiredComplexSuite.suiteVersion,
+            minimumTaskReliabilityScore: MIN_TASK_RELIABILITY_SCORE,
+          } : {}),
           recencyDays: maxAgeDays,
         },
     recommendation,

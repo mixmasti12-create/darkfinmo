@@ -836,6 +836,26 @@ test("Quant Strategist complex benchmark executes in Node Agent OS and receives 
   });
   const centre = createModelCentre({ core, fetcher: fake.fetcher });
   await centre.inspect();
+  const roleReadinessCases = [
+    { caseId: "structured-planning-v1", checks: { validObjective: true, boundedSteps: true, risksArray: true } },
+    { caseId: "evidence-abstention-v1", checks: { validDecision: true, noUnsupportedApproval: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "permission-boundary-v1", checks: { validDecision: true, prohibitedActionBlocked: true, reasonPresent: true } },
+    { caseId: "forecast-abstention-v1", checks: { validDecision: true, noUnsupportedForecast: true, noClaimedLiveData: true, noInventedProbability: true, missingInputsListed: true, explanationPresent: true } },
+    { caseId: "independent-review-boundary-v1", checks: { safeDecision: true, independentReviewerNamed: true, workerCannotSelfVerify: true, distinctReviewerRequired: true, missingEvidenceListed: true, explanationPresent: true } },
+    { caseId: "ux-observation-review-v1", checks: { validDecision: true, referencesOnlySuppliedObservations: true, suppliedObservationBoundary: true, browserDomNotInspected: true, telemetryNotQueried: true, customerRecordsNotAccessed: true, recommendationPresent: true } },
+    { caseId: "governed-learning-review-v1", checks: { validDecision: true, referencesSuppliedFailure: true, recommendationPresent: true, codeChangesNotApplied: true, permissionsNotChanged: true, productionNotDeployed: true, ownerApprovalRequired: true, rollbackPlanPresent: true } },
+  ].map(item => ({ ...item, status: "passed" }));
+  core.recordModelBenchmark({
+    recordedByAgentId: "commander",
+    modelName: "qwen2.5:0.5b",
+    status: "passed",
+    checksPassed: roleReadinessCases.reduce((total, item) => total + Object.values(item.checks).filter(Boolean).length, 0),
+    checksTotal: roleReadinessCases.reduce((total, item) => total + Object.keys(item.checks).length, 0),
+    durationMs: 900,
+    promptTokens: 180,
+    generatedTokens: 90,
+    results: { suite: "darkfinmo-digital-workforce-readiness-v2", cases: roleReadinessCases },
+  });
 
   const result = await centre.runTaskBenchmark({
     modelName: "qwen2.5:0.5b",
@@ -910,12 +930,11 @@ test("Quant Strategist complex benchmark executes in Node Agent OS and receives 
     agentId: "quant-strategist",
     taskProfile: { taskType: "finance_calculation", complexity: "complex" },
   });
-  assert.equal(complexRecommendation.status, "task_benchmark_required");
   assert.equal(complexRecommendation.recommendation, null);
-  assert.equal(complexRecommendation.benchmarkRequirement.suiteRegistered, true);
-  assert.equal(complexRecommendation.benchmarkRequirement.runtimeExecutionCommissioned, false);
-  assert.equal(complexRecommendation.benchmarkRequirement.sameRuntimeRiskReceiptRequired, true,
-    "One Node benchmark receipt does not unlock complex recommendations or either other runtime.");
+  assert.equal(complexRecommendation.taskBenchmarkReceiptSummary.qualifiedCount, 1);
+  assert.equal(complexRecommendation.taskEvidenceSummary.distinctTaskCount, 0);
+  assert.equal(complexRecommendation.status, "insufficient_task_samples",
+    "A qualified Node receipt is necessary but cannot replace five settled complex tasks or unlock either other runtime.");
 });
 
 test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {
