@@ -139,7 +139,7 @@ export async function runEntityCoreQuantStandardBenchmark(input) {
     throw new Error("The registered Entity Core Quant standard suite is not the expected five-case version.");
   }
   const modelCentre = input.modelCentre ?? context.entityAgent?.modelCentre;
-  const { modelName, modelDigest } = await loadedModel(modelCentre);
+  const { modelName, modelDigest, attestation } = await loadedModel(modelCentre);
   const caseResults = [];
 
   for (const benchmarkCase of SUITE.cases) {
