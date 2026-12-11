@@ -382,6 +382,7 @@ test("delegated review rejects mismatched handoff IDs and unfinished mission tas
     () => runEntityCoreEvolutionReview({
       task: base.task, traceEvents: base.traceEvents,
       linkedMissionSnapshot: mismatched, model: responseModel([]),
+      providerId: "browser-webgpu", executionRunId: "test-evolution-review-run",
     }),
     /does not match this Entity Core task and coordination handoff/,
   );
@@ -395,6 +396,7 @@ test("delegated review rejects mismatched handoff IDs and unfinished mission tas
     () => runEntityCoreEvolutionReview({
       task: base.task, traceEvents: base.traceEvents,
       linkedMissionSnapshot: unfinished, model: responseModel([]),
+      providerId: "browser-webgpu", executionRunId: "test-evolution-review-run",
     }),
     /still has queued, active or unfinished specialist tasks/,
   );
@@ -413,11 +415,16 @@ test("review refuses nonterminal tasks, mismatched traces and absent local model
     /terminal Entity Core task/,
   );
   await assert.rejects(
-    () => runEntityCoreEvolutionReview({ task, traceEvents: traceEvents.map((item) => ({ ...item, traceId: "other-trace" })), model: responseModel([]) }),
+    () => runEntityCoreEvolutionReview({
+      task, traceEvents: traceEvents.map((item) => ({ ...item, traceId: "other-trace" })),
+      model: responseModel([]), providerId: "browser-webgpu", executionRunId: "test-evolution-review-run",
+    }),
     /no matching trace records/,
   );
   await assert.rejects(
-    () => runEntityCoreEvolutionReview({ task, traceEvents }),
+    () => runEntityCoreEvolutionReview({
+      task, traceEvents, providerId: "browser-webgpu", executionRunId: "test-evolution-review-run",
+    }),
     /explicitly loaded local model/,
   );
 });
