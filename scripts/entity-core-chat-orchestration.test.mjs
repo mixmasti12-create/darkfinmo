@@ -952,12 +952,13 @@ test("Risk Auditor requires UX review bound to the exact Finance & News report a
 });
 
 test("Entity Core complex Quant benchmark remains an owner-initiated account-bound task with its own Risk receipt", async () => {
-  const [chat, capabilityDispatch, runtime, runtimeTypes, checkpointTypes] = await Promise.all([
+  const [chat, capabilityDispatch, runtime, runtimeTypes, checkpointTypes, store] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.d.mts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
   ]);
   assert.match(chat, /runEntityCoreQuantComplexBenchmark\(/);
   assert.match(chat, /runEntityCoreQuantComplexBenchmarkRiskAudit\(/);
@@ -982,4 +983,10 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
   assert.match(runtimeTypes, /artifactType: "quant_complex_finance_calculation_benchmark"/);
   assert.match(checkpointTypes, /quantComplexBenchmark\?: Record<string, unknown>/);
   assert.match(checkpointTypes, /quantComplexBenchmarkRiskReview\?: Record<string, unknown>/);
+  assert.match(store, /complexity: "standard" \\| "complex"/);
+  assert.match(store, /input\\.complexity !== "standard" && input\\.complexity !== "complex"/);
+  assert.match(store, /reviewTaskBenchmarkReceipt\\(input, expectedProfile/);
+  assert.match(store, /input\\.artifact\\.accountId !== input\\.accountId/);
+  assert.match(store, /input\\.riskReview\\.accountId !== input\\.accountId/);
+  assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
 });
