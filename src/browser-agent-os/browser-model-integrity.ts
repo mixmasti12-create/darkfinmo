@@ -1,5 +1,5 @@
 import {
-  getBrowserModelArtifactPin,
+  BROWSER_MODEL_ARTIFACT_PINS,
   getBrowserModelIntegrityFileUrl,
   getBrowserModelIntegrityFiles,
   type BrowserModelIntegrityFile,
@@ -268,8 +268,6 @@ export function installBrowserModelIntegrityGuard(
   scope: BrowserModelIntegrityWorkerScope,
 ): void {
   if (INSTALLED_SCOPES.has(scope as object)) return;
-  INSTALLED_SCOPES.add(scope as object);
-
   const filesByCacheAndUrl = new Map<string, BrowserModelIntegrityFile>();
   const filesByUrl = new Map<string, BrowserModelIntegrityFile>();
   for (const modelId of Object.keys(BROWSER_MODEL_ARTIFACT_PINS)) {
@@ -304,15 +302,16 @@ export function installBrowserModelIntegrityGuard(
         get(target, property) {
           if (property === "match") {
             return async (input: RequestInfo | URL, options?: CacheQueryOptions): Promise<Response | undefined> => {
-              const response = await target.match(input, options);
+              const url = requestUrl(input, scope.location.href);
+              const response = await target.match(url, options);
               if (!response) return undefined;
-              const file = findIntegrityFile(filesByCacheAndUrl, cacheName, input, scope.location.href);
+              const file = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
               if (!file) return response;
               return createBrowserIntegrityGuardedResponse(
                 response,
                 file,
                 scope.crypto,
-                async () => { await target.delete(input, options); },
+                async () => { await target.delete(url, options); },
               );
             };
           }
@@ -322,6 +321,7 @@ export function installBrowserModelIntegrityGuard(
       });
     },
   });
+  INSTALLED_SCOPES.add(scope as object);
 }
 
 export function getBrowserModelIntegrityInventory(): Array<{
