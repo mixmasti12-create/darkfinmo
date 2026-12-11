@@ -164,6 +164,80 @@ test("every tensor-cache shard for all four approved models has a pinned LFS SHA
   }
 });
 
+test("Cache.add routes pinned network data through verification before Cache.put", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "merges.txt");
+  assert.ok(file);
+  const url = getBrowserModelIntegrityFileUrl(modelId, file);
+  const corrupted = Buffer.alloc(file.size, 0x41);
+  let putCalls = 0;
+  let deleteCalls = 0;
+  let nativeAddCalls = 0;
+  const cache = {
+    match: async () => undefined,
+    add: async () => { nativeAddCalls += 1; },
+    put: async () => { putCalls += 1; },
+    delete: async () => { deleteCalls += 1; return true; },
+  };
+  const scope = {
+    fetch: async () => new Response(corrupted),
+    caches: { open: async () => cache },
+    crypto: webcrypto,
+    location: { href: "https://darkfinmo.example/" },
+  };
+  installBrowserModelIntegrityGuard(scope);
+  const guardedCache = await scope.caches.open("webllm/model");
+  await assert.rejects(() => guardedCache.add(url), /Pinned Git blob identity mismatch/);
+  assert.equal(putCalls, 0, "an unverified network response must never enter Cache.put");
+  assert.equal(deleteCalls, 1, "any prior partial cache value is removed on failure");
+  assert.equal(nativeAddCalls, 0, "native Cache.add would bypass the worker fetch verifier");
+});
+
+test("Cache.add only commits a fully verified response and bypasses native Cache.add", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "merges.txt");
+  assert.ok(file);
+  const url = getBrowserModelIntegrityFileUrl(modelId, file);
+  const bytes = Buffer.alloc(file.size, 0x42);
+  let putCalls = 0;
+  let nativeAddCalls = 0;
+  let digestCalls = 0;
+  const cache = {
+    match: async () => undefined,
+    add: async () => { nativeAddCalls += 1; },
+    put: async (request, response) => {
+      assert.equal(request, url);
+      const stored = await response.arrayBuffer();
+      assert.equal(stored.byteLength, file.size);
+      putCalls += 1;
+    },
+    delete: async () => true,
+  };
+  const cryptoStub = {
+    subtle: {
+      digest: async (algorithm, data) => {
+        assert.equal(algorithm, "SHA-1");
+        assert.ok(data.byteLength > bytes.byteLength, "Git blob header is included in the digest input");
+        digestCalls += 1;
+        const expected = Buffer.from(file.expected, "hex");
+        return expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength);
+      },
+    },
+  };
+  const scope = {
+    fetch: async () => new Response(bytes),
+    caches: { open: async () => cache },
+    crypto: cryptoStub,
+    location: { href: "https://darkfinmo.example/" },
+  };
+  installBrowserModelIntegrityGuard(scope);
+  const guardedCache = await scope.caches.open("webllm/model");
+  await guardedCache.add(url);
+  assert.equal(putCalls, 1);
+  assert.equal(nativeAddCalls, 0);
+  assert.equal(digestCalls, 1);
+});
+
 test("a tampered Cache API hit is rejected and evicted before WebLLM can consume it", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
   const files = getBrowserModelIntegrityFiles(modelId);
