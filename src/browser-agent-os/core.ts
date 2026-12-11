@@ -2254,12 +2254,13 @@ export class BrowserAgentOSCore {
     now: Date,
   ): Promise<Array<Record<string, unknown>>> {
     if (agentId !== "quant-strategist" || taskType !== BROWSER_QUANT_STANDARD_SUITE.taskType) return [];
-    const [tasks, artifacts, runs, verifications, toolInvocations] = await Promise.all([
+    const [tasks, artifacts, runs, verifications, toolInvocations, modelInvocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("tasks"),
       this.getAll<Record<string, unknown>>("artifacts"),
       this.getAll<Record<string, unknown>>("runs"),
       this.getAll<Record<string, unknown>>("verifications"),
       this.getAll<Record<string, unknown>>("toolInvocations"),
+      this.getAll<Record<string, unknown>>("invocations"),
     ]);
     const qualified: Array<Record<string, unknown>> = [];
     for (const model of models) {
@@ -2305,6 +2306,31 @@ export class BrowserAgentOSCore {
           && item.taskId === task.taskId && item.missionId === task.missionId
           && item.agentId === agentId && item.status === "completed"
           && item.finishedAt === task.completedAt);
+        const targetModelInvocations = modelInvocations.filter((item) => item.taskId === task.taskId);
+        const benchmarkCaseIds = BROWSER_QUANT_STANDARD_SUITE.cases.map((item) => item.caseId);
+        const artifactCases = Array.isArray(content.caseResults) ? content.caseResults : [];
+        const modelInvocationLineagePass = targetModelInvocations.length === benchmarkCaseIds.length
+          && new Set(targetModelInvocations.map((item) => item.stepId)).size === benchmarkCaseIds.length
+          && benchmarkCaseIds.every((caseId) => targetModelInvocations.some((invocation) => {
+            const caseResult = artifactCases.find((item) => item.caseId === caseId);
+            return invocation.stepId === caseId
+              && invocation.runId === caseResult?.invocationId
+              && Array.isArray(content.invocationIds)
+              && content.invocationIds.includes(invocation.runId)
+              && invocation.missionId === task.missionId
+              && invocation.taskRunId === targetRunId
+              && invocation.agentId === agentId
+              && invocation.modelId === modelName
+              && invocation.providerId === "browser-webgpu"
+              && invocation.providerKind === "browser_webllm"
+              && invocation.executionLocation === "browser"
+              && invocation.status === "succeeded"
+              && /^sha256:[a-f0-9]{64}$/i.test(String(invocation.promptHash ?? ""))
+              && /^sha256:[a-f0-9]{64}$/i.test(String(invocation.outputHash ?? ""))
+              && typeof invocation.createdAt === "string"
+              && Date.parse(String(invocation.createdAt)) >= Date.parse(String(targetRuns[0]?.startedAt ?? ""))
+              && Date.parse(String(invocation.createdAt)) <= Date.parse(String(targetRuns[0]?.finishedAt ?? ""));
+          }));
         const reviewerTasks = tasks.filter((item) => item.taskId === reviewerTaskId
           && item.missionId === task.missionId && item.agentId === "risk-auditor"
           && item.taskType === "risk_review" && item.status === "completed"
@@ -2326,7 +2352,8 @@ export class BrowserAgentOSCore {
         const reviewerArtifact = reviewerArtifacts[0];
         const riskChecks = verification.checks && typeof verification.checks === "object" && !Array.isArray(verification.checks)
           ? verification.checks as Record<string, unknown> : {};
-        if (targetRuns.length !== 1 || reviewerTasks.length !== 1 || reviewerRuns.length !== 1
+        if (targetRuns.length !== 1 || !modelInvocationLineagePass
+          || reviewerTasks.length !== 1 || reviewerRuns.length !== 1
           || reviewerArtifacts.length !== 1 || reviewerInvocations.length !== 1
           || reviewerTask.outputHash !== reviewerArtifact.contentHash
           || reviewerArtifact.contentHash !== verification.reviewerOutputHash
