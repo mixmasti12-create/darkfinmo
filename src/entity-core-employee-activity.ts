@@ -97,6 +97,7 @@ function recordBelongsToCurrentRun(
 function stepStatusFromEvidence(
   checkpoint: EntityAgentCheckpoint | null,
   invocation: EntityCoreToolInvocation | null,
+  hasSavedArtifact: boolean,
 ): EntityCoreEmployeeStepStatus {
   const checkpointTime = checkpoint ? timeValue(checkpoint.recordedAt) : 0;
   const invocationTime = invocation
@@ -119,7 +120,7 @@ function stepStatusFromEvidence(
     if (checkpoint.phase === "started") return "running";
     return "completed";
   }
-  return "planned";
+  return hasSavedArtifact ? "completed" : "planned";
 }
 
 function handoffLabel(task: EntityTaskRecord): string | null {
@@ -133,11 +134,6 @@ function buildTaskActivity(
   task: EntityTaskRecord,
   agentId: EntityCoreAgentId,
 ): EntityCoreEmployeeTaskActivity | null {
-  const assignedSteps = (task.executionPlan?.steps ?? [])
-    .filter((step): step is EntityExecutionPlanStep & { agentId: EntityCoreAgentId } =>
-      step.agentId === agentId && typeof step.stepId === "string" && Boolean(step.stepId.trim()));
-  if (!assignedSteps.length) return null;
-
   const checkpoints = (state.agentCheckpoints ?? []).filter((item) =>
     item.agentId === agentId
     && item.taskId === task.taskId
@@ -157,7 +153,28 @@ function buildTaskActivity(
   const workspace = (state.agentWorkspaces ?? []).find((item) =>
     item.agentId === agentId && item.taskId === task.taskId && item.traceId === task.traceId);
 
-  const steps = assignedSteps.map((step) => {
+  const plannedSteps = (task.executionPlan?.steps ?? [])
+    .filter((step): step is EntityExecutionPlanStep & { agentId: EntityCoreAgentId } =>
+      step.agentId === agentId && typeof step.stepId === "string" && Boolean(step.stepId.trim()));
+  const stepsById = new Map(plannedSteps.map((step) => [step.stepId, step]));
+
+  // Evolution reviews are owner-initiated advisory work outside the original
+  // mission plan. Include only the persisted review artifact, never a proposal
+  // inferred from the role identity or a planned step.
+  if (agentId === "evolution-agent"
+    && workspace?.artifacts.some((artifact) => artifact.stepId === "evolution-review")) {
+    stepsById.set("evolution-review", {
+      stepId: "evolution-review",
+      instruction: "Review an eligible settled Entity Core outcome and save an advisory proposal.",
+      expectedOutcome: "A persisted owner-initiated Evolution review artifact.",
+      agentId,
+      executorId: "entity-core-evolution-review",
+    });
+  }
+
+  if (!stepsById.size) return null;
+
+  const steps = [...stepsById.values()].map((step) => {
     const checkpoint = latestByTime(
       checkpoints.filter((item) => item.stepId === step.stepId),
       (item) => item.recordedAt,
@@ -170,27 +187,28 @@ function buildTaskActivity(
       verifications.filter((item) => item.reviewedStepId === step.stepId),
       (item) => item.recordedAtUtc,
     );
-    const artifacts = (workspace?.artifacts ?? [])
+    const artifactRecords = (workspace?.artifacts ?? [])
       .filter((item) => item.stepId === step.stepId)
       .sort((left, right) => timeValue(right.recordedAt) - timeValue(left.recordedAt))
-      .slice(0, 3)
-      .map((item) => item.title);
+      .slice(0, 3);
+    const artifactTitles = artifactRecords.map((item) => item.title);
     const checkpointAt = checkpoint?.recordedAt ?? null;
     const invocationAt = invocation?.endedAtUtc ?? invocation?.startedAtUtc ?? null;
-    const latestRecordedAt = timeValue(invocationAt) >= timeValue(checkpointAt)
-      ? invocationAt
-      : checkpointAt;
+    const artifactAt = artifactRecords[0]?.recordedAt ?? null;
+    const latestRecordedAt = [checkpointAt, invocationAt, artifactAt]
+      .filter((value): value is string => Boolean(value))
+      .sort((left, right) => timeValue(right) - timeValue(left))[0] ?? null;
 
     return {
       stepId: step.stepId,
       executorId: typeof step.executorId === "string" ? step.executorId : step.agentId,
-      status: stepStatusFromEvidence(checkpoint, invocation),
+      status: stepStatusFromEvidence(checkpoint, invocation, artifactRecords.length > 0),
       checkpointPhase: checkpoint?.phase ?? null,
       toolStatus: invocation?.status ?? null,
       toolDisposition: invocation?.resultDisposition ?? null,
       reviewStatus: review?.verificationStatus ?? null,
       latestRecordedAt,
-      artifactTitles: artifacts,
+      artifactTitles,
     };
   });
 
