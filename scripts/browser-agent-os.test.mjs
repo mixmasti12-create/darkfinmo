@@ -1312,6 +1312,35 @@ test("Browser Agent OS six-role mission acceptance is wired into CI with Command
   assert.match(executionRuntime, /ux-intelligence.*news_research/);
 });
 
+test("Browser Agent OS v4 projects exact complex Quant receipts into the complex task-quality gate", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const receiptStart = core.indexOf("async listQualifiedTaskBenchmarkReceipts(");
+  const receiptEnd = core.indexOf("\n  async recommendModelsV4(", receiptStart);
+  const receiptProjection = core.slice(receiptStart, receiptEnd);
+  assert.ok(receiptStart >= 0 && receiptEnd > receiptStart);
+  assert.match(receiptProjection, /complexity: "standard" \| "complex"/);
+  assert.match(receiptProjection, /const suite = complexity === "complex" \? BROWSER_QUANT_COMPLEX_SUITE : BROWSER_QUANT_STANDARD_SUITE/);
+  assert.match(receiptProjection, /task\.complexity === complexity/);
+  assert.match(receiptProjection, /input\.benchmarkSuiteId === suite\.suiteId/);
+  assert.match(receiptProjection, /const benchmarkCaseIds = suite\.cases\.map/);
+  assert.match(receiptProjection, /workUnitType: suite\.workUnitType/);
+  assert.match(receiptProjection, /taskProfileId: suite\.taskProfileId/);
+  assert.match(receiptProjection, /complexity,/);
+  assert.match(receiptProjection, /sourceRuntime: "browser-agent-os"/);
+  assert.match(receiptProjection, /verification\.reviewScope !== TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE/);
+  assert.match(receiptProjection, /reviewerInvocationId/);
+  assert.match(receiptProjection, /reviewTaskBenchmarkReceipt\(/);
+
+  const recommendationStart = core.indexOf("async recommendModelsV4(");
+  const recommendation = core.slice(recommendationStart);
+  assert.match(recommendation, /taskProfile\.complexity === "standard" \|\| taskProfile\.complexity === "complex"/);
+  assert.match(recommendation, /listQualifiedTaskBenchmarkReceipts\(agentId, taskType, taskProfile\.complexity, models, referenceTime\)/);
+  assert.match(recommendation, /complexity: taskProfile\.complexity/);
+  assert.match(recommendation, /qualifiedCount: taskBenchmarkReceipts\.length/);
+  assert.match(recommendation, /taskProfile\.complexity !== "routine"/);
+  assert.match(recommendation, /BROWSER_QUANT_COMPLEX_SUITE\.taskType/);
+});
+
 test("Browser complex Quant benchmark uses its exact suite, independent Risk replay and a still-blocked v4 profile", async () => {
   const [core, runtime, mission, policy, receiptContract] = await Promise.all([
     read("src/browser-agent-os/core.ts"),
