@@ -354,7 +354,7 @@ test("benchmark and Risk review fail closed on missing account, unloaded model, 
     listModelInvocations,
   });
   const tampered = structuredClone(quantOutput);
-  tampered.quantComplexBenchmarkArtifact.caseResults[0].output.percentChange = 24;
+  tampered.quantComplexBenchmarkArtifact.caseResults[0].output.enterpriseValue = 24;
   const rejected = await evaluateEntityCoreQuantComplexBenchmarkReview({
     task: { ...TASK },
     quantOutput: tampered,
