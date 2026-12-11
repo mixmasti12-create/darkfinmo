@@ -1338,6 +1338,6 @@ test("Browser complex Quant benchmark uses its exact suite, independent Risk rep
   assert.match(receiptContract, /QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE/);
   assert.match(policy, /runtimeExecutionCommissioned: false/);
   assert.match(policy, /recommendationAllowed: false/);
-  assert.match(policy, /Complex recommendations remain blocked/);
-  assert.match(policy, /same-runtime Risk receipt is still required/);
+  assert.match(policy, /Recommendations remain blocked/);
+  assert.match(policy, /persisted same-runtime Risk receipt/);
 });
