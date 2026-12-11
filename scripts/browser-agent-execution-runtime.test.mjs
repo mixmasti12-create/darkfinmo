@@ -1972,24 +1972,24 @@ test("Browser Agent OS rechecks queued role permissions and keeps Evolution advi
   const evolutionApi = async (path) => {
     if (path === "/agents") return { agents: [{
       agentId: "evolution-agent", status: "active",
-      permissions: ["learning.review", "learning.model.invoke"],
+      permissions: ["learning.review"],
     }] };
     if (path === "/models/assignments") evolutionAssignmentRead = true;
     throw new Error("Evolution must not require an ordinary model assignment.");
   };
   await revalidateQueuedBrowserAgentRoleInference(
     evolutionApi, kernel, "evolution-agent", modelId,
-    ["learning.review", "learning.model.invoke"], false,
+    ["learning.review"], false,
   );
   assert.equal(evolutionAssignmentRead, false);
   await assert.rejects(
     revalidateQueuedBrowserAgentRoleInference(
       async () => ({ agents: [{
         agentId: "evolution-agent", status: "paused",
-        permissions: ["learning.review", "learning.model.invoke"],
+        permissions: ["learning.review"],
       }] }),
       kernel, "evolution-agent", modelId,
-      ["learning.review", "learning.model.invoke"], false,
+      ["learning.review"], false,
     ),
     /inactive or lacks the permissions required/,
   );
