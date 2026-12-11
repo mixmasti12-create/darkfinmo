@@ -138,6 +138,7 @@ interface LocalModel {
   modelName: string;
   sizeBytes: number | null;
   digest: string | null;
+  benchmarkEligible?: boolean;
   family: string | null;
   parameterSize: string | null;
   quantizationLevel: string | null;
@@ -977,7 +978,10 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
-      await api("/models/register", "POST", { modelName });
+      await api("/models/register", "POST", {
+        modelName,
+        ...(sharedModelStatus.modelAttestation ? { attestation: sharedModelStatus.modelAttestation } : {}),
+      });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -1012,18 +1016,25 @@ export function MissionControl() {
     }).catch(() => { if (active) setBrowserModelSupported(false); });
     const unsubscribe = subscribeBrowserModelKernelStatus((status) => {
       setSharedModelStatus(status);
-      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
+      if (status.loaded && status.modelId) {
         const modelId = status.modelId;
-        registeringModelRef.current = modelId;
-        void api("/models/register", "POST", { modelName: modelId })
-          .then(() => {
-            registeredModelRef.current = modelId;
-            return refresh();
+        const attestation = status.modelAttestation;
+        const registrationKey = modelId + ":" + (attestation?.modelDigest ?? "unattested");
+        if (registeredModelRef.current !== registrationKey && registeringModelRef.current !== registrationKey) {
+          registeringModelRef.current = registrationKey;
+          void api("/models/register", "POST", {
+            modelName: modelId,
+            ...(attestation ? { attestation } : {}),
           })
-          .catch((caught) => setError(errorMessage(caught)))
-          .finally(() => {
-            if (registeringModelRef.current === modelId) registeringModelRef.current = null;
-          });
+            .then(() => {
+              registeredModelRef.current = registrationKey;
+              return refresh();
+            })
+            .catch((caught) => setError(errorMessage(caught)))
+            .finally(() => {
+              if (registeringModelRef.current === registrationKey) registeringModelRef.current = null;
+            });
+        }
       }
     });
     return () => { active = false; unsubscribe(); };
@@ -2085,11 +2096,15 @@ export function MissionControl() {
                 </div>
                 <div className="mc-model-runtime">
                   <div><span>Model</span><strong>{sharedModelStatus.modelId ?? recommendedBrowserModelId}</strong></div>
+                  <div><span>Artifact identity</span><strong>{sharedModelStatus.modelAttestation ? "Complete manifest verified" : "Not yet attested"}</strong></div>
                   <div><span>GPU inference requests</span><strong>{sharedModelStatus.requestCount}</strong></div>
                   <div><span>Entity Core calls</span><strong>{sharedModelStatus.entityCoreCalls}</strong></div>
                   <div><span>Agent OS calls</span><strong>{sharedModelStatus.agentOsCalls}</strong></div>
                 </div>
                 <p className="tiny muted">{sharedModelStatus.message}</p>
+                {sharedModelStatus.modelAttestation
+                  ? <p className="tiny muted">Whole-model SHA-256: {sharedModelStatus.modelAttestation.modelDigest} · the Browser Agent OS registry revalidates exact manifest coverage before benchmark eligibility.</p>
+                  : <p className="tiny muted">Standard task-benchmark qualification remains blocked until every pinned config, tokenizer, tensor shard and WASM asset has been verified from the network or cache.</p>}
                 {sharedModelStatus.progress !== null && sharedModelStatus.loading && <div className="mc-progress"><div style={{ width: Math.round(sharedModelStatus.progress * 100) + "%" }}/></div>}
                 {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
                 {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
@@ -2184,7 +2199,7 @@ export function MissionControl() {
                 {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>
-                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
+                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{model.benchmarkEligible ? "Benchmark eligible · " : "Not benchmark eligible · "}{shortId(model.digest)}</small>
                     <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Testing…" : "Run local benchmark"}</button>
                   </div>)}</div>}
               </section>
