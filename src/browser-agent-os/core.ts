@@ -6,6 +6,14 @@ import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
 import {
+  reviewTaskBenchmarkReceipt,
+  TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+} from "../../agent-os/task-benchmark-receipt-contract.mjs";
+import {
+  QUANT_STANDARD_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_STANDARD_SUITE,
+  reviewQuantStandardBenchmarkArtifact,
+} from "./quant-standard-finance-benchmark-suite.mjs";
+import {
   rejectUnverifiedModelDigest,
   verifyBrowserModelLoaderAttestation,
 } from "./model-artifact-identity.mjs";
@@ -2239,6 +2247,161 @@ export class BrowserAgentOSCore {
     };
   }
 
+  async listQualifiedTaskBenchmarkReceipts(
+    agentId: string,
+    taskType: string,
+    models: Array<Record<string, unknown>>,
+    now: Date,
+  ): Promise<Array<Record<string, unknown>>> {
+    if (agentId !== "quant-strategist" || taskType !== BROWSER_QUANT_STANDARD_SUITE.taskType) return [];
+    const [tasks, artifacts, runs, verifications, toolInvocations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("verifications"),
+      this.getAll<Record<string, unknown>>("toolInvocations"),
+    ]);
+    const qualified: Array<Record<string, unknown>> = [];
+    for (const model of models) {
+      const modelName = String(model.modelName ?? "");
+      const modelDigest = String(model.digest ?? "");
+      if (!modelName || model.installed !== true || model.benchmarkEligible !== true
+        || !/^sha256:[a-f0-9]{64}$/i.test(modelDigest)) continue;
+      const candidates = tasks.filter((task) => {
+        const input = task.input && typeof task.input === "object" && !Array.isArray(task.input)
+          ? task.input as Record<string, unknown> : {};
+        return task.agentId === agentId && task.taskType === taskType
+          && task.status === "completed" && task.verificationStatus === "passed"
+          && task.complexity === "standard"
+          && input.taskPurpose === "model_task_benchmark"
+          && input.benchmarkSuiteId === BROWSER_QUANT_STANDARD_SUITE.suiteId
+          && input.benchmarkSuiteVersion === BROWSER_QUANT_STANDARD_SUITE.version
+          && input.modelName === modelName && input.modelDigest === modelDigest;
+      });
+      for (const task of candidates) {
+        const targetArtifacts = artifacts.filter((item) => item.taskId === task.taskId
+          && item.missionId === task.missionId && item.agentId === agentId
+          && item.artifactType === "agent_runtime_result");
+        const verificationRecords = verifications.filter((item) => item.taskId === task.taskId
+          && item.missionId === task.missionId && item.reviewerAgentId === "risk-auditor");
+        if (targetArtifacts.length !== 1 || verificationRecords.length !== 1) continue;
+        const artifact = targetArtifacts[0];
+        const content = artifact.content && typeof artifact.content === "object" && !Array.isArray(artifact.content)
+          ? artifact.content as Record<string, unknown> : null;
+        const verification = verificationRecords[0];
+        if (!content || verification.passed !== true
+          || verification.sourceRuntime !== "browser-agent-os"
+          || verification.reviewScope !== TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
+          || verification.targetArtifactId !== artifact.artifactId
+          || verification.targetArtifactHash !== artifact.contentHash
+          || artifact.contentHash !== task.outputHash
+          || artifact.contentHash !== await sha256Json(content)
+          || verification.reviewerAgentId !== "risk-auditor") continue;
+        const targetRunId = String(verification.targetRunId ?? "");
+        const reviewerTaskId = String(verification.reviewerTaskId ?? "");
+        const reviewerRunId = String(verification.reviewerRunId ?? "");
+        const reviewerInvocationId = String(verification.reviewerInvocationId ?? "");
+        const targetRuns = runs.filter((item) => item.runId === targetRunId
+          && item.taskId === task.taskId && item.missionId === task.missionId
+          && item.agentId === agentId && item.status === "completed"
+          && item.finishedAt === task.completedAt);
+        const reviewerTasks = tasks.filter((item) => item.taskId === reviewerTaskId
+          && item.missionId === task.missionId && item.agentId === "risk-auditor"
+          && item.taskType === "risk_review" && item.status === "completed"
+          && item.completedAt === verification.createdAt
+          && (item.input as Record<string, unknown> | undefined)?.targetTaskId === task.taskId);
+        const reviewerRuns = runs.filter((item) => item.runId === reviewerRunId
+          && item.taskId === reviewerTaskId && item.missionId === task.missionId
+          && item.agentId === "risk-auditor" && item.status === "completed"
+          && item.finishedAt === verification.createdAt);
+        const reviewerArtifacts = artifacts.filter((item) => item.taskId === reviewerTaskId
+          && item.missionId === task.missionId && item.agentId === "risk-auditor"
+          && item.artifactType === "risk_verification_result");
+        const reviewerInvocations = toolInvocations.filter((item) => item.invocationId === reviewerInvocationId
+          && item.taskId === reviewerTaskId && item.missionId === task.missionId
+          && item.runId === reviewerRunId && item.agentId === "risk-auditor"
+          && item.toolId === "evidence-validator" && item.status === "succeeded"
+          && item.outputHash === verification.reviewerOutputHash);
+        const reviewerTask = reviewerTasks[0];
+        const reviewerArtifact = reviewerArtifacts[0];
+        const riskChecks = verification.checks && typeof verification.checks === "object" && !Array.isArray(verification.checks)
+          ? verification.checks as Record<string, unknown> : {};
+        if (targetRuns.length !== 1 || reviewerTasks.length !== 1 || reviewerRuns.length !== 1
+          || reviewerArtifacts.length !== 1 || reviewerInvocations.length !== 1
+          || reviewerTask.outputHash !== reviewerArtifact.contentHash
+          || reviewerArtifact.contentHash !== verification.reviewerOutputHash
+          || reviewerArtifact.contentHash !== await sha256Json(reviewerArtifact.content)
+          || !/^sha256:[a-f0-9]{64}$/i.test(String(reviewerInvocations[0].inputHash ?? ""))
+          || !Object.keys(riskChecks).length || !Object.values(riskChecks).every((value) => value === true)) continue;
+
+        const receipt = {
+          suiteId: content.suiteId,
+          suiteVersion: content.suiteVersion,
+          benchmarkTaskId: task.taskId,
+          benchmarkRunId: targetRuns[0].runId,
+          recordedAt: artifact.createdAt,
+          artifact: content,
+          riskReview: {
+            verificationId: verification.verificationId,
+            sourceRuntime: "browser-agent-os",
+            reviewerAgentId: "risk-auditor",
+            reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+            status: "passed",
+            passed: true,
+            reviewerTaskId,
+            reviewerRunId,
+            reviewerInvocationId,
+            reviewerOutputHash: verification.reviewerOutputHash,
+            targetTaskId: task.taskId,
+            targetRunId,
+            targetArtifactHash: verification.targetArtifactHash,
+            checksPassed: Object.values(riskChecks).filter((value) => value === true).length,
+            checksTotal: Object.keys(riskChecks).length,
+            reviewedAt: verification.createdAt,
+          },
+        };
+        const qualification = await reviewTaskBenchmarkReceipt(receipt, {
+          sourceRuntime: "browser-agent-os",
+          agentId,
+          taskType,
+          capabilityId: null,
+          workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
+          taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
+          complexity: "standard",
+          providerId: "browser-webgpu",
+          providerKind: "browser_webllm",
+          modelName,
+          modelDigest,
+        }, { now: now.toISOString() });
+        if (!qualification.qualified) continue;
+        qualified.push({
+          ...qualification,
+          qualified: true,
+          status: "qualified",
+          suiteId: BROWSER_QUANT_STANDARD_SUITE.suiteId,
+          suiteVersion: BROWSER_QUANT_STANDARD_SUITE.version,
+          sourceRuntime: "browser-agent-os",
+          agentId,
+          taskType,
+          capabilityId: null,
+          workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
+          taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
+          complexity: "standard",
+          modelName,
+          modelDigest,
+          providerId: "browser-webgpu",
+          providerKind: "browser_webllm",
+          syntheticDataOnly: true,
+          modelPassed: content.modelPassed === true,
+          recordedAt: artifact.createdAt,
+          reviewedAt: verification.createdAt,
+        });
+      }
+    }
+    return qualified.sort((left, right) =>
+      Date.parse(String(right.reviewedAt ?? "")) - Date.parse(String(left.reviewedAt ?? "")));
+  }
+
   async recommendModelsV4(input: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const allowedInputKeys = new Set(["requestedByAgentId", "agentId", "taskProfile"]);
     if (Object.keys(input).some((key) => !allowedInputKeys.has(key))) {
@@ -2270,9 +2433,11 @@ export class BrowserAgentOSCore {
     const requestedByAgentId = input.requestedByAgentId ?? "commander";
     const referenceTime = new Date();
 
-    // The pure policy blocks unclassified, standard and complex workloads before
-    // any model inventory or task-history read. No model is loaded or invoked.
-    if (taskProfile.complexity !== "routine") {
+    // Unclassified and complex profiles remain blocked. Standard is commissioned
+    // only for Quant's exact registered browser-owned synthetic benchmark suite.
+    if (taskProfile.complexity !== "routine"
+      && !(taskProfile.complexity === "standard" && agentId === "quant-strategist"
+        && taskType === BROWSER_QUANT_STANDARD_SUITE.taskType)) {
       return { ...recommendTaskModelsV4({
         agentId,
         taskProfile,
@@ -2326,6 +2491,9 @@ export class BrowserAgentOSCore {
       requestedByAgentId,
       now: referenceTime,
     });
+    const taskBenchmarkReceipts = taskProfile.complexity === "standard"
+      ? await this.listQualifiedTaskBenchmarkReceipts(agentId, taskType, models, referenceTime)
+      : [];
     const recommendation = recommendTaskModelsV4({
       agentId,
       taskProfile,
@@ -2333,11 +2501,20 @@ export class BrowserAgentOSCore {
       benchmarksByModel,
       taskEvidenceRecords: Array.isArray(evidenceHistory.records)
         ? evidenceHistory.records as Array<Record<string, unknown>> : [],
+      taskBenchmarkReceipts,
       now: referenceTime,
       maxEvidenceAgeDays: 30,
     });
     return {
       ...recommendation,
+      ...(taskProfile.complexity === "standard" ? {
+        taskBenchmarkReceiptSummary: {
+          required: true,
+          qualifiedCount: taskBenchmarkReceipts.length,
+          suiteIds: [...new Set(taskBenchmarkReceipts.map((item) => String(item.suiteId)))],
+          interpretation: "A qualified receipt proves this exact synthetic Browser Agent OS suite and same-runtime Risk invocation/artifact integrity only. It does not establish financial accuracy, forecast quality, probability calibration or profitability.",
+        },
+      } : {}),
       taskEvidenceSummary: {
         sourceRuntime: evidenceHistory.sourceRuntime,
         taskProfileId: evidenceHistory.taskProfileId,
@@ -3188,12 +3365,13 @@ export class BrowserAgentOSCore {
     const reviewerAgent = await this.getOne<Record<string, unknown>>("agents", reviewerAgentId);
     assertAgentTaskAuthorization(reviewerAgent, reviewerAgentId, String(reviewerTask.taskType),
       reviewerTask.input && typeof reviewerTask.input === "object" && !Array.isArray(reviewerTask.input) ? reviewerTask.input as Record<string, unknown> : {});
-    const [allArtifacts, allRuns, allTasks, allVerifications, allToolInvocations] = await Promise.all([
+    const [allArtifacts, allRuns, allTasks, allVerifications, allToolInvocations, allModelInvocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("artifacts"),
       this.getAll<Record<string, unknown>>("runs"),
       this.getAll<Record<string, unknown>>("tasks"),
       this.getAll<Record<string, unknown>>("verifications"),
       this.getAll<Record<string, unknown>>("toolInvocations"),
+      this.getAll<Record<string, unknown>>("invocations"),
     ]);
     const targetRunCandidates = allRuns.filter((item) =>
       item.taskId === targetTaskId &&
@@ -3291,6 +3469,63 @@ export class BrowserAgentOSCore {
       targetRun.status === "completed" &&
       targetRun.finishedAt === targetTask.completedAt;
     const targetArtifactRunBound = artifact.createdAt === targetTask.completedAt;
+    const targetTaskInput = targetTask.input && typeof targetTask.input === "object" && !Array.isArray(targetTask.input)
+      ? targetTask.input as Record<string, unknown> : {};
+    const isQuantStandardBenchmarkTask = targetTask.agentId === "quant-strategist"
+      && targetTask.taskType === BROWSER_QUANT_STANDARD_SUITE.taskType
+      && targetTaskInput.taskPurpose === "model_task_benchmark";
+    const quantBenchmarkTaskProfilePass = !isQuantStandardBenchmarkTask || (
+      targetTask.complexity === "standard"
+      && targetTaskInput.benchmarkSuiteId === BROWSER_QUANT_STANDARD_SUITE.suiteId
+      && targetTaskInput.benchmarkSuiteVersion === BROWSER_QUANT_STANDARD_SUITE.version
+      && targetTaskInput.workUnitType === BROWSER_QUANT_STANDARD_SUITE.workUnitType
+      && targetTaskInput.taskProfileId === BROWSER_QUANT_STANDARD_SUITE.taskProfileId
+      && targetTaskInput.syntheticDataOnly === true
+      && targetTaskInput.toolExecutionPerformed === false
+      && targetTaskInput.liveSourcesRetrieved === false
+    );
+    const quantBenchmarkArtifactReview = isQuantStandardBenchmarkTask
+      ? reviewQuantStandardBenchmarkArtifact(output)
+      : null;
+    const quantBenchmarkModel = isQuantStandardBenchmarkTask
+      ? await this.getOne<Record<string, unknown>>("models", String(output.modelName ?? ""))
+      : null;
+    const quantBenchmarkModelIdentityPass = !isQuantStandardBenchmarkTask || Boolean(
+      quantBenchmarkModel?.installed === true
+      && quantBenchmarkModel?.benchmarkEligible === true
+      && quantBenchmarkModel?.modelName === output.modelName
+      && quantBenchmarkModel?.digest === output.modelDigest
+      && /^sha256:[a-f0-9]{64}$/i.test(String(output.modelDigest ?? ""))
+      && output.providerId === "browser-webgpu"
+      && output.providerKind === "browser_webllm"
+    );
+    const quantBenchmarkModelInvocations = isQuantStandardBenchmarkTask
+      ? allModelInvocations.filter((item) => item.taskId === targetTaskId)
+      : [];
+    const requiredQuantCaseIds = BROWSER_QUANT_STANDARD_SUITE.cases.map((item) => item.caseId);
+    const quantBenchmarkInvocationSteps = quantBenchmarkModelInvocations.map((item) => item.stepId);
+    const quantBenchmarkInvocationLineagePass = !isQuantStandardBenchmarkTask || (
+      quantBenchmarkModelInvocations.length === requiredQuantCaseIds.length
+      && new Set(quantBenchmarkInvocationSteps).size === requiredQuantCaseIds.length
+      && requiredQuantCaseIds.every((caseId) => quantBenchmarkInvocationSteps.includes(caseId))
+      && quantBenchmarkModelInvocations.every((item) =>
+        item.agentId === "quant-strategist"
+        && item.missionId === targetTask.missionId
+        && item.taskRunId === targetRunId
+        && item.status === "succeeded"
+        && item.modelId === output.modelName
+        && item.providerId === "browser-webgpu"
+        && item.providerKind === "browser_webllm"
+        && item.executionLocation === "browser"
+        && /^sha256:[a-f0-9]{64}$/i.test(String(item.promptHash ?? ""))
+        && /^sha256:[a-f0-9]{64}$/i.test(String(item.outputHash ?? ""))
+        && typeof item.createdAt === "string"
+        && Date.parse(String(item.createdAt)) >= Date.parse(String(targetRun.startedAt ?? ""))
+        && Date.parse(String(item.createdAt)) <= Date.parse(String(targetRun.finishedAt ?? ""))
+      )
+    );
+    const quantBenchmarkArtifactReplayPass = !isQuantStandardBenchmarkTask
+      || quantBenchmarkArtifactReview?.passed === true;
     const artifactHashMatchesTask = Boolean(
       targetRunBound &&
       targetArtifactRunBound &&
@@ -3315,10 +3550,15 @@ export class BrowserAgentOSCore {
     const newsSearchCaptureBoundaryPass = newsIntegrity.newsSearchCaptureBoundaryPass === true;
     const dataScoutNewsIntegrityPass = newsIntegrity.dataScoutNewsIntegrityPass === true;
     const uxVerifiedDataScoutLineagePass = newsIntegrity.uxVerifiedDataScoutLineagePass === true;
+    const quantBenchmarkReceiptPrerequisitesPass = quantBenchmarkTaskProfilePass
+      && quantBenchmarkModelIdentityPass
+      && quantBenchmarkInvocationLineagePass
+      && quantBenchmarkArtifactReplayPass;
     const outputRequirementsPass =
       (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
       (targetTask.taskType !== "news_research" || evidenceIds.length > 0) &&
-      (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
+      (targetTask.taskType !== "finance_calculation"
+        || (isQuantStandardBenchmarkTask ? quantBenchmarkReceiptPrerequisitesPass : calculationIds.length > 0));
     const checks = {
       taskCompleted: targetTask.status === "completed",
       targetRunBound,
@@ -3336,6 +3576,10 @@ export class BrowserAgentOSCore {
       calculationHashesMatch,
       independentRecalculationsPass,
       sourceCandidateLineagePass,
+      quantBenchmarkTaskProfilePass,
+      quantBenchmarkArtifactReplayPass,
+      quantBenchmarkModelIdentityPass,
+      quantBenchmarkInvocationLineagePass,
       outputRequirementsPass,
     };
     const passed = Object.values(checks).every(Boolean);
@@ -3343,7 +3587,7 @@ export class BrowserAgentOSCore {
       || !calculationHashesMatch || !independentRecalculationsPass || !sourceCandidateLineagePass
       || !newsEvidenceContentHashesMatch || !newsEvidenceOwnershipPass
       || !newsSearchCaptureBoundaryPass || !dataScoutNewsIntegrityPass
-      || !uxVerifiedDataScoutLineagePass || !outputRequirementsPass;
+      || !uxVerifiedDataScoutLineagePass || !quantBenchmarkReceiptPrerequisitesPass || !outputRequirementsPass;
     const timestamp = nowIso();
     const reviewerInvocationId = makeId("inv");
     const reviewerToolId = "evidence-validator";
@@ -3358,6 +3602,10 @@ export class BrowserAgentOSCore {
       targetRunId, targetArtifactId, targetArtifactHash,
       reviewerAgentId, reviewerTaskId, reviewerRunId,
       reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash: "",
+      ...(isQuantStandardBenchmarkTask ? {
+        sourceRuntime: "browser-agent-os",
+        reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+      } : {}),
       passed, critical, checks, calculationReviews: calcReviews,
       newsEvidenceDiagnostics: Array.isArray(newsIntegrity.newsEvidenceDiagnostics)
         ? newsIntegrity.newsEvidenceDiagnostics : [],
@@ -3390,6 +3638,47 @@ export class BrowserAgentOSCore {
     };
     const reviewerOutputHash = await sha256Json(reviewerOutput);
     verification.reviewerOutputHash = reviewerOutputHash;
+    if (isQuantStandardBenchmarkTask) {
+      const receiptQualification = await reviewTaskBenchmarkReceipt({
+        suiteId: output.suiteId,
+        suiteVersion: output.suiteVersion,
+        benchmarkTaskId: targetTaskId,
+        benchmarkRunId: targetRunId,
+        recordedAt: artifact.createdAt,
+        artifact: output,
+        riskReview: {
+          verificationId,
+          sourceRuntime: "browser-agent-os",
+          reviewerAgentId: "risk-auditor",
+          reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+          status: passed ? "passed" : "failed",
+          passed,
+          reviewerTaskId,
+          reviewerRunId,
+          reviewerInvocationId,
+          reviewerOutputHash,
+          targetTaskId,
+          targetRunId,
+          targetArtifactHash,
+          checksPassed: Object.values(checks).filter((value) => value === true).length,
+          checksTotal: Object.keys(checks).length,
+          reviewedAt: timestamp,
+        },
+      }, {
+        sourceRuntime: "browser-agent-os",
+        agentId: "quant-strategist",
+        taskType: BROWSER_QUANT_STANDARD_SUITE.taskType,
+        capabilityId: null,
+        workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
+        taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
+        complexity: "standard",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+        modelName: String(output.modelName ?? ""),
+        modelDigest: String(output.modelDigest ?? ""),
+      }, { now: timestamp });
+      Object.assign(verification, { taskBenchmarkReceiptQualification: receiptQualification });
+    }
     const reviewerArtifact = {
       artifactId: makeId("art"), missionId: targetTask.missionId, taskId: reviewerTaskId,
       artifactType: "risk_verification_result", content: reviewerOutput,

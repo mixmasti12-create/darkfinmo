@@ -46,6 +46,25 @@ test("Browser Agent OS model registration rejects caller-supplied artifact diges
   assert.ok(core.includes("digest: artifactAttestation?.modelDigest ?? null,"));
 });
 
+test("Browser standard Quant benchmark persists same-runtime Risk receipts and v4 consumes only fresh exact receipts", async () => {
+  const [core, runtime, mission] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(core, /reviewTaskBenchmarkReceipt/);
+  assert.match(core, /quantBenchmarkInvocationLineagePass/);
+  assert.match(core, /taskBenchmarkReceipts,/);
+  assert.match(core, /listQualifiedTaskBenchmarkReceipts/);
+  assert.match(runtime, /runBrowserQuantStandardTaskBenchmark/);
+  assert.match(runtime, /taskRunId: runId/);
+  assert.match(runtime, /independent Risk Auditor verification/);
+  assert.match(mission, /Run standard Quant benchmark \+ Risk review/);
+  assert.match(mission, /receipt\.qualified === true/);
+  assert.match(core, /sourceRuntime: "browser-agent-os"/);
+  assert.match(core, /TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE/);
+});
+
 test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and remains advisory", async () => {
   const [core, mission] = await Promise.all([
     read("src/browser-agent-os/core.ts"),
