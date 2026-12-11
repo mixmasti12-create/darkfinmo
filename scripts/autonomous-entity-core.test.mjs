@@ -1984,6 +1984,82 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.deepEqual(state.tasks[0].evidenceMemoryIds, ['evidence-public-1']);
 });
 
+test('Finance & News UX review checkpoints preserve the exact bounded review and reject malformed reviews', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'finance-ux-review-checkpoint-task',
+    traceId: 'finance-ux-review-checkpoint-trace',
+    conversationId: 'finance-ux-review-checkpoint-conversation',
+    query: 'Research a public finance instrument with source evidence',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: {
+      version: 1,
+      route: 'finance-news',
+      capabilityId: 'finance-news.direct-research',
+      approvalGate: 'user-action',
+      createdAt: '2026-12-11T12:00:00.000Z',
+      steps: [{ stepId: 'review-finance-report-ux', instruction: 'Review the exact draft.', expectedOutcome: 'A bounded UX receipt.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  const financeReportUxReview = {
+    reviewType: 'finance-report-presentation-review.v1',
+    reportSha256: 'sha256:' + 'a'.repeat(64),
+    verificationStatus: 'passed',
+    summary: 'UX Intelligence passed bounded presentation checks for the exact draft.',
+    evidenceRefs: ['evidence-finance-report-1', 'evidence-finance-report-1'],
+    checks: [
+      { checkId: 'report_length_bounded', status: 'passed' },
+      { checkId: 'report_section_hierarchy_clear', status: 'passed' },
+      { checkId: 'request_scope_visible', status: 'passed' },
+      { checkId: 'accepted_sources_attributed', status: 'passed' },
+      { checkId: 'limitations_and_no_trade_boundary_visible', status: 'passed' },
+    ],
+  };
+  const state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'finance-report-ux-review',
+    stageIndex: 70,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'ux-intelligence',
+    executorId: 'entity-core-finance-news-ux-review',
+    summary: 'UX Intelligence reviewed the exact Commander report.',
+    evidenceMemoryIds: ['evidence-finance-report-1'],
+    output: { financeReportUxReview },
+  }, new Date('2026-12-11T12:00:01.000Z'));
+  const checkpoint = getEntityTaskCapabilityCheckpoint(
+    state, created.task.taskId, 'finance-report-ux-review', inputFingerprint,
+  );
+  assert.equal(checkpoint.status, 'completed');
+  assert.deepEqual(checkpoint.output.financeReportUxReview, {
+    ...financeReportUxReview,
+    evidenceRefs: ['evidence-finance-report-1'],
+  }, 'The exact-report hash, disposition, bounded checks and deduplicated evidence references must survive checkpoint sanitization.');
+
+  const malformedReview = {
+    ...financeReportUxReview,
+    verificationStatus: 'passed',
+    checks: financeReportUxReview.checks.map((item) =>
+      item.checkId === 'accepted_sources_attributed' ? { ...item, status: 'failed' } : item),
+  };
+  const malformedState = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'finance-report-ux-review-invalid',
+    stageIndex: 71,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'ux-intelligence',
+    executorId: 'entity-core-finance-news-ux-review',
+    summary: 'Malformed UX review must not be accepted.',
+    evidenceMemoryIds: [],
+    output: { financeReportUxReview: malformedReview },
+  });
+  const malformedCheckpoint = getEntityTaskCapabilityCheckpoint(
+    malformedState, created.task.taskId, 'finance-report-ux-review-invalid', inputFingerprint,
+  );
+  assert.equal(malformedCheckpoint.output.financeReportUxReview, undefined,
+    'A review whose top-level disposition conflicts with its check results must be discarded.');
+});
+
 test('capability checkpoints retry failed stages with a new attempt and reject malformed records', () => {
   const created = createEntityTaskRecord(createInitialEntityState(), {
     taskId: 'checkpoint-retry-task',
