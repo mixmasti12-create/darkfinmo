@@ -3523,7 +3523,6 @@ export function EntityCoreChat() {
       let financeResearchResult: ResearchResponse | null = null;
       let entityCoreQuantBenchmarkResult: Record<string, unknown> | null = null;
       let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
-      let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
@@ -7729,10 +7728,14 @@ export function EntityCoreChat() {
           throw new Error("Entity Core refuses to qualify the standard Quant benchmark without exact, persisted Quant and Risk tool receipts and a passing same-run verification.");
         }
 
-        const benchmarkArtifact = entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifact as Record<string, unknown> | undefined;
+        const benchmarkResult = entityCoreQuantBenchmarkResult as unknown as Record<string, unknown>;
+        const benchmarkArtifact = benchmarkResult.quantStandardBenchmarkArtifact as Record<string, unknown> | undefined;
+        if (!benchmarkArtifact) {
+          throw new Error("Entity Core standard Quant benchmark artifact was not returned by the Quant task.");
+        }
         const artifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
-        if (entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifactHash !== artifactHash
-          || benchmarkArtifact?.modelPassed !== true
+        if (benchmarkResult.quantStandardBenchmarkArtifactHash !== artifactHash
+          || benchmarkArtifact.modelPassed !== true
           || benchmarkArtifact?.taskId !== persistedTask.taskId
           || benchmarkArtifact?.traceId !== persistedTask.traceId
           || benchmarkArtifact?.executionRunId !== persistedTask.executionRunId
