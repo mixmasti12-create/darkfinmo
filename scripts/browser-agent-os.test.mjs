@@ -54,6 +54,9 @@ test("Browser standard Quant benchmark persists same-runtime Risk receipts and v
   ]);
   assert.match(core, /reviewTaskBenchmarkReceipt/);
   assert.match(core, /quantBenchmarkInvocationLineagePass/);
+  assert.match(core, /caseResult\.invocationId === invocation\.runId/);
+  assert.match(core, /caseResult\.promptHash === invocation\.promptHash/);
+  assert.match(core, /targetTaskInput\.modelDigest === output\.modelDigest/);
   assert.match(core, /quantBenchmarkArtifactReview\?\.modelPassed === true/);
   assert.match(core, /taskBenchmarkReceipts,/);
   assert.match(core, /listQualifiedTaskBenchmarkReceipts/);

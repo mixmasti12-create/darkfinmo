@@ -124,6 +124,11 @@ test("Browser standard Quant benchmark records five exact model invocations on o
   assert.equal(storedArtifact.modelDigest, digest);
   assert.equal(storedArtifact.modelPassed, true);
   assert.equal(storedArtifact.caseResults.length, 5);
+  assert.deepEqual(storedArtifact.invocationIds, invocations.map((_, index) => "invocation-" + (index + 1)));
+  assert.ok(storedArtifact.caseResults.every((caseResult, index) =>
+    caseResult.invocationId === "invocation-" + (index + 1)
+    && caseResult.promptHash === invocations[index].promptHash
+    && caseResult.outputHash === invocations[index].outputHash));
   assert.equal(storedArtifact.evidenceFactIds.length, 0);
   assert.equal(storedArtifact.calculationIds.length, 0);
   assert.equal(result.riskTaskId, tasks[1].taskId);

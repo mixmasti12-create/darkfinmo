@@ -3510,6 +3510,8 @@ export class BrowserAgentOSCore {
       && targetTaskInput.syntheticDataOnly === true
       && targetTaskInput.toolExecutionPerformed === false
       && targetTaskInput.liveSourcesRetrieved === false
+      && targetTaskInput.modelName === output.modelName
+      && targetTaskInput.modelDigest === output.modelDigest
     );
     const quantBenchmarkArtifactReview = isQuantStandardBenchmarkTask
       ? reviewQuantStandardBenchmarkArtifact(output)
@@ -3531,10 +3533,34 @@ export class BrowserAgentOSCore {
       : [];
     const requiredQuantCaseIds = BROWSER_QUANT_STANDARD_SUITE.cases.map((item) => item.caseId);
     const quantBenchmarkInvocationSteps = quantBenchmarkModelInvocations.map((item) => item.stepId);
+    const quantBenchmarkCaseResults = Array.isArray(output.caseResults)
+      ? output.caseResults.filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object" && !Array.isArray(item)))
+      : [];
+    const quantBenchmarkInvocationIds = Array.isArray(output.invocationIds)
+      ? output.invocationIds.filter((item): item is string => typeof item === "string")
+      : [];
     const quantBenchmarkInvocationLineagePass = !isQuantStandardBenchmarkTask || (
       quantBenchmarkModelInvocations.length === requiredQuantCaseIds.length
       && new Set(quantBenchmarkInvocationSteps).size === requiredQuantCaseIds.length
       && requiredQuantCaseIds.every((caseId) => quantBenchmarkInvocationSteps.includes(caseId))
+      && Array.isArray(output.caseResults)
+      && output.caseResults.length === requiredQuantCaseIds.length
+      && quantBenchmarkCaseResults.length === requiredQuantCaseIds.length
+      && Array.isArray(output.invocationIds)
+      && output.invocationIds.length === requiredQuantCaseIds.length
+      && quantBenchmarkInvocationIds.length === requiredQuantCaseIds.length
+      && new Set(quantBenchmarkInvocationIds).size === requiredQuantCaseIds.length
+      && requiredQuantCaseIds.every((caseId) => {
+        const invocation = quantBenchmarkModelInvocations.find((item) => item.stepId === caseId);
+        const caseResult = quantBenchmarkCaseResults.find((item) => item.caseId === caseId);
+        return Boolean(invocation && caseResult
+          && typeof invocation.runId === "string"
+          && quantBenchmarkInvocationIds.includes(String(invocation.runId))
+          && caseResult.invocationId === invocation.runId
+          && caseResult.promptHash === invocation.promptHash
+          && caseResult.outputHash === invocation.outputHash);
+      })
       && quantBenchmarkModelInvocations.every((item) =>
         item.agentId === "quant-strategist"
         && item.missionId === targetTask.missionId
