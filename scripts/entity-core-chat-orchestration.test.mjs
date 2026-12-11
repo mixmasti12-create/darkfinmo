@@ -950,3 +950,43 @@ test("Risk Auditor requires UX review bound to the exact Finance & News report a
   assert.equal(mismatched.verificationStatus, "failed");
   assert.equal(mismatched.checks.at(-1).status, "failed");
 });
+
+test("Entity Core complex Quant benchmark remains an owner-initiated account-bound task with its own Risk receipt", async () => {
+  const [chat, capabilityDispatch, runtime, runtimeTypes, checkpointTypes, store] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.d.mts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /runEntityCoreQuantComplexBenchmark\(/);
+  assert.match(chat, /runEntityCoreQuantComplexBenchmarkRiskAudit\(/);
+  assert.match(chat, /entityCoreQuantComplexBenchmark: true/);
+  assert.match(chat, /entityCoreQuantComplexBenchmarkSuiteId: "entity-core\.quant-strategist\.finance-news\.complex"/);
+  assert.match(chat, /complexity: "complex"/);
+  assert.match(chat, /item\.complexity === "complex"/);
+  assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID/);
+  assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID/);
+  assert.match(chat, /recordEntityCoreTaskBenchmarkReceipt\([\s\S]*?complexity: "complex"/);
+  assert.match(chat, /Same-runtime Risk receipt: qualified and saved/);
+  assert.match(chat, /complex recommendation remains blocked/);
+  assert.match(capabilityDispatch, /entity-core-quant-complex-benchmark/);
+  assert.match(capabilityDispatch, /reviewQuantComplexBenchmarkArtifact\(/);
+  assert.match(capabilityDispatch, /quantComplexBenchmarkRiskBlocked/);
+  assert.match(runtime, /entityCoreQuantComplexBenchmarkSuiteId/);
+  assert.match(runtime, /ACCOUNT_UUID/);
+  assert.match(runtime, /verifyBrowserModelLoaderAttestation/);
+  assert.match(runtime, /ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID/);
+  assert.match(runtime, /all_five_model_cases_passed/);
+  assert.match(runtimeTypes, /complexity: "complex"/);
+  assert.match(runtimeTypes, /artifactType: "quant_complex_finance_calculation_benchmark"/);
+  assert.match(checkpointTypes, /quantComplexBenchmark\?: Record<string, unknown>/);
+  assert.match(checkpointTypes, /quantComplexBenchmarkRiskReview\?: Record<string, unknown>/);
+  assert.match(store, /complexity: "standard" \| "complex"/);
+  assert.match(store, /input\.complexity !== "standard" && input\.complexity !== "complex"/);
+  assert.match(store, /reviewTaskBenchmarkReceipt\(input, expectedProfile/);
+  assert.match(store, /input\.artifact\.accountId !== input\.accountId/);
+  assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
+  assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
+});

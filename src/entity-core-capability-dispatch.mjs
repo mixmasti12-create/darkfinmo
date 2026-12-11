@@ -5,6 +5,10 @@ import {
   QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
   reviewQuantStandardBenchmarkArtifact,
 } from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+  reviewQuantComplexBenchmarkArtifact,
+} from "./entity-core-quant-complex-finance-benchmark-suite.mjs";
 
 const AGENT_IDS = new Set([
   "commander",
@@ -75,7 +79,7 @@ const CAPABILITIES = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
-    routes: ["finance-news-direct-research", "entity-core-quant-standard-benchmark"],
+    routes: ["finance-news-direct-research", "entity-core-quant-standard-benchmark", "entity-core-quant-complex-benchmark"],
     executorId: "entity-core-finance-news",
     agentId: "data-scout",
   },
@@ -383,16 +387,18 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
   const isQuantStandardBenchmark = isFinanceNews && route === "entity-core-quant-standard-benchmark";
+  const isQuantComplexBenchmark = isFinanceNews && route === "entity-core-quant-complex-benchmark";
+  const isQuantBenchmark = isQuantStandardBenchmark || isQuantComplexBenchmark;
   const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isQuantStandardBenchmark
+  const requiredAgentIds = isQuantBenchmark
     ? ["quant-strategist", "risk-auditor"]
     : isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
-  const selectedAgentIds = isQuantStandardBenchmark
+  const selectedAgentIds = isQuantBenchmark
     ? ["commander", "quant-strategist", "risk-auditor"]
     : [...new Set([
         "commander",
@@ -400,25 +406,44 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
         ...requiredAgentIds,
         ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
       ])];
-  const steps = isQuantStandardBenchmark
-    ? [
-        {
-          stepId: "run-entity-core-quant-standard-benchmark",
-          instruction: "Quant Strategist runs the five registered synthetic standard finance-calculation cases against the already-loaded Entity Core local model, without live data or finance tools.",
-          expectedOutcome: "A model-attested five-case result with exact task/run and per-case model-invocation receipts.",
-          agentId: "quant-strategist",
-          executorId: "entity-core-finance-news-quant",
-          dependsOn: [],
-        },
-        {
-          stepId: "audit-entity-core-quant-standard-benchmark",
-          instruction: "Risk Auditor independently replays the Quant artifact, verifies the same-run model invocation lineage, and records an account-bound quantitative-output-integrity decision.",
-          expectedOutcome: "A distinct Risk verification for the exact Quant artifact; no model recommendation or live financial action.",
-          agentId: "risk-auditor",
-          executorId: "entity-core-finance-news-risk-audit",
-          dependsOn: ["run-entity-core-quant-standard-benchmark"],
-        },
-      ]
+  const steps = isQuantBenchmark
+    ? isQuantComplexBenchmark
+      ? [
+          {
+            stepId: "run-entity-core-quant-complex-benchmark",
+            instruction: "Quant Strategist runs the five registered synthetic complex finance-calculation cases (DCF, WACC, portfolio variance, drawdown/recovery and multi-scenario valuation) against the already-loaded Entity Core local model. No live data or finance tools are permitted.",
+            expectedOutcome: "A model-attested complex five-case artifact with exact account/task/run and per-case model-invocation receipts.",
+            agentId: "quant-strategist",
+            executorId: "entity-core-finance-news-quant",
+            dependsOn: [],
+          },
+          {
+            stepId: "audit-entity-core-quant-complex-benchmark",
+            instruction: "Risk Auditor independently replays the exact complex Quant artifact, checks the attested model digest and five same-run model invocations, and records a separate account-bound verification.",
+            expectedOutcome: "A passing or failed complex-profile Risk verification bound to the exact Quant task/run; complex recommendations remain blocked pending all runtime and quality gates.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-finance-news-risk-audit",
+            dependsOn: ["run-entity-core-quant-complex-benchmark"],
+          },
+        ]
+      : [
+          {
+            stepId: "run-entity-core-quant-standard-benchmark",
+            instruction: "Quant Strategist runs the five registered synthetic standard finance-calculation cases against the already-loaded Entity Core local model, without live data or finance tools.",
+            expectedOutcome: "A model-attested five-case result with exact task/run and per-case model-invocation receipts.",
+            agentId: "quant-strategist",
+            executorId: "entity-core-finance-news-quant",
+            dependsOn: [],
+          },
+          {
+            stepId: "audit-entity-core-quant-standard-benchmark",
+            instruction: "Risk Auditor independently replays the Quant artifact, verifies the same-run model invocation lineage, and records an account-bound quantitative-output-integrity decision.",
+            expectedOutcome: "A distinct Risk verification for the exact Quant artifact; no model recommendation or live financial action.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-finance-news-risk-audit",
+            dependsOn: ["run-entity-core-quant-standard-benchmark"],
+          },
+        ]
     : isPublicResearch
     ? [
         {
@@ -1045,6 +1070,73 @@ function capabilityOutput(outcome) {
         checks: rawQuantStandardBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
       }
     : null;
+  const rawQuantComplexBenchmarkArtifact = outcome.quantComplexBenchmarkArtifact;
+  const quantComplexBenchmarkArtifactReview = rawQuantComplexBenchmarkArtifact
+    && typeof rawQuantComplexBenchmarkArtifact === "object"
+    && !Array.isArray(rawQuantComplexBenchmarkArtifact)
+    && (() => {
+      try {
+        return JSON.stringify(rawQuantComplexBenchmarkArtifact).length <= 32_000
+          && reviewQuantComplexBenchmarkArtifact(rawQuantComplexBenchmarkArtifact).passed === true;
+      } catch { return false; }
+    })()
+    ? rawQuantComplexBenchmarkArtifact : null;
+  const quantComplexBenchmarkArtifactHash = typeof outcome.quantComplexBenchmarkArtifactHash === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(outcome.quantComplexBenchmarkArtifactHash)
+    ? outcome.quantComplexBenchmarkArtifactHash : null;
+  const quantComplexBenchmarkStatus = outcome.quantComplexBenchmarkStatus === "passed"
+    || outcome.quantComplexBenchmarkStatus === "failed"
+      ? outcome.quantComplexBenchmarkStatus : null;
+  const quantComplexBenchmarkArtifactValid = Boolean(quantComplexBenchmarkArtifactReview
+    && quantComplexBenchmarkArtifactReview.suiteId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId
+    && quantComplexBenchmarkArtifactReview.suiteVersion === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.version
+    && quantComplexBenchmarkArtifactReview.sourceRuntime === "entity-core"
+    && quantComplexBenchmarkArtifactReview.agentId === "quant-strategist"
+    && quantComplexBenchmarkArtifactReview.capabilityId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.capabilityId
+    && quantComplexBenchmarkArtifactReview.workUnitType === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.workUnitType
+    && quantComplexBenchmarkArtifactReview.taskProfileId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.taskProfileId
+    && quantComplexBenchmarkArtifactReview.complexity === "complex"
+    && quantComplexBenchmarkArtifactReview.modelPassed === (quantComplexBenchmarkStatus === "passed")
+    && quantComplexBenchmarkArtifactHash);
+  const rawQuantComplexBenchmarkRiskReview = outcome.quantComplexBenchmarkRiskReview;
+  const quantComplexBenchmarkRiskReview = rawQuantComplexBenchmarkRiskReview
+    && typeof rawQuantComplexBenchmarkRiskReview === "object"
+    && !Array.isArray(rawQuantComplexBenchmarkRiskReview)
+    && ["passed", "failed"].includes(rawQuantComplexBenchmarkRiskReview.status)
+    && rawQuantComplexBenchmarkRiskReview.passed === (rawQuantComplexBenchmarkRiskReview.status === "passed")
+    && rawQuantComplexBenchmarkRiskReview.reviewerAgentId === "risk-auditor"
+    && rawQuantComplexBenchmarkRiskReview.sourceRuntime === "entity-core"
+    && rawQuantComplexBenchmarkRiskReview.reviewScope === "model_task_benchmark_artifact_integrity"
+    && typeof rawQuantComplexBenchmarkRiskReview.targetTaskId === "string"
+    && typeof rawQuantComplexBenchmarkRiskReview.targetRunId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantComplexBenchmarkRiskReview.targetArtifactHash ?? "")
+    && Number.isFinite(Date.parse(rawQuantComplexBenchmarkRiskReview.reviewedAt))
+    && rawQuantComplexBenchmarkRiskReview.modelInvocation
+    && typeof rawQuantComplexBenchmarkRiskReview.modelInvocation.invocationId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantComplexBenchmarkRiskReview.modelInvocation.outputHash ?? "")
+    && Array.isArray(rawQuantComplexBenchmarkRiskReview.checks)
+    && rawQuantComplexBenchmarkRiskReview.checks.length > 0
+    && rawQuantComplexBenchmarkRiskReview.checks.length <= 20
+    && rawQuantComplexBenchmarkRiskReview.checks.every((item) => item && typeof item.checkId === "string"
+      && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId) && ["passed", "failed"].includes(item.status))
+    ? {
+        status: rawQuantComplexBenchmarkRiskReview.status,
+        passed: rawQuantComplexBenchmarkRiskReview.passed,
+        reviewerAgentId: "risk-auditor",
+        sourceRuntime: "entity-core",
+        reviewScope: rawQuantComplexBenchmarkRiskReview.reviewScope,
+        targetTaskId: rawQuantComplexBenchmarkRiskReview.targetTaskId,
+        targetRunId: rawQuantComplexBenchmarkRiskReview.targetRunId,
+        targetArtifactHash: rawQuantComplexBenchmarkRiskReview.targetArtifactHash,
+        reviewedAt: rawQuantComplexBenchmarkRiskReview.reviewedAt,
+        response: rawQuantComplexBenchmarkRiskReview.response,
+        modelInvocation: {
+          invocationId: rawQuantComplexBenchmarkRiskReview.modelInvocation.invocationId,
+          outputHash: rawQuantComplexBenchmarkRiskReview.modelInvocation.outputHash,
+        },
+        checks: rawQuantComplexBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+      }
+    : null;
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -1068,10 +1160,15 @@ function capabilityOutput(outcome) {
     && !quantStandardBenchmarkArtifactValid;
   const quantStandardBenchmarkRiskBlocked = outcome.quantStandardBenchmarkRiskReview !== undefined
     && (!quantStandardBenchmarkRiskReview || quantStandardBenchmarkRiskReview.status !== "passed");
+  const quantComplexBenchmarkBlocked = outcome.quantComplexBenchmarkArtifact !== undefined
+    && !quantComplexBenchmarkArtifactValid;
+  const quantComplexBenchmarkRiskBlocked = outcome.quantComplexBenchmarkRiskReview !== undefined
+    && (!quantComplexBenchmarkRiskReview || quantComplexBenchmarkRiskReview.status !== "passed");
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
       || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
+      || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
@@ -1083,7 +1180,11 @@ function capabilityOutput(outcome) {
             ? "Entity Core standard Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
             : quantStandardBenchmarkRiskBlocked
               ? "Risk Auditor did not pass the independent Entity Core standard Quant benchmark review."
-              : summary,
+              : quantComplexBenchmarkBlocked
+                ? "Entity Core complex Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
+                : quantComplexBenchmarkRiskBlocked
+                  ? "Risk Auditor did not pass the independent Entity Core complex Quant benchmark review."
+                  : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
@@ -1095,6 +1196,16 @@ function capabilityOutput(outcome) {
       quantStandardBenchmarkRiskReview,
       verificationStatus: quantStandardBenchmarkRiskReview.status,
       reviewChecks: quantStandardBenchmarkRiskReview.checks,
+    } : {}),
+    ...(quantComplexBenchmarkArtifactValid ? {
+      quantComplexBenchmarkArtifact: quantComplexBenchmarkArtifactReview,
+      quantComplexBenchmarkArtifactHash,
+      quantComplexBenchmarkStatus,
+    } : {}),
+    ...(quantComplexBenchmarkRiskReview ? {
+      quantComplexBenchmarkRiskReview,
+      verificationStatus: quantComplexBenchmarkRiskReview.status,
+      reviewChecks: quantComplexBenchmarkRiskReview.checks,
     } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),

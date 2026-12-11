@@ -216,6 +216,29 @@ test("planner does not misclassify common all-caps finance stop words as stock s
 });
 
 
+test("planner routes the explicit complex Quant benchmark through a separate owner-initiated Entity Core task", () => {
+  for (const query of [
+    "Run the Entity Core complex Quant finance benchmark",
+    "Execute Quant complex benchmark",
+  ]) {
+    const result = planEntityCoreRequest({ query }, fixedNow);
+    assert.equal(result.domain, "finance-news");
+    assert.equal(result.capabilityId, "finance-news.direct-research");
+    assert.equal(result.route, "entity-core-quant-complex-benchmark");
+    assert.equal(result.shouldResearch, false);
+    assert.equal(result.approvalGate, "user-action");
+    assert.deepEqual(result.plan.steps.map((step) => [
+      step.stepId, step.agentId, step.executorId, step.dependsOn,
+    ]), [
+      ["run-entity-core-quant-complex-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
+      ["audit-entity-core-quant-complex-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-complex-benchmark"]],
+    ]);
+  }
+  const standard = planEntityCoreRequest({ query: "Run the Entity Core standard Quant finance benchmark" }, fixedNow);
+  assert.equal(standard.route, "entity-core-quant-standard-benchmark",
+    "complexity-specific planning must not capture standard benchmark requests");
+});
+
 test("planner routes the explicit standard Quant benchmark through a dedicated owner-initiated Entity Core task", () => {
   const result = planEntityCoreRequest({
     query: "Run the Entity Core standard Quant finance benchmark",
