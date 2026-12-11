@@ -26,6 +26,7 @@ const definitions = [
         "entity-core-public-research-publish": ["commander"],
         "entity-core-finance-news": ["data-scout"],
         "entity-core-finance-news-synthesis": ["commander"],
+        "entity-core-finance-news-ux-review": ["ux-intelligence"],
         "entity-core-finance-news-publish": ["commander"]
       }
     },
@@ -81,10 +82,7 @@ const definitions = [
     assignments: {
       "node-agent-os": { ux_audit: ["ux-intelligence"], ux_observation_review: ["ux-intelligence"], first_party_experience_review: ["ux-intelligence"] },
       "browser-agent-os": { ux_audit: ["ux-intelligence"] },
-      "entity-core": {
-        "entity-core-ux-review": ["ux-intelligence"],
-        "entity-core-finance-news-ux-review": ["ux-intelligence"]
-      }
+      "entity-core": { "entity-core-ux-review": ["ux-intelligence"] }
     },
     supportingAgentIds: ["commander", "risk-auditor"], reviewerAgentId: "risk-auditor",
     executionMode: "read-only", approvalGate: "approved-task",
