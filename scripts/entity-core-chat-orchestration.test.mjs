@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
+import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -881,4 +882,55 @@ test("Finance & News UX review checks presentation only and preserves evidence a
   });
   assert.equal(altered.verificationStatus, "failed");
   assert.equal(altered.checks.find((item) => item.checkId === "limitations_and_no_trade_boundary_visible").status, "failed");
+});
+
+test("Risk Auditor requires UX review bound to the exact Finance & News report and evidence ledger", () => {
+  const report = [
+    "Finance & News research report",
+    "",
+    "Request: Analyze a listed company.",
+    "",
+    "Instrument and quantitative status",
+    "No instrument-level quantitative report was returned for this request.",
+    "",
+    "Public source leads (not yet independently verified)",
+    "1. Issuer filing",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. Unavailable market data is not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  const hash = "sha256:" + "c".repeat(64);
+  const uxReview = reviewEntityCoreFinanceReportPresentation({
+    reportText: report,
+    reportSha256: hash,
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  const accepted = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: hash,
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(accepted.verificationStatus, "passed");
+  assert.equal(accepted.checks.length, 6);
+  assert.equal(accepted.checks.at(-1).checkId, "ux_review_bound_to_exact_report");
+  assert.equal(accepted.checks.at(-1).status, "passed");
+
+  const mismatched = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: "sha256:" + "d".repeat(64),
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(mismatched.verificationStatus, "failed");
+  assert.equal(mismatched.checks.at(-1).status, "failed");
 });
