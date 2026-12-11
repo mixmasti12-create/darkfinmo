@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
@@ -12,7 +12,7 @@ import {
   type EntityCapabilityCheckpointQuantitativeSynthesis,
 } from "./autonomous-entity-core";
 import {
-  loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
+  loadEntityState, loadEntityAgentOperationalState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
   listEntityModelInvocations,
   listEntityModelBenchmarks,
@@ -7340,6 +7340,12 @@ export function EntityCoreChat() {
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,
+        getAgentStatus: async (agentId: EntityCoreAgentId) => {
+          // Read the separate durable control record at every execution and
+          // inference boundary. Any storage/validation failure is fail-closed.
+          const operationalState = await loadEntityAgentOperationalState();
+          return getEntityAgentOperationalStatus(operationalState, agentId);
+        },
       });
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
