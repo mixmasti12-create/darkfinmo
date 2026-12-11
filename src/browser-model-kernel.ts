@@ -1,7 +1,8 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
-import type { BrowserModelKernelStatus, BrowserModelLoaderAttestation } from "./browser-model-kernel-status";
+import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 
@@ -84,7 +85,7 @@ const PREBUILT_MODEL_IDS = new Set(
 
 function initialStatus(): BrowserModelKernelStatus {
   return {
-    loaded: false, loading: false, modelId: null, progress: null,
+    loaded: false, loading: false, modelId: null, modelAttestation: null, progress: null,
     message: "No browser model is loaded.", lastError: null,
     requestCount: 0, entityCoreCalls: 0, agentOsCalls: 0, lastInferenceAt: null,
   };
