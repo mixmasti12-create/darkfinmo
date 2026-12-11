@@ -7669,6 +7669,150 @@ export function EntityCoreChat() {
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
       }
+      if (executionPlan.route === "entity-core-quant-standard-benchmark") {
+        if (dispatchResult.status !== "completed"
+          || !trackedTask?.executionRunId
+          || !trackedTask.canonicalAccountId
+          || !entityCoreQuantBenchmarkResult
+          || !entityCoreQuantBenchmarkRiskResult) {
+          throw new Error("Entity Core standard Quant benchmark did not complete with an account-bound task, run and Risk review.");
+        }
+        const persistedState = await loadEntityState();
+        if (!persistedState) {
+          throw new Error("Entity Core could not reload its durable task and Risk verification records.");
+        }
+        const persistedTask = persistedState.tasks?.find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.canonicalAccountId === trackedTask!.canonicalAccountId
+          && item.complexity === "standard");
+        const quantToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
+          && item.agentId === "quant-strategist"
+          && item.toolId === "entity-core-finance-news-quant"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const riskToolInvocation = (persistedState.executionToolInvocations ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+          && item.agentId === "risk-auditor"
+          && item.toolId === "entity-core-finance-news-risk-audit"
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.status === "succeeded"
+          && item.resultDisposition === "completed");
+        const verification = (persistedState.executionVerifications ?? []).find((item) =>
+          item.taskId === trackedTask!.taskId
+          && item.traceId === trackedTask!.traceId
+          && item.executionRunId === trackedTask!.executionRunId
+          && item.accountId === trackedTask!.canonicalAccountId
+          && item.reviewerAgentId === "risk-auditor"
+          && item.reviewedAgentId === "quant-strategist"
+          && item.reviewedStepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
+          && item.reviewerStepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+          && item.reviewScope === "quantitative-output-integrity"
+          && item.verificationStatus === "passed");
+        if (!persistedTask || !quantToolInvocation || !riskToolInvocation || !verification
+          || verification.reviewedToolInvocationId !== quantToolInvocation.invocationId
+          || verification.reviewedToolOutputHash !== quantToolInvocation.outputHash
+          || verification.reviewerToolInvocationId !== riskToolInvocation.invocationId
+          || verification.reviewerToolOutputHash !== riskToolInvocation.outputHash
+          || !Array.isArray(verification.reviewChecks)
+          || verification.reviewChecks.length === 0
+          || verification.reviewChecks.some((item) => item.status !== "passed")) {
+          throw new Error("Entity Core refuses to qualify the standard Quant benchmark without exact, persisted Quant and Risk tool receipts and a passing same-run verification.");
+        }
+
+        const benchmarkArtifact = entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifact;
+        const artifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
+        if (entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifactHash !== artifactHash
+          || benchmarkArtifact?.modelPassed !== true
+          || benchmarkArtifact?.taskId !== persistedTask.taskId
+          || benchmarkArtifact?.traceId !== persistedTask.traceId
+          || benchmarkArtifact?.executionRunId !== persistedTask.executionRunId
+          || benchmarkArtifact?.accountId !== persistedTask.canonicalAccountId
+          || benchmarkArtifact?.providerId !== BROWSER_WEBLLM_PROVIDER_ID
+          || benchmarkArtifact?.providerKind !== "browser_webllm") {
+          throw new Error("Entity Core refuses to qualify a failed, changed, or mismatched standard Quant artifact.");
+        }
+        const riskReview = {
+          status: "passed",
+          passed: true,
+          reviewerAgentId: "risk-auditor",
+          sourceRuntime: "entity-core",
+          reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+          targetTaskId: persistedTask.taskId,
+          targetRunId: persistedTask.executionRunId,
+          checksTotal: verification.reviewChecks.length,
+          checksPassed: verification.reviewChecks.filter((item) => item.status === "passed").length,
+          verificationId: verification.verificationId,
+          reviewerTaskId: verification.taskId,
+          reviewerRunId: verification.executionRunId,
+          reviewerInvocationId: verification.reviewerToolInvocationId,
+          reviewerOutputHash: verification.reviewerToolOutputHash,
+          targetArtifactHash: artifactHash,
+          reviewedAt: verification.recordedAtUtc,
+        };
+        const receipt = await recordEntityCoreTaskBenchmarkReceipt({
+          suiteId: benchmarkArtifact.suiteId,
+          suiteVersion: benchmarkArtifact.suiteVersion,
+          sourceRuntime: "entity-core",
+          agentId: "quant-strategist",
+          taskType: null,
+          capabilityId: benchmarkArtifact.capabilityId,
+          workUnitType: benchmarkArtifact.workUnitType,
+          taskProfileId: benchmarkArtifact.taskProfileId,
+          complexity: "standard",
+          modelName: benchmarkArtifact.modelName,
+          modelDigest: benchmarkArtifact.modelDigest,
+          providerId: BROWSER_WEBLLM_PROVIDER_ID,
+          providerKind: "browser_webllm",
+          syntheticDataOnly: true,
+          modelPassed: true,
+          benchmarkTaskId: persistedTask.taskId,
+          benchmarkRunId: persistedTask.executionRunId,
+          recordedAt: benchmarkArtifact.recordedAt,
+          reviewedAt: verification.recordedAtUtc,
+          artifactHash,
+          artifact: benchmarkArtifact,
+          riskReview,
+        });
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          persistedState,
+          persistedTask.taskId,
+          "completed",
+          { summary: "Entity Core Quant standard benchmark passed all five synthetic cases and received a persisted same-run Risk Auditor verification." },
+        ));
+        activeState = taskState;
+        setEntityModelCommissioningNotice(
+          "Qualified Entity Core standard Quant receipt saved for " + receipt.modelName
+          + ". Model Centre v4 may now consider this exact role, profile, model and local benchmark receipt.",
+        );
+        const answer = [
+          "Entity Core standard Quant benchmark",
+          "",
+          "Model: " + receipt.modelName,
+          "Cases passed: 5/5",
+          "Risk Auditor: independent same-run verification passed.",
+          "Model Centre v4 receipt: qualified and saved in this browser's private Entity Core store.",
+          "",
+          "The benchmark used five synthetic finance-calculation prompts only. It did not retrieve market data, call finance tools, generate a live forecast, issue an investment recommendation or place trades. Qualification is a narrow benchmark gate, not proof of financial accuracy or profitability.",
+        ].join("\n");
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: persistedTask.taskId,
+          taskStatus: "completed",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+      }
       if (taskCapability === "general.first-party-experience-review"
         && dispatchResult.status === "waiting_for_input") {
         const waitingUxTask = taskState?.tasks?.find((item) =>
