@@ -13,7 +13,11 @@ function timestamp(value) {
 }
 function text(value, maximum = 180) {
   if (typeof value !== "string") return "";
-  return value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, maximum);
+  const cleaned = Array.from(value).filter((character) => {
+    const code = character.charCodeAt(0);
+    return code > 0x1f && code !== 0x7f;
+  }).join("");
+  return cleaned.trim().slice(0, maximum);
 }
 function latestByTimestamp(items, getTimestamp) {
   let latest = null;
