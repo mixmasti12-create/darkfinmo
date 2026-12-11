@@ -36,30 +36,53 @@ function normalizeEntityAgentOperationalState(value: unknown): EntityAgentOperat
     || typeof rawStatuses !== "object" || Array.isArray(rawStatuses)) return null;
 
   const initial = createInitialEntityAgentOperationalState();
-  const statuses = { ...initial.statuses };
-  for (const [agentId, status] of Object.entries(rawStatuses)) {
-    if (ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && (status === "active" || status === "paused")) {
-      statuses[agentId as EntityCoreAgentId] = status as EntityAgentOperationalStatus;
-    }
+  const expectedAgentIds = Object.keys(initial.statuses) as EntityCoreAgentId[];
+  const statusEntries = Object.entries(rawStatuses);
+  if (statusEntries.length !== expectedAgentIds.length
+    || expectedAgentIds.some((agentId) => {
+      const status = (rawStatuses as Record<string, unknown>)[agentId];
+      return status !== "active" && status !== "paused";
+    })
+    || statusEntries.some(([agentId]) => !ENTITY_AGENT_MEMORY_OWNERS.has(agentId))) {
+    return null;
   }
+  const statuses = Object.fromEntries(expectedAgentIds.map((agentId) => [
+    agentId,
+    (rawStatuses as Record<string, EntityAgentOperationalStatus>)[agentId],
+  ])) as EntityAgentOperationalState["statuses"];
+
   const rawEvents = record.events;
-  const events = Array.isArray(rawEvents)
-    ? rawEvents.filter((raw): raw is EntityAgentOperationalState["events"][number] => {
-        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-        const item = raw as Record<string, unknown>;
-        return typeof item.eventId === "string"
-          && typeof item.agentId === "string"
-          && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
-          && (item.previousStatus === "active" || item.previousStatus === "paused")
-          && (item.status === "active" || item.status === "paused")
-          && typeof item.occurredAt === "string"
-          && Number.isFinite(Date.parse(item.occurredAt))
-          && item.source === "entity-core-web";
-      }).slice(-400)
-    : [];
-  const updatedAt = typeof record.updatedAt === "string" && Number.isFinite(Date.parse(record.updatedAt))
-    ? new Date(record.updatedAt).toISOString()
-    : null;
+  if (!Array.isArray(rawEvents) || rawEvents.length > 400) return null;
+  const events: EntityAgentOperationalState["events"] = [];
+  for (const raw of rawEvents) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.eventId !== "string" || !item.eventId.trim()
+      || typeof item.agentId !== "string" || !ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
+      || (item.previousStatus !== "active" && item.previousStatus !== "paused")
+      || (item.status !== "active" && item.status !== "paused")
+      || item.previousStatus === item.status
+      || typeof item.occurredAt !== "string"
+      || !Number.isFinite(Date.parse(item.occurredAt))
+      || item.source !== "entity-core-web") {
+      return null;
+    }
+    events.push({
+      eventId: item.eventId,
+      agentId: item.agentId as EntityCoreAgentId,
+      previousStatus: item.previousStatus,
+      status: item.status,
+      occurredAt: new Date(item.occurredAt).toISOString(),
+      source: "entity-core-web",
+    });
+  }
+  const updatedAt = record.updatedAt === null
+    ? null
+    : typeof record.updatedAt === "string" && Number.isFinite(Date.parse(record.updatedAt))
+      ? new Date(record.updatedAt).toISOString()
+      : undefined;
+  if (updatedAt === undefined) return null;
+  if ((events.length === 0) !== (updatedAt === null)) return null;
   return { schemaVersion: 1, statuses, events, updatedAt };
 }
 export const ENTITY_STATE_CHANGED_EVENT = "darkfinmo:entity-state-changed";
