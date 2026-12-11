@@ -347,6 +347,13 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
 }
 
 export function isEntityCoreInstrumentResearchRequest(value) {
+function isEntityCoreCommanderHandoffRequest(query) {
+  if (typeof query !== "string") return false;
+  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
+    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
+    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
+}
+
   if (typeof value !== "string") return false;
   const query = value.trim();
   if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
@@ -377,11 +384,12 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
+  const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
-      ? ["risk-auditor", "ux-intelligence", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -570,38 +578,40 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId: "entity-core-finance-news-synthesis",
               dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
-            {
-              stepId: "review-finance-report-quality",
-              instruction: "UX Intelligence reviews the exact Commander Finance & News report for a clear title and request, scannable sections, source chronology, explicit evidence boundaries, uncertainty and no-trade disclosures. It records only a bounded rubric result and the exact Commander invocation receipt.",
-              expectedOutcome: "A deterministic report-quality artifact tied to the exact Commander synthesis output hash; no live interface, customer telemetry or private memory access.",
-              agentId: "ux-intelligence",
-              executorId: "entity-core-finance-news-ux-review",
-              dependsOn: ["synthesize-finance-report"],
-            },
-            {
-              stepId: "audit-finance-report-quality",
-              instruction: "Risk Auditor independently reconstructs the UX report-quality result from the exact Commander report and UX output, and persists a task/run/step-bound verification against the UX invocation.",
-              expectedOutcome: "An experience-report-integrity receipt bound to the exact UX tool invocation and its Commander report reference; veto publication on any failed check.",
-              agentId: "risk-auditor",
-              executorId: "entity-core-finance-news-ux-risk-audit",
-              dependsOn: ["review-finance-report-quality"],
-            },
-            {
-              stepId: "audit-finance-report",
-              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit after UX review passes.",
-              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence or the preceding UX review is not Risk-approved.",
-              agentId: "risk-auditor",
-              executorId: "entity-core-finance-news-commander-risk-audit",
-              dependsOn: ["audit-finance-report-quality"],
-            },
-            {
-              stepId: "publish-finance-report",
-              instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
-              expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
-              agentId: "commander",
-              executorId: "entity-core-finance-news-publish",
-              dependsOn: ["audit-finance-report"],
-            },
+            ...(!isFinanceCommanderHandoff ? [
+              {
+                stepId: "review-finance-report-quality",
+                instruction: "UX Intelligence reviews the exact Commander Finance & News report for a clear title and request, scannable sections, source chronology, explicit evidence boundaries, uncertainty and no-trade disclosures. It records only a bounded rubric result and the exact Commander invocation receipt.",
+                expectedOutcome: "A deterministic report-quality artifact tied to the exact Commander synthesis output hash; no live interface, customer telemetry or private memory access.",
+                agentId: "ux-intelligence",
+                executorId: "entity-core-finance-news-ux-review",
+                dependsOn: ["synthesize-finance-report"],
+              },
+              {
+                stepId: "audit-finance-report-quality",
+                instruction: "Risk Auditor independently reconstructs the UX report-quality result from the exact Commander report and UX output, and persists a task/run/step-bound verification against the UX invocation.",
+                expectedOutcome: "An experience-report-integrity receipt bound to the exact UX tool invocation and its Commander report reference; veto publication on any failed check.",
+                agentId: "risk-auditor",
+                executorId: "entity-core-finance-news-ux-risk-audit",
+                dependsOn: ["review-finance-report-quality"],
+              },
+              {
+                stepId: "audit-finance-report",
+                instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit after UX review passes.",
+                expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence or the preceding UX review is not Risk-approved.",
+                agentId: "risk-auditor",
+                executorId: "entity-core-finance-news-commander-risk-audit",
+                dependsOn: ["audit-finance-report-quality"],
+              },
+              {
+                stepId: "publish-finance-report",
+                instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
+                expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
+                agentId: "commander",
+                executorId: "entity-core-finance-news-publish",
+                dependsOn: ["audit-finance-report"],
+              },
+            ] : []),
           ]
         : [{
             stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
