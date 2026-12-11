@@ -4825,8 +4825,10 @@ export function EntityCoreChat() {
           }
           const reportText = commanderReport.reportText;
           const reportSha256 = await sha256EntityCoreSourceText(reportText);
-          const requestLine = reportText.split("\n").find((line) => line.startsWith("Request: ")) ?? "";
-          const expectedRequest = requestLine.slice("Request: ".length);
+          if (!reportSha256) {
+            throw new Error("UX Intelligence could not compute a stable hash for the exact Commander report.");
+          }
+          const expectedRequest = userText.replace(/\s+/g, " ").trim().slice(0, 220);
           const acceptedSourceUrls = financeResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url && reportText.includes(url)));
@@ -4897,9 +4899,9 @@ export function EntityCoreChat() {
             expectedReportText,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSourceUrls,
-            expectedReportSha256: await sha256EntityCoreSourceText(expectedReportText),
+            expectedReportSha256: await sha256EntityCoreSourceText(expectedReportText) ?? undefined,
             financeReportUxReview: (uxReviewOutput?.output?.financeReportUxReview ?? null) as
-              Parameters<typeof verifyEntityCoreFinanceReport>[0]["financeReportUxReview"],
+              NonNullable<Parameters<typeof verifyEntityCoreFinanceReport>[0]>["financeReportUxReview"],
           });
           await recordCapabilityProgress(
             "commander-report-risk-review",
