@@ -1,0 +1,28 @@
+version: 2.1
+
+jobs:
+  verify:
+    docker:
+      - image: cimg/node:22
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci --include=dev --no-audit --no-fund
+      - run:
+          name: Typecheck
+          command: npm run typecheck
+      - run:
+          name: Coordination bus regression
+          command: npm run test:coordination-bus
+      - run:
+          name: Build production client
+          command: npm run build
+      - run:
+          name: Verify built server and APIs
+          command: npm run test:built
+
+workflows:
+  validate:
+    jobs:
+      - verify
