@@ -26,10 +26,6 @@ import {
 } from "./quant-standard-finance-benchmark-suite.mjs";
 import {
   QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
-  reviewQuantComplexBenchmarkArtifact,
-} from "./quant-complex-finance-benchmark-suite.mjs";
-import {
-  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
   evaluateQuantComplexBenchmarkCase,
   reviewQuantComplexBenchmarkArtifact,
 } from "./quant-complex-finance-benchmark-suite.mjs";
@@ -1401,6 +1397,7 @@ export async function runBrowserQuantComplexTaskBenchmark(
   taskId: string;
   runId: string;
   riskTaskId: string;
+  suiteId: string;
   modelName: string;
   modelDigest: string;
   modelPassed: boolean;
@@ -1667,6 +1664,7 @@ export async function runBrowserQuantComplexTaskBenchmark(
       taskId,
       runId,
       riskTaskId,
+      suiteId: suite.suiteId,
       modelName,
       modelDigest,
       modelPassed,
