@@ -18,6 +18,7 @@ const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
   "evidence_references_match_accepted_ledger",
   "accepted_source_urls_present",
   "limitations_and_no_trade_boundary_preserved",
+  "ux_review_bound_to_exact_report",
 ]);
 const PUBLIC_RESEARCH_REPORT_REVIEW_CHECK_IDS = new Set([
   "public_research_report_present",
