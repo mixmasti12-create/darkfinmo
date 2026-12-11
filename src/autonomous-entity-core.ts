@@ -23,6 +23,15 @@ export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
 export type EntityAgentRuntime = "browser-agent-os" | "node-agent-os";
 export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
+export type EntityAgentOperationalStatus = "active" | "paused";
+export interface EntityAgentStatusEvent {
+  eventId: string;
+  agentId: EntityCoreAgentId;
+  previousStatus: EntityAgentOperationalStatus;
+  status: EntityAgentOperationalStatus;
+  occurredAt: string;
+  source: "entity-core-web";
+}
 const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -684,6 +693,10 @@ export interface EntityState {
   executionClaimDispositions?: EntityCoreExecutionClaimDisposition[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
+  /** Owner-controlled Entity Core role status for this browser profile. */
+  agentStatuses?: Partial<Record<EntityCoreAgentId, EntityAgentOperationalStatus>>;
+  /** Append-only local audit trail for per-agent status changes. */
+  agentStatusEvents?: EntityAgentStatusEvent[];
   hypotheses?: EntityHypothesis[];
   learningRecords?: EntityLearningRecord[];
   modelUsage?: EntityModelUsage;
@@ -989,6 +1002,15 @@ export function createInitialEntityState(): EntityState {
     executionVerifications: [],
     executionClaimDispositions: [],
     agentWorkspaces: [],
+    agentStatuses: {
+      commander: "active",
+      "data-scout": "active",
+      "quant-strategist": "active",
+      "risk-auditor": "active",
+      "ux-intelligence": "active",
+      "evolution-agent": "active",
+    },
+    agentStatusEvents: [],
     hypotheses: [],
     learningRecords: [],
     modelUsage: createInitialEntityModelUsage(),
@@ -1003,6 +1025,53 @@ export function createInitialEntityState(): EntityState {
     lastError: null,
   };
 }
+export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
+
+export function getEntityAgentOperationalStatus(
+  state: EntityState | null | undefined,
+  agentId: EntityCoreAgentId,
+): EntityAgentOperationalStatus {
+  if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
+    throw new Error("Unknown Entity Core agent: " + agentId + ".");
+  }
+  return state?.agentStatuses?.[agentId] === "paused" ? "paused" : "active";
+}
+
+/**
+ * Change one Entity Core employee's execution state without changing any
+ * other role. Status changes are kept in the same local Entity Core store and
+ * receive an append-only audit event. Missing legacy status defaults to active.
+ */
+export function setEntityAgentOperationalStatus(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  status: EntityAgentOperationalStatus,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
+    throw new Error("Unknown Entity Core agent: " + agentId + ".");
+  }
+  if (status !== "active" && status !== "paused") {
+    throw new Error("Entity Core agent status must be active or paused.");
+  }
+  const previousStatus = getEntityAgentOperationalStatus(state, agentId);
+  if (previousStatus === status) return state;
+  const event: EntityAgentStatusEvent = {
+    eventId: makeId("entity-agent-status"),
+    agentId,
+    previousStatus,
+    status,
+    occurredAt: now.toISOString(),
+    source: "entity-core-web",
+  };
+  return {
+    ...state,
+    agentStatuses: { ...(state.agentStatuses ?? {}), [agentId]: status },
+    agentStatusEvents: [...(state.agentStatusEvents ?? []), event].slice(-ENTITY_MAX_AGENT_STATUS_EVENTS),
+  };
+}
+
 export const ENTITY_MAX_TASKS = 80;
 export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
 export const ENTITY_MAX_TASK_RESUMES = 3;
