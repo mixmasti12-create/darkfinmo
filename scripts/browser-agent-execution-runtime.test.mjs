@@ -1866,3 +1866,28 @@ test("Mission Control exposes a manual UX public-news search task composer", asy
   assert.ok(mission.includes("No API key or automatic worker is used"));
   assert.ok(mission.includes("Latest RBI policy, Indian banking and listed-company developments"));
 });
+
+test("Browser task, role and model-assignment authorization is wired into every task-bound inference path", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const kernel = await read("src/browser-model-kernel.ts");
+  assert.match(runtime, /async function assertQueuedTaskInferenceAuthorization/);
+  assert.match(runtime, /context\.agent\.status === "paused"/);
+  assert.match(runtime, /context\.task\.status !== "running"/);
+  assert.match(runtime, /currentAssignmentMatches\(context, kernel\)/);
+  assert.ok((runtime.match(/async \(\) => assertQueuedTaskInferenceAuthorization/g) ?? []).length >= 3,
+    "standard Quant, complex Quant and specialist inference must all refresh exact task authorization inside the queue");
+  assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: true/);
+  assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: false/);
+  const streaming = kernel.slice(kernel.indexOf("  async generateStreaming("), kernel.indexOf("  async generate("));
+  const regular = kernel.slice(kernel.indexOf("  async generate("));
+  for (const [label, source] of [["streaming", streaming], ["non-streaming", regular]]) {
+    const serialized = source.indexOf("return this.serialize(async () =>");
+    const firstAuthorization = source.indexOf("await authorize?.();");
+    const provider = source.indexOf("this.engine.chat.completions.create");
+    const secondAuthorization = source.indexOf("await authorize?.();", firstAuthorization + 1);
+    assert.ok(serialized >= 0 && serialized < firstAuthorization,
+      label + " authorization must execute inside the shared serialized queue");
+    assert.ok(firstAuthorization < provider && provider < secondAuthorization,
+      label + " authorization must run both before provider use and after generation settles");
+  }
+});

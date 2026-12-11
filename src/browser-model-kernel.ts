@@ -220,6 +220,7 @@ export class BrowserModelKernel {
     messages: ChatMessage[],
     options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
     onPartialText: (text: string) => void,
+    authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
@@ -228,6 +229,8 @@ export class BrowserModelKernel {
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
       try {
+        // Revalidate only after this request owns the shared inference queue.
+        await authorize?.();
         const response = await this.engine.chat.completions.create({
           messages,
           stream: true,
@@ -258,6 +261,8 @@ export class BrowserModelKernel {
           if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
         }
         if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
+        // A role may be paused or its task cancelled while generation is in flight.
+        await authorize?.();
         const usage: BrowserModelUsage = {
           promptTokens,
           generatedTokens,
@@ -283,6 +288,7 @@ export class BrowserModelKernel {
   async generate(
     messages: ChatMessage[],
     options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
@@ -291,6 +297,8 @@ export class BrowserModelKernel {
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
       try {
+        // Revalidate only after this request owns the shared inference queue.
+        await authorize?.();
         const response = await this.engine.chat.completions.create({
           messages,
           stream: false,
@@ -301,6 +309,8 @@ export class BrowserModelKernel {
         const completion = response as NonStreamingChatCompletion;
         const content = completion.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
+        // Never return model output if owner controls changed during inference.
+        await authorize?.();
         const usage: BrowserModelUsage = {
           promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
           generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
