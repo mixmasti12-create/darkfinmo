@@ -134,10 +134,10 @@ test("every tensor-cache shard for all four approved models has a pinned LFS SHA
   assert.equal(inventory.length, 4);
 
   const expected = new Map([
-    ["Llama-3.2-1B-Instruct-q4f16_1-MLC", { shards: 22, git: 4, sha: 23 }],
-    ["Llama-3.2-1B-Instruct-q4f32_1-MLC", { shards: 22, git: 4, sha: 23 }],
-    ["SmolLM2-360M-Instruct-q4f16_1-MLC", { shards: 7, git: 6, sha: 8 }],
-    ["SmolLM2-360M-Instruct-q4f32_1-MLC", { shards: 7, git: 6, sha: 8 }],
+    ["Llama-3.2-1B-Instruct-q4f16_1-MLC", { shards: 22, git: 3, sha: 23 }],
+    ["Llama-3.2-1B-Instruct-q4f32_1-MLC", { shards: 22, git: 3, sha: 23 }],
+    ["SmolLM2-360M-Instruct-q4f16_1-MLC", { shards: 7, git: 3, sha: 8 }],
+    ["SmolLM2-360M-Instruct-q4f32_1-MLC", { shards: 7, git: 3, sha: 8 }],
   ]);
 
   for (const summary of inventory) {
@@ -166,7 +166,7 @@ test("every tensor-cache shard for all four approved models has a pinned LFS SHA
 
 test("Cache.add routes pinned network data through verification before Cache.put", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
-  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "merges.txt");
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "tokenizer.json");
   assert.ok(file);
   const url = getBrowserModelIntegrityFileUrl(modelId, file);
   const corrupted = Buffer.alloc(file.size, 0x41);
@@ -195,7 +195,7 @@ test("Cache.add routes pinned network data through verification before Cache.put
 
 test("Cache.add only commits a fully verified response and bypasses native Cache.add", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
-  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "merges.txt");
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "tokenizer.json");
   assert.ok(file);
   const url = getBrowserModelIntegrityFileUrl(modelId, file);
   const bytes = Buffer.alloc(file.size, 0x42);
@@ -241,7 +241,7 @@ test("Cache.add only commits a fully verified response and bypasses native Cache
 test("a tampered Cache API hit is rejected and evicted before WebLLM can consume it", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
   const files = getBrowserModelIntegrityFiles(modelId);
-  const merges = files.find((file) => file.path === "merges.txt");
+  const merges = files.find((file) => file.path === "tokenizer.json");
   assert.ok(merges);
   const url = getBrowserModelIntegrityFileUrl(modelId, merges);
   const content = Buffer.alloc(merges.size, 0x41);
