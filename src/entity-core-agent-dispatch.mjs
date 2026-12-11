@@ -7,6 +7,11 @@ import {
   ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
   evaluateEntityCoreQuantStandardBenchmarkReview,
 } from "./entity-core-quant-standard-benchmark-runtime.mjs";
+import {
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+  evaluateEntityCoreQuantComplexBenchmarkReview,
+} from "./entity-core-quant-complex-benchmark-runtime.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
@@ -401,6 +406,67 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
               error: "Risk Auditor rejected the standard Quant benchmark artifact or its exact task/run/model invocation lineage.",
               quantitativeReviewStatus: "failed",
               quantStandardBenchmarkVerification: {
+                status: "failed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            };
+      }
+
+      const quantComplexBenchmarkRiskExpected = binding.executorId === "entity-core-finance-news-risk-audit"
+        && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
+        && bindings.has(ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID);
+      if (agentId === "risk-auditor" && quantComplexBenchmarkRiskExpected) {
+        const reviewedQuant = priorOutputs.find((item) =>
+          item?.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
+          && item?.agentId === "quant-strategist"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const evaluation = await evaluateEntityCoreQuantComplexBenchmarkReview({
+          task: input.task,
+          quantOutput: reviewedQuant?.output ?? null,
+          riskOutput: output,
+          accountId,
+          listModelInvocations: options.listModelInvocations,
+        });
+        const quantVerified = output?.taskDisposition === "completed"
+          && Boolean(reviewedQuant)
+          && evaluation.verificationStatus === "passed";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "quant-strategist",
+          reviewedStepId: ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+          reviewScope: "quantitative-output-integrity",
+          reviewedOutput: reviewedQuant?.output ?? {
+            summary: "The registered Quant complex benchmark output was missing.",
+            modelInvocation: null,
+            quantComplexBenchmarkArtifact: null,
+          },
+          reviewSummary: evaluation.summary,
+          reviewChecks: evaluation.reviewChecks,
+          evidenceRefs: [],
+          verificationStatus: quantVerified ? "passed" : "failed",
+        });
+        finalOutput = quantVerified
+          ? {
+              ...output,
+              summary: evaluation.summary,
+              quantitativeReviewStatus: "passed",
+              quantComplexBenchmarkVerification: {
+                status: "passed",
+                artifactHash: evaluation.artifactHash,
+                checks: evaluation.reviewChecks,
+              },
+            }
+          : {
+              ...output,
+              taskDisposition: "blocked",
+              summary: evaluation.summary,
+              error: "Risk Auditor rejected the complex Quant benchmark artifact or its exact task/run/model invocation lineage.",
+              quantitativeReviewStatus: "failed",
+              quantComplexBenchmarkVerification: {
                 status: "failed",
                 artifactHash: evaluation.artifactHash,
                 checks: evaluation.reviewChecks,
