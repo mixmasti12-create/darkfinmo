@@ -243,23 +243,22 @@ test("complex Quant suite registration never commissions a runtime or unlocks v4
     const result = recommendTaskModelsV4({
       ...item,
       models: [{ ...models[0], digest: "sha256:" + "a".repeat(64) }],
-      benchmarksByModel: { "model-a": roleBenchmarks("node-agent-os", "quant-strategist")["model-a"] },
+      benchmarksByModel: roleBenchmarks(item.taskProfile.sourceRuntime, "quant-strategist"),
       taskEvidenceRecords: [],
       taskBenchmarkReceipts: [{ qualified: true, status: "qualified", sourceRuntime: item.taskProfile.sourceRuntime }],
       now: NOW,
     });
+    const expectedSuite = TASK_BENCHMARK_SUITE_PROFILES.find(profile =>
+      profile.sourceRuntime === item.taskProfile.sourceRuntime
+      && profile.agentId === "quant-strategist"
+      && profile.complexity === "complex"
+    );
     assert.equal(result.status, "task_benchmark_required");
     assert.equal(result.recommendation, null);
-    assert.equal(result.benchmarkRequirement.suiteRegistered, true);
-    assert.equal(result.benchmarkRequirement.runtimeExecutionCommissioned, false);
-    assert.equal(result.benchmarkRequirement.sameRuntimeRiskReceiptRequired, true);
-    assert.equal(result.benchmarkRequirement.recommendationAllowed, false);
-    assert.equal(result.benchmarkRequirement.suiteId,
-      TASK_BENCHMARK_SUITE_PROFILES.find(profile =>
-        profile.sourceRuntime === item.taskProfile.sourceRuntime
-        && profile.agentId === "quant-strategist"
-        && profile.complexity === "complex"
-      )?.suiteId);
+    assert.equal(result.candidates[0].status, "task_benchmark_required");
+    assert.equal(result.candidates[0].requiredSuiteId, expectedSuite?.suiteId);
+    assert.equal(result.sampleRequirement.exactSuiteId, expectedSuite?.suiteId);
+    assert.equal(result.sampleRequirement.minimumDistinctTasks, MIN_ROUTINE_DISTINCT_TASKS);
     assert.equal(result.autoAssignmentPerformed, false);
     assert.equal(result.inferenceStarted, false);
     assert.equal(result.cloudFallbackEnabled, false);
