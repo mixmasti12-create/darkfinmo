@@ -1,8 +1,8 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
-**Checkpoint:** 11 December 2026 — after PR #593  
-**Verified implementation main commit:** `b505f06f5267e2679e0f156671a4093ebc664a51`  
-**Production:** Render `dep-dce2os67bikc73dehqbg` is `live` on the exact main commit. Independent Render build: 1,903 tests passed, zero failures; Vite production build and built-server smoke passed. GitHub main CI, browser/account-isolation, GitLab backup mirror and CircleCI passed. Public visual/signed-in website acceptance remains unverified because the public origin could not be retrieved in this session.  
+**Checkpoint:** 11 December 2026 — after PR #595  
+**Verified implementation main commit:** `d69a065f55f41d2ff2bcdce683b75dee7b5316ac`  
+**Production:** Render `dep-dce33mk9v7es73bvsbb0` is `live` on exact main commit `d69a065`. Render build and built-server smoke passed. Post-merge GitHub CI `48835235764`, GitLab backup mirror `48835235793`, and CircleCI passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual/signed-in website acceptance remains unverified because the public origin could not be retrieved in this session.  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -16,12 +16,18 @@ A BCL assignment means exactly one role is accountable for a runtime work unit. 
 
 Synthetic fixtures, integrity receipts and deterministic tests are not represented as real-world factual accuracy or model-quality evidence.
 
-## Latest integrated acceptance — 11 December 2026 (PR #593)
+## Latest integrated acceptance — 11 December 2026 (PRs #593 and #595)
 
 **Main commit:** `b505f06f5267e2679e0f156671a4093ebc664a51`. PR #593 is merged and deployed. Exact PR-head checks passed for the real-source SEC browser qualification, full CI, signed-in Entity Core owner-review browser acceptance, broader browser regression and CircleCI. Post-merge main CI [48830875133](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48830875133), browser/account-isolation [48830875154](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48830875154), GitLab backup mirror [48830875005](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48830875005), and CircleCI passed. Render deployment `dep-dce2os67bikc73dehqbg` is live on this exact commit. Its own build reported 1,903 tests, 1,903 passed, zero failed, Vite build success and built-server smoke success. Service remains Free / Singapore / one instance / checks-pass auto-deploy.
 
 - **PR #593 — Entity Core UX checkpoint persistence and real-source acceptance:** fixes the sanitizer that discarded the already-defined `financeReportUxReview` payload. The checkpoint now retains the bounded review type, exact report SHA-256, five approved checks, pass/fail disposition, summary and deduplicated evidence references; malformed or contradictory records are rejected. The dedicated SEC filing browser qualification asserts the Data Scout/source-Risk/Quant/Quant-Risk and Commander draft → UX Intelligence → final Risk → Commander publication chain on the same task/trace/execution run, with exact invocation hashes and same-profile reload recovery. Evolution remains outside normal specialist dispatch and is available only as a separate owner action.
 - **Qualification boundary:** search discovery is fixed test input and the browser retrieves a real SEC filing page. This proves the tested capture and record-integrity path only. It does not prove issuer-claim truth, publisher authenticity, independent corroboration, reuse rights, forecast quality, real model reasoning or a human owner's loaded-local-model Evolution review. The live six-employee acceptance remains pending until a human owner runs that complete lifecycle using an attested browser-local model and initiates Evolution separately on the same terminal task.
+
+**Latest verified increment — PR #595 (merged):**
+- **Browser Agent OS BCL negative-path acceptance:** extended the execution-boundary regression to all five executable Browser work units — Data Scout `finance_research`, Quant Strategist `finance_calculation`, Risk Auditor `risk_review`, UX Intelligence `ux_audit`, and UX Intelligence `news_research`. Each lane is exercised with both exact tool-permission revocation and a paused role after initial context load. Tests assert no evidence, calculation, Risk verification, checkpoint, completion or model inference occurs; the failed invocation and terminal failure retain the exact task/run identity.
+- **Exact-head verification:** PR #595 GitHub CI [48834603427](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48834603427) and required CircleCI verification passed. PR #595 merged as `d69a065f55f41d2ff2bcdce683b75dee7b5316ac`. Post-merge GitHub CI [48835235764](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48835235764), GitLab backup mirror [48835235793](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48835235793), and CircleCI passed.
+- **Production:** Render deployment [dep-dce33mk9v7es73bvsbb0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dce33mk9v7es73bvsbb0) is `live` on the exact main commit. Render build and built-server smoke passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. External retrieval of the public page still fails in this session; public visual and signed-in production acceptance are not claimed.
+- **Scope:** this PR adds regression evidence only. It does not change runtime behavior, BCL assignments, permission scopes, stores, migrations, model routing, worker activation or schedules. Node Agent OS, Browser Agent OS and Entity Core remain separate execution/evidence ledgers.
 
 ## Node Agent OS
 
