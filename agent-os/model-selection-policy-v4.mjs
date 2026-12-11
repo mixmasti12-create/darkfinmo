@@ -59,6 +59,17 @@ function standardSuiteForProfile(profile) {
   ) ?? null;
 }
 
+function complexSuiteForProfile(profile) {
+  return TASK_BENCHMARK_SUITE_PROFILES.find(item =>
+    item.sourceRuntime === profile.sourceRuntime
+    && item.agentId === profile.agentId
+    && item.taskProfileId === profile.taskProfileId
+    && (item.taskType ?? null) === (profile.taskType ?? null)
+    && (item.capabilityId ?? null) === (profile.capabilityId ?? null)
+    && item.complexity === "complex"
+  ) ?? null;
+}
+
 function receiptIsFresh(receipt, nowTimestamp, maxAgeDays) {
   const recordedAt = Date.parse(receipt?.recordedAt ?? "");
   const reviewedAt = Date.parse(receipt?.reviewedAt ?? "");
@@ -238,10 +249,13 @@ export function recommendTaskModelsV4(input = {}) {
     throw new TypeError("Task evidence freshness must be an integer from 1 to 30 days.");
   }
   if (profile.complexity === "complex") {
+    const requiredComplexSuite = complexSuiteForProfile(profile);
     return {
       ...envelope,
       status: "task_benchmark_required",
-      reason: "Complex workloads remain blocked until an exact runtime, role and task-profile benchmark suite plus an independent Risk Auditor receipt are registered and commissioned.",
+      reason: requiredComplexSuite
+        ? "A complex synthetic suite is registered, but this runtime has no commissioned complex benchmark executor or persisted same-runtime Risk receipt. Recommendations remain blocked."
+        : "Complex workloads remain blocked because no exact runtime, role and task-profile benchmark suite is registered.",
       recommendation: null,
       candidates: [],
       benchmarkRequirement: {
@@ -250,7 +264,12 @@ export function recommendTaskModelsV4(input = {}) {
         exactTaskProfileId: profile.taskProfileId,
         exactComplexity: "complex",
         reviewRequired: "risk-auditor",
-        suiteRegistered: false,
+        suiteRegistered: Boolean(requiredComplexSuite),
+        suiteId: requiredComplexSuite?.suiteId ?? null,
+        suiteVersion: requiredComplexSuite?.suiteVersion ?? null,
+        runtimeExecutionCommissioned: false,
+        sameRuntimeRiskReceiptRequired: true,
+        recommendationAllowed: false,
       },
     };
   }
