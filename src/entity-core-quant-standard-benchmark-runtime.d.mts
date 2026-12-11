@@ -30,15 +30,15 @@ export interface EntityCoreQuantBenchmarkModelCentre {
 }
 
 export interface EntityCoreQuantBenchmarkTask {
-  taskId: string;
-  traceId: string;
-  executionRunId: string;
-  capabilityId: string;
+  taskId?: string;
+  traceId?: string;
+  executionRunId?: string | null;
+  capabilityId?: string;
 }
 
 export interface EntityCoreQuantBenchmarkStep {
-  stepId: string;
-  agentId: string;
+  stepId?: string;
+  agentId?: string;
 }
 
 export interface EntityCoreQuantBenchmarkCaseResult {
