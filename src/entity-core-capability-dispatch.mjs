@@ -1070,6 +1070,73 @@ function capabilityOutput(outcome) {
         checks: rawQuantStandardBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
       }
     : null;
+  const rawQuantComplexBenchmarkArtifact = outcome.quantStandardBenchmarkArtifact;
+  const quantComplexBenchmarkArtifactReview = rawQuantComplexBenchmarkArtifact
+    && typeof rawQuantComplexBenchmarkArtifact === "object"
+    && !Array.isArray(rawQuantComplexBenchmarkArtifact)
+    && (() => {
+      try {
+        return JSON.stringify(rawQuantComplexBenchmarkArtifact).length <= 32_000
+          && reviewQuantComplexBenchmarkArtifact(rawQuantComplexBenchmarkArtifact).passed === true;
+      } catch { return false; }
+    })()
+    ? rawQuantComplexBenchmarkArtifact : null;
+  const quantComplexBenchmarkArtifactHash = typeof outcome.quantComplexBenchmarkArtifactHash === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(outcome.quantComplexBenchmarkArtifactHash)
+    ? outcome.quantComplexBenchmarkArtifactHash : null;
+  const quantComplexBenchmarkStatus = outcome.quantComplexBenchmarkStatus === "passed"
+    || outcome.quantComplexBenchmarkStatus === "failed"
+      ? outcome.quantComplexBenchmarkStatus : null;
+  const quantComplexBenchmarkArtifactValid = Boolean(quantComplexBenchmarkArtifactReview
+    && quantComplexBenchmarkArtifactReview.suiteId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId
+    && quantComplexBenchmarkArtifactReview.suiteVersion === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.version
+    && quantComplexBenchmarkArtifactReview.sourceRuntime === "entity-core"
+    && quantComplexBenchmarkArtifactReview.agentId === "quant-strategist"
+    && quantComplexBenchmarkArtifactReview.capabilityId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.capabilityId
+    && quantComplexBenchmarkArtifactReview.workUnitType === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.workUnitType
+    && quantComplexBenchmarkArtifactReview.taskProfileId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.taskProfileId
+    && quantComplexBenchmarkArtifactReview.complexity === "complex"
+    && quantComplexBenchmarkArtifactReview.modelPassed === (quantComplexBenchmarkStatus === "passed")
+    && quantComplexBenchmarkArtifactHash);
+  const rawQuantComplexBenchmarkRiskReview = outcome.quantComplexBenchmarkRiskReview;
+  const quantComplexBenchmarkRiskReview = rawQuantComplexBenchmarkRiskReview
+    && typeof rawQuantComplexBenchmarkRiskReview === "object"
+    && !Array.isArray(rawQuantComplexBenchmarkRiskReview)
+    && ["passed", "failed"].includes(rawQuantComplexBenchmarkRiskReview.status)
+    && rawQuantComplexBenchmarkRiskReview.passed === (rawQuantComplexBenchmarkRiskReview.status === "passed")
+    && rawQuantComplexBenchmarkRiskReview.reviewerAgentId === "risk-auditor"
+    && rawQuantComplexBenchmarkRiskReview.sourceRuntime === "entity-core"
+    && rawQuantComplexBenchmarkRiskReview.reviewScope === "model_task_benchmark_artifact_integrity"
+    && typeof rawQuantComplexBenchmarkRiskReview.targetTaskId === "string"
+    && typeof rawQuantComplexBenchmarkRiskReview.targetRunId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantComplexBenchmarkRiskReview.targetArtifactHash ?? "")
+    && Number.isFinite(Date.parse(rawQuantComplexBenchmarkRiskReview.reviewedAt))
+    && rawQuantComplexBenchmarkRiskReview.modelInvocation
+    && typeof rawQuantComplexBenchmarkRiskReview.modelInvocation.invocationId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantComplexBenchmarkRiskReview.modelInvocation.outputHash ?? "")
+    && Array.isArray(rawQuantComplexBenchmarkRiskReview.checks)
+    && rawQuantComplexBenchmarkRiskReview.checks.length > 0
+    && rawQuantComplexBenchmarkRiskReview.checks.length <= 20
+    && rawQuantComplexBenchmarkRiskReview.checks.every((item) => item && typeof item.checkId === "string"
+      && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId) && ["passed", "failed"].includes(item.status))
+    ? {
+        status: rawQuantComplexBenchmarkRiskReview.status,
+        passed: rawQuantComplexBenchmarkRiskReview.passed,
+        reviewerAgentId: "risk-auditor",
+        sourceRuntime: "entity-core",
+        reviewScope: rawQuantComplexBenchmarkRiskReview.reviewScope,
+        targetTaskId: rawQuantComplexBenchmarkRiskReview.targetTaskId,
+        targetRunId: rawQuantComplexBenchmarkRiskReview.targetRunId,
+        targetArtifactHash: rawQuantComplexBenchmarkRiskReview.targetArtifactHash,
+        reviewedAt: rawQuantComplexBenchmarkRiskReview.reviewedAt,
+        response: rawQuantComplexBenchmarkRiskReview.response,
+        modelInvocation: {
+          invocationId: rawQuantComplexBenchmarkRiskReview.modelInvocation.invocationId,
+          outputHash: rawQuantComplexBenchmarkRiskReview.modelInvocation.outputHash,
+        },
+        checks: rawQuantComplexBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+      }
+    : null;
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -1093,10 +1160,15 @@ function capabilityOutput(outcome) {
     && !quantStandardBenchmarkArtifactValid;
   const quantStandardBenchmarkRiskBlocked = outcome.quantStandardBenchmarkRiskReview !== undefined
     && (!quantStandardBenchmarkRiskReview || quantStandardBenchmarkRiskReview.status !== "passed");
+  const quantComplexBenchmarkBlocked = outcome.quantComplexBenchmarkArtifact !== undefined
+    && !quantComplexBenchmarkArtifactValid;
+  const quantComplexBenchmarkRiskBlocked = outcome.quantComplexBenchmarkRiskReview !== undefined
+    && (!quantComplexBenchmarkRiskReview || quantComplexBenchmarkRiskReview.status !== "passed");
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
       || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
+      || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
@@ -1108,7 +1180,11 @@ function capabilityOutput(outcome) {
             ? "Entity Core standard Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
             : quantStandardBenchmarkRiskBlocked
               ? "Risk Auditor did not pass the independent Entity Core standard Quant benchmark review."
-              : summary,
+              : quantComplexBenchmarkBlocked
+                ? "Entity Core complex Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
+                : quantComplexBenchmarkRiskBlocked
+                  ? "Risk Auditor did not pass the independent Entity Core complex Quant benchmark review."
+                  : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
@@ -1120,6 +1196,16 @@ function capabilityOutput(outcome) {
       quantStandardBenchmarkRiskReview,
       verificationStatus: quantStandardBenchmarkRiskReview.status,
       reviewChecks: quantStandardBenchmarkRiskReview.checks,
+    } : {}),
+    ...(quantComplexBenchmarkArtifactValid ? {
+      quantComplexBenchmarkArtifact: quantComplexBenchmarkArtifactReview,
+      quantComplexBenchmarkArtifactHash,
+      quantComplexBenchmarkStatus,
+    } : {}),
+    ...(quantComplexBenchmarkRiskReview ? {
+      quantComplexBenchmarkRiskReview,
+      verificationStatus: quantComplexBenchmarkRiskReview.status,
+      reviewChecks: quantComplexBenchmarkRiskReview.checks,
     } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
