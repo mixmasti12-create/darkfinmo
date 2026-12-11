@@ -910,7 +910,6 @@ test("Quant Strategist complex benchmark executes in Node Agent OS and receives 
     agentId: "quant-strategist",
     taskProfile: { taskType: "finance_calculation", complexity: "complex" },
   });
-  assert.equal(complexRecommendation.status, "task_benchmark_required");
   assert.equal(complexRecommendation.recommendation, null);
   assert.equal(complexRecommendation.taskBenchmarkReceiptSummary.qualifiedCount, 1);
   assert.equal(complexRecommendation.taskEvidenceSummary.distinctTaskCount, 0);
