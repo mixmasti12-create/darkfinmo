@@ -67,19 +67,21 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
       || actual.algorithm !== expected.algorithm
       || actual.expected !== expected.expected
       || actual.size !== expected.size
-      || !SHA256.test(String(actual.actualSha256 ?? ""))) {
+    ) {
       throw new Error("Browser model attestation does not match the exact pinned manifest for " + expected.path + ".");
     }
     if (expected.algorithm === "git-sha1") {
       if (!SHA1.test(String(actual.actualGitBlobSha1 ?? ""))
-        || actual.actualGitBlobSha1.toLowerCase() !== expected.expected.toLowerCase()) {
+        || actual.actualGitBlobSha1.toLowerCase() !== expected.expected.toLowerCase()
+        || actual.actualSha256 !== null) {
         throw new Error("Browser model Git blob verification is missing or mismatched for " + expected.path + ".");
       }
     } else if (actual.actualGitBlobSha1 !== null && actual.actualGitBlobSha1 !== undefined) {
       throw new Error("SHA-256 model artifacts cannot include a Git blob verification value.");
     }
     if (expected.algorithm === "sha256"
-      && actual.actualSha256.toLowerCase() !== expected.expected.toLowerCase()) {
+      && (!SHA256.test(String(actual.actualSha256 ?? ""))
+        || actual.actualSha256.toLowerCase() !== expected.expected.toLowerCase())) {
       throw new Error("Browser model SHA-256 verification is missing or mismatched for " + expected.path + ".");
     }
     return {
@@ -89,7 +91,7 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
       expected: expected.expected,
       size: expected.size,
       actualGitBlobSha1: expected.algorithm === "git-sha1" ? actual.actualGitBlobSha1.toLowerCase() : null,
-      actualSha256: actual.actualSha256.toLowerCase(),
+      actualSha256: expected.algorithm === "sha256" ? actual.actualSha256.toLowerCase() : null,
     };
   }).sort((left, right) => left.path.localeCompare(right.path));
 
