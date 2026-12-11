@@ -347,13 +347,6 @@ export function getEntityCoreToolContracts(capabilities, registeredExecutorIds) 
 }
 
 export function isEntityCoreInstrumentResearchRequest(value) {
-function isEntityCoreCommanderHandoffRequest(query) {
-  if (typeof query !== "string") return false;
-  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
-    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
-    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
-}
-
   if (typeof value !== "string") return false;
   const query = value.trim();
   if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
@@ -363,6 +356,13 @@ function isEntityCoreCommanderHandoffRequest(query) {
   if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !stopWords.has(query);
   const candidates = query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [];
   return candidates.some((token) => token === token.toUpperCase() && !stopWords.has(token));
+}
+
+function isEntityCoreCommanderHandoffRequest(query) {
+  if (typeof query !== "string") return false;
+  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
+    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
+    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
 }
 
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
