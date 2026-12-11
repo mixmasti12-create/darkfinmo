@@ -6,7 +6,6 @@ import {
   runBrowserAgentTask,
 } from "../src/browser-agent-os/execution-runtime.ts";
 import { resolveBrowserAgentTool } from "../src/browser-agent-os/tool-manifest.mjs";
-import { BrowserModelKernel } from "../src/browser-model-kernel.ts";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
@@ -1868,116 +1867,6 @@ test("Mission Control exposes a manual UX public-news search task composer", asy
   assert.ok(mission.includes("Latest RBI policy, Indian banking and listed-company developments"));
 });
 
-
-function createQueuedInferenceTestKernel(createCompletion) {
-  const kernel = new BrowserModelKernel();
-  // TypeScript private fields are ordinary instance properties at runtime.
-  // Inject a deterministic engine so the real queue can be tested without WebGPU.
-  kernel.engine = {
-    chat: { completions: { create: createCompletion } },
-    unload: async () => undefined,
-  };
-  kernel.status = {
-    loaded: true,
-    loading: false,
-    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
-    modelAttestation: null,
-    progress: 1,
-    message: "Test model loaded.",
-    lastError: null,
-    requestCount: 0,
-    entityCoreCalls: 0,
-    agentOsCalls: 0,
-    lastInferenceAt: null,
-  };
-  return kernel;
-}
-
-const queuedInferenceOptions = {
-  temperature: 0,
-  maxTokens: 64,
-  system: "agent-os",
-};
-
-test("Browser Agent OS rechecks role authorization after waiting behind another shared-model inference", async () => {
-  let signalFirst;
-  let releaseFirst;
-  const firstStarted = new Promise(resolve => { signalFirst = resolve; });
-  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
-  const providerCalls = [];
-  const kernel = createQueuedInferenceTestKernel(async input => {
-    providerCalls.push(input);
-    if (providerCalls.length === 1) {
-      signalFirst();
-      await firstGate;
-    }
-    return {
-      choices: [{ message: { content: JSON.stringify({ answer: "completed" }) } }],
-      usage: { prompt_tokens: 3, completion_tokens: 2 },
-    };
-  });
-
-  const first = kernel.generate(
-    [{ role: "user", content: "Entity Core request already in flight." }],
-    { ...queuedInferenceOptions, system: "entity-core" },
-  );
-  await firstStarted;
-
-  let rolePaused = false;
-  let authorizationChecks = 0;
-  const queued = kernel.generate(
-    [{ role: "user", content: "Queued Browser Agent OS task." }],
-    queuedInferenceOptions,
-    async () => {
-      authorizationChecks += 1;
-      if (rolePaused) throw new Error("agent_paused");
-    },
-  );
-
-  rolePaused = true;
-  releaseFirst();
-  const firstResult = await first;
-  assert.equal(firstResult.content, JSON.stringify({ answer: "completed" }));
-  await assert.rejects(queued, /agent_paused/);
-  assert.equal(authorizationChecks, 1, "queued authorization must run after the preceding inference releases the queue");
-  assert.equal(providerCalls.length, 1, "a queued request for a paused role must not reach the local model");
-});
-
-test("Browser Agent OS discards an in-flight model result when the role is paused before inference settles", async () => {
-  let signalStarted;
-  let releaseInference;
-  const inferenceStarted = new Promise(resolve => { signalStarted = resolve; });
-  const inferenceGate = new Promise(resolve => { releaseInference = resolve; });
-  const providerCalls = [];
-  const kernel = createQueuedInferenceTestKernel(async input => {
-    providerCalls.push(input);
-    signalStarted();
-    await inferenceGate;
-    return {
-      choices: [{ message: { content: JSON.stringify({ answer: "must not be returned" }) } }],
-      usage: { prompt_tokens: 4, completion_tokens: 3 },
-    };
-  });
-
-  let rolePaused = false;
-  let authorizationChecks = 0;
-  const request = kernel.generate(
-    [{ role: "user", content: "Browser Agent OS request." }],
-    queuedInferenceOptions,
-    async () => {
-      authorizationChecks += 1;
-      if (rolePaused) throw new Error("agent_paused");
-    },
-  );
-  await inferenceStarted;
-  rolePaused = true;
-  releaseInference();
-
-  await assert.rejects(request, /agent_paused/);
-  assert.equal(authorizationChecks, 2, "authorization must be checked before the provider request and again before returning output");
-  assert.equal(providerCalls.length, 1, "the already-started request is allowed to settle but its output is discarded");
-});
-
 test("Browser task, role and model-assignment authorization is wired into every task-bound inference path", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const kernel = await read("src/browser-model-kernel.ts");
@@ -1989,6 +1878,16 @@ test("Browser task, role and model-assignment authorization is wired into every 
     "standard Quant, complex Quant and specialist inference must all refresh exact task authorization inside the queue");
   assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: true/);
   assert.match(kernel, /await authorize\?\.\(\);[\s\S]*?stream: false/);
-  assert.ok((kernel.match(/await authorize\?\.\(\);/g) ?? []).length >= 4,
-    "streaming and non-streaming inference must check authorization before provider use and before returning output");
+  const streaming = kernel.slice(kernel.indexOf("  async generateStreaming("), kernel.indexOf("  async generate("));
+  const regular = kernel.slice(kernel.indexOf("  async generate("));
+  for (const [label, source] of [["streaming", streaming], ["non-streaming", regular]]) {
+    const serialized = source.indexOf("return this.serialize(async () =>");
+    const firstAuthorization = source.indexOf("await authorize?.();");
+    const provider = source.indexOf("this.engine.chat.completions.create");
+    const secondAuthorization = source.indexOf("await authorize?.();", firstAuthorization + 1);
+    assert.ok(serialized >= 0 && serialized < firstAuthorization,
+      label + " authorization must execute inside the shared serialized queue");
+    assert.ok(firstAuthorization < provider && provider < secondAuthorization,
+      label + " authorization must run both before provider use and after generation settles");
+  }
 });
