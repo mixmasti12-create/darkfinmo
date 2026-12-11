@@ -334,6 +334,145 @@ test("standard model recommendations require an exact fresh synthetic suite and 
   }
 });
 
+test("complex recommendations require an exact same-runtime Risk receipt and five settled complex tasks", () => {
+  const modelDigest = "sha256:" + "a".repeat(64);
+  const cases = [
+    {
+      sourceRuntime: "node-agent-os",
+      taskProfile: {
+        sourceRuntime: "node-agent-os",
+        taskType: "finance_calculation",
+        complexity: "complex",
+        providerId: "node-agent-os.local-model-centre",
+        providerKind: "local_ollama",
+      },
+    },
+    {
+      sourceRuntime: "browser-agent-os",
+      taskProfile: {
+        sourceRuntime: "browser-agent-os",
+        taskType: "finance_calculation",
+        complexity: "complex",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+      },
+    },
+    {
+      sourceRuntime: "entity-core",
+      taskProfile: {
+        sourceRuntime: "entity-core",
+        capabilityId: "finance-news.direct-research",
+        complexity: "complex",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+      },
+    },
+  ];
+
+  for (const item of cases) {
+    const profile = item.taskProfile;
+    const registeredSuite = TASK_BENCHMARK_SUITE_PROFILES.find((suite) =>
+      suite.sourceRuntime === item.sourceRuntime
+      && suite.agentId === "quant-strategist"
+      && suite.complexity === "complex"
+      && suite.taskProfileId === (profile.taskType
+        ? "agent-task:" + profile.taskType
+        : "entity-core-capability:" + profile.capabilityId)
+    );
+    assert.ok(registeredSuite, "expected exact complex suite for " + item.sourceRuntime);
+    const model = { ...models[0], digest: modelDigest };
+    const readiness = roleBenchmarks(item.sourceRuntime, "quant-strategist");
+    const qualifiedReceipt = {
+      qualified: true,
+      status: "qualified",
+      suiteId: registeredSuite.suiteId,
+      suiteVersion: registeredSuite.suiteVersion,
+      sourceRuntime: item.sourceRuntime,
+      agentId: "quant-strategist",
+      taskProfileId: registeredSuite.taskProfileId,
+      taskType: registeredSuite.taskType,
+      capabilityId: registeredSuite.capabilityId,
+      complexity: "complex",
+      modelName: model.modelName,
+      modelDigest,
+      providerId: profile.providerId,
+      providerKind: profile.providerKind,
+      syntheticDataOnly: true,
+      modelPassed: true,
+      benchmarkTaskId: "complex-benchmark-" + item.sourceRuntime,
+      benchmarkRunId: "complex-run-" + item.sourceRuntime,
+      verificationId: "complex-risk-" + item.sourceRuntime,
+      recordedAt: NOW,
+      reviewedAt: NOW,
+      checksPassed: 30,
+      checksTotal: 30,
+    };
+    const exactEvidence = Array.from({ length: 5 }, (_, index) => evidence(
+      model.modelName,
+      index + 1,
+      {
+        sourceRuntime: item.sourceRuntime,
+        agentId: "quant-strategist",
+        providerId: profile.providerId,
+        providerKind: profile.providerKind,
+        modelId: model.modelName,
+        taskProfileId: registeredSuite.taskProfileId,
+        complexity: "complex",
+        durationMs: 300 + index * 20,
+        sourceTaskId: "settled-complex-" + item.sourceRuntime + "-" + index,
+      },
+    ));
+    const base = {
+      agentId: "quant-strategist",
+      taskProfile: profile,
+      models: [model],
+      benchmarksByModel: readiness,
+      now: NOW,
+    };
+
+    const noReceipt = recommendTaskModelsV4({
+      ...base,
+      taskEvidenceRecords: exactEvidence,
+      taskBenchmarkReceipts: [],
+    });
+    assert.equal(noReceipt.status, "task_benchmark_required");
+    assert.equal(noReceipt.recommendation, null);
+
+    const noSettledWork = recommendTaskModelsV4({
+      ...base,
+      taskEvidenceRecords: [],
+      taskBenchmarkReceipts: [qualifiedReceipt],
+    });
+    assert.equal(noSettledWork.status, "insufficient_task_samples");
+    assert.equal(noSettledWork.recommendation, null);
+
+    const accepted = recommendTaskModelsV4({
+      ...base,
+      taskEvidenceRecords: exactEvidence,
+      taskBenchmarkReceipts: [qualifiedReceipt],
+    });
+    assert.equal(accepted.status, "recommendation_available");
+    assert.equal(accepted.recommendation.modelName, model.modelName);
+    assert.equal(accepted.recommendation.confidence, "settled_complex_task_evidence");
+    assert.equal(accepted.recommendation.distinctTaskCount, 5);
+    assert.equal(accepted.candidates[0].benchmarkQualification.suiteId, registeredSuite.suiteId);
+    assert.equal(accepted.candidates[0].reliabilityScore, 100);
+    assert.equal(accepted.autoAssignmentPerformed, false);
+    assert.equal(accepted.inferenceStarted, false);
+    assert.equal(accepted.cloudFallbackEnabled, false);
+
+    const wrongRuntime = recommendTaskModelsV4({
+      ...base,
+      taskEvidenceRecords: exactEvidence,
+      taskBenchmarkReceipts: [{ ...qualifiedReceipt, sourceRuntime: "node-agent-os" }],
+    });
+    if (item.sourceRuntime !== "node-agent-os") {
+      assert.equal(wrongRuntime.status, "task_benchmark_required");
+      assert.equal(wrongRuntime.recommendation, null);
+    }
+  }
+});
+
 test("Entity Core and Browser Agent OS use distinct profile namespaces and registered providers", () => {
   const entity = recommendTaskModelsV4({
     agentId: "data-scout",
