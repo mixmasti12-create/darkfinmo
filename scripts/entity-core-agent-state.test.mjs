@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   appendEntityAgentMemories,
+  createInitialEntityAgentOperationalState,
   createInitialEntityState,
   ENTITY_MAX_AGENT_STATUS_EVENTS,
   getEntityAgentOperationalStatus,
@@ -171,7 +172,7 @@ test("checkpoint lookup never falls back across an explicitly requested executio
 });
 
 test("Entity Core employee pause and resume are isolated and append an audit event", () => {
-  let state = createInitialEntityState();
+  let state = createInitialEntityAgentOperationalState();
   assert.equal(getEntityAgentOperationalStatus(state, "commander"), "active");
   assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "active");
 
@@ -181,7 +182,7 @@ test("Entity Core employee pause and resume are isolated and append an audit eve
   assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "paused");
   assert.equal(getEntityAgentOperationalStatus(state, "commander"), "active");
   assert.equal(getEntityAgentOperationalStatus(state, "quant-strategist"), "active");
-  assert.deepEqual(state.agentStatusEvents.at(-1), {
+  assert.deepEqual(state.events.at(-1), {
     eventId: "entity-agent-status-1",
     agentId: "data-scout",
     previousStatus: "active",
@@ -195,20 +196,21 @@ test("Entity Core employee pause and resume are isolated and append an audit eve
 
   state = setEntityAgentOperationalStatus(state, "data-scout", "active", now, makeId);
   assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "active");
-  assert.equal(state.agentStatusEvents.length, 2);
-  assert.equal(state.agentStatusEvents[1].previousStatus, "paused");
-  assert.equal(state.agentStatusEvents[1].status, "active");
-  assert.equal(state.agentStatusEvents[1].eventId, "entity-agent-status-2");
+  assert.equal(state.events.length, 2);
+  assert.equal(state.events[1].previousStatus, "paused");
+  assert.equal(state.events[1].status, "active");
+  assert.equal(state.events[1].eventId, "entity-agent-status-2");
 });
 
-test("the live Entity Core dispatcher consults persisted employee status before role execution", async () => {
+test("the live Entity Core dispatcher reads the dedicated employee-control record at every role gate", async () => {
   const source = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(source, /getAgentStatus: async \(agentId: EntityCoreAgentId\)/);
-  assert.match(source, /getEntityAgentOperationalStatus\(current, agentId\)/);
+  assert.match(source, /loadEntityAgentOperationalState\(\)/);
+  assert.match(source, /getEntityAgentOperationalStatus\(operationalState, agentId\)/);
 });
 
 test("employee status rejects unknown roles and invalid values", () => {
-  const state = createInitialEntityState();
+  const state = createInitialEntityAgentOperationalState();
   assert.throws(
     () => setEntityAgentOperationalStatus(state, "unknown-agent", "paused"),
     /Unknown Entity Core agent/,
@@ -220,7 +222,7 @@ test("employee status rejects unknown roles and invalid values", () => {
 });
 
 test("employee status audit history is bounded", () => {
-  let state = createInitialEntityState();
+  let state = createInitialEntityAgentOperationalState();
   let id = 0;
   for (let index = 0; index < ENTITY_MAX_AGENT_STATUS_EVENTS + 12; index += 1) {
     state = setEntityAgentOperationalStatus(
@@ -231,15 +233,18 @@ test("employee status audit history is bounded", () => {
       (prefix) => prefix + "-" + (++id),
     );
   }
-  assert.equal(state.agentStatusEvents.length, ENTITY_MAX_AGENT_STATUS_EVENTS);
+  assert.equal(state.events.length, ENTITY_MAX_AGENT_STATUS_EVENTS);
 });
 
-test("Entity Core employee controls are mounted and use the durable status writer", async () => {
-  const [home, controls] = await Promise.all([
+test("Entity Core employee controls are mounted and use the standalone durable status record", async () => {
+  const [home, controls, store] = await Promise.all([
     readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-agent-controls.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
   ]);
   assert.match(home, /<EntityCoreAgentControls \/>/);
   assert.match(controls, /updateEntityAgentOperationalStatus\(agentId, desired\)/);
-  assert.match(controls, /Node Agent OS and Browser Agent OS retain their independent status and evidence stores/);
+  assert.match(controls, /ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT/);
+  assert.match(store, /const AGENT_OPERATIONAL_STATE_KEY = "agent-operational-state"/);
+  assert.match(store, /store\.put\(\{ key: AGENT_OPERATIONAL_STATE_KEY, state: nextState \}\)/);
 });
