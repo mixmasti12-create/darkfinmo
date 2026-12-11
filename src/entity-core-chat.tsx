@@ -7729,7 +7729,7 @@ export function EntityCoreChat() {
           throw new Error("Entity Core refuses to qualify the standard Quant benchmark without exact, persisted Quant and Risk tool receipts and a passing same-run verification.");
         }
 
-        const benchmarkArtifact = entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifact;
+        const benchmarkArtifact = entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifact as Record<string, unknown> | undefined;
         const artifactHash = await hashTaskBenchmarkArtifact(benchmarkArtifact);
         if (entityCoreQuantBenchmarkResult.quantStandardBenchmarkArtifactHash !== artifactHash
           || benchmarkArtifact?.modelPassed !== true
