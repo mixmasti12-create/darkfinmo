@@ -921,6 +921,26 @@ test("browser execution runtime creates bounded child handoffs then yields and r
   assert.match(mission, /mc-task-children/);
 });
 
+test("an exact Browser Agent OS task claim does not recover another expired same-agent lease", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const claimStart = core.indexOf("async claimNextTask(");
+  const claimEnd = core.indexOf("\n  async getTaskContext", claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = core.slice(claimStart, claimEnd);
+  const recoveryStart = claim.indexOf("for (const stale of tasks.filter((item) =>");
+  const recoveryEnd = claim.indexOf(")) {", recoveryStart);
+  assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart);
+  const recoveryFilter = claim.slice(recoveryStart, recoveryEnd);
+  assert.match(recoveryFilter, /item\.agentId === agentId/);
+  assert.match(recoveryFilter, /\(!requestedTaskId \|\| String\(item\.taskId \?\? ""\) === requestedTaskId\)/,
+    "an exact claim must recover only the requested task's expired lease");
+  assert.match(recoveryFilter, /\(!missionId \|\| item\.missionId === missionId\)/,
+    "a mission-scoped claim must not recover another mission's task");
+  assert.match(recoveryFilter, /item\.status === "running"/);
+  assert.match(recoveryFilter, /item\.leaseUntil <= now/);
+  assert.match(claim, /const next = tasks\.map\(\(item\) => recoveredTaskIds\.has/);
+});
+
 test("the first claim after lease expiry can immediately reclaim the recovered task", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const claimStart = core.indexOf("async claimNextTask(");
