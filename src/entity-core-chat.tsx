@@ -85,6 +85,12 @@ import {
   reviewEntityCoreQuantitativeOutput,
 } from "./entity-core-quantitative-review.mjs";
 import {
+  ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
+  runEntityCoreQuantStandardBenchmark,
+  runEntityCoreQuantStandardBenchmarkRiskAudit,
+} from "./entity-core-quant-standard-benchmark-runtime.mjs";
+import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
   reviewEntityCoreQuantSourceSensitivity,
@@ -3510,6 +3516,7 @@ export function EntityCoreChat() {
       let financeResearchResult: ResearchResponse | null = null;
       let entityCoreQuantBenchmarkResult: Record<string, unknown> | null = null;
       let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
+      let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
@@ -3600,33 +3607,6 @@ export function EntityCoreChat() {
           item.stepId === "collect-finance-evidence" && item.agentId === "data-scout");
         const quantOutput = priorOutputs.find((item) =>
           item.stepId === "analyze-finance-instrument" && item.agentId === "quant-strategist");
-        if (taskCapability === "finance-news.direct-research"
-          && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID) {
-          const result = await runEntityCoreQuantStandardBenchmarkRiskAudit({
-            task: input.task,
-            step: input.step,
-            context: input.context,
-            priorOutputs,
-            listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
-          });
-          entityCoreQuantBenchmarkRiskResult = result as unknown as Record<string, unknown>;
-          await recordCapabilityProgress(
-            "quant-standard-benchmark-risk-review",
-            "risk-auditor",
-            activeCapabilityExecutorId,
-            result.summary,
-            [],
-            result.verificationStatus === "passed" ? "completed" : "failed",
-            {
-              quantStandardBenchmarkRiskReview: {
-                status: result.quantStandardBenchmarkRiskReview.status,
-                checks: result.reviewChecks,
-                modelInvocation: result.quantStandardBenchmarkRiskReview.modelInvocation,
-              },
-            },
-          );
-          return result;
-        }
         const sourceRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
         const quantRiskOutput = priorOutputs.find((item) =>
@@ -4657,6 +4637,33 @@ export function EntityCoreChat() {
         beginCapabilityExecution();
         const priorOutputs = input.priorOutputs ?? [];
         restoreFinanceNewsExecutionState(priorOutputs);
+        if (taskCapability === "finance-news.direct-research"
+          && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID) {
+          const result = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+            task: input.task,
+            step: input.step,
+            context: input.context,
+            priorOutputs,
+            listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) => listEntityModelInvocations({ taskId, limit }),
+          });
+          entityCoreQuantBenchmarkRiskResult = result as unknown as Record<string, unknown>;
+          await recordCapabilityProgress(
+            "quant-standard-benchmark-risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            result.summary,
+            [],
+            result.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              quantStandardBenchmarkRiskReview: {
+                status: result.quantStandardBenchmarkRiskReview.status,
+                checks: result.reviewChecks,
+                modelInvocation: result.quantStandardBenchmarkRiskReview.modelInvocation,
+              },
+            },
+          );
+          return result;
+        }
         const sourceRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
         const quantOutput = priorOutputs.find((item) =>
