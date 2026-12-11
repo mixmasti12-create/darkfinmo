@@ -8503,10 +8503,19 @@ export function EntityCoreChat() {
                 {entityModelRecommendationBusy ? "Evaluating…" : "Generate advisory recommendation"}
               </button>
               {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID && (
-                <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
-                  disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
-                  {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
-                </button>
+                <>
+                  <button type="button" onClick={() => void commissionEntityCoreModelReadiness()}
+                    disabled={entityModelCommissioningBusy || entityModelRecommendationAgentId === "evolution-agent"}>
+                    {entityModelCommissioningBusy ? "Commissioning…" : "Run Entity Core readiness"}
+                  </button>
+                  <button type="button" onClick={() => {
+                    setEntityModelRecommendationAgentId("quant-strategist");
+                    setEntityModelRecommendationCapabilityId("finance-news.direct-research");
+                    void submit(undefined, undefined, "Run the Entity Core standard Quant finance benchmark");
+                  }} disabled={busy || !isEntityCoreModelStatusReady(activeModelCentreStatus)}>
+                    Run standard Quant benchmark
+                  </button>
+                </>
               )}
               <span>{activeModelCentreStatus?.providerId === LOCAL_AGENT_OS_PROVIDER_ID
                 ? "Reads the paired local Agent OS's own v3 inventory, benchmarks and task-independent invocation history."
