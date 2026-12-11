@@ -329,6 +329,7 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
     && riskReview?.reviewerAgentId === "risk-auditor"
     && riskReview?.sourceRuntime === "entity-core"
     && riskReview?.reviewScope === TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
+    && riskReview?.reviewScope === TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
     && riskReview?.targetTaskId === task?.taskId
     && riskReview?.targetRunId === task?.executionRunId
     && riskReview?.targetArtifactHash === suppliedHash
