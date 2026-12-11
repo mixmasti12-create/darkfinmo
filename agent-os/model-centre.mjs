@@ -111,7 +111,7 @@ async function collectQualifiedTaskBenchmarkReceipts(core, profile, models, opti
     requestedByAgentId: options.requestedByAgentId ?? "commander",
     agentId: profile.agentId,
     taskType: profile.taskType,
-    complexity: "standard",
+    complexity: profile.complexity ?? "standard",
     limit: 100,
   });
   const qualified = [];
@@ -136,7 +136,7 @@ async function collectQualifiedTaskBenchmarkReceipts(core, profile, models, opti
 
     if (task.status !== "completed" || task.verificationStatus !== "passed"
       || task.agentId !== profile.agentId || task.taskType !== profile.taskType
-      || task.complexity !== "standard" || task.input?.taskPurpose !== "model_task_benchmark"
+      || task.complexity !== (profile.complexity ?? "standard") || task.input?.taskPurpose !== "model_task_benchmark"
       || task.input?.benchmarkSuiteId !== content.suiteId
       || task.input?.benchmarkSuiteVersion !== content.suiteVersion
       || task.input?.modelName !== modelName
@@ -149,7 +149,7 @@ async function collectQualifiedTaskBenchmarkReceipts(core, profile, models, opti
       || content.sourceRuntime !== "node-agent-os"
       || content.agentId !== profile.agentId
       || content.taskType !== profile.taskType
-      || content.complexity !== "standard"
+      || content.complexity !== (profile.complexity ?? "standard")
       || content.providerId !== providerId
       || content.providerKind !== providerKind
       || artifact.contentHash !== task.outputHash
@@ -1339,7 +1339,7 @@ export function createModelCentre(options = {}) {
     // Unclassified work never borrows evidence. Complex work remains blocked
     // until an exact complex suite is registered; standard work continues to
     // runtime inventory and persisted Risk-receipt inspection below.
-    if (complexity === "unclassified" || complexity === "complex") {
+    if (complexity === "unclassified") {
       return recommendTaskModelsV4({
         agentId,
         taskProfile,
@@ -1399,8 +1399,8 @@ export function createModelCentre(options = {}) {
       return [model.modelName, roleScopedReceipts];
     }));
 
-    const taskBenchmarkReceipts = complexity === "standard"
-      ? await collectQualifiedTaskBenchmarkReceipts(core, { agentId, taskType }, models, {
+    const taskBenchmarkReceipts = complexity === "standard" || complexity === "complex"
+      ? await collectQualifiedTaskBenchmarkReceipts(core, { agentId, taskType, complexity }, models, {
           requestedByAgentId,
           provider,
           now: evaluatedAt,
@@ -1431,7 +1431,7 @@ export function createModelCentre(options = {}) {
     return {
       ...recommendation,
       taskBenchmarkReceiptSummary: {
-        required: complexity === "standard",
+        required: complexity === "standard" || complexity === "complex",
         qualifiedCount: taskBenchmarkReceipts.length,
         suiteIds: [...new Set(taskBenchmarkReceipts.map(item => item.suiteId))],
         interpretation: "A qualified receipt verifies a registered synthetic suite and exact Risk review only; it is not live financial accuracy or forecast-quality evidence.",
