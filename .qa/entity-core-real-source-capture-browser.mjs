@@ -378,7 +378,9 @@ try {
   assert.equal(result.quantitativeReviewMaterial?.marketData?.status, "disabled_or_unavailable");
 
   // Extend the real-source acceptance through UX Intelligence, final Risk review
-  // and Commander publication. These records must belong to the same task/run;
+  // and Commander publication. Entity Core must persist the exact UX review
+  // artifact as a typed task checkpoint, not merely retain its progress label.
+  // These records must belong to the same task/run;
   // a detached UX note or a green report with no exact Risk receipt is rejected.
   assert.equal(result.financeReportUxCheckpoint?.stageId, "finance-report-ux-review");
   assert.equal(result.financeReportUxCheckpoint?.status, "completed");
