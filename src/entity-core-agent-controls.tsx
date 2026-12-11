@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  createInitialEntityAgentOperationalState,
   getEntityAgentOperationalStatus,
   type EntityAgentOperationalState,
   type EntityCoreAgentId,
