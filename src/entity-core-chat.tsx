@@ -4490,7 +4490,7 @@ export function EntityCoreChat() {
                 },
               },
             );
-            return result;
+            return;
           }
           if (taskCapability !== "finance-news.direct-research" || !financeResearchResult
             || !isInstrumentResearchQuery(userText)) {
@@ -4668,7 +4668,7 @@ export function EntityCoreChat() {
               },
             },
           );
-          return result;
+          return;
         }
         const sourceRiskOutput = priorOutputs.find((item) =>
           item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
