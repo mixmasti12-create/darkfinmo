@@ -4815,8 +4815,9 @@ export function EntityCoreChat() {
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
-          const commanderReport = commanderDraft?.output?.commanderReport;
-          if (!commanderReport || typeof commanderReport !== "object" || Array.isArray(commanderReport)
+          const commanderReport = commanderDraft?.output?.commanderReport as
+            { reportText?: unknown; evidenceRefs?: unknown } | null | undefined;
+          if (!commanderReport || typeof commanderReport !== "object"
             || typeof commanderReport.reportText !== "string"
             || commanderReport.reportText !== financeSynthesisResult.answer
             || JSON.stringify(commanderReport.evidenceRefs) !== JSON.stringify(researchAuditResult.evidenceMemoryIds)) {
@@ -4897,7 +4898,8 @@ export function EntityCoreChat() {
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSourceUrls,
             expectedReportSha256: await sha256EntityCoreSourceText(expectedReportText),
-            financeReportUxReview: uxReviewOutput?.output?.financeReportUxReview ?? null,
+            financeReportUxReview: (uxReviewOutput?.output?.financeReportUxReview ?? null) as
+              Parameters<typeof verifyEntityCoreFinanceReport>[0]["financeReportUxReview"],
           });
           await recordCapabilityProgress(
             "commander-report-risk-review",
