@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rejectUnverifiedModelDigest } from "../src/browser-agent-os/model-artifact-identity.mjs";
-import { BROWSER_MODEL_ARTIFACT_PINS, getBrowserModelArtifactPin, pinBrowserModelRecords } from "../src/browser-model-artifact-manifest.ts";
+import {
+  rejectUnverifiedModelDigest,
+  createBrowserModelLoaderAttestation,
+  verifyBrowserModelLoaderAttestation,
+} from "../src/browser-agent-os/model-artifact-identity.mjs";
+import {
+  BROWSER_MODEL_ARTIFACT_PINS,
+  getBrowserModelArtifactPin,
+  getBrowserModelIntegrityFiles,
+  pinBrowserModelRecords,
+} from "../src/browser-model-artifact-manifest.ts";
 import { readFile } from "node:fs/promises";
 
 test("unavailable artifact attestation leaves the model digest null", () => {
@@ -88,4 +97,90 @@ test("shared browser kernel applies the pinned records before creating the WebLL
   const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
   assert.match(kernel, /import \{ pinBrowserModelRecords \} from "\.\/browser-model-artifact-manifest"/);
   assert.match(kernel, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
+});
+
+
+function verifiedFileRecords(modelId) {
+  return getBrowserModelIntegrityFiles(modelId).map((file) => ({
+    path: file.path,
+    cacheName: file.cacheName,
+    algorithm: file.algorithm,
+    expected: file.expected,
+    size: file.size,
+    actualGitBlobSha1: file.algorithm === "git-sha1" ? file.expected : null,
+    actualSha256: file.algorithm === "sha256"
+      ? file.expected
+      : "ab".repeat(32),
+  }));
+}
+
+test("complete loader attestation requires and records every exact pinned artifact", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const pin = getBrowserModelArtifactPin(modelId);
+  const files = verifiedFileRecords(modelId);
+  const attestation = await createBrowserModelLoaderAttestation(
+    modelId,
+    files,
+    "2026-12-11T04:00:00.000Z",
+  );
+  assert.equal(attestation.modelId, modelId);
+  assert.equal(attestation.modelRevision, pin.modelRevision);
+  assert.equal(attestation.webLlmPackageVersion, pin.webLlmPackageVersion);
+  assert.equal(attestation.files.length, getBrowserModelIntegrityFiles(modelId).length);
+  assert.match(attestation.modelDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.equal((await verifyBrowserModelLoaderAttestation(attestation, modelId)).modelDigest, attestation.modelDigest);
+});
+
+test("loader attestation rejects partial, duplicate, foreign and mismatched artifacts", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const files = verifiedFileRecords(modelId);
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files.slice(1)),
+    /cover every pinned artifact exactly once/,
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, [...files, files[0]]),
+    /invalid or duplicate file record/,
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files.map((file, index) =>
+      index === 0 ? { ...file, path: "unlisted.bin" } : file)),
+    /invalid or duplicate file record|outside the pinned manifest|exact pinned manifest/,
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files.map((file, index) =>
+      index === 0 ? { ...file, expected: "0".repeat(file.expected.length) } : file)),
+    /exact pinned manifest/,
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files.map((file, index) =>
+      index === 0 ? { ...file, actualGitBlobSha1: "0".repeat(40) } : file)),
+    /Git blob verification is missing or mismatched/,
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files.map((file, index) =>
+      index === 1 && file.algorithm === "sha256" ? { ...file, actualSha256: "0".repeat(64) } : file)),
+    /SHA-256 verification is missing or mismatched/,
+  );
+});
+
+test("registry-side attestation replay rejects forged aggregate digest and cross-model identity", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const attestation = await createBrowserModelLoaderAttestation(
+    modelId,
+    verifiedFileRecords(modelId),
+    "2026-12-11T04:05:00.000Z",
+  );
+  await assert.rejects(
+    () => verifyBrowserModelLoaderAttestation({ ...attestation, modelDigest: "sha256:" + "0".repeat(64) }, modelId),
+    /composite SHA-256 does not match/,
+  );
+  await assert.rejects(
+    () => verifyBrowserModelLoaderAttestation(attestation, "SmolLM2-360M-Instruct-q4f32_1-MLC"),
+    /does not identify the loaded model/,
+  );
+  await assert.rejects(
+    () => verifyBrowserModelLoaderAttestation({ ...attestation, extra: true }, modelId),
+    /incomplete or its composite SHA-256 does not match/,
+  );
 });
