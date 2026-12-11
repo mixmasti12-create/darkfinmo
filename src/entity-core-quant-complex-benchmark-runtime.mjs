@@ -213,7 +213,6 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
     agentId: SUITE.agentId,
     capabilityId: SUITE.capabilityId,
     workUnitType: SUITE.workUnitType,
-    artifactType: SUITE.artifactType,
     taskProfileId: SUITE.taskProfileId,
     complexity: SUITE.complexity,
     taskPurpose: "model_task_benchmark",
