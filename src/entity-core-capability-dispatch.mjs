@@ -1063,17 +1063,26 @@ function capabilityOutput(outcome) {
       ["reviewType", "generatedAt", "characterCount", "dimensions", "caveats"].includes(key))
     && (() => { try { return JSON.stringify(rawExperienceReviewMaterial).length <= 16_000; } catch { return false; } })()
     ? rawExperienceReviewMaterial : null;
+  const quantStandardBenchmarkBlocked = outcome.quantStandardBenchmarkArtifact !== undefined
+    && !quantStandardBenchmarkArtifactValid;
+  const quantStandardBenchmarkRiskBlocked = outcome.quantStandardBenchmarkRiskReview !== undefined
+    && (!quantStandardBenchmarkRiskReview || quantStandardBenchmarkRiskReview.status !== "passed");
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
+      || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
       : quantSynthesisBlocked
-        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent Risk review is blocked."
+        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
           ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
-          : summary,
+          : quantStandardBenchmarkBlocked
+            ? "Entity Core standard Quant benchmark artifact failed suite replay or exact profile validation; dependent work is blocked."
+            : quantStandardBenchmarkRiskBlocked
+              ? "Risk Auditor did not pass the independent Entity Core standard Quant benchmark review."
+              : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
