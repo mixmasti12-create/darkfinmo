@@ -1453,8 +1453,7 @@ export function createModelCentre(options = {}) {
     };
   }
 
-  async function generateWithPurpose(input = {}, purpose = "agent_task") {
-    const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+  function assertModelInvocationAuthorized(agentId, purpose) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "The requested agent does not exist.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "This agent is paused and cannot request inference.", 409);
@@ -1467,6 +1466,12 @@ export function createModelCentre(options = {}) {
     } else {
       throw fail("invalid_model_invocation_purpose", "Model invocation purpose must be agent_task or learning.review.");
     }
+    return agent;
+  }
+
+  async function generateWithPurpose(input = {}, purpose = "agent_task") {
+    const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+    assertModelInvocationAuthorized(agentId, purpose);
     const sourceRuntime = input.sourceRuntime ?? "node-agent-os";
     const providerId = sourceRuntime === "entity-core" ? "local-agent-os-companion" : "node-agent-os.local-model-centre";
     const providerKind = sourceRuntime === "entity-core"
@@ -1508,6 +1513,11 @@ export function createModelCentre(options = {}) {
     const outputContractId = input.outputContractId ?? null;
     const safetyDisposition = input.safetyDisposition ?? "not_evaluated";
     return withModelLock(assignment.modelName, async () => {
+      // Role state and the purpose-specific execution permission can change
+      // while this request waits behind another inference. Revalidate at the
+      // provider boundary so a paused or de-authorized queued request sends no
+      // local-model request.
+      assertModelInvocationAuthorized(agentId, purpose);
       // A caller may wait behind another inference while Commander changes
       // this agent's assignment. Revalidate after acquiring the model lock so
       // a queued request cannot invoke a model that is no longer assigned.

@@ -290,6 +290,70 @@ test("queued model inference revalidates the agent assignment after acquiring th
   assert.equal(centre.listInvocations({ agentId: "data-scout" })[0].status, "succeeded");
 });
 
+test("queued model invocation is denied when the agent is paused while waiting for the model lock", async (t) => {
+  const { core } = fixture(t);
+  const models = [{
+    name: "qwen2.5:0.5b", size: 380_000_000, digest: "a".repeat(64),
+    modified_at: "2026-11-30T10:00:00.000Z",
+    details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+  }];
+  const chatCalls = [];
+  let signalFirstChat;
+  let releaseFirstChat;
+  const firstChatStarted = new Promise(resolve => { signalFirstChat = resolve; });
+  const firstChatGate = new Promise(resolve => { releaseFirstChat = resolve; });
+  const fetcher = async (url, init = {}) => {
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") return response({ models });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/version") return response({ version: "0.13.0" });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/chat") {
+      chatCalls.push(JSON.parse(init.body));
+      if (chatCalls.length === 1) {
+        signalFirstChat();
+        await firstChatGate;
+      }
+      return response({
+        message: { content: JSON.stringify({ decision: "request_evidence", explanation: "Authorized queued request." }) },
+        prompt_eval_count: 12, eval_count: 8, total_duration: 100_000_000, load_duration: 10_000_000,
+      });
+    }
+    throw new Error("Unexpected URL: " + url);
+  };
+  const centre = createModelCentre({ core, fetcher });
+  await centre.inspect();
+  centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b" });
+  const request = {
+    agentId: "data-scout",
+    messages: [{ role: "user", content: "Review the supplied finance evidence." }],
+    format: {
+      type: "object",
+      properties: { decision: { type: "string" }, explanation: { type: "string" } },
+      required: ["decision", "explanation"],
+    },
+  };
+
+  const first = centre.generate({ ...request, sourceTaskId: "task-first" });
+  const firstOutcome = first.then(
+    result => ({ status: "fulfilled", result }),
+    error => ({ status: "rejected", error }),
+  );
+  await firstChatStarted;
+  const queued = centre.generate({ ...request, sourceTaskId: "task-queued" });
+  await new Promise(resolve => setImmediate(resolve));
+
+  core.setAgentStatus({ agentId: "data-scout", status: "paused" });
+  releaseFirstChat();
+
+  const settledFirst = await firstOutcome;
+  assert.equal(settledFirst.status, "rejected",
+    "a provider response that returns after pause must not be recorded as an authorized model invocation");
+  assert.equal(settledFirst.error.code, "agent_paused");
+  await assert.rejects(queued, error => error.code === "agent_paused");
+  assert.equal(chatCalls.length, 1,
+    "the already-started request may settle, but the queued request must not reach the local model provider");
+  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
+    "the paused role must not persist a model invocation receipt after its status changes");
+});
+
 test("failed model inference retains only a generic failure code, never provider diagnostics", async (t) => {
   const { core } = fixture(t);
   const fetcher = async (url) => {
