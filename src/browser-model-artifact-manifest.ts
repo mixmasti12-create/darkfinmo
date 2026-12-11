@@ -1,11 +1,13 @@
 /**
  * Immutable source pins for the four browser-local models exposed by DarkFinMo.
  *
- * This is a partial artifact-integrity boundary, not a complete model digest:
- * WebLLM 0.2.89 verifies the model-library WASM SRI below. The current public
- * WebLLM API cannot verify config/tokenizer SRI and does not verify weight shards.
- * Keep modelDigest null and benchmarkEligible false until a trusted loader verifies
- * every required byte, including cached tensor shards.
+ * This static manifest is not itself proof that a model was loaded. The dedicated
+ * browser integrity worker verifies ordinary config/tokenizer files against their
+ * Git blob identities, tensor shards against SHA-256, and the WASM library against
+ * its SHA-256/SRI pin. It emits a composite loader attestation only after each
+ * manifest entry has been consumed and verified from the network or Cache API.
+ * Static modelDigest/benchmarkEligible fields remain null/false until the runtime
+ * registry independently replays that complete attestation.
  */
 export interface BrowserModelArtifactPin {
   readonly schemaVersion: 1;
