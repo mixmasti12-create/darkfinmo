@@ -1,10 +1,10 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
-import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
-import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
-import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
+import { pinBrowserModelRecords } from "./browser-model-artifact-manifest.ts";
+import type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
-export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
-export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status.ts";
+export type { BrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 
 export type BrowserModelSystem = "entity-core" | "agent-os";
 export interface BrowserModelUsage {
