@@ -22,6 +22,7 @@ export interface EntityCoreCapabilityTaskOutcome {
   sourceProvenanceStatus?: "passed";
   quantitativeReviewMaterial?: unknown;
   quantitativeSynthesis?: unknown;
+  financeReportUxReview?: unknown;
 }
 
 export type EntityCoreCapabilityHandler = (
