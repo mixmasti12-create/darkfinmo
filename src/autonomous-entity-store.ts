@@ -29,29 +29,37 @@ function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["age
 }
 const PRIMARY_KEY = "primary";
 function normalizeEntityAgentOperationalState(value: unknown): EntityAgentOperationalState | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)
-    || value.schemaVersion !== 1
-    || !value.statuses || typeof value.statuses !== "object" || Array.isArray(value.statuses)) {
-    return null;
-  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const rawStatuses = record.statuses;
+  if (record.schemaVersion !== 1 || !rawStatuses
+    || typeof rawStatuses !== "object" || Array.isArray(rawStatuses)) return null;
+
   const initial = createInitialEntityAgentOperationalState();
   const statuses = { ...initial.statuses };
-  for (const [agentId, status] of Object.entries(value.statuses)) {
+  for (const [agentId, status] of Object.entries(rawStatuses)) {
     if (ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && (status === "active" || status === "paused")) {
       statuses[agentId as EntityCoreAgentId] = status as EntityAgentOperationalStatus;
     }
   }
-  const events = Array.isArray(value.events)
-    ? value.events.filter((item) => item && typeof item === "object"
-      && typeof item.eventId === "string"
-      && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
-      && (item.previousStatus === "active" || item.previousStatus === "paused")
-      && (item.status === "active" || item.status === "paused")
-      && Number.isFinite(Date.parse(item.occurredAt))
-      && item.source === "entity-core-web").slice(-400)
+  const rawEvents = record.events;
+  const events = Array.isArray(rawEvents)
+    ? rawEvents.filter((raw): raw is EntityAgentOperationalState["events"][number] => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+        const item = raw as Record<string, unknown>;
+        return typeof item.eventId === "string"
+          && typeof item.agentId === "string"
+          && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
+          && (item.previousStatus === "active" || item.previousStatus === "paused")
+          && (item.status === "active" || item.status === "paused")
+          && typeof item.occurredAt === "string"
+          && Number.isFinite(Date.parse(item.occurredAt))
+          && item.source === "entity-core-web";
+      }).slice(-400)
     : [];
-  const updatedAt = typeof value.updatedAt === "string" && Number.isFinite(Date.parse(value.updatedAt))
-    ? new Date(value.updatedAt).toISOString() : null;
+  const updatedAt = typeof record.updatedAt === "string" && Number.isFinite(Date.parse(record.updatedAt))
+    ? new Date(record.updatedAt).toISOString()
+    : null;
   return { schemaVersion: 1, statuses, events, updatedAt };
 }
 export const ENTITY_STATE_CHANGED_EVENT = "darkfinmo:entity-state-changed";
