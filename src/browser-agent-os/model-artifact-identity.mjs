@@ -45,8 +45,8 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
   const pin = getBrowserModelArtifactPin(modelId);
   if (!pin) throw new Error("No reviewed Browser model artifact pin exists for this model.");
   const expectedFiles = getBrowserModelIntegrityFiles(modelId);
-  if (!Array.isArray(verifiedFiles) || verifiedFiles.length !== expectedFiles.length) {
-    throw new Error("A complete Browser model attestation must cover every pinned artifact exactly once.");
+  if (!Array.isArray(verifiedFiles)) {
+    throw new TypeError("Browser model attestation files must be an array.");
   }
   const timestamp = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : NaN;
   if (!Number.isFinite(timestamp)) throw new Error("Browser model attestation timestamp is invalid.");
@@ -58,6 +58,9 @@ export async function createBrowserModelLoaderAttestation(modelId, verifiedFiles
       throw new Error("Browser model attestation contains an invalid or duplicate file record.");
     }
     suppliedByPath.set(item.path, item);
+  }
+  if (verifiedFiles.length !== expectedFiles.length || suppliedByPath.size !== expectedFiles.length) {
+    throw new Error("A complete Browser model attestation must cover every pinned artifact exactly once.");
   }
 
   const files = expectedFiles.map((expected) => {
