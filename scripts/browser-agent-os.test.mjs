@@ -1311,3 +1311,33 @@ test("Browser Agent OS six-role mission acceptance is wired into CI with Command
   assert.match(workflow, /node \.qa\/agent-os-six-role-browser\.mjs/);
   assert.match(executionRuntime, /ux-intelligence.*news_research/);
 });
+
+test("Browser complex Quant benchmark uses its exact suite, independent Risk replay and a still-blocked v4 profile", async () => {
+  const [core, runtime, mission, policy, receiptContract] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/mission-control.tsx"),
+    read("agent-os/model-selection-policy-v4.mjs"),
+    read("agent-os/task-benchmark-receipt-contract.mjs"),
+  ]);
+  assert.match(core, /QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE/);
+  assert.match(core, /isQuantComplexBenchmarkTask/);
+  assert.match(core, /targetTaskInput\.complexity === "complex"/);
+  assert.match(core, /reviewQuantComplexBenchmarkArtifact\(output\)/);
+  assert.match(core, /complexity: quantBenchmarkSuite\.complexity/);
+  assert.match(core, /reviewTaskBenchmarkReceipt\(/);
+  assert.match(core, /taskBenchmarkReceiptQualification: receiptQualification/);
+  assert.match(runtime, /runBrowserQuantComplexTaskBenchmark/);
+  assert.match(runtime, /evaluateQuantComplexBenchmarkCase/);
+  assert.match(runtime, /reviewQuantComplexBenchmarkArtifact/);
+  assert.match(runtime, /complexQuantBenchmark:/);
+  assert.match(runtime, /COMPLEX QUANT MODEL-TASK BENCHMARK REVIEW/);
+  assert.match(mission, /Run complex Quant benchmark \+ Risk review/);
+  assert.match(mission, /complexity: "complex"/);
+  assert.match(mission, /quantComplexBenchmarkResult\.receiptQualified/);
+  assert.match(receiptContract, /QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE/);
+  assert.match(policy, /runtimeExecutionCommissioned: false/);
+  assert.match(policy, /recommendationAllowed: false/);
+  assert.match(policy, /Complex recommendations remain blocked/);
+  assert.match(policy, /same-runtime Risk receipt is still required/);
+});
