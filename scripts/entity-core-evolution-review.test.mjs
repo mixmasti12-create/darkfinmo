@@ -360,7 +360,7 @@ function completedLinkedFixture() {
   const runId = "mission-run-1";
   const mission = {
     ...base.linkedMissionSnapshot.mission,
-    status: "completed",
+    status: "running",
     scope: "finance_only",
   };
   const tasks = base.linkedMissionSnapshot.tasks.map((item) => ({
@@ -574,13 +574,13 @@ test("completed linked mission review fails closed without the terminal receipt 
   );
 
   const unfinishedMission = structuredClone(base.linkedMissionSnapshot);
-  unfinishedMission.mission.status = "running";
+  unfinishedMission.mission.status = "blocked";
   await assert.rejects(
     () => runReview({
       task: base.task, traceEvents: base.traceEvents,
       linkedMissionSnapshot: unfinishedMission, model: responseModel([]),
     }),
-    /does not point to a completed finance-only mission/,
+    /does not point to a closeout-eligible finance-only mission/,
   );
 });
 
