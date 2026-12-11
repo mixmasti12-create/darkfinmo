@@ -540,7 +540,7 @@ test("completed linked Entity Core tasks pass Evolution review only with a match
   assert.equal(result.linkedMissionId, "mission-linked-1");
   assert.equal(result.recommendationCount, 1);
   assert.ok(seen.every((call) => call.options.system === "agent-os"));
-  assert.equal(JSON.stringify(seen).includes("mission_execution_" + "b".repeat(32)), true);
+  assert.equal(JSON.stringify(seen).includes(task.linkedMissionProgress.terminalReceipt.receiptId), true);
   assert.equal(result.followUpTasksCreated, 0);
   assert.equal(result.doctrineActivated, false);
   assert.equal(result.modelWeightsChanged, false);
