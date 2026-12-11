@@ -359,12 +359,13 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 20);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 21);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-ux-review"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-commander-risk-audit"], "function");
