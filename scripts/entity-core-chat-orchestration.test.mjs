@@ -983,10 +983,10 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
   assert.match(runtimeTypes, /artifactType: "quant_complex_finance_calculation_benchmark"/);
   assert.match(checkpointTypes, /quantComplexBenchmark\?: Record<string, unknown>/);
   assert.match(checkpointTypes, /quantComplexBenchmarkRiskReview\?: Record<string, unknown>/);
-  assert.match(store, /complexity: "standard" \\| "complex"/);
-  assert.match(store, /input\\.complexity !== "standard" && input\\.complexity !== "complex"/);
-  assert.match(store, /reviewTaskBenchmarkReceipt\\(input, expectedProfile/);
-  assert.match(store, /input\\.artifact\\.accountId !== input\\.accountId/);
-  assert.match(store, /input\\.riskReview\\.accountId !== input\\.accountId/);
+  assert.match(store, /complexity: "standard" \| "complex"/);
+  assert.match(store, /input\.complexity !== "standard" && input\.complexity !== "complex"/);
+  assert.match(store, /reviewTaskBenchmarkReceipt\(input, expectedProfile/);
+  assert.match(store, /input\.artifact\.accountId !== input\.accountId/);
+  assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
   assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
 });
