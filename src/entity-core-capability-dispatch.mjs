@@ -1070,7 +1070,7 @@ function capabilityOutput(outcome) {
         checks: rawQuantStandardBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
       }
     : null;
-  const rawQuantComplexBenchmarkArtifact = outcome.quantStandardBenchmarkArtifact;
+  const rawQuantComplexBenchmarkArtifact = outcome.quantComplexBenchmarkArtifact;
   const quantComplexBenchmarkArtifactReview = rawQuantComplexBenchmarkArtifact
     && typeof rawQuantComplexBenchmarkArtifact === "object"
     && !Array.isArray(rawQuantComplexBenchmarkArtifact)
