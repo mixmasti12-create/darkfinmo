@@ -3552,7 +3552,8 @@ export class BrowserAgentOSCore {
       )
     );
     const quantBenchmarkArtifactReplayPass = !isQuantStandardBenchmarkTask
-      || quantBenchmarkArtifactReview?.passed === true;
+      || (quantBenchmarkArtifactReview?.passed === true
+        && quantBenchmarkArtifactReview?.modelPassed === true);
     const artifactHashMatchesTask = Boolean(
       targetRunBound &&
       targetArtifactRunBound &&
