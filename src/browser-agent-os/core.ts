@@ -14,6 +14,10 @@ import {
   reviewQuantStandardBenchmarkArtifact,
 } from "./quant-standard-finance-benchmark-suite.mjs";
 import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE,
+  reviewQuantComplexBenchmarkArtifact,
+} from "./quant-complex-finance-benchmark-suite.mjs";
+import {
   rejectUnverifiedModelDigest,
   verifyBrowserModelLoaderAttestation,
 } from "./model-artifact-identity.mjs";
@@ -3500,26 +3504,38 @@ export class BrowserAgentOSCore {
       ? targetTask.input as Record<string, unknown> : {};
     const isQuantStandardBenchmarkTask = targetTask.agentId === "quant-strategist"
       && targetTask.taskType === BROWSER_QUANT_STANDARD_SUITE.taskType
-      && targetTaskInput.taskPurpose === "model_task_benchmark";
-    const quantBenchmarkTaskProfilePass = !isQuantStandardBenchmarkTask || (
-      targetTask.complexity === "standard"
-      && targetTaskInput.benchmarkSuiteId === BROWSER_QUANT_STANDARD_SUITE.suiteId
-      && targetTaskInput.benchmarkSuiteVersion === BROWSER_QUANT_STANDARD_SUITE.version
-      && targetTaskInput.workUnitType === BROWSER_QUANT_STANDARD_SUITE.workUnitType
-      && targetTaskInput.taskProfileId === BROWSER_QUANT_STANDARD_SUITE.taskProfileId
+      && targetTaskInput.taskPurpose === "model_task_benchmark"
+      && targetTask.complexity === "standard"
+      && targetTaskInput.benchmarkSuiteId === BROWSER_QUANT_STANDARD_SUITE.suiteId;
+    const isQuantComplexBenchmarkTask = targetTask.agentId === "quant-strategist"
+      && targetTask.taskType === BROWSER_QUANT_COMPLEX_SUITE.taskType
+      && targetTaskInput.taskPurpose === "model_task_benchmark"
+      && targetTask.complexity === "complex"
+      && targetTaskInput.benchmarkSuiteId === BROWSER_QUANT_COMPLEX_SUITE.suiteId;
+    const isQuantBenchmarkTask = isQuantStandardBenchmarkTask || isQuantComplexBenchmarkTask;
+    const quantBenchmarkSuite = isQuantComplexBenchmarkTask
+      ? BROWSER_QUANT_COMPLEX_SUITE : BROWSER_QUANT_STANDARD_SUITE;
+    const quantBenchmarkTaskProfilePass = !isQuantBenchmarkTask || (
+      targetTask.complexity === quantBenchmarkSuite.complexity
+      && targetTaskInput.benchmarkSuiteId === quantBenchmarkSuite.suiteId
+      && targetTaskInput.benchmarkSuiteVersion === quantBenchmarkSuite.version
+      && targetTaskInput.workUnitType === quantBenchmarkSuite.workUnitType
+      && targetTaskInput.taskProfileId === quantBenchmarkSuite.taskProfileId
+      && (isQuantComplexBenchmarkTask ? targetTaskInput.complexity === "complex" : true)
       && targetTaskInput.syntheticDataOnly === true
       && targetTaskInput.toolExecutionPerformed === false
       && targetTaskInput.liveSourcesRetrieved === false
       && targetTaskInput.modelName === output.modelName
       && targetTaskInput.modelDigest === output.modelDigest
+      && (!isQuantComplexBenchmarkTask || output.artifactType === BROWSER_QUANT_COMPLEX_SUITE.artifactType)
     );
-    const quantBenchmarkArtifactReview = isQuantStandardBenchmarkTask
-      ? reviewQuantStandardBenchmarkArtifact(output)
-      : null;
-    const quantBenchmarkModel = isQuantStandardBenchmarkTask
+    const quantBenchmarkArtifactReview = isQuantComplexBenchmarkTask
+      ? reviewQuantComplexBenchmarkArtifact(output)
+      : isQuantStandardBenchmarkTask ? reviewQuantStandardBenchmarkArtifact(output) : null;
+    const quantBenchmarkModel = isQuantBenchmarkTask
       ? await this.getOne<Record<string, unknown>>("models", String(output.modelName ?? ""))
       : null;
-    const quantBenchmarkModelIdentityPass = !isQuantStandardBenchmarkTask || Boolean(
+    const quantBenchmarkModelIdentityPass = !isQuantBenchmarkTask || Boolean(
       quantBenchmarkModel?.installed === true
       && quantBenchmarkModel?.benchmarkEligible === true
       && quantBenchmarkModel?.modelName === output.modelName
@@ -3528,10 +3544,10 @@ export class BrowserAgentOSCore {
       && output.providerId === "browser-webgpu"
       && output.providerKind === "browser_webllm"
     );
-    const quantBenchmarkModelInvocations = isQuantStandardBenchmarkTask
+    const quantBenchmarkModelInvocations = isQuantBenchmarkTask
       ? allModelInvocations.filter((item) => item.taskId === targetTaskId)
       : [];
-    const requiredQuantCaseIds = BROWSER_QUANT_STANDARD_SUITE.cases.map((item) => item.caseId);
+    const requiredQuantCaseIds = quantBenchmarkSuite.cases.map((item) => item.caseId);
     const quantBenchmarkInvocationSteps = quantBenchmarkModelInvocations.map((item) => item.stepId);
     const quantBenchmarkCaseResults = Array.isArray(output.caseResults)
       ? output.caseResults.filter((item): item is Record<string, unknown> =>
@@ -3540,7 +3556,7 @@ export class BrowserAgentOSCore {
     const quantBenchmarkInvocationIds = Array.isArray(output.invocationIds)
       ? output.invocationIds.filter((item): item is string => typeof item === "string")
       : [];
-    const quantBenchmarkInvocationLineagePass = !isQuantStandardBenchmarkTask || (
+    const quantBenchmarkInvocationLineagePass = !isQuantBenchmarkTask || (
       quantBenchmarkModelInvocations.length === requiredQuantCaseIds.length
       && new Set(quantBenchmarkInvocationSteps).size === requiredQuantCaseIds.length
       && requiredQuantCaseIds.every((caseId) => quantBenchmarkInvocationSteps.includes(caseId))
@@ -3577,7 +3593,7 @@ export class BrowserAgentOSCore {
         && Date.parse(String(item.createdAt)) <= Date.parse(String(targetRun.finishedAt ?? ""))
       )
     );
-    const quantBenchmarkArtifactReplayPass = !isQuantStandardBenchmarkTask
+    const quantBenchmarkArtifactReplayPass = !isQuantBenchmarkTask
       || (quantBenchmarkArtifactReview?.passed === true
         && quantBenchmarkArtifactReview?.modelPassed === true);
     const artifactHashMatchesTask = Boolean(
@@ -3612,7 +3628,7 @@ export class BrowserAgentOSCore {
       (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
       (targetTask.taskType !== "news_research" || evidenceIds.length > 0) &&
       (targetTask.taskType !== "finance_calculation"
-        || (isQuantStandardBenchmarkTask ? quantBenchmarkReceiptPrerequisitesPass : calculationIds.length > 0));
+        || (isQuantBenchmarkTask ? quantBenchmarkReceiptPrerequisitesPass : calculationIds.length > 0));
     const checks = {
       taskCompleted: targetTask.status === "completed",
       targetRunBound,
@@ -3656,7 +3672,7 @@ export class BrowserAgentOSCore {
       targetRunId, targetArtifactId, targetArtifactHash,
       reviewerAgentId, reviewerTaskId, reviewerRunId,
       reviewerToolId, reviewerInvocationId, reviewerInputHash, reviewerOutputHash: "",
-      ...(isQuantStandardBenchmarkTask ? {
+      ...(isQuantBenchmarkTask ? {
         sourceRuntime: "browser-agent-os",
         reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
       } : {}),
@@ -3692,7 +3708,7 @@ export class BrowserAgentOSCore {
     };
     const reviewerOutputHash = await sha256Json(reviewerOutput);
     verification.reviewerOutputHash = reviewerOutputHash;
-    if (isQuantStandardBenchmarkTask) {
+    if (isQuantBenchmarkTask) {
       const receiptQualification = await reviewTaskBenchmarkReceipt({
         suiteId: output.suiteId,
         suiteVersion: output.suiteVersion,
@@ -3721,11 +3737,11 @@ export class BrowserAgentOSCore {
       }, {
         sourceRuntime: "browser-agent-os",
         agentId: "quant-strategist",
-        taskType: BROWSER_QUANT_STANDARD_SUITE.taskType,
+        taskType: quantBenchmarkSuite.taskType,
         capabilityId: null,
-        workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
-        taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
-        complexity: "standard",
+        workUnitType: quantBenchmarkSuite.workUnitType,
+        taskProfileId: quantBenchmarkSuite.taskProfileId,
+        complexity: quantBenchmarkSuite.complexity,
         providerId: "browser-webgpu",
         providerKind: "browser_webllm",
         modelName: String(output.modelName ?? ""),
