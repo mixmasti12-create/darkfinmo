@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
-**Checkpoint:** 11 December 2026 03:42:46 UTC  
-**Verified implementation main commit:** `2d2c0682057739a0fcbef1e88ff2f24040bb97f2`  
+**Checkpoint:** 11 December 2026 — after PRs #588–#591  
+**Verified implementation main commit:** `1bcaab3a85cc0c6692c839365c047540d6a11e84`  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -14,6 +14,19 @@ A BCL assignment means exactly one role is accountable for a runtime work unit. 
 - **Not commissioned:** identity/assignment exists, but the required L2 execution and independent outcome evidence have not been accepted.
 
 Synthetic fixtures, integrity receipts and deterministic tests are not represented as real-world factual accuracy or model-quality evidence.
+
+## Latest integrated acceptance — 11 December 2026 (PRs #588–#591)
+
+**Main commit:** `1bcaab3a85cc0c6692c839365c047540d6a11e84`. PR #591 is merged. Its exact PR-head DarkFinMo CI passed typecheck, the complete test suite, production build, built-server/API smoke and full browser regression; CircleCI passed. The post-merge GitLab backup mirror passed. Post-merge main CI/CircleCI and the corresponding Render deployment were still being rechecked at the time of this checkpoint.
+
+- **PR #588 — Entity Core complex Quant execution:** adds the five-case synthetic complex Quant task route, an exact account/task/run/model-attested artifact, a separate Risk Auditor verification and a private Entity Core receipt. It verifies synthetic calculation/artifact integrity, not real market accuracy or forecast quality.
+- **PR #589 — Model Centre v4 complex gate:** requires a fresh exact-profile complex benchmark receipt with its same-runtime Risk review and at least five distinct settled complex tasks before a complex recommendation can qualify. The five-task reliability/latency cohort is a real-task gate; synthetic benchmark cases do not count toward it.
+- **PR #590 — Browser Agent OS v4 complex receipt projection:** consumes only Browser-owned complex receipts with exact suite, model digest, task/run/invocation lineage and independent Risk review. Browser, Node and Entity Core receipt stores remain separate.
+- **PR #591 — Entity Core Finance & News / Evolution integration regression:** exercises the production dispatch-plan builder for an instrument-specific report: Data Scout research → source Risk → Quant analysis → Quant Risk → Commander synthesis → UX Intelligence report review → final Risk report audit → Commander publication. It then invokes Evolution separately on the terminal task and checks same-task/trace/checkpoint references, a distinct Risk review of proposals, BCL ownership and the Commander-human-approval boundary. Evolution remains out of the ordinary specialist dispatch graph.
+
+**Acceptance limitation:** PR #591 uses synthetic task/checkpoint/trace records and a deterministic fake Model Centre. It proves the orchestration and governance contracts are connected; it does not claim that a real owner session has run all six employees using a loaded browser-local model and real permitted sources. The live six-employee acceptance remains pending until an owner-initiated real mission produces persisted artifacts/invocations, independent Risk receipts, the UX review and the separate terminal Evolution review on the same task lineage.
+
+**Production boundary:** the last Render deployment verified live during this update was `dep-dce21060tbcc73fn2gm0` on commit `a8102fab4ae54153974da4a66ebf79dc9c9e7506`. PR #591 changes regression tests only and adds no runtime capability or permission.
 
 ## Node Agent OS
 
@@ -93,10 +106,11 @@ Merged to `main` as `2d2c0682057739a0fcbef1e88ff2f24040bb97f2`; exact validated 
 1. **Work-unit evidence:** every BCL tuple still requires its own accepted execution evidence. A passing sibling workflow or a shared agent persona cannot substitute for it.
 2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cooperative cancellation, bounded retry and interruption/restart.
 3. **Persistence:** Node SQLite and the Browser/Entity Core IndexedDB or account-linked projections have runtime-specific recovery; full host-loss and cross-device workspace/checkpoint reconstruction is still open. Do not merge private stores.
-4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort. Standard Quant suite definitions exist for all three runtimes (#540–#542) and the shared exact-profile/Risk-receipt contract exists (#544); Node Quant execution, independent Risk replay and v4 receipt consumption merged in #547/#551. Browser model artifact attestation infrastructure merged in #580 and is live: the browser worker checks the exact pinned manifest across network/cache paths before a model record may carry an attested composite digest. No user-device model load was performed in this audit. Browser Agent OS and Entity Core standard Quant execution, same-runtime independent Risk receipts and v4 receipt consumption remain open in their own ledgers. Complex suites and receipts remain open across runtimes. Synthetic suites are eligibility gates only; they do not establish real market-data accuracy, forecasting quality or investment skill. No model is automatically assigned.
-5. **Evolution:** proposals are advisory. Measure subsequent settled outcomes independently before claiming an improvement; owner approval is required before any doctrine activation.
+4. **Model Centre:** exact-complexity v4 gating is implemented (#589). Entity Core has a separate five-case complex Quant runner and same-run Risk receipt (#588); Browser Agent OS now projects its own complex receipts into Browser v4 only after exact invocation/Risk checks (#590). A complex recommendation remains blocked until the exact same-runtime Risk-qualified complex receipt and at least five distinct settled complex task samples satisfy reliability and latency gates. Those five settled task outcomes have not been accepted as completed in this checkpoint. Synthetic benchmark cases do not count. Node standard Quant execution/Risk/v4 receipt consumption remains accepted (#547/#551); do not infer a Node complex runner from the shared complexity policy alone. No model is automatically assigned.
+5. **Evolution:** Entity Core's terminal Evolution review is owner-initiated and advisory. PR #591 tests the separate same-task terminal review after the five-role Finance & News plan, but uses synthetic task/trace/checkpoint records and a fake Model Centre. Measure subsequent settled outcomes independently before claiming improvement; owner approval is required before any doctrine activation.
 6. **Free-tier operation:** bounded worker code and controls exist, but recurring autonomous departments are not commissioned. Prove budgets, quotas, stop/pause, lease fencing, bounded retries, monitoring and restart behavior under free-tier constraints.
 7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific. Pause/resume, cancellation and activity visibility improve governance, but do not commission L3 autonomous departments or L4 governed-organization autonomy.
+8. **Six-role Entity Core acceptance:** the instrument-specific Finance & News plan has an exact tested five-role specialist graph, and Evolution is checked as a separate post-terminal owner action (#591). The broader operational criterion still requires a real owner-session run with persisted permitted-source work, Quant outputs, exact UX/Risk verification and the separate Evolution terminal review.
 
 ## Evidence and implementation links
 
