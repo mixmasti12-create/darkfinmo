@@ -433,10 +433,17 @@ test("all six Entity Core roles block inference after pause or cancellation at t
             { maxTokens: 64 },
           );
         };
+        const workspaceWrites = [];
         const { runtime, calls } = makeRuntime({
           getAgentStatus: async () => agentStatus,
           modelCentre,
           authorize,
+          workspaces: {
+            load: async ({ agentId: owner, taskId, traceId }) => ({
+              agentId: owner, taskId, traceId, artifacts: [],
+            }),
+            append: async (input) => { workspaceWrites.push(input); },
+          },
           handlers: { [agentId]: handler },
         });
         const request = invocation(agentId, "entity-core-agent:" + agentId);
@@ -454,7 +461,7 @@ test("all six Entity Core roles block inference after pause or cancellation at t
           agentId + "/" + method + "/" + mode + " must remain a failed checkpoint, never a success.");
         assert.deepEqual(calls.memoryWrites, [],
           agentId + "/" + method + "/" + mode + " must not persist model-derived private memory.");
-        assert.deepEqual(calls.workspaceWrites, [],
+        assert.deepEqual(workspaceWrites, [],
           agentId + "/" + method + "/" + mode + " must not persist a successful workspace artifact.");
       }
     }
