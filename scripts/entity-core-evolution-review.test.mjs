@@ -558,6 +558,16 @@ test("completed linked mission review fails closed without the terminal receipt 
     /requires its persisted terminal mission receipt/,
   );
 
+  const alteredReceipt = structuredClone(base.task);
+  alteredReceipt.linkedMissionProgress.terminalReceipt.resultHash = "sha256:" + "d".repeat(64);
+  await assert.rejects(
+    () => runReview({
+      task: alteredReceipt, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: base.linkedMissionSnapshot, model: responseModel([]),
+    }),
+    /hash does not match its canonical task, execution and Risk verification references/,
+  );
+
   const wrongOutputHash = structuredClone(base.linkedMissionSnapshot);
   wrongOutputHash.tasks[0].outputHash = "sha256:" + "d".repeat(64);
   await assert.rejects(
