@@ -5,7 +5,10 @@ import { createModelEvidenceProjection, groupModelEvidenceByCohort, normalizeMod
 import { validateTaskInputs } from "./runtime-contract.mjs";
 import { extractBrowserQuantSourceCandidates, validateBrowserQuantSourceCandidateLineage } from "./quant-source-candidates.mjs";
 import { recommendTaskModelsV4 } from "../../agent-os/model-selection-policy-v4.mjs";
-import { rejectUnverifiedModelDigest } from "./model-artifact-identity.mjs";
+import {
+  rejectUnverifiedModelDigest,
+  verifyBrowserModelLoaderAttestation,
+} from "./model-artifact-identity.mjs";
 import { assertAgentTaskAuthorization } from "./task-authorization.mjs";
 import { verifyDataScoutNewsIntegrity } from "./verified-news-consumption.mjs";
 import { isActionableResearchGapRecord, assertQueuedResearchFollowupExecutionMatches } from "./research-followup-contract.ts";
@@ -3745,12 +3748,24 @@ export class BrowserAgentOSCore {
     const variant = modelVariants[modelName];
     if (!variant) throw new Error("Only approved Llama 3.2 1B and SmolLM2 360M WebLLM variants can be registered.");
     const existing = await this.getOne<Record<string, unknown>>("models", modelName);
+    // A digest string is never accepted from the caller. Only the exact
+    // worker attestation, replayed against the complete static manifest, can
+    // make this local model eligible for task-benchmark receipts.
+    rejectUnverifiedModelDigest(input.digest);
+    const suppliedAttestation = input.attestation === undefined || input.attestation === null
+      ? existing?.artifactAttestation ?? null
+      : input.attestation;
+    const artifactAttestation = suppliedAttestation
+      ? await verifyBrowserModelLoaderAttestation(suppliedAttestation, modelName)
+      : null;
     const timestamp = nowIso();
     const model = {
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
-      digest: rejectUnverifiedModelDigest(input.digest),
+      digest: artifactAttestation?.modelDigest ?? null,
+      benchmarkEligible: Boolean(artifactAttestation),
+      artifactAttestation,
       family: variant.family,
       parameterSize: variant.parameterSize,
       quantizationLevel: variant.quantizationLevel,
@@ -3763,7 +3778,9 @@ export class BrowserAgentOSCore {
       lastSeenAt: timestamp,
       updatedAt: timestamp,
     };
-    const trace = makeTrace("browser_model_registered", "Shared browser model registered in the Agent OS Model Centre.", "commander", null, { modelName });
+    const trace = makeTrace("browser_model_registered", "Shared browser model registered in the Agent OS Model Centre.", "commander", null, {
+      modelName, modelDigest: model.digest, benchmarkEligible: model.benchmarkEligible,
+    });
     await this.write(["models", "trace"], (tx) => {
       tx.objectStore("models").put(model);
       tx.objectStore("trace").add(trace);
