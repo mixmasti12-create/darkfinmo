@@ -109,6 +109,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-ux-review",
+    agentId: "ux-intelligence",
+    executionMode: "deterministic-review",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-commander-risk-audit",
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
@@ -897,6 +903,45 @@ function capabilityOutput(outcome) {
       checks: rawCommanderReportReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
     };
   }
+  const rawFinanceReportUxReview = outcome.financeReportUxReview;
+  const financeReportUxReviewCheckIds = new Set([
+    "report_length_bounded",
+    "report_section_hierarchy_clear",
+    "request_scope_visible",
+    "accepted_sources_attributed",
+    "limitations_and_no_trade_boundary_visible",
+  ]);
+  let financeReportUxReview = null;
+  if (rawFinanceReportUxReview && typeof rawFinanceReportUxReview === "object"
+    && !Array.isArray(rawFinanceReportUxReview)
+    && rawFinanceReportUxReview.reviewType === "finance-report-presentation-review.v1"
+    && typeof rawFinanceReportUxReview.reportSha256 === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawFinanceReportUxReview.reportSha256)
+    && rawFinanceReportUxReview.verificationStatus === "passed"
+    && typeof rawFinanceReportUxReview.summary === "string"
+    && rawFinanceReportUxReview.summary.length > 0
+    && rawFinanceReportUxReview.summary.length <= 500
+    && Array.isArray(rawFinanceReportUxReview.evidenceRefs)
+    && rawFinanceReportUxReview.evidenceRefs.length <= 40
+    && rawFinanceReportUxReview.evidenceRefs.every((ref) => typeof ref === "string" && ref.trim().length > 0 && ref.length <= 180)
+    && Array.isArray(rawFinanceReportUxReview.checks)
+    && rawFinanceReportUxReview.checks.length === 5
+    && rawFinanceReportUxReview.checks.every((check) => check && typeof check === "object"
+      && !Array.isArray(check) && financeReportUxReviewCheckIds.has(check.checkId) && check.status === "passed")
+    && financeReportUxReviewCheckIds.size === rawFinanceReportUxReview.checks.length
+    && [...financeReportUxReviewCheckIds].every((checkId) =>
+      rawFinanceReportUxReview.checks.some((check) => check.checkId === checkId))
+    && Object.keys(rawFinanceReportUxReview).every((key) =>
+      ["reviewType", "reportSha256", "verificationStatus", "summary", "evidenceRefs", "checks"].includes(key))) {
+    financeReportUxReview = {
+      reviewType: rawFinanceReportUxReview.reviewType,
+      reportSha256: rawFinanceReportUxReview.reportSha256,
+      verificationStatus: rawFinanceReportUxReview.verificationStatus,
+      summary: rawFinanceReportUxReview.summary,
+      evidenceRefs: [...new Set(rawFinanceReportUxReview.evidenceRefs.map((ref) => ref.trim()))],
+      checks: rawFinanceReportUxReview.checks.map((check) => ({ checkId: check.checkId, status: check.status })),
+    };
+  }
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -938,6 +983,7 @@ function capabilityOutput(outcome) {
       quantitativeReviewStatus: quantitativeReview.verificationStatus,
     } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
+    ...(financeReportUxReview ? { financeReportUxReview } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
     ...(connectorEvidenceManifest ? { connectorEvidenceManifest } : {}),
