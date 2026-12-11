@@ -254,6 +254,14 @@ export async function revalidateQueuedBrowserAgentRoleInference(
     if (requireModelAssignment) {
       throw new Error("Evolution Agent does not receive an ordinary task model assignment.");
     }
+    const businessAssignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "browser-agent-os",
+      workUnitType: "learning-review",
+      agentId: "evolution-agent",
+    });
+    if (!businessAssignment.allowed) {
+      throw new Error("Browser Evolution Agent cannot continue queued learning review because its business capability assignment is unavailable (" + businessAssignment.reasonCode + ").");
+    }
     return;
   }
   if (!requireModelAssignment) {
