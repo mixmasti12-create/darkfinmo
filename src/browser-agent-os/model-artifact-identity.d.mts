@@ -7,7 +7,7 @@ export interface BrowserModelVerifiedArtifactFile {
   expected: string;
   size: number | null;
   actualGitBlobSha1: string | null;
-  actualSha256: string;
+  actualSha256: string | null;
 }
 export interface BrowserModelLoaderAttestation {
   attestationVersion: 1;
