@@ -12,8 +12,8 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Last verified live deploy: `dep-dce21060tbcc73fn2gm0`, status `live`, completed 11 December 2026 16:12:40 UTC.
-- Last verified deployed commit: `a8102fab4ae54153974da4a66ebf79dc9c9e7506` (PR #590). PR #591 is a regression-test-only merge; its mainline build/deploy checks were still finishing when this checkpoint was captured.
+- Last verified live deploy: `dep-dce26jqvcj2c73cql0k0`, status `live`, completed 11 December 2026 16:24:28 UTC.
+- Last verified deployed commit: `1bcaab3a85cc0c6692c839365c047540d6a11e84` (PR #591). This merge changes regression tests only; no runtime permission or production capability was expanded.
 - Render service settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment began automatically after the GitHub and CircleCI checks passed; no manual deploy or gate override was used.
 - Render's configured build command (`npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`) completed successfully for the exact main commit. Build log: `tests 1861`, `pass 1861`, `fail 0`; production Vite build completed; built-server/API smoke checks passed. Render emitted `build_ended: succeeded` at 03:42:22 UTC and `deploy_ended: succeeded` at 03:42:46 UTC.
 - Post-merge GitHub checks on `2d2c068`: DarkFinMo CI (TypeScript, 1,861 tests, production build, built-server/API smoke and full browser regression) passed; separate browser/auth/account-isolation workflow passed; CircleCI passed; GitLab backup mirror passed. The isolated Agent OS Function bundle/standalone-entrypoint test and artifact publication passed to the dedicated build-artifact branch only; no worker was activated.
@@ -21,7 +21,7 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 ## Latest continuation update — PRs #588–#591 (11 December 2026)
 
-**Verified GitHub main:** 1bcaab3a85cc0c6692c839365c047540d6a11e84. PR #591 is merged. Exact PR-head DarkFinMo CI 48822760344 passed typecheck, full npm tests, production build, built-server/API smoke and full browser regression; CircleCI passed. Post-merge GitLab mirror 48823508302 passed. At the time of this checkpoint, post-merge DarkFinMo CI 48823508074 had passed its main build/test/browser job but was still finishing the isolated Agent OS Function artifact job; CircleCI was still pending.
+**Verified GitHub main:** 1bcaab3a85cc0c6692c839365c047540d6a11e84. PR #591 is merged. Exact PR-head DarkFinMo CI 48822760344 passed typecheck, full npm tests, production build, built-server/API smoke and full browser regression; CircleCI passed. Post-merge GitLab mirror 48823508302 passed. Post-merge DarkFinMo CI 48823508074 passed all jobs, including the isolated Agent OS Function bundle/standalone-entry artifact job; GitLab backup mirror 48823508302 and CircleCI passed.
 
 - **PR #588:** Entity Core has a five-case synthetic complex Quant execution route, task/run/account/model-bound artifact, distinct Risk Auditor replay and account-bound receipt. This is calculation/artifact integrity acceptance, not market forecasting or model-quality evidence.
 - **PR #589:** the v4 policy accepts complex evidence only for the exact task complexity/suite and an exact Risk-qualified receipt, and still requires at least five distinct settled complex tasks for reliability/latency qualification. Synthetic benchmark cases are not settled task samples.
@@ -30,7 +30,7 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 **Important acceptance distinction:** PR #591 uses synthetic task/checkpoint/trace records and a deterministic fake Model Centre. It verifies that the production dispatch-plan and Evolution review contracts are connected; it does not claim that a real owner session has run all six employees using a loaded browser-local model and real permitted sources. The operational six-employee mission criterion remains pending until an owner-initiated real mission produces the persisted specialist artifacts/invocations, independent Risk receipts, exact report UX review and separate Evolution terminal review on the same task lineage.
 
-**Production:** last verified Render live deployment is dep-dce21060tbcc73fn2gm0 on a8102fab4ae54153974da4a66ebf79dc9c9e7506 (PR #590). PR #591 changes the default test suite only; it does not add runtime permissions or change the production app behavior. The service remains Free / Singapore / one instance with checks-pass auto-deploy.
+**Production:** Render deployment dep-dce26jqvcj2c73cql0k0 is live on 1bcaab3a85cc0c6692c839365c047540d6a11e84 (PR #591). Render service settings remain Free / Singapore / one instance with checks-pass auto-deploy. PR #591 changes regression tests only; it adds no production permission or runtime capability.
 
 ## Latest merged implementation
 
