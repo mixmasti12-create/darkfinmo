@@ -17,7 +17,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 
 ## Latest integrated acceptance — 11 December 2026 (PRs #588–#591)
 
-**Main commit:** `1bcaab3a85cc0c6692c839365c047540d6a11e84`. PR #591 is merged. Its exact PR-head DarkFinMo CI passed typecheck, the complete test suite, production build, built-server/API smoke and full browser regression; CircleCI passed. The post-merge GitLab backup mirror passed. Post-merge main CI/CircleCI and the corresponding Render deployment were still being rechecked at the time of this checkpoint.
+**Main commit:** `1bcaab3a85cc0c6692c839365c047540d6a11e84`. PR #591 is merged. Exact PR-head DarkFinMo CI passed typecheck, the complete test suite, production build, built-server/API smoke and full browser regression; CircleCI passed. Post-merge DarkFinMo CI `48823508074`, CircleCI and GitLab backup mirror `48823508302` also passed. Render deployment `dep-dce26jqvcj2c73cql0k0` is live on this exact commit as of 16:24:28 UTC. Service remains Free / Singapore / one instance / checks-pass auto-deploy.
 
 - **PR #588 — Entity Core complex Quant execution:** adds the five-case synthetic complex Quant task route, an exact account/task/run/model-attested artifact, a separate Risk Auditor verification and a private Entity Core receipt. It verifies synthetic calculation/artifact integrity, not real market accuracy or forecast quality.
 - **PR #589 — Model Centre v4 complex gate:** requires a fresh exact-profile complex benchmark receipt with its same-runtime Risk review and at least five distinct settled complex tasks before a complex recommendation can qualify. The five-task reliability/latency cohort is a real-task gate; synthetic benchmark cases do not count toward it.
@@ -26,7 +26,7 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 
 **Acceptance limitation:** PR #591 uses synthetic task/checkpoint/trace records and a deterministic fake Model Centre. It proves the orchestration and governance contracts are connected; it does not claim that a real owner session has run all six employees using a loaded browser-local model and real permitted sources. The live six-employee acceptance remains pending until an owner-initiated real mission produces persisted artifacts/invocations, independent Risk receipts, the UX review and the separate terminal Evolution review on the same task lineage.
 
-**Production boundary:** the last Render deployment verified live during this update was `dep-dce21060tbcc73fn2gm0` on commit `a8102fab4ae54153974da4a66ebf79dc9c9e7506`. PR #591 changes regression tests only and adds no runtime capability or permission.
+**Production boundary:** Render deployment `dep-dce26jqvcj2c73cql0k0` is live on `1bcaab3a85cc0c6692c839365c047540d6a11e84`. PR #591 changes regression tests only and adds no runtime capability or permission.
 
 ## Node Agent OS
 
