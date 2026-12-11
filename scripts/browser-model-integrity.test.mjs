@@ -216,11 +216,13 @@ test("Cache.add only commits a fully verified response and bypasses native Cache
   const cryptoStub = {
     subtle: {
       digest: async (algorithm, data) => {
-        assert.equal(algorithm, "SHA-1");
-        assert.ok(data.byteLength > bytes.byteLength, "Git blob header is included in the digest input");
-        digestCalls += 1;
-        const expected = Buffer.from(file.expected, "hex");
-        return expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength);
+        if (algorithm === "SHA-1") {
+          assert.ok(data.byteLength > bytes.byteLength, "Git blob header is included in the digest input");
+          digestCalls += 1;
+          const expected = Buffer.from(file.expected, "hex");
+          return expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength);
+        }
+        return webcrypto.subtle.digest(algorithm, data);
       },
     },
   };
@@ -279,4 +281,113 @@ test("the browser worker source installs the integrity guard before accepting We
   const handlerIndex = worker.indexOf("new WebWorkerMLCEngineHandler()");
   assert.ok(guardIndex >= 0);
   assert.ok(handlerIndex > guardIndex);
+});
+
+
+test("verified response reports the exact Git identity and full-byte SHA-256", async () => {
+  const content = new TextEncoder().encode("model-config-fixture");
+  const file = gitFile(gitBlobSha1(content), content.byteLength);
+  let proof = null;
+  const guarded = await createBrowserIntegrityGuardedResponse(
+    new Response(content),
+    file,
+    webcrypto,
+    undefined,
+    (value) => { proof = value; },
+  );
+  assert.equal(proof.actualGitBlobSha1, file.expected);
+  assert.equal(proof.actualSha256, hex("sha256", content));
+  assert.deepEqual(new Uint8Array(await guarded.arrayBuffer()), content);
+});
+
+test("streaming weight verification reports a byte digest only after full consumption", async () => {
+  const content = Buffer.from("model-shard-fixture");
+  const file = binaryFile(hex("sha256", content), content.byteLength);
+  let proof = null;
+  const guarded = await createBrowserIntegrityGuardedResponse(
+    new Response(content),
+    file,
+    webcrypto,
+    undefined,
+    (value) => { proof = value; },
+  );
+  assert.equal(proof, null, "the loader cannot attest before the response has been consumed");
+  assert.deepEqual(Buffer.from(await guarded.arrayBuffer()), content);
+  assert.deepEqual(proof, {
+    actualGitBlobSha1: null,
+    actualSha256: hex("sha256", content),
+  });
+});
+
+test("CacheStorage.match results pass through the integrity verifier", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "mlc-chat-config.json");
+  assert.ok(file);
+  const url = getBrowserModelIntegrityFileUrl(modelId, file);
+  const bytes = Buffer.alloc(file.size, 0x41);
+  const cache = { delete: async () => true };
+  const caches = {
+    open: async () => cache,
+    match: async () => new Response(bytes),
+  };
+  const cryptoStub = {
+    subtle: {
+      digest: async (algorithm, data) => {
+        if (algorithm === "SHA-1") {
+          const expected = Buffer.from(file.expected, "hex");
+          return expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength);
+        }
+        return webcrypto.subtle.digest(algorithm, data);
+      },
+    },
+  };
+  const scope = {
+    fetch: async () => new Response("unused"),
+    caches,
+    crypto: cryptoStub,
+    location: { href: "https://darkfinmo.example/" },
+    postMessage: () => undefined,
+  };
+  installBrowserModelIntegrityGuard(scope);
+  const guarded = await scope.caches.match(url);
+  assert.ok(guarded);
+  assert.deepEqual(Buffer.from(await guarded.arrayBuffer()), bytes);
+});
+
+test("Cache.put cannot store pinned config bytes without integrity verification", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const file = getBrowserModelIntegrityFiles(modelId).find((entry) => entry.path === "mlc-chat-config.json");
+  assert.ok(file);
+  const url = getBrowserModelIntegrityFileUrl(modelId, file);
+  const bytes = Buffer.alloc(file.size, 0x42);
+  let putCalls = 0;
+  const cache = {
+    put: async (request, response) => {
+      assert.equal(request, url);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+      putCalls += 1;
+    },
+    delete: async () => true,
+  };
+  const cryptoStub = {
+    subtle: {
+      digest: async (algorithm, data) => {
+        if (algorithm === "SHA-1") {
+          const expected = Buffer.from(file.expected, "hex");
+          return expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength);
+        }
+        return webcrypto.subtle.digest(algorithm, data);
+      },
+    },
+  };
+  const scope = {
+    fetch: async () => new Response("unused"),
+    caches: { open: async () => cache, match: async () => undefined },
+    crypto: cryptoStub,
+    location: { href: "https://darkfinmo.example/" },
+  };
+  installBrowserModelIntegrityGuard(scope);
+  const guardedCache = await scope.caches.open(file.cacheName);
+  await guardedCache.put(url, new Response(bytes));
+  assert.equal(putCalls, 1);
 });
