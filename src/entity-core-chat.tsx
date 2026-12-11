@@ -105,6 +105,7 @@ import {
 } from "./entity-core-quant-strategist-synthesis.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
+import { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
 import {
   buildEntityCoreConnectorReportText,
   createEntityCoreConnectorEvidenceManifest,
@@ -3494,6 +3495,7 @@ export function EntityCoreChat() {
       let publicResearchCommanderPublished = false;
       let financeResearchResult: ResearchResponse | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
+      let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
@@ -3592,6 +3594,12 @@ export function EntityCoreChat() {
           ?? quantOutput?.output?.quantSourceSensitivity;
         const commanderDraft = priorOutputs.find((item) =>
           item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+        const uxReviewOutput = priorOutputs.find((item) =>
+          item.stepId === "review-finance-report-ux" && item.agentId === "ux-intelligence");
+        const persistedUxReview = uxReviewOutput?.output?.financeReportUxReview;
+        if (persistedUxReview && typeof persistedUxReview === "object" && !Array.isArray(persistedUxReview)) {
+          financeReportUxReviewResult = persistedUxReview as ReturnType<typeof reviewEntityCoreFinanceReportPresentation>;
+        }
 
         if (!financeResearchResult) {
           const publicSearch = getSavedCheckpoint("public-search");
@@ -4795,6 +4803,68 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsUxReviewCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research"
+            || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
+            throw new Error("UX Intelligence requires a completed Commander draft and the Risk-reviewed finance evidence ledger.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const commanderReport = commanderDraft?.output?.commanderReport as
+            { reportText?: unknown; evidenceRefs?: unknown } | null | undefined;
+          if (!commanderReport || typeof commanderReport !== "object"
+            || typeof commanderReport.reportText !== "string"
+            || commanderReport.reportText !== financeSynthesisResult.answer
+            || JSON.stringify(commanderReport.evidenceRefs) !== JSON.stringify(researchAuditResult.evidenceMemoryIds)) {
+            throw new Error("UX Intelligence could not bind its review to the exact Commander draft and accepted evidence references.");
+          }
+          const reportText = commanderReport.reportText;
+          const reportSha256 = await sha256EntityCoreSourceText(reportText);
+          if (!reportSha256) {
+            throw new Error("UX Intelligence could not compute a stable hash for the exact Commander report.");
+          }
+          const expectedRequest = userText.replace(/\s+/g, " ").trim().slice(0, 220);
+          const acceptedSourceUrls = financeResearchResult.sources
+            .map((source) => safePublicUrl(source.url))
+            .filter((url): url is string => Boolean(url && reportText.includes(url)));
+          financeReportUxReviewResult = reviewEntityCoreFinanceReportPresentation({
+            reportText,
+            reportSha256,
+            expectedRequest,
+            acceptedSourceUrls,
+            evidenceRefs: researchAuditResult.evidenceMemoryIds,
+          });
+          await recordCapabilityProgress(
+            "finance-report-ux-review",
+            "ux-intelligence",
+            activeCapabilityExecutorId,
+            financeReportUxReviewResult.summary,
+            researchAuditResult.evidenceMemoryIds,
+            financeReportUxReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+            {
+              financeReportUxReview: {
+                reviewType: financeReportUxReviewResult.reviewType,
+                reportSha256: financeReportUxReviewResult.reportSha256,
+                verificationStatus: financeReportUxReviewResult.verificationStatus,
+                summary: financeReportUxReviewResult.summary,
+                evidenceRefs: [...financeReportUxReviewResult.evidenceRefs],
+                checks: financeReportUxReviewResult.checks.map((item) => ({
+                  checkId: item.checkId,
+                  status: item.status,
+                })),
+              },
+            },
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsCommanderRiskAuditCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
@@ -4809,6 +4879,8 @@ export function EntityCoreChat() {
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const uxReviewOutput = priorOutputs.find((item) =>
+            item.stepId === "review-finance-report-ux" && item.agentId === "ux-intelligence");
           const quantRiskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-quantitative-output" && item.agentId === "risk-auditor");
           const quantitativeReviewSummary = quantRiskOutput?.output?.quantitativeReviewStatus === "passed"
@@ -4827,6 +4899,9 @@ export function EntityCoreChat() {
             expectedReportText,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSourceUrls,
+            expectedReportSha256: await sha256EntityCoreSourceText(expectedReportText) ?? undefined,
+            financeReportUxReview: (uxReviewOutput?.output?.financeReportUxReview ?? null) as
+              NonNullable<Parameters<typeof verifyEntityCoreFinanceReport>[0]>["financeReportUxReview"],
           });
           await recordCapabilityProgress(
             "commander-report-risk-review",
@@ -4907,7 +4982,7 @@ export function EntityCoreChat() {
             && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
             && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
             && Array.isArray(item.reviewChecks)
-            && item.reviewChecks.length === 5
+            && item.reviewChecks.length === 6
             && item.reviewChecks.every((check) => check.status === "passed"));
           const verificationMatchesReceipts = verification
             && draftReceipt && riskReceipt
@@ -6937,6 +7012,10 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
             },
+            "entity-core-finance-news-ux-review": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsUxReviewCapability(input.priorOutputs);
+            },
             "entity-core-finance-news-commander-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsCommanderRiskAuditCapability(input.priorOutputs);
@@ -7237,6 +7316,24 @@ export function EntityCoreChat() {
                   commanderReport: {
                     reportText: financeSynthesisResult.answer,
                     evidenceRefs: financeSynthesisResult.evidenceMemoryIds,
+                  },
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-ux-review" && financeReportUxReviewResult) {
+                return {
+                  status: financeReportUxReviewResult.verificationStatus === "passed" ? "completed" : "failed",
+                  summary: financeReportUxReviewResult.summary,
+                  evidenceMemoryIds: financeReportUxReviewResult.evidenceRefs,
+                  financeReportUxReview: {
+                    reviewType: financeReportUxReviewResult.reviewType,
+                    reportSha256: financeReportUxReviewResult.reportSha256,
+                    verificationStatus: financeReportUxReviewResult.verificationStatus,
+                    summary: financeReportUxReviewResult.summary,
+                    evidenceRefs: [...financeReportUxReviewResult.evidenceRefs],
+                    checks: financeReportUxReviewResult.checks.map((item) => ({
+                      checkId: item.checkId,
+                      status: item.status,
+                    })),
                   },
                 };
               }

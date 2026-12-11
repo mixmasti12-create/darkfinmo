@@ -81,6 +81,9 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   assert.deepEqual(uxRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
   const commander = byExecutor.get("entity-core-finance-news-synthesis");
   assert.deepEqual(commander.ownerAgentIds, ["commander"]);
+  const financeUx = byExecutor.get("entity-core-finance-news-ux-review");
+  assert.ok(financeUx, "Finance & News must register a distinct UX Intelligence executor.");
+  assert.deepEqual(financeUx.ownerAgentIds, ["ux-intelligence"]);
   assert.deepEqual(commander.permissionKeys, ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"]);
 
   const evolution = byExecutor.get("entity-core-evolution-review");
@@ -232,7 +235,8 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
         ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
         ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
-        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+        ["review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["review-finance-report-ux"]],
         ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
       ]);
     } else {
@@ -241,7 +245,8 @@ test("every supported chat capability resolves to its own executor and lead spec
       assert.equal(plan.steps[0].agentId, agentId);
       assert.deepEqual(plan.steps[0].dependsOn, []);
     }
-    assert.deepEqual(plan.selectedAgentIds, ["commander", agentId, "risk-auditor"].filter((id, index, all) => all.indexOf(id) === index));
+    const expectedRoles = ["commander", agentId, "risk-auditor", ...(capabilityId === "finance-news.direct-research" ? ["ux-intelligence"] : [])];
+    assert.deepEqual(plan.selectedAgentIds, expectedRoles.filter((id, index, all) => all.indexOf(id) === index));
   }
 });
 
@@ -257,11 +262,13 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
     ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
     ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
     ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quantitative-output"]],
-    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+    ["review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["review-finance-report-ux"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
   assert.ok(plan.selectedAgentIds.includes("quant-strategist"));
   assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+  assert.ok(plan.selectedAgentIds.includes("ux-intelligence"));
 });
 
 test("instrument classification ignores capitalized country names and standalone macro terms", () => {
@@ -277,6 +284,37 @@ test("instrument classification ignores capitalized country names and standalone
   });
   assert.equal(macroPlan.steps.some((step) => step.agentId === "quant-strategist"), false);
   assert.equal(macroPlan.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
+});
+
+test("explicit Finance & News Commander handoffs stop before UX report review and publication", () => {
+  const macroHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this macro finance request to Commander for review.",
+  });
+  assert.deepEqual(macroHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(macroHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+
+  const instrumentHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this AAPL stock research request to Commander for review.",
+  });
+  assert.deepEqual(instrumentHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "analyze-finance-instrument",
+    "audit-finance-quantitative-output",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("quant-strategist"), true);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+  assert.equal(instrumentHandoff.steps.some((step) =>
+    ["review-finance-report-ux", "audit-finance-report", "publish-finance-report"].includes(step.stepId)), false);
 });
 
 test("unsupported or mismatched capability routes fail closed", () => {
@@ -352,12 +390,13 @@ test("the registry registers separate executor identities for supported capabili
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
   // Route aliases can share one executor, so count distinct executor identities.
-  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 20);
+  assert.equal(Object.keys(registry).length, new Set(routes.map(([, , executorId]) => executorId)).size + 21);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-ux-review"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-synthesis"], "function");
   assert.equal(typeof registry["entity-core-github-commander-risk-audit"], "function");

@@ -12,6 +12,25 @@ import { reviewFirstPartyExperience } from "../src/entity-core-experience-review
 import { verifyEntityCoreExperienceReview } from "../src/entity-core-experience-review-audit.mjs";
 import { createUniversalEntityOrchestrator } from "../src/entity-core-orchestrator.mjs";
 import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
+
+const FINANCE_REPORT_UX_CHECKS = [
+  "report_length_bounded",
+  "report_section_hierarchy_clear",
+  "request_scope_visible",
+  "accepted_sources_attributed",
+  "limitations_and_no_trade_boundary_visible",
+];
+
+function financeReportUxReceipt(reportSha256, evidenceRefs = ["memory-finance-1"]) {
+  return {
+    reviewType: "finance-report-presentation-review.v1",
+    reportSha256,
+    verificationStatus: "passed",
+    summary: "UX Intelligence completed bounded presentation checks for the exact report.",
+    evidenceRefs: [...evidenceRefs],
+    checks: FINANCE_REPORT_UX_CHECKS.map((checkId) => ({ checkId, status: "passed" })),
+  };
+}
 import {
   buildEntityCorePublicResearchReportText,
   verifyEntityCorePublicResearchReport,
@@ -1736,6 +1755,7 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     "Search titles and excerpts are discovery leads, not verified facts.",
     "No trade, broker order or external financial transaction was performed.",
   ].join("\n");
+  const reportSha256 = "sha256:" + "e".repeat(64);
   const valid = verifyEntityCoreFinanceReport({
     commanderReport: {
       reportText: expectedReportText,
@@ -1744,6 +1764,8 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     expectedReportText,
     expectedEvidenceRefs: ["memory-1"],
     acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: reportSha256,
+    financeReportUxReview: financeReportUxReceipt(reportSha256, ["memory-1"]),
   });
   assert.equal(valid.verificationStatus, "passed");
   assert.ok(valid.checks.every((item) => item.status === "passed"));
@@ -1757,6 +1779,8 @@ test("Commander Finance & News report integrity checks exact reconstruction, acc
     expectedReportText,
     expectedEvidenceRefs: ["memory-1"],
     acceptedSourceUrls: ["https://example.com/filing", "https://example.com/second"],
+    expectedReportSha256: reportSha256,
+    financeReportUxReview: financeReportUxReceipt(reportSha256, ["memory-1"]),
   });
   assert.equal(tampered.verificationStatus, "failed");
   assert.ok(tampered.checks.some((item) => item.checkId === "report_matches_deterministic_rebuild" && item.status === "failed"));
@@ -1772,6 +1796,8 @@ test("Commander Finance & News report is published only after a persisted exact 
       reportText: "A deterministic Finance & News draft tied to the accepted evidence ledger.",
       evidenceRefs: ["memory-finance-1"],
     };
+    const financeReportSha256 = "sha256:" + "f".repeat(64);
+    const financeUxReview = financeReportUxReceipt(financeReportSha256, ["memory-finance-1"]);
     const executionPlan = {
       version: 1,
       route: "finance-news-direct-research",
@@ -1803,12 +1829,20 @@ test("Commander Finance & News report is published only after a persisted exact 
           dependsOn: ["audit-finance-evidence"],
         },
         {
+          stepId: "review-finance-report-ux",
+          instruction: "UX Intelligence checks presentation and disclosures on the exact Commander draft.",
+          expectedOutcome: "A five-check presentation receipt bound to the draft hash and accepted evidence.",
+          agentId: "ux-intelligence",
+          executorId: "entity-core-finance-news-ux-review",
+          dependsOn: ["synthesize-finance-report"],
+        },
+        {
           stepId: "audit-finance-report",
-          instruction: "Risk Auditor independently rebuilds and checks the Commander draft.",
+          instruction: "Risk Auditor independently rebuilds and checks the Commander draft and exact UX receipt.",
           expectedOutcome: "A task/run/step/invocation-bound commander-output-integrity verification.",
           agentId: "risk-auditor",
           executorId: "entity-core-finance-news-commander-risk-audit",
-          dependsOn: ["synthesize-finance-report"],
+          dependsOn: ["review-finance-report-ux"],
         },
         {
           stepId: "publish-finance-report",
@@ -1839,6 +1873,12 @@ test("Commander Finance & News report is published only after a persisted exact 
           evidenceRefs: ["memory-finance-1"],
           commanderReport,
         }),
+        "entity-core-finance-news-ux-review": async () => ({
+          taskDisposition: "completed",
+          summary: financeUxReview.summary,
+          evidenceRefs: ["memory-finance-1"],
+          financeReportUxReview: financeUxReview,
+        }),
         "entity-core-finance-news-commander-risk-audit": async () => ({
           taskDisposition: "completed",
           summary: reviewPass
@@ -1852,6 +1892,7 @@ test("Commander Finance & News report is published only after a persisted exact 
               { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
               { checkId: "accepted_source_urls_present", status: "passed" },
               { checkId: "limitations_and_no_trade_boundary_preserved", status: "passed" },
+              { checkId: "ux_review_bound_to_exact_report", status: "passed" },
             ],
           },
         }),
@@ -1886,6 +1927,9 @@ test("Commander Finance & News report is published only after a persisted exact 
           "risk-auditor": [
             { executorId: "entity-core-finance-news-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
             { executorId: "entity-core-finance-news-commander-risk-audit", permissionKeys: ["entity.evidence.review", "entity.risk.veto"] },
+          ],
+          "ux-intelligence": [
+            { executorId: "entity-core-finance-news-ux-review", permissionKeys: ["entity.experience.review", "entity.workspace.read", "entity.workspace.write"] },
           ],
           commander: [
             { executorId: "entity-core-finance-news-synthesis", permissionKeys: ["entity.task.synthesize"] },

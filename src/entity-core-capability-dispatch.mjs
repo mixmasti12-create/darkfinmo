@@ -103,6 +103,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-ux-review",
+    agentId: "ux-intelligence",
+    executionMode: "deterministic-review",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-commander-risk-audit",
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
@@ -346,6 +352,13 @@ export function isEntityCoreInstrumentResearchRequest(value) {
   return candidates.some((token) => token === token.toUpperCase() && !stopWords.has(token));
 }
 
+function isEntityCoreCommanderHandoffRequest(query) {
+  if (typeof query !== "string") return false;
+  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
+    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
+    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
+}
+
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Capability dispatch plan input must be an object.");
@@ -365,11 +378,12 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
+  const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
-      ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -558,22 +572,32 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId: "entity-core-finance-news-synthesis",
               dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
-            {
-              stepId: "audit-finance-report",
-              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit.",
-              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence.",
-              agentId: "risk-auditor",
-              executorId: "entity-core-finance-news-commander-risk-audit",
-              dependsOn: ["synthesize-finance-report"],
-            },
-            {
-              stepId: "publish-finance-report",
-              instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
-              expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
-              agentId: "commander",
-              executorId: "entity-core-finance-news-publish",
-              dependsOn: ["audit-finance-report"],
-            },
+            ...(!isFinanceCommanderHandoff ? [
+              {
+                stepId: "review-finance-report-ux",
+                instruction: "UX Intelligence inspects the exact unpublished Commander report for scope clarity, section hierarchy, source attribution, readability and visible limitations. It must not alter the report, add financial claims or present this presentation check as factual or usability-test verification.",
+                expectedOutcome: "A report-hash-bound, evidence-linked presentation review with bounded deterministic checks and explicit limits.",
+                agentId: "ux-intelligence",
+                executorId: "entity-core-finance-news-ux-review",
+                dependsOn: ["synthesize-finance-report"],
+              },
+              {
+                stepId: "audit-finance-report",
+                instruction: "Risk Auditor independently reconstructs the Commander report from the accepted source ledger, verifies the exact draft and evidence references, and confirms UX Intelligence reviewed the same report hash before publication.",
+                expectedOutcome: "A task/run/step-bound Commander integrity verification including a passing UX review bound to the exact draft; block publication if any check fails.",
+                agentId: "risk-auditor",
+                executorId: "entity-core-finance-news-commander-risk-audit",
+                dependsOn: ["review-finance-report-ux"],
+              },
+              {
+                stepId: "publish-finance-report",
+                instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
+                expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
+                agentId: "commander",
+                executorId: "entity-core-finance-news-publish",
+                dependsOn: ["audit-finance-report"],
+              },
+            ] : []),
           ]
         : [{
             stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
@@ -883,6 +907,49 @@ function capabilityOutput(outcome) {
       checks: rawCommanderReportReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
     };
   }
+  const rawFinanceReportUxReview = outcome.financeReportUxReview;
+  const financeReportUxReviewCheckIds = new Set([
+    "report_length_bounded",
+    "report_section_hierarchy_clear",
+    "request_scope_visible",
+    "accepted_sources_attributed",
+    "limitations_and_no_trade_boundary_visible",
+  ]);
+  let financeReportUxReview = null;
+  if (rawFinanceReportUxReview && typeof rawFinanceReportUxReview === "object"
+    && !Array.isArray(rawFinanceReportUxReview)
+    && rawFinanceReportUxReview.reviewType === "finance-report-presentation-review.v1"
+    && typeof rawFinanceReportUxReview.reportSha256 === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawFinanceReportUxReview.reportSha256)
+    && (rawFinanceReportUxReview.verificationStatus === "passed"
+      || rawFinanceReportUxReview.verificationStatus === "failed")
+    && typeof rawFinanceReportUxReview.summary === "string"
+    && rawFinanceReportUxReview.summary.length > 0
+    && rawFinanceReportUxReview.summary.length <= 500
+    && Array.isArray(rawFinanceReportUxReview.evidenceRefs)
+    && rawFinanceReportUxReview.evidenceRefs.length <= 40
+    && rawFinanceReportUxReview.evidenceRefs.every((ref) => typeof ref === "string" && ref.trim().length > 0 && ref.length <= 180)
+    && Array.isArray(rawFinanceReportUxReview.checks)
+    && rawFinanceReportUxReview.checks.length === 5
+    && rawFinanceReportUxReview.checks.every((check) => check && typeof check === "object"
+      && !Array.isArray(check) && financeReportUxReviewCheckIds.has(check.checkId)
+      && (check.status === "passed" || check.status === "failed"))
+    && rawFinanceReportUxReview.checks.every((check) => check.status === "passed")
+      === (rawFinanceReportUxReview.verificationStatus === "passed")
+    && financeReportUxReviewCheckIds.size === rawFinanceReportUxReview.checks.length
+    && [...financeReportUxReviewCheckIds].every((checkId) =>
+      rawFinanceReportUxReview.checks.some((check) => check.checkId === checkId))
+    && Object.keys(rawFinanceReportUxReview).every((key) =>
+      ["reviewType", "reportSha256", "verificationStatus", "summary", "evidenceRefs", "checks"].includes(key))) {
+    financeReportUxReview = {
+      reviewType: rawFinanceReportUxReview.reviewType,
+      reportSha256: rawFinanceReportUxReview.reportSha256,
+      verificationStatus: rawFinanceReportUxReview.verificationStatus,
+      summary: rawFinanceReportUxReview.summary,
+      evidenceRefs: [...new Set(rawFinanceReportUxReview.evidenceRefs.map((ref) => ref.trim()))],
+      checks: rawFinanceReportUxReview.checks.map((check) => ({ checkId: check.checkId, status: check.status })),
+    };
+  }
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -924,6 +991,7 @@ function capabilityOutput(outcome) {
       quantitativeReviewStatus: quantitativeReview.verificationStatus,
     } : {}),
     ...(experienceReviewMaterial ? { experienceReviewMaterial } : {}),
+    ...(financeReportUxReview ? { financeReportUxReview } : {}),
     ...(commanderReport ? { commanderReport } : {}),
     ...(commanderReportReview ? { commanderReportReview } : {}),
     ...(connectorEvidenceManifest ? { connectorEvidenceManifest } : {}),

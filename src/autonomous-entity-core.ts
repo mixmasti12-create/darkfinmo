@@ -309,10 +309,23 @@ export interface EntityCapabilityCheckpointQuantitativeReview {
   }[];
 }
 
+export interface EntityCapabilityCheckpointFinanceReportUxReview {
+  reviewType: "finance-report-presentation-review.v1";
+  reportSha256: string;
+  verificationStatus: "passed" | "failed";
+  summary: string;
+  evidenceRefs: string[];
+  checks: readonly {
+    checkId: string;
+    status: "passed" | "failed";
+  }[];
+}
+
 export interface EntityCapabilityCheckpointOutput {
   /** Connector content stays ephemeral; only the provider, bounded digest and safe source links are checkpointed. */
   connectorEvidenceManifest?: EntityCapabilityCheckpointConnectorEvidenceManifest;
   commanderReportReview?: EntityCapabilityCheckpointCommanderReportReview;
+  financeReportUxReview?: EntityCapabilityCheckpointFinanceReportUxReview;
   /** Browser-local file metadata and extracted-text digests only; never original bytes or extracted text. */
   fileManifest?: readonly EntityCapabilityCheckpointFileManifestEntry[];
   sources?: EntityCapabilityCheckpointSource[];

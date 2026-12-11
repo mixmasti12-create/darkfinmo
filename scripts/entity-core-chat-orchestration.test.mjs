@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { reviewEntityCoreFinanceReportPresentation } from "../src/entity-core-finance-report-ux.mjs";
+import { verifyEntityCoreFinanceReport } from "../src/entity-core-finance-report-audit.mjs";
 
 test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
   const [chat, taskCore] = await Promise.all([
@@ -234,10 +236,15 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   const sourceRiskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
   const quantRiskStart = chat.indexOf("const executeFinanceNewsQuantRiskAuditCapability = async");
   const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
+  const uxReviewStart = chat.indexOf("const executeFinanceNewsUxReviewCapability = async");
+  const reportRiskStart = chat.indexOf("const executeFinanceNewsCommanderRiskAuditCapability = async");
+  const publishStart = chat.indexOf("const executeFinanceNewsPublishCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
   assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && sourceRiskStart > quantStart
     && quantRiskStart > sourceRiskStart && commanderStart > quantRiskStart
+    && uxReviewStart > commanderStart && reportRiskStart > uxReviewStart
+    && publishStart > reportRiskStart
     && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
   "Finance & News handlers must keep the source Risk gate before Quant and a separate Quant-output Risk gate before Commander.");
   const dataScout = chat.slice(dataScoutStart, quantStart);
@@ -426,7 +433,9 @@ test("UX review and local task history use dedicated capability implementations 
   const reportPersisted = finance.indexOf("Risk-approved Finance & News report was saved to the originating conversation.", reportReply);
   assert.ok(handoffStage >= 0 && handoffReply > handoffStage,
     "Finance Commander handoff disposition must be persisted before the chat response.");
-  assert.ok(draftStage >= 0 && reportRiskReview > draftStage && publishStage > reportRiskReview,
+  const financeUxStage = finance.indexOf("const executeFinanceNewsUxReviewCapability = async");
+  assert.ok(draftStage >= 0 && financeUxStage > draftStage
+    && reportRiskReview > financeUxStage && publishStage > reportRiskReview,
     "Commander must prepare an unpublished draft before the independent Risk report review and publish stage.");
   assert.ok(verificationReceiptGate > publishStage && reportPublished > verificationReceiptGate
     && reportReply > reportPublished,
@@ -832,4 +841,96 @@ test("Entity Core Quant source sensitivity is bound to captured page hashes and 
   assert.match(candidateModule, /sourceIndependenceStatus: "not_assessed"/);
   assert.match(candidateModule, /illustrative_sensitivity_not_forecast/);
   assert.match(candidateModule, /Risk Auditor independently re-extracted the hash-bound source candidate/);
+});
+
+test("Finance & News UX review checks presentation only and preserves evidence and trading boundaries", () => {
+  const report = [
+    "Finance & News research report",
+    "",
+    "Request: Analyze a listed company.",
+    "",
+    "Instrument and quantitative status",
+    "No instrument-level quantitative report was returned for this request.",
+    "",
+    "Public source leads (not yet independently verified)",
+    "1. Issuer filing",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. Unavailable market data is not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  const review = reviewEntityCoreFinanceReportPresentation({
+    reportText: report,
+    reportSha256: "sha256:" + "a".repeat(64),
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  assert.equal(review.verificationStatus, "passed");
+  assert.equal(review.reviewType, "finance-report-presentation-review.v1");
+  assert.equal(review.checks.length, 5);
+  assert.deepEqual(review.evidenceRefs, ["evidence-1"]);
+  assert.match(review.summary, /bounded presentation checks/i);
+  const altered = reviewEntityCoreFinanceReportPresentation({
+    reportText: report.replace("No trade, broker order or external financial transaction was performed.", ""),
+    reportSha256: "sha256:" + "b".repeat(64),
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  assert.equal(altered.verificationStatus, "failed");
+  assert.equal(altered.checks.find((item) => item.checkId === "limitations_and_no_trade_boundary_visible").status, "failed");
+});
+
+test("Risk Auditor requires UX review bound to the exact Finance & News report and evidence ledger", () => {
+  const report = [
+    "Finance & News research report",
+    "",
+    "Request: Analyze a listed company.",
+    "",
+    "Instrument and quantitative status",
+    "No instrument-level quantitative report was returned for this request.",
+    "",
+    "Public source leads (not yet independently verified)",
+    "1. Issuer filing",
+    "Publisher link: https://example.com/filing",
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. Unavailable market data is not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No trade, broker order or external financial transaction was performed.",
+  ].join("\n");
+  const hash = "sha256:" + "c".repeat(64);
+  const uxReview = reviewEntityCoreFinanceReportPresentation({
+    reportText: report,
+    reportSha256: hash,
+    expectedRequest: "Analyze a listed company.",
+    acceptedSourceUrls: ["https://example.com/filing"],
+    evidenceRefs: ["evidence-1"],
+  });
+  const accepted = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: hash,
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(accepted.verificationStatus, "passed");
+  assert.equal(accepted.checks.length, 6);
+  assert.equal(accepted.checks.at(-1).checkId, "ux_review_bound_to_exact_report");
+  assert.equal(accepted.checks.at(-1).status, "passed");
+
+  const mismatched = verifyEntityCoreFinanceReport({
+    commanderReport: { reportText: report, evidenceRefs: ["evidence-1"] },
+    expectedReportText: report,
+    expectedEvidenceRefs: ["evidence-1"],
+    acceptedSourceUrls: ["https://example.com/filing"],
+    expectedReportSha256: "sha256:" + "d".repeat(64),
+    financeReportUxReview: uxReview,
+  });
+  assert.equal(mismatched.verificationStatus, "failed");
+  assert.equal(mismatched.checks.at(-1).status, "failed");
 });

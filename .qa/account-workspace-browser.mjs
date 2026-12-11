@@ -962,8 +962,11 @@ async function submitFinanceChat(page, prompt) {
   assert.equal(commanderReview.reviewerStepId, "audit-finance-report");
   assert.equal(commanderReview.verificationStatus, "passed");
   assert.equal(commanderReview.claimsIndependentlyVerified, false);
-  assert.equal(commanderReview.reviewChecks.length, 5);
+  assert.equal(commanderReview.reviewChecks.length, 6);
   assert.ok(commanderReview.reviewChecks.every((check) => check.status === "passed"));
+  assert.ok(commanderReview.reviewChecks.some((check) =>
+    check.checkId === "ux_review_bound_to_exact_report" && check.status === "passed"),
+  "The final Risk Auditor review must verify UX Intelligence checked the exact Commander report hash.");
   for (const receipt of [
     commanderReview.reviewedToolInvocationId,
     commanderReview.reviewedToolOutputHash,

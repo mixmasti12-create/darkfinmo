@@ -26,6 +26,7 @@ const definitions = [
         "entity-core-public-research-publish": ["commander"],
         "entity-core-finance-news": ["data-scout"],
         "entity-core-finance-news-synthesis": ["commander"],
+        "entity-core-finance-news-ux-review": ["ux-intelligence"],
         "entity-core-finance-news-publish": ["commander"]
       }
     },
