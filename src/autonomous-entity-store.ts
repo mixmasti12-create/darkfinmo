@@ -118,6 +118,7 @@ function openDatabase(): Promise<IDBDatabase> {
         ? request.transaction!.objectStore(TASK_BENCHMARK_RECEIPT_STORE)
         : db.createObjectStore(TASK_BENCHMARK_RECEIPT_STORE, { keyPath: "receiptId" });
       if (!taskReceipts.indexNames.contains("agentId")) taskReceipts.createIndex("agentId", "agentId");
+      if (!taskReceipts.indexNames.contains("accountId")) taskReceipts.createIndex("accountId", "accountId");
       if (!taskReceipts.indexNames.contains("modelName")) taskReceipts.createIndex("modelName", "modelName");
       if (!taskReceipts.indexNames.contains("recordedAt")) taskReceipts.createIndex("recordedAt", "recordedAt");
       if (!taskReceipts.indexNames.contains("taskProfileId")) taskReceipts.createIndex("taskProfileId", "taskProfileId");
@@ -539,6 +540,7 @@ export async function listEntityModelBenchmarks(input: {
 
 export interface EntityCoreTaskBenchmarkReceiptRecord extends Record<string, unknown> {
   receiptId: string;
+  accountId: string;
   suiteId: string;
   suiteVersion: number;
   sourceRuntime: "entity-core";
@@ -596,7 +598,9 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     || typeof input.modelDigest !== "string" || !/^sha256:[a-f0-9]{64}$/i.test(input.modelDigest)
     || typeof input.benchmarkTaskId !== "string" || !input.benchmarkTaskId.trim()
     || typeof input.benchmarkRunId !== "string" || !input.benchmarkRunId.trim()
-    || !isPlainObject(input.artifact) || !isPlainObject(input.riskReview)) {
+    || typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80
+    || !isPlainObject(input.artifact) || !isPlainObject(input.riskReview)
+    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId) {
     throw new Error("Entity Core task benchmark receipt is incomplete or crosses a runtime boundary.");
   }
   const expectedProfile = {
@@ -625,6 +629,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     ...input,
     ...qualification,
     receiptId: input.benchmarkTaskId + ":" + input.benchmarkRunId + ":" + input.suiteId,
+    accountId: input.accountId,
     suiteId: input.suiteId,
     suiteVersion: input.suiteVersion as number,
     sourceRuntime: "entity-core",
@@ -684,18 +689,23 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
 }
 
 export async function listEntityCoreTaskBenchmarkReceipts(input: {
+  accountId: string;
   agentId?: "quant-strategist" | null;
   modelName?: string | null;
   taskProfileId?: string | null;
   limit?: number;
-} = {}): Promise<EntityCoreTaskBenchmarkReceiptRecord[]> {
+}): Promise<EntityCoreTaskBenchmarkReceiptRecord[]> {
+  if (typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80) {
+    throw new TypeError("Entity Core standard Quant receipt lookup requires the currently signed-in account identity.");
+  }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(TASK_BENCHMARK_RECEIPT_STORE, "readonly");
-    const request = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE).getAll();
+    const request = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE).index("accountId").getAll(input.accountId);
     request.onsuccess = () => {
       const rows = (request.result as EntityCoreTaskBenchmarkReceiptRecord[])
-        .filter((item) => item.sourceRuntime === "entity-core"
+        .filter((item) => item.accountId === input.accountId
+          && item.sourceRuntime === "entity-core"
           && item.status === "qualified" && item.qualified === true
           && (!input.agentId || item.agentId === input.agentId)
           && (!input.modelName || item.modelName === input.modelName)
