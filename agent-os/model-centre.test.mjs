@@ -332,6 +332,10 @@ test("queued model invocation is denied when the agent is paused while waiting f
   };
 
   const first = centre.generate({ ...request, sourceTaskId: "task-first" });
+  const firstOutcome = first.then(
+    result => ({ status: "fulfilled", result }),
+    error => ({ status: "rejected", error }),
+  );
   await firstChatStarted;
   const queued = centre.generate({ ...request, sourceTaskId: "task-queued" });
   await new Promise(resolve => setImmediate(resolve));
@@ -339,12 +343,15 @@ test("queued model invocation is denied when the agent is paused while waiting f
   core.setAgentStatus({ agentId: "data-scout", status: "paused" });
   releaseFirstChat();
 
-  const firstResult = await first;
-  assert.equal(firstResult.modelName, "qwen2.5:0.5b");
+  const settledFirst = await firstOutcome;
+  assert.equal(settledFirst.status, "rejected",
+    "a provider response that returns after pause must not be recorded as an authorized model invocation");
+  assert.equal(settledFirst.error.code, "agent_paused");
   await assert.rejects(queued, error => error.code === "agent_paused");
-  assert.equal(chatCalls.length, 1, "the queued request must not reach the local model provider");
-  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 1);
-  assert.equal(centre.listInvocations({ agentId: "data-scout" })[0].status, "succeeded");
+  assert.equal(chatCalls.length, 1,
+    "the already-started request may settle, but the queued request must not reach the local model provider");
+  assert.equal(centre.listInvocations({ agentId: "data-scout" }).length, 0,
+    "the paused role must not persist a model invocation receipt after its status changes");
 });
 
 test("failed model inference retains only a generic failure code, never provider diagnostics", async (t) => {
