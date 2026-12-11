@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
   interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
@@ -7340,6 +7340,10 @@ export function EntityCoreChat() {
             }));
         },
         modelCentre: sharedEntityCoreModelCentre,
+        getAgentStatus: async (agentId: EntityCoreAgentId) => {
+          const current = entityStateRef.current ?? await loadEntityState();
+          return getEntityAgentOperationalStatus(current, agentId);
+        },
       });
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
