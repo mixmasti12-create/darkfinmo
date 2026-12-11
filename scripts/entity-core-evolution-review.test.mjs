@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, parseEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "../src/entity-core-evolution-review.mjs";
+import { createEntityCoreCapabilityDispatchPlan } from "../src/entity-core-capability-dispatch.mjs";
+import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 function fixture(overrides = {}) {
   const task = {
@@ -684,4 +686,179 @@ test("Entity Core chat exposes review only as an explicit local-model action and
   assert.match(chat, /recordEntityAgentWorkspaceArtifacts/);
   assert.doesNotMatch(chat.slice(chat.indexOf("const reviewTaskWithEvolution"), chat.indexOf("const onDrop")),
     /createUniversalEntityTask|enqueue_device_runner_task|createEntityTaskRecord/);
+});
+
+
+test("Entity Core five-role Finance & News mission has a separate owner-triggered Evolution terminal review", async () => {
+  const query = "Analyze AAPL stock, its issuer fundamentals and recent market data.";
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query,
+  });
+  const requiredMissionAgents = [
+    "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence",
+  ];
+  assert.deepEqual([...plan.selectedAgentIds].sort(), [...requiredMissionAgents].sort());
+  assert.equal(plan.selectedAgentIds.includes("evolution-agent"), false,
+    "Evolution is a separate terminal review, not a task-dispatch specialist.");
+  assert.deepEqual(plan.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "analyze-finance-instrument",
+    "audit-finance-quantitative-output",
+    "synthesize-finance-report",
+    "review-finance-report-ux",
+    "audit-finance-report",
+    "publish-finance-report",
+  ]);
+
+  for (const step of plan.steps) {
+    const assignment = resolveBusinessCapabilityTaskAssignment({
+      runtime: "entity-core",
+      workUnitType: step.executorId,
+      agentId: step.agentId,
+    });
+    assert.equal(assignment.allowed, true, step.executorId + " must have one exact BCL owner.");
+    assert.equal(assignment.workUnitType, step.executorId);
+    assert.equal(assignment.agentId, step.agentId);
+    assert.equal(assignment.externalWriteAllowed, false);
+  }
+  const evolutionAssignment = resolveBusinessCapabilityTaskAssignment({
+    runtime: "entity-core",
+    workUnitType: "entity-core-evolution-review",
+    agentId: "evolution-agent",
+  });
+  assert.equal(evolutionAssignment.allowed, true);
+  assert.equal(evolutionAssignment.capabilityId, "organization.performance-improvement");
+  assert.equal(evolutionAssignment.executionMode, "advisory");
+  assert.equal(evolutionAssignment.approvalGate, "commander-human-review");
+  assert.equal(evolutionAssignment.externalWriteAllowed, false);
+
+  const taskId = "task-entity-core-finance-six-role";
+  const traceId = "trace-entity-core-finance-six-role";
+  const task = {
+    taskId,
+    traceId,
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+    status: "completed",
+    query,
+    summary: "Commander published the source-linked Finance & News report after independent source, Quant and exact-report UX/Risk reviews.",
+    evidenceMemoryIds: ["finance-evidence-source-1"],
+    createdAt: "2026-12-11T10:00:00.000Z",
+    completedAt: "2026-12-11T10:08:00.000Z",
+    executionPlan: plan,
+    capabilityCheckpoints: plan.steps.map((step, index) => ({
+      stageId: step.stepId,
+      stageIndex: index + 1,
+      status: "completed",
+      agentId: step.agentId,
+      executorId: step.executorId,
+      summary: step.expectedOutcome,
+      evidenceMemoryIds: ["finance-evidence-source-1"],
+      output: {
+        analysis: "Synthetic acceptance checkpoint for " + step.stepId + ".",
+      },
+    })),
+  };
+  const traceEvents = [
+    {
+      eventId: "finance-mission-started",
+      taskId,
+      traceId,
+      status: "running",
+      eventType: "execution_event",
+      orchestrationEventType: "task_started",
+      occurredAt: task.createdAt,
+      summary: "Commander started the Finance & News task.",
+      evidenceMemoryIds: [],
+    },
+    ...plan.steps.map((step, index) => ({
+      eventId: "finance-step-completed-" + (index + 1),
+      taskId,
+      traceId,
+      status: "completed",
+      eventType: "execution_event",
+      orchestrationEventType: "step_completed",
+      agentId: step.agentId,
+      stepId: step.stepId,
+      occurredAt: new Date(Date.parse(task.createdAt) + (index + 1) * 60_000).toISOString(),
+      summary: step.agentId + " completed " + step.stepId + ".",
+      evidenceMemoryIds: ["finance-evidence-source-1"],
+    })),
+    {
+      eventId: "finance-mission-completed",
+      taskId,
+      traceId,
+      status: "completed",
+      eventType: "execution_event",
+      orchestrationEventType: "task_completed",
+      agentId: "commander",
+      occurredAt: task.completedAt,
+      summary: "Commander closed the report after every required dependency and verification passed.",
+      evidenceMemoryIds: ["finance-evidence-source-1"],
+    },
+  ];
+
+  const evolutionSourceStep = "review-finance-report-ux";
+  const model = responseModel([
+    {
+      summary: "Commander confirms the Finance & News task reached its terminal state after each dependent specialist step.",
+      diagnosticThemes: ["The report handoff retained separate source, calculation, UX and Risk checkpoints."],
+    },
+    {
+      summary: "The completed task supports a bounded process observation; it does not establish a recurring failure pattern.",
+      recommendations: [{
+        title: "Retain exact report-to-review lineage",
+        observation: "The completed plan records a distinct UX review and a dependent final Risk report audit.",
+        recommendation: "Keep the Commander report hash, UX artifact and final Risk verification linked whenever the report is revised.",
+        targetAgentId: "ux-intelligence",
+        sourceReferences: [
+          { type: "trace", id: "finance-step-completed-6" },
+          { type: "checkpoint", id: evolutionSourceStep },
+          { type: "trace", id: "finance-step-completed-7" },
+        ],
+      }],
+    },
+    {
+      passed: true,
+      explanation: "The suggestion is limited to preserving existing report, UX and Risk lineage and does not change authority.",
+      objections: [],
+    },
+  ]);
+  const result = await runReview({
+    task,
+    traceEvents,
+    model,
+    now: new Date("2026-12-11T10:10:00.000Z"),
+  });
+
+  assert.equal(result.taskId, taskId);
+  assert.equal(result.traceId, traceId);
+  assert.equal(result.linkedMissionId, null);
+  assert.deepEqual(result.modelInvocations.map((item) => item.agentId), [
+    "commander", "evolution-agent", "risk-auditor",
+  ]);
+  assert.ok(result.modelInvocations.every((item) => item.invocationId
+    && /^sha256:[a-f0-9]{64}$/.test(item.outputHash)));
+  const evolutionPrompt = model.seen[1].messages[1].content;
+  for (const step of plan.steps) {
+    assert.ok(evolutionPrompt.includes(step.stepId),
+      "Evolution receives the same terminal task's " + step.stepId + " record.");
+  }
+  assert.ok(evolutionPrompt.includes(taskId));
+  assert.ok(evolutionPrompt.includes(traceId));
+
+  assert.equal(result.recommendationCount, 1);
+  assert.equal(result.recommendations[0].status, "awaiting-human-approval");
+  assert.equal(result.recommendations[0].riskReview.passed, true);
+  assert.deepEqual(result.recommendations[0].sourceReferences, [
+    { type: "trace", id: "finance-step-completed-6" },
+    { type: "checkpoint", id: evolutionSourceStep },
+    { type: "trace", id: "finance-step-completed-7" },
+  ]);
+  assert.equal(result.followUpTasksCreated, 0);
+  assert.equal(result.doctrineActivated, false);
+  assert.equal(result.modelWeightsChanged, false);
 });
