@@ -238,7 +238,7 @@ async function collectQualifiedTaskBenchmarkReceipts(core, profile, models, opti
       capabilityId: null,
       workUnitType: content.workUnitType,
       taskProfileId: content.taskProfileId,
-      complexity: "standard",
+      complexity: profile.complexity ?? "standard",
       providerId,
       providerKind,
       modelName,
