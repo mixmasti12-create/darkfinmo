@@ -412,9 +412,9 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
   assert.equal(qualification.qualified, true);
   assert.equal(qualification.checksPassed, qualification.checksTotal);
 
-  const wrongRuntime = await reviewTaskBenchmarkReceipt({
-    ...receipt,
+  const wrongRuntime = await reviewTaskBenchmarkReceipt(receipt, {
+    ...expectedProfile,
     sourceRuntime: "browser-agent-os",
-  }, expectedProfile, { now: new Date(Date.now() + 60_000), maxAgeDays: 30 });
+  }, { now: new Date(Date.now() + 60_000), maxAgeDays: 30 });
   assert.equal(wrongRuntime.qualified, false);
 });
