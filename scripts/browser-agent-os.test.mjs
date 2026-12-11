@@ -41,7 +41,9 @@ test("Browser Agent OS model registration rejects caller-supplied artifact diges
   }
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /rejectUnverifiedModelDigest\(input\.digest\)/);
-  assert.ok(core.includes("digest: rejectUnverifiedModelDigest(input.digest),"));
+  assert.match(core, /verifyBrowserModelLoaderAttestation\(suppliedAttestation, modelName\)/);
+  assert.ok(core.includes("benchmarkEligible: Boolean(artifactAttestation),"));
+  assert.ok(core.includes("digest: artifactAttestation?.modelDigest ?? null,"));
 });
 
 test("Browser Agent OS Model Centre v4 uses only browser-owned task cohorts and remains advisory", async () => {
