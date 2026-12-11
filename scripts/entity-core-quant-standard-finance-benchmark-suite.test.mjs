@@ -5,7 +5,7 @@ import {
   QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
   evaluateQuantStandardBenchmarkCase,
   reviewQuantStandardBenchmarkArtifact,
-} from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
+} from "../src/entity-core-quant-standard-finance-benchmark-suite.mjs";
 
 const validOutputs = {
   "percentage-change": {
