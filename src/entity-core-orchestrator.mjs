@@ -269,6 +269,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
       throw new Error("The completed handoff is waiting for an external approval outcome; attach an approved continuation step before resuming.");
     }
     let task = structuredClone(taskInput);
+    const outputs = task.steps
+      .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
+      .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
     const events = [];
     let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 0;
     const addEvent = (type, summary, details = {}) => {
@@ -316,9 +319,6 @@ export function createUniversalEntityOrchestrator(options = {}) {
     task.status = "running";
     task.updatedAt = now().toISOString();
     addEvent("task_started", "Universal task execution started.");
-    const outputs = task.steps
-      .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
-      .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
     const dependencyIdsFor = (step) => Array.isArray(step.dependsOn)
       ? step.dependsOn
       : (() => {
