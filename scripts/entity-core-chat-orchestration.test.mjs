@@ -969,7 +969,7 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
   assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID/);
   assert.match(chat, /ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID/);
   assert.match(chat, /recordEntityCoreTaskBenchmarkReceipt\([\s\S]*?complexity: "complex"/);
-  assert.match(chat, /same-runtime Risk receipt: qualified and saved/);
+  assert.match(chat, /Same-runtime Risk receipt: qualified and saved/);
   assert.match(chat, /complex recommendation remains blocked/);
   assert.match(capabilityDispatch, /entity-core-quant-complex-benchmark/);
   assert.match(capabilityDispatch, /reviewQuantComplexBenchmarkArtifact\(/);
