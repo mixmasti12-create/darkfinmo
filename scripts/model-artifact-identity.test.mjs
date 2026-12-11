@@ -108,11 +108,20 @@ function verifiedFileRecords(modelId) {
     expected: file.expected,
     size: file.size,
     actualGitBlobSha1: file.algorithm === "git-sha1" ? file.expected : null,
-    actualSha256: file.algorithm === "sha256"
-      ? file.expected
-      : "ab".repeat(32),
+    actualSha256: file.algorithm === "sha256" ? file.expected : null,
   }));
 }
+
+test("loader attestation rejects extra digest claims for Git-blob-pinned files", async () => {
+  const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+  const files = verifiedFileRecords(modelId).map((file) =>
+    file.algorithm === "git-sha1" ? { ...file, actualSha256: "ab".repeat(32) } : file
+  );
+  await assert.rejects(
+    () => createBrowserModelLoaderAttestation(modelId, files),
+    /Git blob verification is missing or mismatched/,
+  );
+});
 
 test("complete loader attestation requires and records every exact pinned artifact", async () => {
   const modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC";
