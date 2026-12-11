@@ -103,6 +103,12 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-ux-review",
+    agentId: "ux-intelligence",
+    executionMode: "deterministic-review",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-commander-risk-audit",
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
@@ -369,7 +375,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
-      ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      ? ["risk-auditor", "ux-intelligence", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -559,12 +565,20 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
             {
+              stepId: "review-finance-report-ux",
+              instruction: "UX Intelligence inspects the exact unpublished Commander report for scope clarity, section hierarchy, source attribution, readability and visible limitations. It must not alter the report, add financial claims or present this presentation check as factual or usability-test verification.",
+              expectedOutcome: "A report-hash-bound, evidence-linked presentation review with bounded deterministic checks and explicit limits.",
+              agentId: "ux-intelligence",
+              executorId: "entity-core-finance-news-ux-review",
+              dependsOn: ["synthesize-finance-report"],
+            },
+            {
               stepId: "audit-finance-report",
-              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit.",
-              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence.",
+              instruction: "Risk Auditor independently reconstructs the Commander report from the accepted source ledger, verifies the exact draft and evidence references, and confirms UX Intelligence reviewed the same report hash before publication.",
+              expectedOutcome: "A task/run/step-bound Commander integrity verification including a passing UX review bound to the exact draft; block publication if any check fails.",
               agentId: "risk-auditor",
               executorId: "entity-core-finance-news-commander-risk-audit",
-              dependsOn: ["synthesize-finance-report"],
+              dependsOn: ["review-finance-report-ux"],
             },
             {
               stepId: "publish-finance-report",
