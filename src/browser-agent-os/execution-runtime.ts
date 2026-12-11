@@ -38,7 +38,7 @@ export interface RuntimeModelKernel {
   getStatus(): { loaded: boolean; modelId: string | null };
   generate(
     messages: Array<{ role: "system" | "user"; content: string }>,
-    options: { temperature: number; maxTokens: number; system: "agent-os" },
+    options: { temperature: number; maxTokens: number; system: "agent-os"; authorize?: () => Promise<void> },
   ): Promise<{ content: string; promptTokens?: number | null; generatedTokens?: number | null; inferenceTimeMs?: number | null }>;
 }
 
@@ -170,18 +170,19 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
   }
 }
 
-function assertCurrentTaskToolAuthorization(
+type TaskAuthorizationIdentity = Pick<TaskRecord, "taskId" | "missionId" | "agentId" | "taskType">;
+
+function assertCurrentTaskExecutionAuthorization(
   context: RuntimeContext,
   agentId: Exclude<RuntimeAgentId, "commander">,
-  expectedTask: TaskRecord,
-  toolId: string,
+  expectedTask: TaskAuthorizationIdentity,
   kernel: RuntimeModelKernel,
 ): void {
   if (context.agent.agentId !== agentId || context.agent.status === "paused"
     || context.task.taskId !== expectedTask.taskId
     || context.task.missionId !== expectedTask.missionId
     || context.task.agentId !== agentId || context.task.status !== "running") {
-    throw new Error("The active task or assigned agent changed before local tool execution.");
+    throw new Error("The active task or assigned agent changed before local execution.");
   }
   const businessAssignment = resolveBusinessCapabilityTaskAssignment({
     runtime: "browser-agent-os", workUnitType: expectedTask.taskType, agentId,
@@ -190,6 +191,72 @@ function assertCurrentTaskToolAuthorization(
     throw new Error("Browser Agent OS rejected this task because the accountable business capability mapping is missing or mismatched (" + businessAssignment.reasonCode + ").");
   }
   currentAssignmentMatches(context, kernel);
+}
+
+async function revalidateQueuedBrowserTaskInference(
+  api: AgentOSApi,
+  kernel: RuntimeModelKernel,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  expectedTask: TaskAuthorizationIdentity,
+  expectedRunId: string,
+  expectedModelName: string,
+): Promise<void> {
+  const context = await api<RuntimeContext>(
+    "/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(expectedTask.taskId),
+  );
+  assertCurrentTaskExecutionAuthorization(context, agentId, expectedTask, kernel);
+
+  const runList = await api<{ runs: Array<JsonObject> }>("/runs?agentId=" + encodeURIComponent(agentId));
+  const exactRunIsActive = runList.runs.some((run) =>
+    run.runId === expectedRunId
+    && run.taskId === expectedTask.taskId
+    && run.agentId === agentId
+    && run.status === "running"
+    && (run.missionId === undefined || run.missionId === expectedTask.missionId)
+  );
+  if (!exactRunIsActive) {
+    throw new Error("The exact Browser Agent OS task run is no longer active; queued inference was rejected.");
+  }
+
+  const status = kernel.getStatus();
+  if (!status.loaded || status.modelId !== expectedModelName
+    || context.modelAssignment.agentId !== agentId
+    || context.modelAssignment.modelName !== expectedModelName) {
+    throw new Error("The Browser Agent OS model assignment changed while inference was queued; no model request was sent.");
+  }
+}
+
+async function revalidateQueuedBrowserCommanderInference(
+  api: AgentOSApi,
+  kernel: RuntimeModelKernel,
+  expectedModelName: string,
+): Promise<void> {
+  const [agentState, assignmentState] = await Promise.all([
+    api<{ agents: Array<JsonObject> }>("/agents"),
+    api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments"),
+  ]);
+  const commander = agentState.agents.find((item) => item.agentId === "commander");
+  const permissions = Array.isArray(commander?.permissions) ? commander.permissions : [];
+  if (!commander || commander.status === "paused"
+    || !permissions.includes("tasks.assign") || !permissions.includes("tasks.review")) {
+    throw new Error("Commander is paused or no longer has mission-planning permissions; queued planning inference was rejected.");
+  }
+  const assignment = assignmentState.assignments.find((item) => item.agentId === "commander");
+  const status = kernel.getStatus();
+  assertBrowserAgentModelRoute("commander", assignment, status);
+  if (assignment?.modelName !== expectedModelName) {
+    throw new Error("Commander's model assignment changed while planning inference was queued; no model request was sent.");
+  }
+}
+
+function assertCurrentTaskToolAuthorization(
+  context: RuntimeContext,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  expectedTask: TaskRecord,
+  toolId: string,
+  kernel: RuntimeModelKernel,
+): void {
+  assertCurrentTaskExecutionAuthorization(context, agentId, expectedTask, kernel);
   const permissions = Array.isArray(context.agent.permissions) ? context.agent.permissions : [];
   const definition = context.allowedTools.find((item) => item.toolId === toolId);
   if (!definition || definition.executable !== true || definition.status !== "enabled"
@@ -1225,6 +1292,14 @@ export async function runBrowserQuantStandardTaskBenchmark(
           temperature: 0,
           maxTokens: 384,
           system: "agent-os",
+          authorize: () => revalidateQueuedBrowserTaskInference(
+            api,
+            modelKernel,
+            "quant-strategist",
+            { taskId, missionId, agentId: "quant-strategist", taskType: suite.taskType },
+            runId,
+            modelName,
+          ),
         });
       } catch (error) {
         await api("/runtime/model-invocations", "POST", {
@@ -1520,6 +1595,14 @@ export async function runBrowserQuantComplexTaskBenchmark(
           temperature: 0,
           maxTokens: 768,
           system: "agent-os",
+          authorize: () => revalidateQueuedBrowserTaskInference(
+            api,
+            modelKernel,
+            "quant-strategist",
+            { taskId, missionId, agentId: "quant-strategist", taskType: suite.taskType },
+            runId,
+            modelName,
+          ),
         });
       } catch (error) {
         await api("/runtime/model-invocations", "POST", {
@@ -1870,6 +1953,14 @@ export async function runBrowserAgentTask(
     try {
       modelResult = await modelKernel.generate(modelMessages, {
         temperature: 0.15, maxTokens: 260, system: "agent-os",
+        authorize: () => revalidateQueuedBrowserTaskInference(
+          api,
+          modelKernel,
+          agentId,
+          task,
+          runId,
+          modelStatus.modelId!,
+        ),
       });
     } catch (error) {
       await api("/runtime/model-invocations", "POST", {
@@ -2116,7 +2207,12 @@ export async function planMissionWithCommander(
   const planStartedAt = performance.now();
   let response: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
   try {
-    response = await modelKernel.generate(planMessages, { temperature: 0.1, maxTokens: 320, system: "agent-os" });
+    response = await modelKernel.generate(planMessages, {
+      temperature: 0.1,
+      maxTokens: 320,
+      system: "agent-os",
+      authorize: () => revalidateQueuedBrowserCommanderInference(api, modelKernel, status.modelId!),
+    });
   } catch (error) {
     await api("/runtime/model-invocations", "POST", {
       agentId: "commander", missionId, idempotencyKey: planIdempotencyKey,

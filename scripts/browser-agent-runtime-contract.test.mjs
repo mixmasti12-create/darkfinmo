@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { collectPublicNewsEvidence } from "../src/browser-agent-os/news-search-workflow.mjs";
 import {
   calculateFinance,
@@ -343,4 +344,28 @@ test("UX Intelligence downgrades a public page redirect outside the publisher al
   assert.equal(result.evidence[0].excerptSource, "search_result_snippet_unverified");
   assert.equal(result.evidence[0].contentExcerpt, "A bounded search result snippet.");
   assert.doesNotMatch(recorded[0].content, /Redirected page text must not be stored/);
+});
+
+
+test("Browser Agent OS revalidates task/run and Commander authority after acquiring the model queue", async () => {
+  const [runtime, kernel] = await Promise.all([
+    readFile(new URL("../src/browser-agent-os/execution-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+  ]);
+  assert.equal(
+    (runtime.match(/authorize: \(\) => revalidateQueuedBrowserTaskInference\(/g) ?? []).length,
+    3,
+    "standard Quant, complex Quant and specialist task inference must be bound to the live task/run",
+  );
+  assert.match(runtime, /authorize: \(\) => revalidateQueuedBrowserCommanderInference\(/,
+    "Commander planning must re-check the role and task-assignment permissions");
+  assert.match(runtime, /run\.runId === expectedRunId[\s\S]*run\.status === "running"/,
+    "task inference authorization must match the exact still-running task run");
+  assert.match(runtime, /context\.agent\.status === "paused"/,
+    "task inference authorization must reject a paused specialist");
+  assert.equal(
+    (kernel.match(/await options\.authorize\?\.\(\)/g) ?? []).length,
+    2,
+    "the shared kernel must re-check Agent OS authority immediately before and after provider inference",
+  );
 });

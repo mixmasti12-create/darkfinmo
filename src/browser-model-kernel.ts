@@ -282,11 +282,15 @@ export class BrowserModelKernel {
 
   async generate(
     messages: ChatMessage[],
-    options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    options: { temperature: number; maxTokens: number; system: BrowserModelSystem; authorize?: () => Promise<void> },
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
+      // The callback is evaluated after acquiring the shared model queue. It is
+      // deliberately optional so Entity Core keeps its independent authorization
+      // path and task/evidence boundary.
+      await options.authorize?.();
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
@@ -301,6 +305,10 @@ export class BrowserModelKernel {
         const completion = response as NonStreamingChatCompletion;
         const content = completion.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
+        // A pause, task cancellation, lease recovery or model reassignment that
+        // occurs during provider execution must not turn the response into an
+        // accepted Agent OS result.
+        await options.authorize?.();
         const usage: BrowserModelUsage = {
           promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
           generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,

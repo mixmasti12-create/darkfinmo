@@ -6,6 +6,7 @@ import {
   getBrowserModelIntegrityFileUrl,
   getBrowserModelIntegrityFiles,
 } from "../src/browser-model-artifact-manifest.ts";
+import { BrowserModelKernel } from "../src/browser-model-kernel.ts";
 import {
   BrowserSha256,
   createBrowserIntegrityGuardedResponse,
@@ -391,4 +392,88 @@ test("Cache.put cannot store pinned config bytes without integrity verification"
   const guardedCache = await scope.caches.open(file.cacheName);
   await guardedCache.put(url, new Response(bytes));
   assert.equal(putCalls, 1);
+});
+
+
+function createReadyBrowserKernel(createCompletion) {
+  const kernel = new BrowserModelKernel();
+  kernel.engine = {
+    chat: { completions: { create: createCompletion } },
+    unload: async () => undefined,
+  };
+  kernel.status = {
+    loaded: true,
+    loading: false,
+    modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    modelAttestation: null,
+    progress: 1,
+    message: "Test browser model ready.",
+    lastError: null,
+    requestCount: 0,
+    entityCoreCalls: 0,
+    agentOsCalls: 0,
+    lastInferenceAt: null,
+  };
+  return kernel;
+}
+
+test("Browser Agent OS rechecks authorization inside the shared model queue and after inference", async () => {
+  let signalProviderStarted;
+  let releaseProvider;
+  const providerStarted = new Promise((resolve) => { signalProviderStarted = resolve; });
+  const providerGate = new Promise((resolve) => { releaseProvider = resolve; });
+  let providerCalls = 0;
+  let authorizationCalls = 0;
+  let paused = false;
+  const kernel = createReadyBrowserKernel(async () => {
+    providerCalls += 1;
+    signalProviderStarted();
+    await providerGate;
+    return {
+      choices: [{ message: { content: JSON.stringify({ answer: "test result" }) } }],
+      usage: { prompt_tokens: 5, completion_tokens: 3 },
+    };
+  });
+  const authorize = async () => {
+    authorizationCalls += 1;
+    if (paused) throw new Error("agent_paused");
+  };
+  const request = () => kernel.generate(
+    [{ role: "user", content: "Run the bounded test request." }],
+    { temperature: 0, maxTokens: 64, system: "agent-os", authorize },
+  );
+
+  const first = request();
+  await providerStarted;
+  const queued = request();
+  await Promise.resolve();
+  paused = true;
+  releaseProvider();
+
+  await assert.rejects(first, /agent_paused/,
+    "an in-flight response that returns after pause must not be accepted");
+  await assert.rejects(queued, /agent_paused/,
+    "a queued request must re-check role authorization after acquiring the queue");
+  assert.equal(providerCalls, 1, "the queued request must never reach the model provider");
+  assert.equal(authorizationCalls, 3, "the running request is checked before/after inference and the queued request before inference");
+  assert.equal(kernel.getStatus().requestCount, 0, "rejected Agent OS inference must not increment successful request counters");
+});
+
+test("Entity Core inference retains its separate shared-kernel authorization path", async () => {
+  let providerCalls = 0;
+  const kernel = createReadyBrowserKernel(async () => {
+    providerCalls += 1;
+    return {
+      choices: [{ message: { content: JSON.stringify({ answer: "entity result" }) } }],
+      usage: { prompt_tokens: 4, completion_tokens: 2 },
+    };
+  });
+  const result = await kernel.generate(
+    [{ role: "user", content: "Entity Core request." }],
+    { temperature: 0, maxTokens: 64, system: "entity-core" },
+  );
+  assert.match(result.content, /entity result/);
+  assert.equal(providerCalls, 1);
+  assert.equal(kernel.getStatus().entityCoreCalls, 1);
+  assert.equal(kernel.getStatus().agentOsCalls, 0);
 });
