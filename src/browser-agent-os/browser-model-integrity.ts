@@ -39,6 +39,7 @@ export class BrowserSha256 {
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
   ]);
   private readonly block = new Uint8Array(64);
+  private readonly words = new Uint32Array(64);
   private blockLength = 0;
   private totalBytes = 0;
   private finished = false;
@@ -100,7 +101,7 @@ export class BrowserSha256 {
   }
 
   private processBlock(block: Uint8Array): void {
-    const words = new Uint32Array(64);
+    const words = this.words;
     for (let index = 0; index < 16; index += 1) {
       const offset = index * 4;
       words[index] = (
