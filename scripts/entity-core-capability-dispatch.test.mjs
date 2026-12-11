@@ -867,3 +867,35 @@ test("Finance Quant capability output blocks a malformed completed commentary ar
   assert.equal(result.taskDisposition, "blocked");
   assert.match(result.summary, /commentary did not satisfy/i);
 });
+
+test("complex Quant capability normalization blocks malformed or mismatched suite artifacts", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-quant",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Complex benchmark returned.",
+      quantComplexBenchmarkArtifact: {
+        suiteId: "wrong-suite",
+        suiteVersion: 1,
+        sourceRuntime: "entity-core",
+        agentId: "quant-strategist",
+        complexity: "complex",
+        modelPassed: true,
+      },
+      quantComplexBenchmarkArtifactHash: "sha256:" + "a".repeat(64),
+      quantComplexBenchmarkStatus: "passed",
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-quant"),
+    step: {
+      stepId: "run-entity-core-quant-complex-benchmark",
+      executorId: "entity-core-finance-news-quant",
+      agentId: "quant-strategist",
+    },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /complex Quant benchmark artifact failed/i);
+});
