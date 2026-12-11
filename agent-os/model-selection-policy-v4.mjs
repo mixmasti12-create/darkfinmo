@@ -218,6 +218,7 @@ function resultEnvelope(agentId, taskProfile, nowIso) {
       "Role-readiness benchmark receipts must be owned by the same source runtime and agent; unscoped or foreign-runtime history is not reused.",
       "The role-level readiness suite is only a safety and structured-response precondition, not proof of task-specific factual accuracy or financial skill.",
       "Standard profiles require a fresh exact-profile synthetic task benchmark and invocation-bound Risk Auditor receipt; complex profiles additionally require a fresh exact-profile complex receipt and five settled complex tasks with measured reliability and latency.",
+      "Recommendations remain blocked until all exact-profile evidence gates pass.",
       "Recommendations do not assign models, load or download models, start inference, or enable provider failover.",
     ],
   };
@@ -343,11 +344,35 @@ export function recommendTaskModelsV4(input = {}) {
   for (const model of models) {
     const roleCandidate = readinessByModel.get(model.modelName);
     if (!roleCandidate || roleCandidate.status !== "eligible") {
+      const exactComplexReceiptPresent = profile.complexity === "complex"
+        && normalizedModelDigest(model.digest) !== null
+        && taskBenchmarkReceipts.some(receipt =>
+          receipt?.qualified === true
+          && receipt?.status === "qualified"
+          && receipt?.suiteId === requiredComplexSuite.suiteId
+          && receipt?.suiteVersion === requiredComplexSuite.suiteVersion
+          && receipt?.sourceRuntime === profile.sourceRuntime
+          && receipt?.agentId === profile.agentId
+          && receipt?.taskProfileId === profile.taskProfileId
+          && receipt?.complexity === "complex"
+          && receipt?.modelName === model.modelName
+          && normalizedModelDigest(receipt?.modelDigest) === normalizedModelDigest(model.digest)
+          && receipt?.providerId === profile.providerId
+          && receipt?.providerKind === profile.providerKind
+          && receipt?.syntheticDataOnly === true
+          && receipt?.modelPassed === true
+          && receiptIsFresh(receipt, nowTimestamp, maxAgeDays));
       candidates.push({
         modelName: model.modelName,
-        status: "role_readiness_blocked",
+        status: exactComplexReceiptPresent ? "role_readiness_blocked" : "task_benchmark_required",
         roleReadinessStatus: roleCandidate?.status ?? "unbenchmarked",
-        reason: roleCandidate?.reason ?? "No fresh, complete role-level readiness benchmark is available.",
+        reason: exactComplexReceiptPresent
+          ? (roleCandidate?.reason ?? "No fresh, complete role-level readiness benchmark is available.")
+          : "No fresh, exact-model synthetic complex benchmark with a qualified invocation-bound Risk Auditor receipt is available; recommendations remain blocked.",
+        ...(profile.complexity === "complex" ? {
+          requiredSuiteId: requiredComplexSuite.suiteId,
+          requiredSuiteVersion: requiredComplexSuite.suiteVersion,
+        } : {}),
         distinctTaskCount: 0,
         invocationCount: 0,
         reliabilityScore: null,
