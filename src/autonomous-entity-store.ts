@@ -1,5 +1,5 @@
-import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from "./autonomous-entity-core";
-import type { EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
+import { createInitialEntityModelUsage, createInitialEntityState, normalizeEntityAgentWorkspaces, setEntityAgentOperationalStatus } from "./autonomous-entity-core";
+import type { EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 3;
@@ -26,6 +26,33 @@ function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["age
     && Number.isInteger(item.attempt)
     && typeof item.recordedAt === "string"
     && item.state && typeof item.state === "object" && !Array.isArray(item.state)).slice(-480);
+}
+function normalizeAgentStatuses(value: unknown): NonNullable<EntityState["agentStatuses"]> {
+  const normalized: NonNullable<EntityState["agentStatuses"]> = {
+    commander: "active",
+    "data-scout": "active",
+    "quant-strategist": "active",
+    "risk-auditor": "active",
+    "ux-intelligence": "active",
+    "evolution-agent": "active",
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return normalized;
+  for (const [agentId, status] of Object.entries(value)) {
+    if (ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && (status === "active" || status === "paused")) {
+      normalized[agentId as EntityCoreAgentId] = status as EntityAgentOperationalStatus;
+    }
+  }
+  return normalized;
+}
+function normalizeAgentStatusEvents(value: unknown): NonNullable<EntityState["agentStatusEvents"]> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => item && typeof item === "object"
+    && typeof item.eventId === "string"
+    && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
+    && (item.previousStatus === "active" || item.previousStatus === "paused")
+    && (item.status === "active" || item.status === "paused")
+    && Number.isFinite(Date.parse(item.occurredAt))
+    && item.source === "entity-core-web").slice(-400);
 }
 const PRIMARY_KEY = "primary";
 export const ENTITY_STATE_CHANGED_EVENT = "darkfinmo:entity-state-changed";
@@ -81,6 +108,8 @@ export async function loadEntityState(): Promise<EntityState | null> {
             agentMemories: normalizeAgentMemories(state.agentMemories),
             agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
             agentWorkspaces: normalizeEntityAgentWorkspaces(state.agentWorkspaces),
+            agentStatuses: normalizeAgentStatuses(state.agentStatuses),
+            agentStatusEvents: normalizeAgentStatusEvents(state.agentStatusEvents),
             modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
           };
           memoryFallback = hydrated; resolve(hydrated);
@@ -90,6 +119,76 @@ export async function loadEntityState(): Promise<EntityState | null> {
     });
   } catch { return memoryFallback; }
 }
+/**
+ * Atomically changes one Entity Core role status inside the profile-owned
+ * IndexedDB state record. This avoids replacing unrelated task or memory data
+ * with a stale snapshot when a pause/resume action races another local write.
+ */
+export async function updateEntityAgentOperationalStatus(
+  agentId: EntityCoreAgentId,
+  status: EntityAgentOperationalStatus,
+  now = new Date(),
+): Promise<EntityPersistenceStatus> {
+  try {
+    const db = await openDatabase();
+    let nextState: EntityState | null = null;
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.get(PRIMARY_KEY);
+      request.onsuccess = () => {
+        try {
+          const row = request.result as { state?: EntityState } | undefined;
+          const stored = row?.state?.schemaVersion === 1
+            && row.state.entityId === "darkfinmo-autonomous-entity"
+            ? row.state
+            : memoryFallback ?? createInitialEntityState();
+          const current: EntityState = {
+            ...stored,
+            tasks: Array.isArray(stored.tasks) ? stored.tasks : [],
+            taskTrace: Array.isArray(stored.taskTrace) ? stored.taskTrace : [],
+            agentMemories: normalizeAgentMemories(stored.agentMemories),
+            agentCheckpoints: normalizeAgentCheckpoints(stored.agentCheckpoints),
+            agentWorkspaces: normalizeEntityAgentWorkspaces(stored.agentWorkspaces),
+            agentStatuses: normalizeAgentStatuses(stored.agentStatuses),
+            agentStatusEvents: normalizeAgentStatusEvents(stored.agentStatusEvents),
+            modelUsage: { ...createInitialEntityModelUsage(), ...(stored.modelUsage ?? {}) },
+          };
+          nextState = setEntityAgentOperationalStatus(current, agentId, status, now);
+          if (nextState !== current) {
+            store.put({ key: PRIMARY_KEY, state: nextState });
+          }
+        } catch (error) {
+          try { transaction.abort(); } catch { /* Preserve the original validation error. */ }
+          reject(error);
+        }
+      };
+      request.onerror = () => reject(request.error ?? new Error("Could not read Entity Core employee settings."));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Could not save Entity Core employee settings."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Entity Core employee settings transaction was aborted."));
+    });
+    if (!nextState) throw new Error("Entity Core employee settings were not committed.");
+    memoryFallback = nextState;
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, { detail: nextState }));
+    }
+    return {
+      supported: true,
+      backend: "indexeddb",
+      message: "Entity Core employee status saved in this browser profile.",
+    };
+  } catch (error) {
+    return {
+      supported: false,
+      backend: "memory-only",
+      message: error instanceof Error
+        ? "Entity Core employee status could not be durably saved: " + error.message
+        : "Entity Core employee status could not be durably saved.",
+    };
+  }
+}
+
 export async function saveEntityState(state: EntityState): Promise<EntityPersistenceStatus> {
   const normalized = {
     ...state,
@@ -98,6 +197,8 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
     agentMemories: normalizeAgentMemories(state.agentMemories),
     agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
     agentWorkspaces: normalizeEntityAgentWorkspaces(state.agentWorkspaces),
+    agentStatuses: normalizeAgentStatuses(state.agentStatuses),
+    agentStatusEvents: normalizeAgentStatusEvents(state.agentStatusEvents),
     modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
   };
   memoryFallback = normalized;
