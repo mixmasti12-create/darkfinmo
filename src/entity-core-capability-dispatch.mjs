@@ -1,6 +1,10 @@
 import { createSharedAgentToolContractRegistry } from "../shared/agent-tool-contract.mjs";
 import { listBusinessCapabilityAssignments, validateBusinessCapabilityAssignment } from "../shared/business-capability-contract.mjs";
 import { ENTITY_CORE_AGENT_PROFILES } from "./entity-core-agent-runtime.mjs";
+import {
+  QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
+  reviewQuantStandardBenchmarkArtifact,
+} from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
 
 const AGENT_IDS = new Set([
   "commander",
@@ -974,6 +978,72 @@ function capabilityOutput(outcome) {
       checks: rawFinanceReportUxReview.checks.map((check) => ({ checkId: check.checkId, status: check.status })),
     };
   }
+  const rawQuantStandardBenchmarkArtifact = outcome.quantStandardBenchmarkArtifact;
+  const quantStandardBenchmarkArtifactReview = rawQuantStandardBenchmarkArtifact
+    && typeof rawQuantStandardBenchmarkArtifact === "object"
+    && !Array.isArray(rawQuantStandardBenchmarkArtifact)
+    && (() => {
+      try {
+        return JSON.stringify(rawQuantStandardBenchmarkArtifact).length <= 32_000
+          && reviewQuantStandardBenchmarkArtifact(rawQuantStandardBenchmarkArtifact).passed === true;
+      } catch { return false; }
+    })()
+    ? rawQuantStandardBenchmarkArtifact : null;
+  const quantStandardBenchmarkArtifactHash = typeof outcome.quantStandardBenchmarkArtifactHash === "string"
+    && /^sha256:[a-f0-9]{64}$/i.test(outcome.quantStandardBenchmarkArtifactHash)
+    ? outcome.quantStandardBenchmarkArtifactHash : null;
+  const quantStandardBenchmarkStatus = outcome.quantStandardBenchmarkStatus === "passed"
+    || outcome.quantStandardBenchmarkStatus === "failed"
+      ? outcome.quantStandardBenchmarkStatus : null;
+  const quantStandardBenchmarkArtifactValid = Boolean(quantStandardBenchmarkArtifactReview
+    && quantStandardBenchmarkArtifactReview.suiteId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.suiteId
+    && quantStandardBenchmarkArtifactReview.suiteVersion === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.version
+    && quantStandardBenchmarkArtifactReview.sourceRuntime === "entity-core"
+    && quantStandardBenchmarkArtifactReview.agentId === "quant-strategist"
+    && quantStandardBenchmarkArtifactReview.capabilityId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.capabilityId
+    && quantStandardBenchmarkArtifactReview.workUnitType === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.workUnitType
+    && quantStandardBenchmarkArtifactReview.taskProfileId === QUANT_STANDARD_FINANCE_CALCULATION_SUITE.taskProfileId
+    && quantStandardBenchmarkArtifactReview.complexity === "standard"
+    && quantStandardBenchmarkArtifactReview.modelPassed === (quantStandardBenchmarkStatus === "passed")
+    && quantStandardBenchmarkArtifactHash);
+  const rawQuantStandardBenchmarkRiskReview = outcome.quantStandardBenchmarkRiskReview;
+  const quantStandardBenchmarkRiskReview = rawQuantStandardBenchmarkRiskReview
+    && typeof rawQuantStandardBenchmarkRiskReview === "object"
+    && !Array.isArray(rawQuantStandardBenchmarkRiskReview)
+    && ["passed", "failed"].includes(rawQuantStandardBenchmarkRiskReview.status)
+    && rawQuantStandardBenchmarkRiskReview.passed === (rawQuantStandardBenchmarkRiskReview.status === "passed")
+    && rawQuantStandardBenchmarkRiskReview.reviewerAgentId === "risk-auditor"
+    && rawQuantStandardBenchmarkRiskReview.sourceRuntime === "entity-core"
+    && typeof rawQuantStandardBenchmarkRiskReview.targetTaskId === "string"
+    && typeof rawQuantStandardBenchmarkRiskReview.targetRunId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantStandardBenchmarkRiskReview.targetArtifactHash ?? "")
+    && Number.isFinite(Date.parse(rawQuantStandardBenchmarkRiskReview.reviewedAt))
+    && rawQuantStandardBenchmarkRiskReview.modelInvocation
+    && typeof rawQuantStandardBenchmarkRiskReview.modelInvocation.invocationId === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawQuantStandardBenchmarkRiskReview.modelInvocation.outputHash ?? "")
+    && Array.isArray(rawQuantStandardBenchmarkRiskReview.checks)
+    && rawQuantStandardBenchmarkRiskReview.checks.length > 0
+    && rawQuantStandardBenchmarkRiskReview.checks.length <= 20
+    && rawQuantStandardBenchmarkRiskReview.checks.every((item) => item && typeof item.checkId === "string"
+      && /^[a-z][a-z0-9_]{0,79}$/.test(item.checkId) && ["passed", "failed"].includes(item.status))
+    ? {
+        status: rawQuantStandardBenchmarkRiskReview.status,
+        passed: rawQuantStandardBenchmarkRiskReview.passed,
+        reviewerAgentId: "risk-auditor",
+        sourceRuntime: "entity-core",
+        reviewScope: rawQuantStandardBenchmarkRiskReview.reviewScope,
+        targetTaskId: rawQuantStandardBenchmarkRiskReview.targetTaskId,
+        targetRunId: rawQuantStandardBenchmarkRiskReview.targetRunId,
+        targetArtifactHash: rawQuantStandardBenchmarkRiskReview.targetArtifactHash,
+        reviewedAt: rawQuantStandardBenchmarkRiskReview.reviewedAt,
+        response: rawQuantStandardBenchmarkRiskReview.response,
+        modelInvocation: {
+          invocationId: rawQuantStandardBenchmarkRiskReview.modelInvocation.invocationId,
+          outputHash: rawQuantStandardBenchmarkRiskReview.modelInvocation.outputHash,
+        },
+        checks: rawQuantStandardBenchmarkRiskReview.checks.map((item) => ({ checkId: item.checkId, status: item.status })),
+      }
+    : null;
   const rawExperienceReviewMaterial = outcome.experienceReviewMaterial;
   const experienceReviewMaterial = rawExperienceReviewMaterial
     && typeof rawExperienceReviewMaterial === "object"
@@ -1006,6 +1076,16 @@ function capabilityOutput(outcome) {
           : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(quantStandardBenchmarkArtifactValid ? {
+      quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
+      quantStandardBenchmarkArtifactHash,
+      quantStandardBenchmarkStatus,
+    } : {}),
+    ...(quantStandardBenchmarkRiskReview ? {
+      quantStandardBenchmarkRiskReview,
+      verificationStatus: quantStandardBenchmarkRiskReview.status,
+      reviewChecks: quantStandardBenchmarkRiskReview.checks,
+    } : {}),
     ...(reviewMaterial ? { quantitativeReviewMaterial: reviewMaterial } : {}),
     ...(modelInvocation ? { modelInvocation } : {}),
     ...(dataScoutSynthesis ? { dataScoutSynthesis } : {}),
