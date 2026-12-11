@@ -152,8 +152,9 @@ test("Entity Core quality review uses capability-specific registered verifier ex
   const quality = listBusinessCapabilityAssignments({
     runtime: "entity-core", capabilityId: "quality.independent-verification"
   });
-  assert.equal(quality.length, 8);
+  assert.equal(quality.length, 9);
   assert.ok(quality.every((item) => item.workUnitType.startsWith("entity-core-") && item.agentId === "risk-auditor"));
+  assert.ok(quality.some((item) => item.workUnitType === "entity-core-finance-news-ux-risk-audit"));
   assert.ok(!quality.some((item) => item.workUnitType === "risk_review"));
 });
 
