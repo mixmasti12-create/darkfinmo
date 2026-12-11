@@ -8001,7 +8001,11 @@ export function EntityCoreChat() {
       if (!runtimeStatus.loaded || !runtimeStatus.modelId) {
         throw new Error("Load an approved browser-local model in Model Centre before requesting an Entity Core v4 recommendation.");
       }
-      const [readinessRows, taskEvidence] = await Promise.all([
+      const modelAttestation = await verifyBrowserModelLoaderAttestation(
+        runtimeStatus.modelAttestation,
+        runtimeStatus.modelId,
+      );
+      const [readinessRows, taskEvidence, taskBenchmarkReceipts] = await Promise.all([
         listEntityModelBenchmarks({
           agentId: entityModelRecommendationAgentId,
           modelName: runtimeStatus.modelId,
@@ -8018,6 +8022,14 @@ export function EntityCoreChat() {
           taskLimit: 100,
           now: new Date(),
         }),
+        entityModelRecommendationAgentId === "quant-strategist"
+          ? listEntityCoreTaskBenchmarkReceipts({
+              agentId: "quant-strategist",
+              modelName: runtimeStatus.modelId,
+              taskProfileId: "entity-core-capability:" + entityModelRecommendationCapabilityId,
+              limit: 30,
+            })
+          : Promise.resolve([]),
       ]);
       if (taskEvidence.status !== "evidence") {
         throw new Error("Entity Core's signed-in canonical task ledger is unavailable: " + taskEvidence.reason + ".");
@@ -8030,6 +8042,7 @@ export function EntityCoreChat() {
         family: modelCatalog?.family ?? null,
         parameterSize: modelCatalog?.parameterSize ?? null,
         quantizationLevel: modelCatalog?.quantizationLevel ?? null,
+        digest: modelAttestation.modelDigest,
       }];
       const taskProfileV4 = {
         sourceRuntime: "entity-core" as const,
@@ -8049,6 +8062,7 @@ export function EntityCoreChat() {
             ? [{ ...readinessRows[0] }] : [],
         },
         taskEvidenceRecords: taskEvidence.records.map((record) => ({ ...record })),
+        taskBenchmarkReceipts: taskBenchmarkReceipts.map((receipt) => ({ ...receipt })),
         now: new Date(),
         maxEvidenceAgeDays: 30,
       });
@@ -8057,7 +8071,8 @@ export function EntityCoreChat() {
         scopeLimitations: [
           ...recommendation.scopeLimitations,
           "Entity Core readiness and invocation evidence is stored locally in this browser profile; it is not shared with Node Agent OS or Browser Agent OS.",
-          "A task counts only after a same-run Risk Auditor review of the same employee's output. This is not proof that the model caused the task outcome.",
+          "A standard-profile candidate counts only after this Entity Core profile has a fresh five-case synthetic benchmark receipt and same-run Risk Auditor review. This is not proof that the model caused the task outcome.",
+          "Entity Core benchmark receipts are stored in this browser profile only; Node Agent OS and Browser Agent OS histories are not read or merged.",
         ],
       });
     } catch (caught) {
