@@ -17,7 +17,7 @@ export interface BrowserModelIntegrityWorkerScope {
 type FailureHandler = () => void | Promise<void>;
 type VerifiedArtifactDigests = {
   actualGitBlobSha1: string | null;
-  actualSha256: string;
+  actualSha256: string | null;
 };
 type VerificationHandler = (digests: VerifiedArtifactDigests) => void | Promise<void>;
 
@@ -207,8 +207,9 @@ async function verifyGitBlobResponse(
     if (actual !== file.expected) {
       throw new Error("Pinned Git blob identity mismatch for " + file.path + ".");
     }
-    const actualSha256 = bytesToHex(new Uint8Array(await cryptoProvider.subtle.digest("SHA-256", content)));
-    await onVerified?.({ actualGitBlobSha1: actual, actualSha256 });
+    // Git blob identity covers the exact bytes and byte length. Do not emit a
+    // second digest claim for files whose reviewed manifest pins Git SHA-1.
+    await onVerified?.({ actualGitBlobSha1: actual, actualSha256: null });
     return new Response(content, {
       status: response.status,
       statusText: response.statusText,
