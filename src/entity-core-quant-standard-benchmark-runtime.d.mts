@@ -15,7 +15,7 @@ export interface EntityCoreQuantModelInvocationEvidence {
   executionLocation: string;
   promptTemplateId: string;
   promptHash: string;
-  outputHash: string;
+  outputHash?: string | null;
   status: string;
   durationMs: number;
   recordedAt: string;
