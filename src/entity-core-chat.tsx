@@ -106,6 +106,10 @@ import {
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
 import {
+  reviewEntityCoreFinanceReportQuality,
+  verifyFinanceReportQualityReview,
+} from "./entity-core-finance-report-quality.mjs";
+import {
   buildEntityCoreConnectorReportText,
   createEntityCoreConnectorEvidenceManifest,
   verifyEntityCoreConnectorReport,
@@ -3495,6 +3499,8 @@ export function EntityCoreChat() {
       let financeResearchResult: ResearchResponse | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
+      let financeReportUxQualityReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportQuality> | null = null;
+      let financeReportUxRiskVerificationResult: ReturnType<typeof verifyFinanceReportQualityReview> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
       let researchAuditResult: {
@@ -4795,12 +4801,81 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsUxReviewCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research") {
+            throw new Error("UX Intelligence received a request outside the Finance & News report-quality step.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          financeReportUxQualityReviewResult = reviewEntityCoreFinanceReportQuality({
+            commanderReport: commanderDraft?.output?.commanderReport ?? null,
+            commanderInvocation: commanderDraft?.output?.entityCoreToolInvocation ?? null,
+          });
+          await recordCapabilityProgress(
+            "review-finance-report-quality",
+            "ux-intelligence",
+            activeCapabilityExecutorId,
+            financeReportUxQualityReviewResult.qualityStatus === "passed"
+              ? "UX Intelligence completed deterministic report-structure and disclosure checks against the exact Commander report."
+              : "UX Intelligence identified report-quality issues; Risk Auditor must independently verify the result and can block publication.",
+            researchAuditResult?.evidenceMemoryIds ?? [],
+            "completed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeFinanceNewsUxRiskAuditCapability = async (
+        priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
+      ) => {
+        beginCapabilityExecution();
+        restoreFinanceNewsExecutionState(priorOutputs);
+        try {
+          if (taskCapability !== "finance-news.direct-research") {
+            throw new Error("Risk Auditor received a request outside the Finance & News UX report-quality verification step.");
+          }
+          const commanderDraft = priorOutputs.find((item) =>
+            item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const uxDraft = priorOutputs.find((item) =>
+            item.stepId === "review-finance-report-quality" && item.agentId === "ux-intelligence");
+          financeReportUxRiskVerificationResult = verifyFinanceReportQualityReview({
+            commanderReport: commanderDraft?.output?.commanderReport ?? null,
+            commanderInvocation: commanderDraft?.output?.entityCoreToolInvocation ?? null,
+            uxReview: uxDraft?.output?.financeReportQualityReview ?? null,
+            uxReviewToolInvocation: uxDraft?.output?.entityCoreToolInvocation ?? null,
+            uxStepCompleted: uxDraft?.output?.taskDisposition === "completed",
+            riskStepCompleted: true,
+          });
+          await recordCapabilityProgress(
+            "audit-finance-report-quality",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            financeReportUxRiskVerificationResult.summary,
+            researchAuditResult?.evidenceMemoryIds ?? [],
+            financeReportUxRiskVerificationResult.verificationStatus === "passed" ? "completed" : "failed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsCommanderRiskAuditCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(priorOutputs);
         try {
+          const financeUxRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-report-quality" && item.agentId === "risk-auditor");
+          if (financeUxRiskOutput?.output?.experienceReviewStatus !== "passed") {
+            throw new Error("Risk Auditor cannot review or approve the Commander report until the Finance & News UX report-quality step has a persisted passing verification.");
+          }
           if (taskCapability !== "finance-news.direct-research"
             || !financeResearchResult || !researchAuditResult || !financeSynthesisResult
             || (isInstrumentResearchQuery(userText)
@@ -6937,6 +7012,14 @@ export function EntityCoreChat() {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsSynthesisCapability(input.priorOutputs);
             },
+            "entity-core-finance-news-ux-review": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsUxReviewCapability(input.priorOutputs);
+            },
+            "entity-core-finance-news-ux-risk-audit": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeFinanceNewsUxRiskAuditCapability(input.priorOutputs);
+            },
             "entity-core-finance-news-commander-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
               return executeFinanceNewsCommanderRiskAuditCapability(input.priorOutputs);
@@ -7237,6 +7320,30 @@ export function EntityCoreChat() {
                   commanderReport: {
                     reportText: financeSynthesisResult.answer,
                     evidenceRefs: financeSynthesisResult.evidenceMemoryIds,
+                  },
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-ux-review" && financeReportUxQualityReviewResult) {
+                return {
+                  status: "completed",
+                  taskDisposition: "completed",
+                  summary: financeReportUxQualityReviewResult.qualityStatus === "passed"
+                    ? "UX Intelligence completed the deterministic Finance & News report-quality review."
+                    : "UX Intelligence completed the review and identified report-quality findings for Risk Auditor disposition.",
+                  evidenceRefs: researchAuditResult?.evidenceMemoryIds ?? [],
+                  financeReportQualityReview: financeReportUxQualityReviewResult,
+                };
+              }
+              if (input.step.executorId === "entity-core-finance-news-ux-risk-audit" && financeReportUxRiskVerificationResult) {
+                return {
+                  status: "completed",
+                  taskDisposition: "completed",
+                  summary: financeReportUxRiskVerificationResult.summary,
+                  experienceReviewStatus: financeReportUxRiskVerificationResult.verificationStatus,
+                  evidenceRefs: researchAuditResult?.evidenceMemoryIds ?? [],
+                  financeReportQualityVerification: {
+                    verificationStatus: financeReportUxRiskVerificationResult.verificationStatus,
+                    checks: financeReportUxRiskVerificationResult.checks,
                   },
                 };
               }

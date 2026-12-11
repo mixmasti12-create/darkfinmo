@@ -70,6 +70,12 @@ test("Entity Core exposes shared contracts only for the actual registered capabi
   const risk = byExecutor.get("entity-core-finance-news-risk-audit");
   assert.deepEqual(risk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(risk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
+  const financeUx = byExecutor.get("entity-core-finance-news-ux-review");
+  assert.deepEqual(financeUx.ownerAgentIds, ["ux-intelligence"]);
+  assert.deepEqual(financeUx.executableAgentIds, ["ux-intelligence"]);
+  const financeUxRisk = byExecutor.get("entity-core-finance-news-ux-risk-audit");
+  assert.deepEqual(financeUxRisk.ownerAgentIds, ["risk-auditor"]);
+  assert.deepEqual(financeUxRisk.executableAgentIds, ["risk-auditor"]);
   const commanderReportRisk = byExecutor.get("entity-core-finance-news-commander-risk-audit");
   assert.deepEqual(commanderReportRisk.ownerAgentIds, ["risk-auditor"]);
   assert.deepEqual(commanderReportRisk.permissionKeys, ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"]);
@@ -232,7 +238,9 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
         ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
         ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
-        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+        ["review-finance-report-quality", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+        ["audit-finance-report-quality", "risk-auditor", "entity-core-finance-news-ux-risk-audit", ["review-finance-report-quality"]],
+        ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["audit-finance-report-quality"]],
         ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
       ]);
     } else {
@@ -241,7 +249,10 @@ test("every supported chat capability resolves to its own executor and lead spec
       assert.equal(plan.steps[0].agentId, agentId);
       assert.deepEqual(plan.steps[0].dependsOn, []);
     }
-    assert.deepEqual(plan.selectedAgentIds, ["commander", agentId, "risk-auditor"].filter((id, index, all) => all.indexOf(id) === index));
+    const expectedSelectedAgentIds = capabilityId === "finance-news.direct-research"
+      ? ["commander", agentId, "risk-auditor", "ux-intelligence"]
+      : ["commander", agentId, "risk-auditor"];
+    assert.deepEqual(plan.selectedAgentIds, expectedSelectedAgentIds.filter((id, index, all) => all.indexOf(id) === index));
   }
 });
 
@@ -257,7 +268,9 @@ test("instrument-specific Finance & News plans add a real dependent Quant Strate
     ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["audit-finance-evidence"]],
     ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
     ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-quantitative-output"]],
-    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["synthesize-finance-report"]],
+    ["review-finance-report-quality", "ux-intelligence", "entity-core-finance-news-ux-review", ["synthesize-finance-report"]],
+    ["audit-finance-report-quality", "risk-auditor", "entity-core-finance-news-ux-risk-audit", ["review-finance-report-quality"]],
+    ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit", ["audit-finance-report-quality"]],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish", ["audit-finance-report"]],
   ]);
   assert.ok(plan.selectedAgentIds.includes("quant-strategist"));

@@ -224,7 +224,7 @@ test("general conversation assistance is an independent Commander handler with e
     "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
 });
 
-test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
+test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander → UX Intelligence → Risk → publication", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
@@ -248,7 +248,11 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
   assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
+  assert.ok(chat.includes('"entity-core-finance-news-ux-review": (input) => {'));
+  assert.ok(chat.includes('"entity-core-finance-news-ux-risk-audit": (input) => {'));
   assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability(input);"));
+  assert.ok(chat.includes("reviewEntityCoreFinanceReportQuality({"));
+  assert.ok(chat.includes("verifyFinanceReportQualityReview({"));
   assert.ok(dataScout.includes("runPublicResearch(userText)"));
   assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
   assert.ok(dataScout.includes("runStockIntelligenceResearch(userText)"));
@@ -327,6 +331,22 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
 
   assert.ok(!/runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/.test(sharedPipeline));
   assert.ok(sharedPipeline.includes('taskCapability === "finance-news.direct-research"'));
+  for (const stepId of [
+    "review-finance-report-quality",
+    "audit-finance-report-quality",
+    "audit-finance-report",
+    "publish-finance-report",
+  ]) assert.ok(dispatch.includes('stepId: "' + stepId + '"'), "Finance & News plan must register " + stepId);
+  assert.match(dispatch, /dependsOn: \["review-finance-report-quality"\]/);
+  assert.match(dispatch, /dependsOn: \["audit-finance-report-quality"\]/);
+  const qualityPublishStart = chat.indexOf("const executeFinanceNewsPublishCapability = async");
+  const qualityPublishEnd = chat.indexOf("const executeGeneralAssistanceCapability = async", qualityPublishStart);
+  const qualityPublish = chat.slice(qualityPublishStart, qualityPublishEnd);
+  assert.ok(qualityPublish.includes("review-finance-report-quality"));
+  assert.ok(qualityPublish.includes("audit-finance-report-quality"));
+  assert.ok(qualityPublish.includes('item.reviewScope === "experience-report-integrity"'));
+  assert.ok(qualityPublish.includes("uxReviewBindsExactCommanderReport"),
+    "Commander publication must verify the UX artifact references the exact Commander synthesis invocation.");
 });
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
