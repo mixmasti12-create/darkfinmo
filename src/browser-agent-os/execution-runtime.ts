@@ -172,11 +172,6 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
 }
 
 /**
- * Refresh the exact Browser Agent OS task context at the serialized Model Centre
- * boundary. The shared kernel invokes this check both before and after provider
- * inference, so queued work cannot outlive a pause, reassignment or task change.
- */
-/**
  * Revalidate the exact task and execution run after the Browser model queue is
  * acquired. The shared kernel invokes this callback before and after inference,
  * so a recovered lease, replacement run, pause or model reassignment cannot
