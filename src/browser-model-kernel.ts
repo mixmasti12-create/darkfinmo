@@ -1,7 +1,7 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
-import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import type { BrowserModelKernelStatus, BrowserModelLoaderAttestation } from "./browser-model-kernel-status";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 
@@ -134,7 +134,10 @@ export class BrowserModelKernel {
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = this.serialize(async () => {
       if (this.status.loaded && this.status.modelId === modelId) return;
-      this.publish({ loading: true, loaded: false, modelId, progress: 0, message: "Preparing the shared browser model…", lastError: null });
+      this.publish({
+        loading: true, loaded: false, modelId, modelAttestation: null, progress: 0,
+        message: "Preparing the shared browser model…", lastError: null,
+      });
       try {
         if (this.engine) {
           await this.engine.unload().catch(() => undefined);
@@ -146,6 +149,21 @@ export class BrowserModelKernel {
           name: "darkfinmo-shared-browser-model",
         });
         this.worker = worker;
+        worker.addEventListener("message", (event: MessageEvent<unknown>) => {
+          const message = event.data && typeof event.data === "object"
+            ? event.data as Record<string, unknown>
+            : null;
+          if (message?.type !== "darkfinmo-browser-model-attestation"
+            || !message.attestation || typeof message.attestation !== "object") return;
+          const attestation = message.attestation as BrowserModelLoaderAttestation;
+          if (attestation.modelId !== modelId) return;
+          // The Agent OS registry independently replays this proof against
+          // its own pinned manifest before persisting benchmark eligibility.
+          this.publish({
+            modelAttestation: attestation,
+            message: "Browser loader verified complete pinned model artifact coverage.",
+          });
+        });
         const appConfig = {
           ...prebuiltAppConfig,
           cacheBackend: "cache" as const,
