@@ -3,7 +3,7 @@
 **Last verified:** 11 December 2026  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `ba875d3ac5491f37c7dc4ca78c78f5f26b385185`  
+**Verified implementation main commit:** `7225f5487b71cdcc05b8999048849998669ad026`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -12,13 +12,12 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore.
 - Public URL: https://darkfinmo-production.onrender.com
-- Last recorded verified live deploy: `dep-dcdk65rncjis73cqhg00`, status `live`, completed 11 December 2026 00:27:29 UTC.
-- Last recorded deployed commit: `0ea0d7f8bacf019093e6a8d94ec0e2daff649589`.
-- Render was not rechecked during this continuation because no workspace was selected. Treat `0ea0d7f` as the last verified production identity, not as a newly confirmed live deployment. No deployment or Render configuration change was initiated.
-- GitHub `main` now includes PR #572 and PR #573 through `ba875d3ac5491f37c7dc4ca78c78f5f26b385185`. This newer mainline has not been observed in Render production.
-- Last recorded Render settings were `autoDeploy=yes` / `autoDeployTrigger=checksPass`; current settings were not freshly read. The aggregate GitHub commit status still exposes the retired `CircleCI Pipeline` error. Active GitHub Actions remain the validation workflows; do not recreate CircleCI, spoof that context or weaken the deployment gate.
-- Post-merge DarkFinMo CI `48692887964` on `ba875d3` passed, including typecheck, the full default test suite, production build, built-server/API smoke and full browser regression. Its isolated Agent OS Function bundle/standalone-entry test and publish step also passed (`149673774921`); the package was published to the dedicated build-artifact branch only, not deployed or activated. Android Companion `48692887861` passed shell/security tests and debug APK build; GitLab backup mirror `48692887869` passed. Android CI is a build artifact, not physical-device acceptance.
-- The production service remains recorded as Free. No hosted worker, recurring task, always-on worker or scheduled department is commissioned.
+- Last verified live deploy: `dep-dcdmdtflk1mc739ee760`, status `live`, completed 11 December 2026 03:00:34 UTC.
+- Last verified deployed commit: `7225f5487b71cdcc05b8999048849998669ad026` (PR #578).
+- Render service configuration was re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, Free plan, Singapore, one instance, not suspended. The deployment was automatically released after the checks-pass gate; no manual deploy or gate override was used.
+- Render's configured build command (`npm ci`, typecheck, full `npm test`, production build and `test:built`) completed successfully. The build log recorded `tests 1853`, `pass 1853`, `fail 0`. Render emitted `build_ended: succeeded` and `deploy_ended: succeeded` for the exact main commit.
+- Post-merge GitHub checks on `7225f54`: DarkFinMo CI (typecheck, 1,853 tests, build, built-server/API smoke, full browser regression) passed; signed-in and broad browser acceptance passed; CircleCI passed; GitLab main mirror passed. The isolated Agent OS Function bundle/standalone-entry test and artifact publication passed; it published to the dedicated build-artifact branch only, not to production or an active worker.
+- The production URL is `https://darkfinmo-production.onrender.com`. This session could verify Render's successful deployment event and live commit, but the public page itself could not be fetched through the available web transport; no direct production browser/page acceptance is claimed. The service currently has no configured Render health-check path. No hosted worker, recurring task, always-on worker or scheduled department is commissioned.
 
 ## Latest merged implementation
 
@@ -107,15 +106,26 @@ Merged to `main` as `ba875d3ac5491f37c7dc4ca78c78f5f26b385185`. `package.json` n
 
 Exact PR-head DarkFinMo CI `48692480673` passed typecheck, the full default test suite including Evolution tests, production build, built-server/API smoke and full browser regression. Post-merge validation on the merge commit is recorded in the production section above. This expands governance regression coverage; it does not change Evolution authority or demonstrate causal learning improvement.
 
+## PR #578 — completed linked-mission Evolution review [MERGED AND LIVE]
+
+Merged to `main` as `7225f5487b71cdcc05b8999048849998669ad026` at 11 December 2026 02:55:42 UTC. Source branch `feat/entity-core-completed-mission-evolution-review-v2`; exact validated PR head `3ff9c6915046dbf09b8048ea953582d0c39698b1`.
+
+- Closes an Entity Core post-task review gap: when a successful Browser Agent OS Finance mission terminal receipt changes its originating Entity Core handoff task to `completed`, Evolution now reviews the exact linked mission instead of treating the source task as standalone.
+- Eligibility is owner-triggered and requires the exact linked task, coordination message and Browser Agent OS finance-only mission; a complete terminal receipt; the full target task set; matching terminal receipt references, output hashes, completed runs and artifacts; persisted passing Risk Auditor verification records; and zero open critical Risk vetoes.
+- The canonical terminal receipt's SHA-256 material, `resultHash` and derived `receiptId` are recomputed before model review. Entity Core re-reads both source task and linked mission after inference; a changed task, terminal receipt or mission fingerprint prevents the review from being persisted.
+- Evolution remains an explicitly loaded, foreground-only, owner-initiated advisory reviewer. It still cannot dispatch or create follow-up tasks, change permissions, activate doctrine, modify code or weights, deploy, or act as a normal in-mission executor.
+- The PR's exact-head DarkFinMo CI passed typecheck, all 1,853 default tests, production build, built-server/API smoke and full browser regression. Signed-in owner-review browser acceptance, broader browser smoke, CircleCI and the isolated Function bundle/standalone-entry publication passed. Post-merge mainline checks also passed; Render deployed this exact commit as live deployment `dep-dcdmdtflk1mc739ee760` at 03:00:34 UTC.
+- This closes the completed-linked-mission Evolution review path only. It does not qualify an all-six-role in-mission workflow or release L3/L4 autonomy.
+
 ## Digital Workforce acceptance snapshot
 
 DarkFinMo has six named specialist roles, Entity Core, Universal Agent Runtime, Model Centre and the Business Capability Layer. Node Agent OS, Browser Agent OS and Entity Core retain independent task/evidence stores and private memories; never merge them.
 
 - **Node Agent OS:** selected real-source Data Scout → Risk → Quant → Risk finance workflow accepted. Standard Quant synthetic execution, independent Risk replay and exact fresh Risk-qualified receipt consumption are merged (#547/#551). This is not predictive quality validation or a live model inference result.
 - **Browser Agent OS:** selected finance/news workflows accepted. Caller-supplied digests are rejected (#561); approved model repositories and WebLLM WASM libraries are pinned to immutable revisions with fail-closed WASM SRI (#563). This remains partial integrity hardening: DarkFinMo has not attested every loaded/cached tensor weight shard, so `modelDigest` remains null and benchmark eligibility remains false. Standard Quant benchmark execution/receipt consumption remains open.
-- **Entity Core:** selected public research, finance/news, local-document and read-only GitHub/Render paths accepted. Owner pause/resume (#564), cooperative task cancellation (#566), metadata-only per-employee task/checkpoint/tool/Risk activity evidence (#567) and the Finance & News UX report-quality step with exact-report Risk verification (#570/#572) are merged. PR #572 proves a persisted UX Intelligence workspace artifact and successful invocation in the same task/run, with the final Risk receipt accepting the exact report. Evolution remains owner-initiated/advisory, not a normal in-mission executor. Entity Core's own standard Quant benchmark execution, independent Risk receipt and v4 consumption remain open.
+- **Entity Core:** selected public research, finance/news, local-document and read-only GitHub/Render paths accepted. Owner pause/resume (#564), cooperative task cancellation (#566), metadata-only per-employee task/checkpoint/tool/Risk activity evidence (#567) and the Finance & News UX report-quality step with exact-report Risk verification (#570/#572) are merged. PR #572 proves a persisted UX Intelligence workspace artifact and successful invocation in the same task/run, with the final Risk receipt accepting the exact report. PR #578 closes the completed linked Browser Agent OS mission review path for Evolution, with receipt/hash/task/run/artifact and persisted Risk-record checks, followed by a task/mission re-read before saving. Evolution remains owner-initiated/advisory, not a normal in-mission executor. Entity Core's own standard Quant benchmark execution, independent Risk receipt and v4 consumption remain open.
 - **Persistence:** selected Node process-kill/SQLite and Browser/Entity Core browser-profile recovery tests exist. Host power-loss, cross-device recovery and full hosted worker recovery remain unproven.
-- **Evolution:** owner-initiated and advisory. PR #573 adds its existing governance/linked-mission regression suite to the default `npm test`; no task-dispatch, permission, deployment or doctrine-activation authority was added. No causal performance uplift over settled cohorts is demonstrated; self-modification remains inactive.
+- **Evolution:** owner-initiated and advisory. PR #573 adds its governance/linked-mission regression suite to the default `npm test`; PR #578 adds post-task review of eligible completed linked Browser Agent OS missions. No task-dispatch, permission, deployment or doctrine-activation authority was added. No causal performance uplift over settled cohorts is demonstrated; self-modification remains inactive.
 - **Recurring operation:** no production worker, trigger, always-on worker or recurring schedule is commissioned.
 - **Autonomy:** L1 is substantially present; selected L2 workflows only. No L3 autonomous department or L4 governed organization is released.
 
@@ -123,7 +133,7 @@ There is no defensible single roadmap completion percentage. Role presence, regi
 
 ## Next implementation sequence
 
-1. **Broaden Entity Core mission coverage beyond the accepted UX/Risk gate:** PR #572 proves the Finance & News UX review artifact, exact invocation and final Risk receipt in the same task/run. Continue with broader BCL work-unit and negative-path acceptance. The all-six-role organizational mission remains not accepted because Evolution is intentionally owner-initiated/advisory, not a normal in-mission executor; do not relabel the workflow to imply otherwise.
+1. **Continue Entity Core organizational mission coverage:** PR #572 accepts the Finance & News UX artifact and exact-report Risk gate. PR #578 now accepts Evolution's separate owner-initiated advisory review of a completed linked Browser Agent OS mission. Continue broader BCL work-unit and negative-path acceptance. The all-six-role organizational mission remains not accepted because Evolution is intentionally owner-initiated/advisory, not a normal in-mission executor; do not relabel the workflow to imply otherwise.
 2. **Complete runtime-specific standard Quant acceptance:** commission Browser Agent OS and Entity Core standard Quant execution in their own stores, obtain same-runtime independent Risk receipts and wire only exact, fresh, qualified receipts into v4 policy. Do not borrow receipts across runtimes.
 3. **Complete Browser model artifact identity:** independently verify model configuration, tokenizer and every downloaded/cached weight shard from exact immutable source revisions; bind the full identity to the exact bytes loaded. The current browser loader has not produced that attestation. Keep `modelDigest` null and `benchmarkEligible` false until all required bytes, especially weight shards, are verified. Never synthesize a digest.
 4. Define and execute exact complex-profile suites/receipts across the three runtimes; qualify real settled cohorts only when exact cohort/freshness criteria are met.
