@@ -18,8 +18,8 @@ export const ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS = Object.freeze([
   "quant_invocations_model_provider_bound",
   "case_outputs_match_invocation_hashes",
   "synthetic_response_only_boundary_preserved",
-  "risk_model_invocation_persisted",
-  "risk_review_response_accepted",
+  "benchmark_artifact_hash_matches",
+  "quant_tool_invocation_receipt_present",
 ]);
 
 const SUITE = QUANT_STANDARD_FINANCE_CALCULATION_SUITE;
@@ -87,7 +87,7 @@ async function loadedModel(modelCentre) {
   }
   const attestation = await verifyBrowserModelLoaderAttestation(status.modelAttestation, status.modelId);
   if (!SHA256.test(attestation.modelDigest)) throw new Error("The loaded model has no valid complete-artifact SHA-256 attestation.");
-  return { status, modelName: status.modelId, modelDigest: attestation.modelDigest };
+  return { status, modelName: status.modelId, modelDigest: attestation.modelDigest, attestation };
 }
 
 async function invocationRows(listModelInvocations, taskId) {
@@ -172,7 +172,7 @@ export async function runEntityCoreQuantStandardBenchmark(input) {
       || generated.modelId !== modelName) {
       throw new Error("Quant Strategist's " + benchmarkCase.caseId + " response lacks a persisted, exact browser-local model invocation receipt.");
     }
-    const evaluated = evaluateQuantStandardBenchmarkCase(benchmarkCase.caseId, parseObject(generated.content));
+    const evaluated = evaluateQuantStandardBenchmarkCase(benchmarkCase.caseId, parseObject(generated.content) ?? {});
     caseResults.push({
       caseId: benchmarkCase.caseId,
       status: evaluated.passed ? "passed" : "failed",
@@ -221,6 +221,7 @@ export async function runEntityCoreQuantStandardBenchmark(input) {
     taskPurpose: "model_task_benchmark",
     modelName,
     modelDigest,
+    modelAttestation: attestation,
     syntheticDataOnly: true,
     executionScope: SUITE.executionScope,
     toolExecutionPerformed: false,
@@ -276,6 +277,11 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
   let expectedArtifactHash = null;
   try { expectedArtifactHash = artifact ? await digest(artifact) : null; } catch { expectedArtifactHash = null; }
   const artifactReplay = artifact ? reviewQuantStandardBenchmarkArtifact(artifact) : { passed: false, modelPassed: false };
+  let attestationMatches = false;
+  try {
+    const verified = await verifyBrowserModelLoaderAttestation(artifact?.modelAttestation, artifact?.modelName);
+    attestationMatches = verified.modelDigest === artifact?.modelDigest;
+  } catch { attestationMatches = false; }
   const suiteExact = Boolean(artifact
     && artifact.suiteId === SUITE.suiteId && artifact.suiteVersion === SUITE.version
     && artifact.sourceRuntime === "entity-core" && artifact.agentId === "quant-strategist"
@@ -328,8 +334,7 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
     benchmark_artifact_replay_passed: artifactReplay.passed === true,
     all_five_model_cases_passed: artifactReplay.modelPassed === true && artifact?.modelPassed === true,
     suite_profile_and_version_exact: suiteExact,
-    attested_model_digest_matches: Boolean(artifact && SHA256.test(String(artifact.modelDigest ?? ""))
-      && typeof artifact.modelName === "string" && artifact.modelName.trim()),
+    attested_model_digest_matches: attestationMatches,
     five_quant_invocations_present: invocationsExact,
     five_quant_invocations_unique: idsValid,
     quant_invocations_task_run_account_bound: invocationsExact && ACCOUNT_UUID.test(accountId)
@@ -341,15 +346,14 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
     synthetic_response_only_boundary_preserved: artifact?.syntheticDataOnly === true
       && artifact?.executionScope === SUITE.executionScope
       && artifact?.toolExecutionPerformed === false && artifact?.liveSourcesRetrieved === false,
+    risk_audit_step_completed: riskOutput?.taskDisposition === "completed",
     risk_model_invocation_persisted: riskInvocationValid,
     risk_review_response_accepted: riskResponseAccepted,
-    artifact_hash_matches: Boolean(expectedArtifactHash && expectedArtifactHash === suppliedHash),
+    benchmark_artifact_hash_matches: Boolean(expectedArtifactHash && expectedArtifactHash === suppliedHash),
     quant_tool_invocation_receipt_present: targetToolValid,
   };
   const reviewChecks = Object.entries(checks).map(([checkId, passed]) => ({
-    checkId: checkId === "artifact_hash_matches" ? "benchmark_artifact_hash_matches"
-      : checkId === "quant_tool_invocation_receipt_present" ? "quant_tool_invocation_receipt_present"
-        : checkId,
+    checkId,
     status: passed ? "passed" : "failed",
   }));
   return {
@@ -387,7 +391,10 @@ export async function runEntityCoreQuantStandardBenchmarkRiskAudit(input) {
     accountId,
     listModelInvocations: input.listModelInvocations,
   });
-  const checkList = Object.entries(preflight.checks).map(([checkId, passed]) => ({ checkId, status: passed ? "passed" : "failed" }));
+  const checkList = ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS.map((checkId) => ({
+    checkId,
+    status: preflight.checks[checkId] === true ? "passed" : "failed",
+  }));
   const messages = [
     {
       role: "system",
@@ -396,7 +403,7 @@ export async function runEntityCoreQuantStandardBenchmarkRiskAudit(input) {
     {
       role: "user",
       content: JSON.stringify({
-        instruction: "Independently assess whether the artifact hash, exact five cases, model invocation lineage and synthetic-only boundary are internally consistent. Return status passed only when the full deterministic check list is passed; otherwise return failed. Echo the exact targetArtifactHash and every check ID exactly once.",
+        instruction: "Independently assess whether the artifact hash, exact five cases, attested model identity, invocation lineage and synthetic-only boundary are internally consistent. Return status passed only when every supplied deterministic check passes; otherwise return failed. Echo the exact targetArtifactHash and every supplied check ID exactly once.",
         targetArtifactHash: target.output.quantStandardBenchmarkArtifactHash,
         checks: checkList,
         schema: {
