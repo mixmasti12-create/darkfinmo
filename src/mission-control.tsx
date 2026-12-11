@@ -3,7 +3,7 @@ import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { AgentOSCloudBackupPanel } from "./browser-agent-os/cloud-backup-panel";
 import { AgentOSCloudQueuePanel } from "./browser-agent-os/cloud-queue-panel";
-import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
+import { planMissionWithCommander, runBrowserAgentTask, runBrowserQuantStandardTaskBenchmark, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
 import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
@@ -628,6 +628,9 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+  const [quantBenchmarkBusy, setQuantBenchmarkBusy] = useState(false);
+  const [quantBenchmarkStage, setQuantBenchmarkStage] = useState("");
+  const [quantBenchmarkResult, setQuantBenchmarkResult] = useState<JsonObject | null>(null);
   const [modelRecommendationAgentId, setModelRecommendationAgentId] = useState<ModelRecommendationAgentId>("data-scout");
   const [modelRecommendationTaskType, setModelRecommendationTaskType] = useState("finance_research");
   const [modelRecommendationComplexity, setModelRecommendationComplexity] = useState<"routine" | "standard" | "complex">("standard");
@@ -658,6 +661,13 @@ export function MissionControl() {
     const item = assignmentsByAgent.get(agent.id);
     return Boolean(item?.modelName && item.modelAvailable);
   });
+  const quantBenchmarkAssignmentReady = Boolean(
+    sharedModelStatus.modelId
+    && assignmentsByAgent.get("quant-strategist")?.modelName === sharedModelStatus.modelId
+    && assignmentsByAgent.get("quant-strategist")?.modelAvailable
+    && assignmentsByAgent.get("risk-auditor")?.modelName === sharedModelStatus.modelId
+    && assignmentsByAgent.get("risk-auditor")?.modelAvailable
+  );
   const selectedEvidenceFreshCount = evidence.filter(item => item.freshness?.status === "fresh").length;
   const selectedEvidenceStaleCount = evidence.length - selectedEvidenceFreshCount;
   const latestCommissioningReport = commissioningReports[0] ?? null;
@@ -1440,6 +1450,80 @@ export function MissionControl() {
     }
   }, [api, claimDispositionBusy, claimDispositionValue, claimRationale, loadMissionDetails, selectedClaimCandidate, selectedClaimHistory, selectedMissionId]);
 
+  const runQuantStandardBenchmark = useCallback(async () => {
+    if (quantBenchmarkBusy || !sharedModelStatus.loaded || !sharedModelStatus.modelAttestation
+      || !quantBenchmarkAssignmentReady) return;
+    setQuantBenchmarkBusy(true);
+    setQuantBenchmarkStage("Checking the assigned browser-local model");
+    setQuantBenchmarkResult(null);
+    setError("");
+    try {
+      const modelKernel = await loadBrowserModelKernel();
+      const benchmark = await runBrowserQuantStandardTaskBenchmark(
+        api,
+        modelKernel,
+        (stage) => setQuantBenchmarkStage(stage),
+      );
+      const riskResult = await runBrowserAgentTask(
+        api,
+        modelKernel,
+        "risk-auditor",
+        (stage) => setQuantBenchmarkStage("Risk Auditor · " + stage),
+        benchmark.missionId,
+        undefined,
+        { taskId: benchmark.riskTaskId },
+      );
+      const verification = isObject(riskResult.verification) ? riskResult.verification : {};
+      const receipt = isObject(verification.taskBenchmarkReceiptQualification)
+        ? verification.taskBenchmarkReceiptQualification : {};
+      const recommendation = await api<ModelSelectionTaskEvidenceRecommendationV4>(
+        "/models/recommend/v4",
+        "POST",
+        {
+          requestedByAgentId: "commander",
+          agentId: "quant-strategist",
+          taskProfile: { taskType: "finance_calculation", complexity: "standard" },
+        },
+      );
+      setModelRecommendationAgentId("quant-strategist");
+      setModelRecommendationTaskType("finance_calculation");
+      setModelRecommendationComplexity("standard");
+      setModelRecommendationResult(recommendation);
+      setQuantBenchmarkResult({
+        missionId: benchmark.missionId,
+        taskId: benchmark.taskId,
+        runId: benchmark.runId,
+        modelName: benchmark.modelName,
+        casesPassed: benchmark.caseResults.filter(item => item.status === "passed").length,
+        casesTotal: benchmark.caseResults.length,
+        modelPassed: benchmark.modelPassed,
+        riskStatus: riskResult.status,
+        riskPassed: verification.passed === true,
+        receiptQualified: receipt.qualified === true,
+        receiptChecksPassed: receipt.checksPassed ?? null,
+        receiptChecksTotal: receipt.checksTotal ?? null,
+        recommendationStatus: recommendation.status,
+      });
+      await refresh(benchmark.missionId);
+      setNotice(verification.passed === true && receipt.qualified === true
+        ? "Browser Quant standard benchmark and independent Risk receipt are qualified. Model Centre v4 was evaluated; no model assignment or loading changed."
+        : "Browser Quant benchmark was recorded, but the independent Risk or receipt gate did not qualify it. Model Centre v4 remains fail-closed.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setQuantBenchmarkBusy(false);
+      setQuantBenchmarkStage("");
+    }
+  }, [
+    api,
+    loadBrowserModelKernel,
+    quantBenchmarkAssignmentReady,
+    quantBenchmarkBusy,
+    refresh,
+    sharedModelStatus.loaded,
+    sharedModelStatus.modelAttestation,
+  ]);
+
   const runModelCommissioning = useCallback(async () => {
     if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
     setModelCommissioningBusy(true);
@@ -2131,7 +2215,22 @@ export function MissionControl() {
                   <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
                   <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelLoadBusy} onClick={() => void assignSharedModelToAllAgents()}>Assign model to all five agents</button>
                   <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
+                  <button className="btn primary" type="button"
+                    disabled={!sharedModelStatus.loaded || !sharedModelStatus.modelAttestation || !quantBenchmarkAssignmentReady || quantBenchmarkBusy}
+                    onClick={() => void runQuantStandardBenchmark()}>
+                    {quantBenchmarkBusy ? "Running Quant benchmark…" : "Run standard Quant benchmark + Risk review"}
+                  </button>
                 </div>
+                {!quantBenchmarkAssignmentReady && <p className="tiny muted">Assign the same loaded model to Quant Strategist and Risk Auditor before running this owner-triggered benchmark. The benchmark never changes assignments itself.</p>}
+                {quantBenchmarkBusy && <p className="tiny muted" aria-live="polite">{quantBenchmarkStage}</p>}
+                {quantBenchmarkResult && <div className="mc-model-test-result" aria-live="polite">
+                  <p><strong>Browser Quant benchmark · {String(quantBenchmarkResult.casesPassed)}/{String(quantBenchmarkResult.casesTotal)} cases passed</strong></p>
+                  <p>Model: {String(quantBenchmarkResult.modelName)} · model suite pass: {String(quantBenchmarkResult.modelPassed)}</p>
+                  <p>Independent Risk: {String(quantBenchmarkResult.riskStatus)} · verifier passed: {String(quantBenchmarkResult.riskPassed)}</p>
+                  <p>Fresh v4 receipt qualified: {String(quantBenchmarkResult.receiptQualified)} · receipt checks: {String(quantBenchmarkResult.receiptChecksPassed ?? "—")}/{String(quantBenchmarkResult.receiptChecksTotal ?? "—")}</p>
+                  <p>v4 recommendation status: {String(quantBenchmarkResult.recommendationStatus)}</p>
+                  <p className="tiny muted">Synthetic benchmark only. No live data, forecast accuracy, profitability or investment performance is tested. Inference remains browser-local; no model assignment, background worker or trading action is enabled.</p>
+                </div>}
                 {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
                 {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
               </section>
