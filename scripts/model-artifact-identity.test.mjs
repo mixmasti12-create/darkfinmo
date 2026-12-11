@@ -45,6 +45,12 @@ test("approved browser models use immutable repository revisions and exact pinne
     assert.ok(pin.modelLibraryUrl.includes("/" + pin.modelLibraryRepositoryRevision + "/web-llm-models/v0_2_87/base/"));
     assert.match(pin.modelLibrarySha256, /^[0-9a-f]{64}$/);
     assert.match(pin.modelLibrarySri, /^sha256-[A-Za-z0-9+/]{43}=$/);
+    assert.equal(
+      Buffer.from(pin.modelLibrarySha256, "hex").toString("base64"),
+      pin.modelLibrarySri.slice("sha256-".length),
+      "the recorded hexadecimal SHA-256 and SRI encodings must match",
+    );
+    assert.ok(Object.isFrozen(pin), "reviewed pin records must be immutable");
     assert.equal(pin.configSri, null, "config content SRI has not been verified");
     assert.equal(pin.tokenizerSri, null, "tokenizer content SRI has not been verified");
     assert.equal(pin.weightsContentVerified, false, "weight shards are pinned but not yet verified by the loader");
