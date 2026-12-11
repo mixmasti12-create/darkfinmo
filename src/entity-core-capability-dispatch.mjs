@@ -5,6 +5,10 @@ import {
   QUANT_STANDARD_FINANCE_CALCULATION_SUITE,
   reviewQuantStandardBenchmarkArtifact,
 } from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+  reviewQuantComplexBenchmarkArtifact,
+} from "./entity-core-quant-complex-finance-benchmark-suite.mjs";
 
 const AGENT_IDS = new Set([
   "commander",
@@ -75,7 +79,7 @@ const CAPABILITIES = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
-    routes: ["finance-news-direct-research", "entity-core-quant-standard-benchmark"],
+    routes: ["finance-news-direct-research", "entity-core-quant-standard-benchmark", "entity-core-quant-complex-benchmark"],
     executorId: "entity-core-finance-news",
     agentId: "data-scout",
   },
@@ -383,16 +387,18 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
   const isQuantStandardBenchmark = isFinanceNews && route === "entity-core-quant-standard-benchmark";
+  const isQuantComplexBenchmark = isFinanceNews && route === "entity-core-quant-complex-benchmark";
+  const isQuantBenchmark = isQuantStandardBenchmark || isQuantComplexBenchmark;
   const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
-  const requiredAgentIds = isQuantStandardBenchmark
+  const requiredAgentIds = isQuantBenchmark
     ? ["quant-strategist", "risk-auditor"]
     : isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
       ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
-  const selectedAgentIds = isQuantStandardBenchmark
+  const selectedAgentIds = isQuantBenchmark
     ? ["commander", "quant-strategist", "risk-auditor"]
     : [...new Set([
         "commander",
@@ -400,25 +406,44 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
         ...requiredAgentIds,
         ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
       ])];
-  const steps = isQuantStandardBenchmark
-    ? [
-        {
-          stepId: "run-entity-core-quant-standard-benchmark",
-          instruction: "Quant Strategist runs the five registered synthetic standard finance-calculation cases against the already-loaded Entity Core local model, without live data or finance tools.",
-          expectedOutcome: "A model-attested five-case result with exact task/run and per-case model-invocation receipts.",
-          agentId: "quant-strategist",
-          executorId: "entity-core-finance-news-quant",
-          dependsOn: [],
-        },
-        {
-          stepId: "audit-entity-core-quant-standard-benchmark",
-          instruction: "Risk Auditor independently replays the Quant artifact, verifies the same-run model invocation lineage, and records an account-bound quantitative-output-integrity decision.",
-          expectedOutcome: "A distinct Risk verification for the exact Quant artifact; no model recommendation or live financial action.",
-          agentId: "risk-auditor",
-          executorId: "entity-core-finance-news-risk-audit",
-          dependsOn: ["run-entity-core-quant-standard-benchmark"],
-        },
-      ]
+  const steps = isQuantBenchmark
+    ? isQuantComplexBenchmark
+      ? [
+          {
+            stepId: "run-entity-core-quant-complex-benchmark",
+            instruction: "Quant Strategist runs the five registered synthetic complex finance-calculation cases (DCF, WACC, portfolio variance, drawdown/recovery and multi-scenario valuation) against the already-loaded Entity Core local model. No live data or finance tools are permitted.",
+            expectedOutcome: "A model-attested complex five-case artifact with exact account/task/run and per-case model-invocation receipts.",
+            agentId: "quant-strategist",
+            executorId: "entity-core-finance-news-quant",
+            dependsOn: [],
+          },
+          {
+            stepId: "audit-entity-core-quant-complex-benchmark",
+            instruction: "Risk Auditor independently replays the exact complex Quant artifact, checks the attested model digest and five same-run model invocations, and records a separate account-bound verification.",
+            expectedOutcome: "A passing or failed complex-profile Risk verification bound to the exact Quant task/run; complex recommendations remain blocked pending all runtime and quality gates.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-finance-news-risk-audit",
+            dependsOn: ["run-entity-core-quant-complex-benchmark"],
+          },
+        ]
+      : [
+          {
+            stepId: "run-entity-core-quant-standard-benchmark",
+            instruction: "Quant Strategist runs the five registered synthetic standard finance-calculation cases against the already-loaded Entity Core local model, without live data or finance tools.",
+            expectedOutcome: "A model-attested five-case result with exact task/run and per-case model-invocation receipts.",
+            agentId: "quant-strategist",
+            executorId: "entity-core-finance-news-quant",
+            dependsOn: [],
+          },
+          {
+            stepId: "audit-entity-core-quant-standard-benchmark",
+            instruction: "Risk Auditor independently replays the Quant artifact, verifies the same-run model invocation lineage, and records an account-bound quantitative-output-integrity decision.",
+            expectedOutcome: "A distinct Risk verification for the exact Quant artifact; no model recommendation or live financial action.",
+            agentId: "risk-auditor",
+            executorId: "entity-core-finance-news-risk-audit",
+            dependsOn: ["run-entity-core-quant-standard-benchmark"],
+          },
+        ]
     : isPublicResearch
     ? [
         {
