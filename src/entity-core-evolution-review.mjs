@@ -96,7 +96,7 @@ const LINKED_MISSION_TERMINAL_TASK_STATUSES = new Set([
   "completed", "failed", "blocked", "cancelled", "needs_review",
 ]);
 
-function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value) {
+async function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value) {
   const fail = (message) => { throw new Error("Completed linked-mission receipt " + message); };
   const receipt = task.linkedMissionProgress?.terminalReceipt;
   const summary = task.linkedMissionProgress?.receiptSummary;
@@ -239,6 +239,26 @@ function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
     || summary.closeoutAssessment.riskReviewTaskCount !== riskReviewTaskCount) {
     fail("has inconsistent Risk Auditor coverage counts.");
   }
+  if (!globalThis.crypto?.subtle || typeof TextEncoder !== "function") {
+    fail("cannot be cryptographically revalidated because secure hashing is unavailable.");
+  }
+  const material = {
+    version: 1,
+    sourceTaskRef: receipt.sourceTaskRef,
+    sourceMessageRef: receipt.sourceMessageRef,
+    targetMissionRef: receipt.targetMissionRef,
+    outcome: "completed",
+    targetTaskCount: receipt.targetTaskCount,
+    verifiedSpecialistTaskCount: receipt.verifiedSpecialistTaskCount,
+    riskReviewTaskCount: receipt.riskReviewTaskCount,
+    targetExecutionReceiptRefs: receipt.targetExecutionReceiptRefs,
+  };
+  const digestBytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(material)));
+  const digest = Array.from(new Uint8Array(digestBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (receipt.resultHash !== "sha256:" + digest
+    || receipt.receiptId !== "mission_execution_" + digest.slice(0, 32)) {
+    fail("hash does not match its canonical task, execution and Risk verification references.");
+  }
   return {
     receiptId: receipt.receiptId,
     resultHash: receipt.resultHash,
@@ -250,7 +270,7 @@ function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
   };
 }
 
-function buildLinkedMissionSnapshot(task, value, allowedReferences) {
+async function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("A linked Finance mission snapshot is required for delegated-task review.");
   }
@@ -273,7 +293,7 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   const missionTasks = rawTasks.filter((item) => item && typeof item === "object" && !Array.isArray(item)
     && item.missionId === missionId);
   const terminalReceipt = completedSourceTask
-    ? assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
+    ? await assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
     : null;
   if (!missionTasks.length) {
     throw new Error("The linked Finance mission has no specialist task outcomes to review.");
@@ -387,7 +407,7 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
   };
 }
 
-function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
+async function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
   const allowedReferences = new Map();
   allowedReferences.set("task:" + task.taskId, { type: "task", id: task.taskId });
   const trace = traceEvents.slice(-40).map((event) => {
@@ -444,7 +464,7 @@ function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
     })),
   } : null;
   const linkedMission = linkedMissionInput
-    ? buildLinkedMissionSnapshot(task, linkedMissionInput, allowedReferences)
+    ? await buildLinkedMissionSnapshot(task, linkedMissionInput, allowedReferences)
     : null;
   return {
     generatedAt: now.toISOString(),
@@ -645,7 +665,7 @@ export async function runEntityCoreEvolutionReview(input) {
       && typeof event.eventId === "string" && typeof event.summary === "string");
   if (!traceEvents.length) throw new Error("This task has no matching trace records to review.");
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const snapshot = buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
+  const snapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
   const allowedReferences = new Map(snapshot.availableSourceReferences.map((reference) => [
     reference.type + ":" + reference.id, reference,
   ]));
