@@ -911,7 +911,7 @@ function capabilityOutput(outcome) {
     && rawFinanceReportUxReview.reviewType === "finance-report-presentation-review.v1"
     && typeof rawFinanceReportUxReview.reportSha256 === "string"
     && /^sha256:[a-f0-9]{64}$/.test(rawFinanceReportUxReview.reportSha256)
-    && rawFinanceReportUxReview.verificationStatus === "passed"
+    && ["passed", "failed"].includes(rawFinanceReportUxReview.verificationStatus)
     && typeof rawFinanceReportUxReview.summary === "string"
     && rawFinanceReportUxReview.summary.length > 0
     && rawFinanceReportUxReview.summary.length <= 500
@@ -921,7 +921,10 @@ function capabilityOutput(outcome) {
     && Array.isArray(rawFinanceReportUxReview.checks)
     && rawFinanceReportUxReview.checks.length === 5
     && rawFinanceReportUxReview.checks.every((check) => check && typeof check === "object"
-      && !Array.isArray(check) && financeReportUxReviewCheckIds.has(check.checkId) && check.status === "passed")
+      && !Array.isArray(check) && financeReportUxReviewCheckIds.has(check.checkId)
+      && ["passed", "failed"].includes(check.status))
+    && rawFinanceReportUxReview.checks.every((check) => check.status === "passed")
+      === (rawFinanceReportUxReview.verificationStatus === "passed")
     && financeReportUxReviewCheckIds.size === rawFinanceReportUxReview.checks.length
     && [...financeReportUxReviewCheckIds].every((checkId) =>
       rawFinanceReportUxReview.checks.some((check) => check.checkId === checkId))
