@@ -485,7 +485,7 @@ try {
   assert.ok(beforeReload.riskReview.checks.some((item) =>
     item.checkId === "source_candidate_sensitivity_formula_and_hash_match" && item.status === "passed"));
 
-  const expectedWorkspaceAgents = ["commander", "data-scout", "quant-strategist", "risk-auditor"];
+  const expectedWorkspaceAgents = ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
   assert.deepEqual(
     beforeReload.agentWorkspaces.map((workspace) => workspace.agentId).sort(),
     expectedWorkspaceAgents,
