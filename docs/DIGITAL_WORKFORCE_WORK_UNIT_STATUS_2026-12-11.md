@@ -1,8 +1,8 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
-**Checkpoint:** 11 December 2026 — after PR #600  
-**Verified implementation main commit:** `98f22705a7bd4e6fca84c5c795e75f50adc652f4`  
-**Production:** Render `dep-dce4as7b9u1s7395qtq0` is `live` on exact main commit `98f2270`. Render ran all 1,906 tests successfully, built the Vite client, recorded the exact release-manifest commit, passed built-server smoke and started the web/API server. Post-merge GitHub CI `48850621166`, Browser/workspace/auth `48850621343`, GitLab backup mirror `48850621175`, and CircleCI passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual/signed-in website acceptance remains unverified because the public origin could not be retrieved in this session.  
+**Checkpoint:** 12 December 2026 — after PR #603  
+**Verified implementation main commit:** `b80a49fc23bf423204cafe1713ce70090022518a`  
+**Production:** Render `dep-dce87k7b9u1s73catssg` is `live` on exact main commit `b80a49f`. Render ran all 1,907 tests successfully (zero failures), built the Vite client, recorded the exact release-manifest commit, and passed built-server smoke. Post-merge GitHub CI `48895592119`, Browser/account acceptance `48895592238`, GitLab backup mirror `48895592522`, CircleCI, and the isolated Function bundle job passed. The service remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual/signed-in website acceptance remains unverified because the public origin could not be retrieved in this session.  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -15,6 +15,17 @@ A BCL assignment means exactly one role is accountable for a runtime work unit. 
 - **Not commissioned:** identity/assignment exists, but the required L2 execution and independent outcome evidence have not been accepted.
 
 Synthetic fixtures, integrity receipts and deterministic tests are not represented as real-world factual accuracy or model-quality evidence.
+
+## PR #603 — Browser Agent OS queued-inference authorization [MERGED AND LIVE]
+
+PR #603 is merged to `main` as `b80a49fc23bf423204cafe1713ce70090022518a` and deployed to Render production as `dep-dce87k7b9u1s73catssg`.
+
+- The shared Browser model kernel accepts an optional authorization callback and awaits it inside its serialized queue immediately before the local provider call and again after generation completes, before returning model output.
+- Browser Agent OS refreshes the exact task context at those boundaries. The check requires the same task ID, mission ID and assigned role, a still-running task, an unpaused role, current `tasks.execute` / `tools.execute` permissions and a still-matching loaded-model assignment.
+- The guard is wired into Browser specialist inference and the standard and complex Quant benchmark inference paths. Entity Core continues to call the same kernel without the optional Browser Agent OS callback; Entity Core's task/permission checks and evidence ledger remain separate. Node Agent OS remains on its own local Model Centre implementation.
+- Regression coverage checks the three task-bound Browser inference paths and confirms both streaming and non-streaming callback ordering inside the queue (before provider use and after generation). The direct browser-kernel TypeScript module is not imported into the Node test runner because its extensionless imports are resolved by the browser bundler; the production bundle and complete browser regression run are verified separately.
+- Exact PR-head and post-merge verification passed: GitHub typecheck, 1,907-test Render production suite, Vite build, built-server smoke, full browser regression, authenticated browser/workspace acceptance, GitLab backup mirror, CircleCI and isolated Function bundle/standalone-entry validation. Render deployed the exact main SHA; Free / Singapore / one instance / checks-pass auto-deploy were retained.
+- This closes the Browser Agent OS queued-inference pause/reassignment race for these three inference paths. It does **not** establish end-to-end six-employee real-work acceptance or model quality. The owner-run Entity Core Finance & News mission plus separate Evolution review, five settled complex-Quant task cohorts, broader recovery gates and free-tier autonomy safeguards remain open. No permissions, tools, workers, schedules, providers or trading authority were added.
 
 ## Latest integrated acceptance — 11 December 2026 (PRs #593, #595, #596, #598 and #600)
 
