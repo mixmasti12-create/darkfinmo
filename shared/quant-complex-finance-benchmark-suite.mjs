@@ -191,9 +191,9 @@ function normalizeOutput(caseDefinition, value) {
   for (const field of caseDefinition.fields) {
     const item = value[field];
     if (field === "freeCashFlows" || field === "presentValueCashFlows") {
-      output[field] = Array.isArray(item) ? item.slice(0, 5).map(number) : [];
+      output[field] = Array.isArray(item) ? item.slice(0, 10).map(number) : [];
     } else if (field === "scenarios") {
-      output.scenarios = Array.isArray(item) ? item.slice(0, 3).map(row => ({
+      output.scenarios = Array.isArray(item) ? item.slice(0, 10).map(row => ({
         label: text(row?.label, 16),
         marginPercent: number(row?.marginPercent),
         evToEbitdaMultiple: number(row?.evToEbitdaMultiple),
