@@ -14,6 +14,18 @@ import {
   QUANT_STANDARD_FINANCE_CALCULATION_SUITE as ENTITY_CORE_QUANT_STANDARD_SUITE,
   reviewQuantStandardBenchmarkArtifact as reviewEntityCoreQuantArtifact,
 } from "../src/entity-core-quant-standard-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as NODE_QUANT_COMPLEX_SUITE,
+  reviewQuantComplexBenchmarkArtifact as reviewNodeQuantComplexArtifact,
+} from "./quant-complex-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as BROWSER_QUANT_COMPLEX_SUITE,
+  reviewQuantComplexBenchmarkArtifact as reviewBrowserQuantComplexArtifact,
+} from "../src/browser-agent-os/quant-complex-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE as ENTITY_CORE_QUANT_COMPLEX_SUITE,
+  reviewQuantComplexBenchmarkArtifact as reviewEntityCoreQuantComplexArtifact,
+} from "../src/entity-core-quant-complex-finance-benchmark-suite.mjs";
 import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
 
 export const TASK_BENCHMARK_RECEIPT_CONTRACT_VERSION = 1;
@@ -39,6 +51,18 @@ const REGISTRATIONS = [
   {
     suite: ENTITY_CORE_QUANT_STANDARD_SUITE,
     reviewArtifact: reviewEntityCoreQuantArtifact,
+  },
+  {
+    suite: NODE_QUANT_COMPLEX_SUITE,
+    reviewArtifact: reviewNodeQuantComplexArtifact,
+  },
+  {
+    suite: BROWSER_QUANT_COMPLEX_SUITE,
+    reviewArtifact: reviewBrowserQuantComplexArtifact,
+  },
+  {
+    suite: ENTITY_CORE_QUANT_COMPLEX_SUITE,
+    reviewArtifact: reviewEntityCoreQuantComplexArtifact,
   },
 ];
 
@@ -164,7 +188,7 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
     exactExpectedRuntime: Boolean(profile && expected?.sourceRuntime === profile.sourceRuntime),
     exactExpectedAgent: Boolean(profile && expected?.agentId === profile.agentId),
     exactExpectedTaskProfile: Boolean(profile && expected?.taskProfileId === profile.taskProfileId),
-    exactStandardComplexity: Boolean(profile && profile.complexity === "standard"
+    exactRegisteredComplexity: Boolean(profile && ["standard", "complex"].includes(profile.complexity)
       && expected?.complexity === profile.complexity),
     exactTaskOrCapabilityIdentity: Boolean(profile
       && (expected?.taskType ?? null) === profile.taskType
@@ -177,7 +201,7 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
       && providerProfileMatches(profile.sourceRuntime, expected.providerId, expected.providerKind)),
     artifactIsObject: Boolean(artifact),
     artifactPurposeAndScopeMatch: Boolean(profile && artifact?.taskPurpose === "model_task_benchmark"
-      && artifact?.complexity === "standard"
+      && artifact?.complexity === profile.complexity
       && artifact?.syntheticDataOnly === true
       && artifact?.toolExecutionPerformed === false
       && artifact?.liveSourcesRetrieved === false
@@ -274,7 +298,7 @@ export async function reviewTaskBenchmarkReceipt(receipt, expectedProfile, optio
     checksPassed,
     checksTotal,
     interpretation: passed
-      ? "This exact standard-profile model artifact passed its registered synthetic task suite and has a matching, same-runtime Risk Auditor verification receipt. Qualification is evidence for a later advisory policy; it does not assign or load a model, start inference, enable provider failover or establish production suitability."
+      ? "This exact registered task-profile model artifact passed its synthetic suite and has a matching, same-runtime Risk Auditor verification receipt. Qualification is evidence for a later advisory policy; it does not assign or load a model, start inference, enable provider failover or establish production suitability."
       : "The model task benchmark receipt is not qualified. Missing, stale, mismatched or failed artifact and Risk verification checks remain fail-closed.",
   });
 }
