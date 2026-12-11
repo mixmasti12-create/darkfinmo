@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   appendEntityAgentMemories,
   createInitialEntityState,
+  ENTITY_MAX_AGENT_STATUS_EVENTS,
   getEntityAgentOperationalStatus,
   getEntityAgentCheckpoint,
   recordEntityAgentCheckpoint,
@@ -216,4 +217,29 @@ test("employee status rejects unknown roles and invalid values", () => {
     () => setEntityAgentOperationalStatus(state, "risk-auditor", "sleeping"),
     /must be active or paused/,
   );
+});
+
+test("employee status audit history is bounded", () => {
+  let state = createInitialEntityState();
+  let id = 0;
+  for (let index = 0; index < ENTITY_MAX_AGENT_STATUS_EVENTS + 12; index += 1) {
+    state = setEntityAgentOperationalStatus(
+      state,
+      "data-scout",
+      index % 2 === 0 ? "paused" : "active",
+      now,
+      (prefix) => prefix + "-" + (++id),
+    );
+  }
+  assert.equal(state.agentStatusEvents.length, ENTITY_MAX_AGENT_STATUS_EVENTS);
+});
+
+test("Entity Core employee controls are mounted and use the durable status writer", async () => {
+  const [home, controls] = await Promise.all([
+    readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-controls.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(home, /<EntityCoreAgentControls \/>/);
+  assert.match(controls, /updateEntityAgentOperationalStatus\(agentId, desired\)/);
+  assert.match(controls, /Node Agent OS and Browser Agent OS retain their independent status and evidence stores/);
 });
