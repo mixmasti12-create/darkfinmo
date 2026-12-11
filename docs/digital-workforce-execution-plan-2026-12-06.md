@@ -21,6 +21,33 @@ Every employee capability must be demonstrable in its source runtime:
 
 The operating principle is: **an agent is operational only when it executes the assigned job, verifies the result and demonstrates what it accomplished.** A plan, model response, skill description, role prompt or completed-looking UI is not execution evidence.
 
+## Latest implementation checkpoint — PRs #588–#591 (11 December 2026)
+
+**Verified GitHub main:** `1bcaab3a85cc0c6692c839365c047540d6a11e84`. Post-merge DarkFinMo CI `48823508074`, CircleCI and GitLab backup mirror `48823508302` passed. Render deployment `dep-dce26jqvcj2c73cql0k0` is live on that exact commit as of 16:24:28 UTC. Production remains `darkfinmo-production` on the Free plan in Singapore with one instance and checks-pass auto-deploy.
+
+### Complex Quant and Model Centre
+
+- **Node Agent OS complex Quant — existing runtime path:** `agent-os/model-centre.mjs` registers and runs the Node-owned five-case synthetic complex Quant suite, persists the exact task/artifact and creates a distinct `risk.artifact.verify` task/receipt. The default `agent-os/model-centre.test.mjs` regression exercises the runner and v4 projection; after one qualified receipt and zero settled tasks, the recommendation remains `insufficient_task_samples`.
+- **PR #588 — Entity Core complex Quant:** implements an owner-triggered five-case synthetic complex finance-calculation workflow through Entity Core's own task/run/model-invocation path, persists an exact account-bound artifact and requires a separate Risk Auditor review/receipt. This validates benchmark integrity and replay, not live market accuracy or forecasting skill.
+- **PR #589 — Model Centre v4 complex gate:** matches receipts to exact task complexity/suite/runtime and keeps complex recommendations blocked until the matching same-runtime Risk-qualified receipt and at least five distinct settled complex tasks establish reliability and latency. The five benchmark cases are synthetic and do not count as five settled real tasks.
+- **PR #590 — Browser Agent OS v4 complex projection:** adds Browser-owned complex receipt consumption only after exact suite, model digest, task/run/invocation lineage and same-runtime independent Risk checks. Browser, Node and Entity Core evidence stores remain separate.
+
+### Entity Core Finance & News and Evolution
+
+- **PR #591 — merged integration regression:** exercises the existing five-specialist Finance & News plan: Data Scout source capture; source Risk review; Quant analysis; Quant-output Risk review; Commander synthesis; UX Intelligence report review; final Risk report audit; Commander publication. Every executor is checked against the exact Business Capability Layer assignment.
+- Evolution is invoked separately only after the same task is terminal. The test checks same-task/trace/checkpoint context, Commander/Evolution/Risk invocation lineage, a separate Risk review of the proposal and the Commander-human-approval boundary. It does not insert Evolution into the normal specialist dispatch graph.
+- **Evidence limitation:** PR #591 uses synthetic task/checkpoint/trace records and a deterministic fake Model Centre. It proves that production dispatch-plan and Evolution review contracts are connected; it does not establish a real owner session that ran all six employees using permitted live source retrieval and a loaded browser-local model. That operational acceptance remains open until the real mission creates persisted specialist artifacts/invocations, exact Risk receipts, the report-bound UX review and the separate terminal Evolution review on the same task lineage.
+
+### Current priorities
+
+1. Run and verify one owner-initiated real Entity Core Finance & News mission through all five specialist roles using permitted source capture and an already-loaded/attested local model; require the complete task/run/artifact and Risk evidence before Commander publication.
+2. Trigger Evolution separately against that exact terminal task. Verify the separate Evolution and Risk invocations and keep any proposal pending Commander/owner approval; no follow-up task, doctrine activation, permission, model-weight or production changes are permitted.
+3. Collect at least five distinct settled complex tasks for each exact runtime/profile before a complex recommendation can qualify. Do not count synthetic benchmarks or import receipts from another runtime.
+4. Continue negative-path, role-boundary, pause/revocation, unavailable-tool, stale-evidence, Risk-veto, cancellation, retry, interruption, host-loss and cross-device recovery acceptance per enabled Business Capability Layer work unit.
+5. Measure Evolution proposals against subsequent settled outcomes before claiming improvement. Keep recurring schedules, hosted workers and L3/L4 commissioning inactive until free-tier budget, pause/stop, lease, retry, monitoring and recovery gates pass.
+
+Earlier dated checkpoints below are historical implementation records; where their open/complete status differs from this section, this section is authoritative for the 11 December 2026 mainline.
+
 ### Current implementation checkpoint — post PR #490 and PR #491 (9 December 2026)
 
 **Verified runtime application merge:** PR #466's Entity Core owner-review interface is merged on main as `883a9ffaa32507de65f8ace6007eaec6893dc5e7`. PR #464's nine-entry Business Capability Layer catalogue is merged as `a323b37095a29ee4187ed70a28486e6ea40aaa66`. The Entity Core owner-disposition service from PR #463 (`03b1a99d36c68be756c49e93d9fe195f29e13b0d`) remains separate from Node and Browser. PR #490 (`15a8b8183f350c4a5dd2a423e75dd8555afa90f4`) and PR #491 (`aef1f990f578b9e8cb8474aa7731e8bd9e37c117`) now add bounded real-source Quant/Risk execution acceptance to Browser Agent OS and Entity Core respectively.
