@@ -2254,10 +2254,13 @@ export class BrowserAgentOSCore {
   async listQualifiedTaskBenchmarkReceipts(
     agentId: string,
     taskType: string,
+    complexity: "standard" | "complex",
     models: Array<Record<string, unknown>>,
     now: Date,
   ): Promise<Array<Record<string, unknown>>> {
-    if (agentId !== "quant-strategist" || taskType !== BROWSER_QUANT_STANDARD_SUITE.taskType) return [];
+    const suite = complexity === "complex" ? BROWSER_QUANT_COMPLEX_SUITE : BROWSER_QUANT_STANDARD_SUITE;
+    if (agentId !== "quant-strategist" || taskType !== suite.taskType
+      || !["standard", "complex"].includes(complexity)) return [];
     const [tasks, artifacts, runs, verifications, toolInvocations, modelInvocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("tasks"),
       this.getAll<Record<string, unknown>>("artifacts"),
@@ -2277,10 +2280,10 @@ export class BrowserAgentOSCore {
           ? task.input as Record<string, unknown> : {};
         return task.agentId === agentId && task.taskType === taskType
           && task.status === "completed" && task.verificationStatus === "passed"
-          && task.complexity === "standard"
+          && task.complexity === complexity
           && input.taskPurpose === "model_task_benchmark"
-          && input.benchmarkSuiteId === BROWSER_QUANT_STANDARD_SUITE.suiteId
-          && input.benchmarkSuiteVersion === BROWSER_QUANT_STANDARD_SUITE.version
+          && input.benchmarkSuiteId === suite.suiteId
+          && input.benchmarkSuiteVersion === suite.version
           && input.modelName === modelName && input.modelDigest === modelDigest;
       });
       for (const task of candidates) {
@@ -2311,7 +2314,7 @@ export class BrowserAgentOSCore {
           && item.agentId === agentId && item.status === "completed"
           && item.finishedAt === task.completedAt);
         const targetModelInvocations = modelInvocations.filter((item) => item.taskId === task.taskId);
-        const benchmarkCaseIds = BROWSER_QUANT_STANDARD_SUITE.cases.map((item) => item.caseId);
+        const benchmarkCaseIds = suite.cases.map((item) => item.caseId);
         const artifactCases = Array.isArray(content.caseResults) ? content.caseResults : [];
         const modelInvocationLineagePass = targetModelInvocations.length === benchmarkCaseIds.length
           && new Set(targetModelInvocations.map((item) => item.stepId)).size === benchmarkCaseIds.length
@@ -2396,9 +2399,9 @@ export class BrowserAgentOSCore {
           agentId,
           taskType,
           capabilityId: null,
-          workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
-          taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
-          complexity: "standard",
+          workUnitType: suite.workUnitType,
+          taskProfileId: suite.taskProfileId,
+          complexity,
           providerId: "browser-webgpu",
           providerKind: "browser_webllm",
           modelName,
@@ -2409,15 +2412,15 @@ export class BrowserAgentOSCore {
           ...qualification,
           qualified: true,
           status: "qualified",
-          suiteId: BROWSER_QUANT_STANDARD_SUITE.suiteId,
-          suiteVersion: BROWSER_QUANT_STANDARD_SUITE.version,
+          suiteId: suite.suiteId,
+          suiteVersion: suite.version,
           sourceRuntime: "browser-agent-os",
           agentId,
           taskType,
           capabilityId: null,
-          workUnitType: BROWSER_QUANT_STANDARD_SUITE.workUnitType,
-          taskProfileId: BROWSER_QUANT_STANDARD_SUITE.taskProfileId,
-          complexity: "standard",
+          workUnitType: suite.workUnitType,
+          taskProfileId: suite.taskProfileId,
+          complexity,
           modelName,
           modelDigest,
           providerId: "browser-webgpu",
@@ -2464,11 +2467,13 @@ export class BrowserAgentOSCore {
     const requestedByAgentId = input.requestedByAgentId ?? "commander";
     const referenceTime = new Date();
 
-    // Unclassified and complex profiles remain blocked. Standard is commissioned
-    // only for Quant's exact registered browser-owned synthetic benchmark suite.
+    // Unclassified profiles remain blocked. Quant's standard and complex
+    // profiles are admitted only for their exact Browser-owned task suites.
     if (taskProfile.complexity !== "routine"
-      && !(taskProfile.complexity === "standard" && agentId === "quant-strategist"
-        && taskType === BROWSER_QUANT_STANDARD_SUITE.taskType)) {
+      && !((taskProfile.complexity === "standard" || taskProfile.complexity === "complex")
+        && agentId === "quant-strategist"
+        && taskType === (taskProfile.complexity === "complex"
+          ? BROWSER_QUANT_COMPLEX_SUITE.taskType : BROWSER_QUANT_STANDARD_SUITE.taskType))) {
       return { ...recommendTaskModelsV4({
         agentId,
         taskProfile,
@@ -2522,8 +2527,8 @@ export class BrowserAgentOSCore {
       requestedByAgentId,
       now: referenceTime,
     });
-    const taskBenchmarkReceipts = taskProfile.complexity === "standard"
-      ? await this.listQualifiedTaskBenchmarkReceipts(agentId, taskType, models, referenceTime)
+    const taskBenchmarkReceipts = taskProfile.complexity === "standard" || taskProfile.complexity === "complex"
+      ? await this.listQualifiedTaskBenchmarkReceipts(agentId, taskType, taskProfile.complexity, models, referenceTime)
       : [];
     const recommendation = recommendTaskModelsV4({
       agentId,
@@ -2538,9 +2543,10 @@ export class BrowserAgentOSCore {
     });
     return {
       ...recommendation,
-      ...(taskProfile.complexity === "standard" ? {
+      ...(taskProfile.complexity === "standard" || taskProfile.complexity === "complex" ? {
         taskBenchmarkReceiptSummary: {
           required: true,
+          complexity: taskProfile.complexity,
           qualifiedCount: taskBenchmarkReceipts.length,
           suiteIds: [...new Set(taskBenchmarkReceipts.map((item) => String(item.suiteId)))],
           interpretation: "A qualified receipt proves this exact synthetic Browser Agent OS suite and same-runtime Risk invocation/artifact integrity only. It does not establish financial accuracy, forecast quality, probability calibration or profitability.",
