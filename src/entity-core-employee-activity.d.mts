@@ -12,6 +12,8 @@ export interface EntityCoreEmployeeActivity {
   activeTaskCount: number;
   waitingTaskCount: number;
   failedTaskCount: number;
+  interruptedTaskCount: number;
+  cancelledTaskCount: number;
   checkpointCounts: {
     started: number;
     completed: number;
@@ -37,7 +39,6 @@ export interface EntityCoreEmployeeActivity {
     attempt: number;
     recordedAt: string;
     taskStatus: string | null;
-    taskQuery: string | null;
   } | null;
 }
 

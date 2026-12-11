@@ -43,6 +43,12 @@ test("activity report correlates role assignments, checkpoints, tool receipts an
         query: "Unassigned task",
         executionPlan: { steps: [{ agentId: "unknown-role" }] },
       },
+      ...["failed", "interrupted", "cancelled", "waiting-for-input"].map((status) => ({
+        taskId: "task-" + status,
+        status,
+        query: "Sensitive owner request text must not appear in employee activity cards.",
+        executionPlan: { steps: [{ agentId: "data-scout" }] },
+      })),
     ],
     agentCheckpoints: [
       {
@@ -76,8 +82,12 @@ test("activity report correlates role assignments, checkpoints, tool receipts an
   };
 
   const report = createEntityCoreEmployeeActivityReport(state);
-  assert.equal(report["data-scout"].assignedTaskCount, 1);
+  assert.equal(report["data-scout"].assignedTaskCount, 5);
   assert.equal(report["data-scout"].completedTaskCount, 1);
+  assert.equal(report["data-scout"].failedTaskCount, 1);
+  assert.equal(report["data-scout"].interruptedTaskCount, 1);
+  assert.equal(report["data-scout"].cancelledTaskCount, 1);
+  assert.equal(report["data-scout"].waitingTaskCount, 1);
   assert.equal(report["data-scout"].checkpointCounts.completed, 1);
   assert.equal(report["data-scout"].toolReceiptCounts.succeeded, 1);
   assert.deepEqual(report["data-scout"].riskReviewCounts, { reviewed: 1, passed: 1, failed: 0 });
@@ -94,6 +104,9 @@ test("activity report correlates role assignments, checkpoints, tool receipts an
   assert.equal(JSON.stringify(report).includes("private memory content"), false);
   assert.equal(JSON.stringify(report).includes("private workspace content"), false);
   assert.equal(JSON.stringify(report).includes("privateText"), false);
+  assert.equal(JSON.stringify(report).includes("Sensitive owner request text"), false);
+  assert.equal(JSON.stringify(report).includes("Review a listed company"), false);
+  assert.equal("taskQuery" in report["data-scout"].latestCheckpoint, false);
 });
 
 test("activity report ignores malformed timestamps, invalid phases and unrelated runtime data", () => {

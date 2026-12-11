@@ -85,10 +85,6 @@ export function createEntityCoreEmployeeActivityReport(state) {
       latestInvocation ? { kind: "tool-receipt", recordedAt: latestInvocation.recordedAt } : null,
       latestReview ? { kind: "risk-review", recordedAt: latestReview.recordedAt } : null,
     ].filter(Boolean).sort((left, right) => Date.parse(right.recordedAt) - Date.parse(left.recordedAt));
-    const latestCheckpointTask = latestCheckpoint
-      ? tasks.find((task) => task.taskId === latestCheckpoint.item.taskId) ?? null
-      : null;
-
     const countPhase = (phase) => roleCheckpoints.filter((item) => item.phase === phase).length;
     const countInvocation = (status) => roleInvocations.filter((item) => item.status === status).length;
     const countReviews = (items, status) => items.filter((item) => item.verificationStatus === status).length;
@@ -98,7 +94,9 @@ export function createEntityCoreEmployeeActivityReport(state) {
       completedTaskCount: assignedTasks.filter((task) => task.status === "completed").length,
       activeTaskCount: assignedTasks.filter((task) => ["created", "running", "delegated"].includes(task.status)).length,
       waitingTaskCount: assignedTasks.filter((task) => ["waiting-for-input", "waiting-for-approval"].includes(task.status)).length,
-      failedTaskCount: assignedTasks.filter((task) => ["failed", "interrupted", "cancelled"].includes(task.status)).length,
+      failedTaskCount: assignedTasks.filter((task) => task.status === "failed").length,
+      interruptedTaskCount: assignedTasks.filter((task) => task.status === "interrupted").length,
+      cancelledTaskCount: assignedTasks.filter((task) => task.status === "cancelled").length,
       checkpointCounts: {
         started: countPhase("started"),
         completed: countPhase("completed"),
@@ -129,8 +127,7 @@ export function createEntityCoreEmployeeActivityReport(state) {
         attempt: Number.isInteger(latestCheckpoint.item.attempt) && latestCheckpoint.item.attempt > 0
           ? latestCheckpoint.item.attempt : 1,
         recordedAt: latestCheckpoint.recordedAt,
-        taskStatus: text(latestCheckpointTask?.status, 40) || null,
-        taskQuery: text(latestCheckpointTask?.query, 140) || null,
+        taskStatus: text(tasks.find((task) => task.taskId === latestCheckpoint.item.taskId)?.status, 40) || null,
       } : null,
     }];
   }));
