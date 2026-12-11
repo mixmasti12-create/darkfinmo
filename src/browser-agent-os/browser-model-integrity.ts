@@ -3,7 +3,7 @@ import {
   getBrowserModelIntegrityFileUrl,
   getBrowserModelIntegrityFiles,
   type BrowserModelIntegrityFile,
-} from "../browser-model-artifact-manifest";
+} from "../browser-model-artifact-manifest.ts";
 
 export interface BrowserModelIntegrityWorkerScope {
   fetch: typeof fetch;
