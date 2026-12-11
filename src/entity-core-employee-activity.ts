@@ -1,7 +1,7 @@
 import type {
   EntityCoreAgentId,
-  EntityCoreExecutionVerification,
   EntityCoreToolInvocation,
+  EntityAgentCheckpoint,
   EntityExecutionPlanStep,
   EntityState,
   EntityTaskRecord,
@@ -95,7 +95,7 @@ function recordBelongsToCurrentRun(
 }
 
 function stepStatusFromEvidence(
-  checkpoint: EntityState["agentCheckpoints"] extends Array<infer T> ? T | null : never,
+  checkpoint: EntityAgentCheckpoint | null,
   invocation: EntityCoreToolInvocation | null,
 ): EntityCoreEmployeeStepStatus {
   const checkpointTime = checkpoint ? timeValue(checkpoint.recordedAt) : 0;
