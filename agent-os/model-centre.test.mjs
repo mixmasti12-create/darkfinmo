@@ -912,10 +912,10 @@ test("Quant Strategist complex benchmark executes in Node Agent OS and receives 
   });
   assert.equal(complexRecommendation.status, "task_benchmark_required");
   assert.equal(complexRecommendation.recommendation, null);
-  assert.equal(complexRecommendation.benchmarkRequirement.suiteRegistered, true);
-  assert.equal(complexRecommendation.benchmarkRequirement.runtimeExecutionCommissioned, false);
-  assert.equal(complexRecommendation.benchmarkRequirement.sameRuntimeRiskReceiptRequired, true,
-    "One Node benchmark receipt does not unlock complex recommendations or either other runtime.");
+  assert.equal(complexRecommendation.taskBenchmarkReceiptSummary.qualifiedCount, 1);
+  assert.equal(complexRecommendation.taskEvidenceSummary.distinctTaskCount, 0);
+  assert.equal(complexRecommendation.status, "insufficient_task_samples",
+    "A qualified Node receipt is necessary but cannot replace five settled complex tasks or unlock either other runtime.");
 });
 
 test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {
