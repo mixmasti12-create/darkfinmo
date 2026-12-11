@@ -6,6 +6,7 @@ import {
   createInitialEntityState,
   ENTITY_MAX_AGENT_STATUS_EVENTS,
   getEntityAgentOperationalStatus,
+  transitionEntityTaskRecord,
   getEntityAgentCheckpoint,
   recordEntityAgentCheckpoint,
   retrieveEntityAgentMemories,
@@ -247,4 +248,38 @@ test("Entity Core employee controls are mounted and use the standalone durable s
   assert.match(controls, /ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT/);
   assert.match(store, /const AGENT_OPERATIONAL_STATE_KEY = "agent-operational-state"/);
   assert.match(store, /store\.put\(\{ key: AGENT_OPERATIONAL_STATE_KEY, state: nextState \}\)/);
+});
+
+test("owner cancellation is a persisted terminal Entity Core task state", () => {
+  const initial = {
+    tasks: [{
+      taskId: "task-cancel-1",
+      traceId: "trace-cancel-1",
+      status: "running",
+      summary: null,
+      evidenceMemoryIds: [],
+      executionRunId: "run-cancel-1",
+      completedAt: null,
+      updatedAt: now.toISOString(),
+    }],
+    taskTrace: [],
+  };
+  const cancelled = transitionEntityTaskRecord(
+    initial,
+    "task-cancel-1",
+    "cancelled",
+    { summary: "Owner requested cancellation." },
+    now,
+    (prefix) => prefix + "-cancelled",
+  );
+  assert.equal(cancelled.tasks[0].status, "cancelled");
+  assert.equal(cancelled.tasks[0].summary, "Owner requested cancellation.");
+  assert.equal(cancelled.tasks[0].completedAt, now.toISOString());
+  assert.equal(cancelled.tasks[0].cancelledAt, now.toISOString());
+  assert.equal(cancelled.taskTrace.at(-1).status, "cancelled");
+  assert.throws(
+    () => transitionEntityTaskRecord(cancelled, "task-cancel-1", "running", {}, now),
+    /Invalid Entity Core task transition/,
+    "a cancelled task must not be resumed as if it had merely been interrupted",
+  );
 });

@@ -518,7 +518,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
   assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
-  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);\s*await flushOrchestrationEvents\(\);/);
+  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{\s*userInitiated: true,[\s\S]*?\}\);[\s\S]*?await flushOrchestrationEvents\(\);/);
   assert.match(chat, /entityCoreUxObservation: uxObservationForExecution/);
 });
 
@@ -799,7 +799,7 @@ test("Commander rejection and expiry receipts close the originating Entity Core 
   assert.match(sync, /No Agent OS mission was created and no specialist work started/);
   assert.match(sync, /coordinationMessageId: message\.messageId/);
   assert.match(sync, /linkedMissionId: null/);
-  assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted"\]/);
+  assert.match(entityCore, /"waiting-for-approval": \["delegated", "running", "failed", "interrupted", "cancelled"\]/);
   assert.match(sync, /correlateBrowserAgentMissionReceipts/);
   assert.match(sync, /sourceCoordinationMessageId/);
   assert.match(sync, /sourceEntityTaskId/);

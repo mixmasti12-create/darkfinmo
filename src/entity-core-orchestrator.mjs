@@ -227,22 +227,34 @@ export function createUniversalEntityOrchestrator(options = {}) {
   // graph, checkpoints and side effects are only started once in this runtime.
   const inFlightExecutions = new Map();
 
-  function execute(taskInput, context = {}) {
+  function taskKey(taskInput) {
     if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) {
-      return Promise.reject(new Error("Universal orchestrator requires a planned task envelope."));
+      throw new Error("Universal orchestrator requires a planned task envelope.");
     }
     const taskId = cleanText(taskInput.taskId, "Task ID", 120);
     const traceId = cleanText(taskInput.traceId, "Trace ID", 120);
-    const key = taskId + String.fromCharCode(0) + traceId;
-    const existing = inFlightExecutions.get(key);
-    if (existing) return existing.then((result) => structuredClone(result));
+    return taskId + String.fromCharCode(0) + traceId;
+  }
 
-    let tracked;
-    const execution = executeOnce(taskInput, context).then((result) => structuredClone(result));
-    tracked = execution.finally(() => {
-      if (inFlightExecutions.get(key) === tracked) inFlightExecutions.delete(key);
+  function execute(taskInput, context = {}) {
+    let key;
+    try {
+      key = taskKey(taskInput);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const existing = inFlightExecutions.get(key);
+    if (existing) return existing.promise.then((result) => structuredClone(result));
+
+    const controller = new AbortController();
+    const active = { controller, promise: null };
+    const executionContext = { ...context, signal: controller.signal };
+    const execution = executeOnce(taskInput, executionContext).then((result) => structuredClone(result));
+    const tracked = execution.finally(() => {
+      if (inFlightExecutions.get(key) === active) inFlightExecutions.delete(key);
     });
-    inFlightExecutions.set(key, tracked);
+    active.promise = tracked;
+    inFlightExecutions.set(key, active);
     return tracked.then((result) => structuredClone(result));
   }
 
@@ -257,6 +269,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
       throw new Error("The completed handoff is waiting for an external approval outcome; attach an approved continuation step before resuming.");
     }
     let task = structuredClone(taskInput);
+    const outputs = task.steps
+      .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
+      .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
     const events = [];
     let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 0;
     const addEvent = (type, summary, details = {}) => {
@@ -264,6 +279,29 @@ export function createUniversalEntityOrchestrator(options = {}) {
       task.eventSequence = sequence;
       events.push(publish(task, type, summary, details, sequence));
     };
+    const signal = context.signal && typeof context.signal.aborted === "boolean" ? context.signal : null;
+    const cancellationReason = () => {
+      const reason = signal?.reason;
+      return typeof reason === "string" && reason.trim()
+        ? reason.trim().slice(0, 500)
+        : "Task cancelled by the owner.";
+    };
+    const finishCancellation = () => {
+      for (const step of task.steps) {
+        if (step.status === "pending" || step.status === "blocked") {
+          step.status = "skipped";
+          step.error = "Task cancelled before this step executed.";
+        }
+      }
+      task.status = "cancelled";
+      task.error = cancellationReason();
+      task.cancelledAt = now().toISOString();
+      task.updatedAt = task.cancelledAt;
+      addEvent("task_cancelled", task.error);
+      return { task, events, outputs, status: task.status };
+    };
+
+    if (signal?.aborted) return finishCancellation();
 
     if (task.approvalGate === "commander-human-review" && context.approvalGranted !== true) {
       task.status = "waiting_for_approval";
@@ -281,9 +319,6 @@ export function createUniversalEntityOrchestrator(options = {}) {
     task.status = "running";
     task.updatedAt = now().toISOString();
     addEvent("task_started", "Universal task execution started.");
-    const outputs = task.steps
-      .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
-      .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
     const dependencyIdsFor = (step) => Array.isArray(step.dependsOn)
       ? step.dependsOn
       : (() => {
@@ -347,6 +382,10 @@ export function createUniversalEntityOrchestrator(options = {}) {
         }
         return { step, executor, reason: permitted === true ? null : "permission_denied" };
       }));
+      if (signal?.aborted) {
+        finishCancellation();
+        break;
+      }
       const rejected = preflight.filter((item) => item.reason !== null);
       if (rejected.length) {
         task.status = "blocked";
@@ -385,6 +424,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
             task: structuredClone(task),
             step: structuredClone(item.step),
             context,
+            signal: signal ?? undefined,
             priorOutputs: outputs.slice(),
           });
           if (!output || typeof output !== "object" || Array.isArray(output)) {
@@ -454,6 +494,10 @@ export function createUniversalEntityOrchestrator(options = {}) {
         }
       }
 
+      if (signal?.aborted) {
+        finishCancellation();
+        break;
+      }
       if (failures.length) {
         task.status = "failed";
         task.error = failures[0].error;
@@ -478,6 +522,8 @@ export function createUniversalEntityOrchestrator(options = {}) {
         break;
       }
     }
+
+    if (signal?.aborted && task.status !== "cancelled") finishCancellation();
 
     if (task.status === "running" && task.steps.every((step) => step.status === "completed")) {
       task.status = "completed";
@@ -509,7 +555,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
     }
     if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be cancelled again.");
     if (taskInput.status === "running") {
-      throw new Error("An in-flight task requires its active executor cancellation signal.");
+      throw new Error("Use cancelActive() to request cooperative cancellation of an in-flight task.");
     }
     const task = structuredClone(taskInput);
     const events = [];
@@ -530,6 +576,15 @@ export function createUniversalEntityOrchestrator(options = {}) {
     return { task, events, outputs: [], status: task.status };
   }
 
+  async function cancelActive(taskInput, reason = "Task cancelled by the owner from Entity Core.") {
+    const key = taskKey(taskInput);
+    const active = inFlightExecutions.get(key);
+    if (!active) throw new Error("No active execution exists for this task and trace.");
+    const cancellationReason = cleanText(reason, "Cancellation reason", 500);
+    if (!active.controller.signal.aborted) active.controller.abort(cancellationReason);
+    return active.promise.then((result) => structuredClone(result));
+  }
+
   function registerExecutor(executorId, executor) {
     const key = cleanText(executorId, "Executor ID", 120);
     if (typeof executor !== "function") throw new Error("Executor must be a function.");
@@ -545,5 +600,5 @@ export function createUniversalEntityOrchestrator(options = {}) {
     return [...executors.keys()].sort();
   }
 
-  return Object.freeze({ plan, execute, resume, cancel, registerExecutor, unregisterExecutor, getExecutorIds });
+  return Object.freeze({ plan, execute, resume, cancel, cancelActive, registerExecutor, unregisterExecutor, getExecutorIds });
 }

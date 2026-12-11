@@ -108,6 +108,7 @@ export interface UniversalEntityExecutorInput {
   task: UniversalEntityTask;
   step: UniversalEntityExecutionStep;
   context: Record<string, unknown>;
+  signal?: AbortSignal;
   priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }>;
 }
 
@@ -145,6 +146,7 @@ export interface UniversalEntityOrchestrator {
   execute(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
   resume(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
   cancel(task: UniversalEntityTask, reason?: string): UniversalEntityExecutionResult;
+  cancelActive(task: UniversalEntityTask, reason?: string): Promise<UniversalEntityExecutionResult>;
   registerExecutor(executorId: string, executor: UniversalEntityExecutor): string;
   unregisterExecutor(executorId: string): boolean;
   getExecutorIds(): string[];

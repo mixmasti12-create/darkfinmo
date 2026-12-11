@@ -49,7 +49,7 @@ export interface EntityResearchMemoryDraft {
 }
 export type EntityTaskStatus =
   | "created" | "running" | "waiting-for-input" | "waiting-for-approval" | "delegated"
-  | "completed" | "failed" | "interrupted";
+  | "completed" | "failed" | "interrupted" | "cancelled";
 export type EntityTaskCapabilityId =
   | "general.conversation-assistance"
   | "general.coding-assistance"
@@ -402,6 +402,7 @@ export interface EntityTaskRecord {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  cancelledAt?: string | null;
 }
 export interface EntityTaskDraft {
   taskId?: string;
@@ -1201,14 +1202,15 @@ export function createEntityTaskRecord(
 }
 
 const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly EntityTaskStatus[]>> = Object.freeze({
-  created: ["running", "waiting-for-input", "failed", "interrupted"],
-  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
-  "waiting-for-input": ["running", "failed", "interrupted"],
-  "waiting-for-approval": ["delegated", "running", "failed", "interrupted"],
-  delegated: ["running", "completed", "failed", "interrupted"],
+  created: ["running", "waiting-for-input", "failed", "interrupted", "cancelled"],
+  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted", "cancelled"],
+  "waiting-for-input": ["running", "failed", "interrupted", "cancelled"],
+  "waiting-for-approval": ["delegated", "running", "failed", "interrupted", "cancelled"],
+  delegated: ["running", "completed", "failed", "interrupted", "cancelled"],
   completed: [],
   failed: [],
   interrupted: [],
+  cancelled: [],
 });
 
 export function transitionEntityTaskRecord(
@@ -1230,7 +1232,7 @@ export function transitionEntityTaskRecord(
   if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
-  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
+  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted" || nextStatus === "cancelled";
   const summary = updates.summary === undefined
     ? current.summary
     : updates.summary === null ? null : cleanText(updates.summary, 500);
@@ -1255,6 +1257,7 @@ export function transitionEntityTaskRecord(
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     updatedAt: timestamp,
     completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
+    cancelledAt: nextStatus === "cancelled" ? timestamp : nextStatus === "running" ? null : current.cancelledAt,
   };
   const taskTrace = [
     ...(state.taskTrace ?? []),
@@ -1738,7 +1741,7 @@ export function appendEntityTaskExecutionEvents(
         : event.type === "step_failed" || event.type === "task_failed"
           ? "failed"
           : event.type === "task_cancelled"
-            ? "interrupted"
+            ? "cancelled"
             : event.type === "task_blocked"
               ? "waiting-for-input"
               : event.type === "capability_progress"
