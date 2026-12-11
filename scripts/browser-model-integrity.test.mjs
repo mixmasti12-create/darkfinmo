@@ -94,10 +94,19 @@ test("streaming SHA-256 response forwards bytes only while hashing and errors on
         controller.enqueue(content.subarray(65_537));
         controller.close();
       },
-    })),
+    }), {
+      headers: {
+        "content-length": String(content.byteLength),
+        "content-encoding": "gzip",
+        "content-type": "application/octet-stream",
+      },
+    }),
     file,
     webcrypto,
   );
+  assert.equal(guarded.headers.has("content-length"), false);
+  assert.equal(guarded.headers.has("content-encoding"), false);
+  assert.equal(guarded.headers.get("content-type"), "application/octet-stream");
   assert.deepEqual(Buffer.from(await guarded.arrayBuffer()), content);
 
   const cleanup = { calls: 0 };
