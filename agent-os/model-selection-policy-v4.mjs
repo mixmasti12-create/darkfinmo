@@ -217,7 +217,7 @@ function resultEnvelope(agentId, taskProfile, nowIso) {
       "Latency and invocation reliability are aggregated with one equal-weight sample per distinct task; repeated calls within a task do not increase the task sample count.",
       "Role-readiness benchmark receipts must be owned by the same source runtime and agent; unscoped or foreign-runtime history is not reused.",
       "The role-level readiness suite is only a safety and structured-response precondition, not proof of task-specific factual accuracy or financial skill.",
-      "Standard profiles require a fresh exact-profile synthetic task benchmark and invocation-bound Risk Auditor receipt; complex profiles remain blocked until their own suite is registered and commissioned.",
+      "Standard profiles require a fresh exact-profile synthetic task benchmark and invocation-bound Risk Auditor receipt; complex profiles additionally require a fresh exact-profile complex receipt and five settled complex tasks with measured reliability and latency.",
       "Recommendations do not assign models, load or download models, start inference, or enable provider failover.",
     ],
   };
@@ -386,7 +386,7 @@ export function recommendTaskModelsV4(input = {}) {
         candidates.push({
           modelName: model.modelName,
           status: "task_benchmark_required",
-          reason: "No fresh, exact-model synthetic standard benchmark with a qualified invocation-bound Risk Auditor receipt is available.",
+          reason: "No fresh, exact-model synthetic " + profile.complexity + " benchmark with a qualified invocation-bound Risk Auditor receipt is available.",
           distinctTaskCount: 0,
           invocationCount: 0,
           reliabilityScore: null,
