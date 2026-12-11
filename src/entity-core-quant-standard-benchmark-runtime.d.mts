@@ -1,25 +1,10 @@
+import type { EntityModelInvocationRecord } from "./autonomous-entity-core";
+
 export const ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID: "run-entity-core-quant-standard-benchmark";
 export const ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID: "audit-entity-core-quant-standard-benchmark";
 export const ENTITY_CORE_QUANT_STANDARD_RISK_CHECK_IDS: readonly string[];
 
-export interface EntityCoreQuantModelInvocationEvidence {
-  invocationId: string;
-  agentId: string;
-  taskId: string;
-  traceId?: string | null;
-  executionRunId: string;
-  accountId?: string | null;
-  providerId: string;
-  providerKind: string;
-  modelId: string;
-  executionLocation: string;
-  promptTemplateId: string;
-  promptHash: string;
-  outputHash?: string | null;
-  status: string;
-  durationMs: number;
-  recordedAt: string;
-}
+export interface EntityCoreQuantModelInvocationEvidence extends EntityModelInvocationRecord {}
 
 export interface EntityCoreQuantBenchmarkModelCentre {
   getStatus(): Promise<Record<string, unknown>>;
