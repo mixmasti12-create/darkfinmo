@@ -250,6 +250,27 @@ test("every supported chat capability resolves to its own executor and lead spec
   }
 });
 
+test("complex Entity Core Quant benchmark is a separate Quant then Risk task graph using existing BCL-owned executors", () => {
+  assert.equal(
+    getEntityCoreCapabilityExecutorId("finance-news.direct-research", "entity-core-quant-complex-benchmark"),
+    "entity-core-finance-news",
+  );
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "entity-core-quant-complex-benchmark",
+    capabilityId: "finance-news.direct-research",
+    query: "Run the Entity Core complex Quant finance benchmark",
+  });
+  assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+    ["run-entity-core-quant-complex-benchmark", "quant-strategist", "entity-core-finance-news-quant", []],
+    ["audit-entity-core-quant-complex-benchmark", "risk-auditor", "entity-core-finance-news-risk-audit", ["run-entity-core-quant-complex-benchmark"]],
+  ]);
+  assert.deepEqual(plan.selectedAgentIds, ["commander", "quant-strategist", "risk-auditor"]);
+  const assignments = new Map(listBusinessCapabilityAssignments({ runtime: "entity-core" })
+    .map((item) => [item.workUnitType, item.agentId]));
+  assert.equal(assignments.get("entity-core-finance-news-quant"), "quant-strategist");
+  assert.equal(assignments.get("entity-core-finance-news-risk-audit"), "risk-auditor");
+});
+
 test("standard Entity Core Quant benchmark is a separate Quant then Risk task graph with existing BCL-owned executors", () => {
   assert.equal(
     getEntityCoreCapabilityExecutorId("finance-news.direct-research", "entity-core-quant-standard-benchmark"),
