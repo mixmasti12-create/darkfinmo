@@ -178,14 +178,10 @@ const modelLfsFile = (path: string, expected: string, size: number): BrowserMode
 
 const LLAMA_SHARED_FILES: readonly BrowserModelIntegrityFile[] = Object.freeze([
   modelGitFile("tokenizer.json", "5cc5f00a5b203e90a27a3bd60d1ec393b07971e8", 9085657),
-  modelGitFile("tokenizer_config.json", "4ff488a165e900e5129cda7c20ab32d568d2a475", 54528),
 ]);
 
 const SMOL_SHARED_FILES: readonly BrowserModelIntegrityFile[] = Object.freeze([
-  modelGitFile("merges.txt", "69503b13f727ba3812b6803e97442a6de05ef5eb", 466391),
   modelGitFile("tokenizer.json", "f922b1797f0c88e71addc8393787831f2477a4bd", 2104556),
-  modelGitFile("tokenizer_config.json", "76b6b266c3d0a53828e0fdd281dd9bb76d0bed78", 3764),
-  modelGitFile("vocab.json", "0ad5ecc2035b7031b88afb544ee95e2d49baa484", 800662),
 ]);
 
 const MODEL_INTEGRITY_FILES: Readonly<Record<string, readonly BrowserModelIntegrityFile[]>> =
