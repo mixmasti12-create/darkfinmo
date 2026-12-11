@@ -4932,6 +4932,10 @@ export function EntityCoreChat() {
             item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
+          const uxDraft = priorOutputs.find((item) =>
+            item.stepId === "review-finance-report-quality" && item.agentId === "ux-intelligence");
+          const uxRiskOutput = priorOutputs.find((item) =>
+            item.stepId === "audit-finance-report-quality" && item.agentId === "risk-auditor");
           const readToolReceipt = (value: unknown): { invocationId: string; outputHash: string } | null => {
             if (!value || typeof value !== "object" || Array.isArray(value)) return null;
             const candidate = value as Record<string, unknown>;
@@ -4964,6 +4968,45 @@ export function EntityCoreChat() {
             ?? findPersistedReceipt("synthesize-finance-report", "commander", "entity-core-finance-news-synthesis");
           const riskReceipt = readToolReceipt(riskOutput?.output?.entityCoreToolInvocation)
             ?? findPersistedReceipt("audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit");
+          const uxDraftReceipt = readToolReceipt(uxDraft?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("review-finance-report-quality", "ux-intelligence", "entity-core-finance-news-ux-review");
+          const uxRiskReceipt = readToolReceipt(uxRiskOutput?.output?.entityCoreToolInvocation)
+            ?? findPersistedReceipt("audit-finance-report-quality", "risk-auditor", "entity-core-finance-news-ux-risk-audit");
+          const uxVerification = (activeState.executionVerifications ?? []).find((item) =>
+            item.taskId === activeTask.taskId
+            && item.traceId === activeTask.traceId
+            && item.executionRunId === activeTask.executionRunId
+            && (item.accountId ?? null) === (activeTask.canonicalAccountId ?? null)
+            && item.reviewerAgentId === "risk-auditor"
+            && item.reviewedAgentId === "ux-intelligence"
+            && item.reviewedStepId === "review-finance-report-quality"
+            && item.reviewerStepId === "audit-finance-report-quality"
+            && item.reviewScope === "experience-report-integrity"
+            && item.verificationStatus === "passed"
+            && typeof item.reviewedToolInvocationId === "string"
+            && typeof item.reviewerToolInvocationId === "string"
+            && typeof item.reviewedToolOutputHash === "string"
+            && typeof item.reviewerToolOutputHash === "string"
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewedOutputHash)
+            && /^sha256:[a-f0-9]{64}$/.test(item.reviewOutputHash)
+            && Array.isArray(item.reviewChecks)
+            && item.reviewChecks.length >= 10
+            && item.reviewChecks.every((check) => check.status === "passed" || check.status === "not_applicable"));
+          const uxVerificationMatchesReceipts = uxVerification
+            && uxDraftReceipt && uxRiskReceipt
+            && uxVerification.reviewedToolInvocationId === uxDraftReceipt.invocationId
+            && uxVerification.reviewedToolOutputHash === uxDraftReceipt.outputHash
+            && uxVerification.reviewerToolInvocationId === uxRiskReceipt.invocationId
+            && uxVerification.reviewerToolOutputHash === uxRiskReceipt.outputHash;
+          const financeUxReview = uxDraft?.output?.financeReportQualityReview;
+          const uxReviewBindsExactCommanderReport = financeUxReview?.qualityStatus === "passed"
+            && financeUxReview?.commanderReportInvocationId === draftReceipt?.invocationId
+            && financeUxReview?.commanderReportOutputHash === draftReceipt?.outputHash;
+          if (!uxVerificationMatchesReceipts
+            || uxRiskOutput?.output?.experienceReviewStatus !== "passed"
+            || !uxReviewBindsExactCommanderReport) {
+            throw new Error("Commander publication requires a persisted passing Risk Auditor report-quality verification bound to the exact UX review and exact Commander synthesis invocation.");
+          }
           const verification = (activeState.executionVerifications ?? []).find((item) =>
             item.taskId === activeTask.taskId
             && item.traceId === activeTask.traceId
