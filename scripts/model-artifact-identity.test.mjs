@@ -157,9 +157,10 @@ test("loader attestation rejects partial, duplicate, foreign and mismatched arti
       index === 0 ? { ...file, actualGitBlobSha1: "0".repeat(40) } : file)),
     /Git blob verification is missing or mismatched/,
   );
+  const sha256Index = files.findIndex((file) => file.algorithm === "sha256");
   await assert.rejects(
     () => createBrowserModelLoaderAttestation(modelId, files.map((file, index) =>
-      index === 1 && file.algorithm === "sha256" ? { ...file, actualSha256: "0".repeat(64) } : file)),
+      index === sha256Index ? { ...file, actualSha256: "0".repeat(64) } : file)),
     /SHA-256 verification is missing or mismatched/,
   );
 });
