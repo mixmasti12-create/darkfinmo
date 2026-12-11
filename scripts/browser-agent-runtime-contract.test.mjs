@@ -385,4 +385,11 @@ test("Browser Agent OS Round Table and terminal Evolution inference revalidate e
     1,
     "the shared Round Table model helper must authorize each role at the actual queue boundary",
   );
+  assert.equal(
+    (roundTable.match(/await modelJson\(api, kernel, state\.modelId,/g) ?? []).length,
+    4,
+    "both review rounds, Quant revision and Commander closeout must use the guarded helper",
+  );
+  assert.doesNotMatch(roundTable, /await modelJson\(kernel,/,
+    "no Round Table employee inference may bypass queue-time authorization");
 });

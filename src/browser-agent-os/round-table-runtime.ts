@@ -211,7 +211,7 @@ export async function runBrowserRoundTable(
   const round2 = [];
   for (const agentId of REVIEWERS) {
     onStage?.("Round 2 · " + NAMES[agentId] + " review of the revision");
-    const raw = await modelJson(kernel, agentId, [
+    const raw = await modelJson(api, kernel, state.modelId, agentId, [
       "You are " + NAMES[agentId] + " in Round Table Round 2. Inspect the revised proposal and check whether Round 1 objections were substantively addressed.",
       ROLE_BRIEF[agentId],
       "Return JSON only with keys summary, objections, vetoFlags. Use only supplied IDs. Do not silently withdraw an unresolved material objection. Only Risk Auditor may issue evidence-backed high or critical veto flags.",
