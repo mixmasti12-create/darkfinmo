@@ -872,7 +872,7 @@ test("Finance & News UX review checks presentation only and preserves evidence a
   assert.equal(review.reviewType, "finance-report-presentation-review.v1");
   assert.equal(review.checks.length, 5);
   assert.deepEqual(review.evidenceRefs, ["evidence-1"]);
-  assert.match(review.summary, /presentation checks only/i);
+  assert.match(review.summary, /bounded presentation checks/i);
   const altered = reviewEntityCoreFinanceReportPresentation({
     reportText: report.replace("No trade, broker order or external financial transaction was performed.", ""),
     reportSha256: "sha256:" + "b".repeat(64),
