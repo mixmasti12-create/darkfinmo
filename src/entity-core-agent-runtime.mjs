@@ -433,8 +433,9 @@ export function createEntityCoreAgentRuntime(options = {}) {
           modelCentre: createAgentScopedModelCentre(options.modelCentre, {
             agentId, task, step, context,
             authorizeModelInvocation: async () => {
-              if (await getAgentStatus(agentId) !== "active") return false;
-              return permitted({
+              const cancellationRequested = () => context?.signal?.aborted === true;
+              if (cancellationRequested() || await getAgentStatus(agentId) !== "active") return false;
+              const authorized = await permitted({
                 operation: "agent.execute",
                 agentId,
                 permissionKeys: [...profile.permissions],
@@ -442,6 +443,13 @@ export function createEntityCoreAgentRuntime(options = {}) {
                 step,
                 context,
               });
+              // Permission adapters may be asynchronous. Recheck cancellation
+              // and role state after they settle, immediately before the model
+              // provider is invoked, so a signal/role change during that await
+              // cannot authorize a stale inference.
+              return authorized === true
+                && !cancellationRequested()
+                && await getAgentStatus(agentId) === "active";
             },
           }),
         });
