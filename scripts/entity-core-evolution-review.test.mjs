@@ -339,6 +339,134 @@ function delegatedFixture() {
   return { task, traceEvents: base.traceEvents, linkedMissionSnapshot };
 }
 
+function completedLinkedFixture() {
+  const base = delegatedFixture();
+  const task = {
+    ...base.task,
+    status: "completed",
+    linkedMissionProgress: {
+      missionStatus: "completed",
+      totalTasks: 1,
+      completedTasks: 1,
+      failedTasks: 0,
+      activeTasks: 0,
+      latestSummary: "Data Scout completed the linked mission task and Risk Auditor verified its artifact.",
+      updatedAt: "2026-12-05T06:05:00.000Z",
+    },
+  };
+  const outputHash = "sha256:" + "a".repeat(64);
+  const verificationId = "mission-verification-1";
+  const artifactId = "mission-artifact-1";
+  const runId = "mission-run-1";
+  const mission = {
+    ...base.linkedMissionSnapshot.mission,
+    status: "completed",
+    scope: "finance_only",
+  };
+  const tasks = base.linkedMissionSnapshot.tasks.map((item) => ({
+    ...item,
+    status: "completed",
+    verificationStatus: "passed",
+    outputHash,
+  }));
+  const runs = [{
+    runId,
+    missionId: mission.missionId,
+    taskId: tasks[0].taskId,
+    agentId: "data-scout",
+    status: "completed",
+    summary: "Data Scout completed the linked mission task.",
+    startedAt: "2026-12-05T06:02:00.000Z",
+    finishedAt: tasks[0].completedAt,
+  }];
+  const artifacts = [{
+    artifactId,
+    missionId: mission.missionId,
+    taskId: tasks[0].taskId,
+    agentId: "data-scout",
+    artifactType: "agent_result",
+    summary: "The issuer disclosure research result.",
+    contentHash: outputHash,
+  }];
+  const verifications = [{
+    verificationId,
+    missionId: mission.missionId,
+    taskId: tasks[0].taskId,
+    passed: true,
+    reviewerAgentId: "risk-auditor",
+    reason: "Risk Auditor independently verified the specialist artifact.",
+  }];
+  const terminalReceipt = {
+    version: 1,
+    sourceTaskRef: { runtime: "entity-core", kind: "task", id: task.taskId },
+    sourceMessageRef: { runtime: "entity-core", kind: "message", id: task.coordinationMessageId },
+    targetMissionRef: { runtime: "browser-agent-os", kind: "mission", id: mission.missionId },
+    outcome: "completed",
+    targetTaskCount: 1,
+    verifiedSpecialistTaskCount: 1,
+    riskReviewTaskCount: 0,
+    targetExecutionReceiptRefs: [{
+      targetTaskRef: { runtime: "browser-agent-os", kind: "task", id: tasks[0].taskId },
+      receiptRef: { runtime: "browser-agent-os", kind: "execution-receipt", id: "mission-receipt-1" },
+      runRef: { runtime: "browser-agent-os", kind: "run", id: runId },
+      agentId: "data-scout",
+      taskType: "finance_research",
+      outcome: "completed",
+      verificationStatus: "passed",
+      reviewerAgentId: "risk-auditor",
+      verificationRef: { runtime: "browser-agent-os", kind: "verification", id: verificationId },
+      verificationAtUtc: "2026-12-05T06:05:00.000Z",
+      resultHash: outputHash,
+      resultArtifactId: artifactId,
+    }],
+    receiptId: "mission_execution_" + "b".repeat(32),
+    resultHash: "sha256:" + "c".repeat(64),
+    receiptCount: 1,
+    openCriticalVetoCount: 0,
+    recordedAtUtc: "2026-12-05T06:05:00.000Z",
+  };
+  task.linkedMissionProgress.terminalReceipt = terminalReceipt;
+  task.linkedMissionProgress.receiptSummary = {
+    version: 1,
+    targetRuntime: "browser-agent-os",
+    sourceTaskId: task.taskId,
+    coordinationMessageId: task.coordinationMessageId,
+    missionId: mission.missionId,
+    targetTaskIds: [tasks[0].taskId],
+    targetTaskCount: 1,
+    correlatedTaskCount: 1,
+    taskCoverage: "complete",
+    receiptCoverage: "complete",
+    receiptCount: 1,
+    receipts: [],
+    riskVetoes: [],
+    riskVetoCoverage: "complete",
+    closeoutAssessment: {
+      ready: true,
+      outcome: "completed",
+      openCriticalVetoCount: 0,
+      targetTaskCount: 1,
+      specialistTaskCount: 1,
+      verifiedSpecialistTaskCount: 1,
+      riskReviewTaskCount: 0,
+    },
+    projectedAt: "2026-12-05T06:05:00.000Z",
+  };
+  return {
+    task,
+    traceEvents: base.traceEvents,
+    linkedMissionSnapshot: {
+      ...base.linkedMissionSnapshot,
+      mission,
+      tasks,
+      runs,
+      artifacts,
+      verifications,
+      riskVetoes: [],
+    },
+  };
+}
+
 test("delegated Entity Core review includes only the exact completed linked Finance mission", async () => {
   const { task, traceEvents, linkedMissionSnapshot } = delegatedFixture();
   const seen = [];
@@ -372,6 +500,88 @@ test("delegated Entity Core review includes only the exact completed linked Fina
   assert.equal(result.followUpTasksCreated, 0);
   assert.equal(result.doctrineActivated, false);
   assert.equal(result.modelWeightsChanged, false);
+});
+
+test("completed linked Entity Core tasks pass Evolution review only with a matching verified terminal mission receipt", async () => {
+  const { task, traceEvents, linkedMissionSnapshot } = completedLinkedFixture();
+  const seen = [];
+  const model = responseModel([
+    { summary: "Commander reconciled the completed Entity Core handoff and linked finance mission.", diagnosticThemes: ["The terminal receipt binds one completed specialist outcome."] },
+    { summary: "The linked mission contains a Risk-verified Data Scout output.", recommendations: [{
+      ...candidate,
+      sourceReferences: [
+        { type: "mission-task", id: "mission-task-1" },
+        { type: "mission-artifact", id: "mission-artifact-1" },
+        { type: "mission-verification", id: "mission-verification-1" },
+      ],
+    }] },
+    { passed: true, explanation: "The proposal is grounded in the exact terminal receipt and verified mission records.", objections: [] },
+  ], seen);
+
+  const result = await runReview({
+    task, traceEvents, linkedMissionSnapshot, model,
+    now: new Date("2026-12-05T06:06:00.000Z"),
+  });
+  assert.equal(result.linkedMissionId, "mission-linked-1");
+  assert.equal(result.recommendationCount, 1);
+  assert.ok(seen.every((call) => call.options.system === "agent-os"));
+  assert.equal(JSON.stringify(seen).includes("mission_execution_" + "b".repeat(32)), true);
+  assert.equal(result.followUpTasksCreated, 0);
+  assert.equal(result.doctrineActivated, false);
+  assert.equal(result.modelWeightsChanged, false);
+});
+
+test("completed linked mission review fails closed without the terminal receipt or exact Risk and artifact lineage", async () => {
+  const base = completedLinkedFixture();
+  const noReceipt = structuredClone(base.task);
+  delete noReceipt.linkedMissionProgress.terminalReceipt;
+  await assert.rejects(
+    () => runReview({
+      task: noReceipt, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: base.linkedMissionSnapshot, model: responseModel([]),
+    }),
+    /requires its persisted terminal mission receipt/,
+  );
+
+  const wrongOutputHash = structuredClone(base.linkedMissionSnapshot);
+  wrongOutputHash.tasks[0].outputHash = "sha256:" + "d".repeat(64);
+  await assert.rejects(
+    () => runReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: wrongOutputHash, model: responseModel([]),
+    }),
+    /does not match the target task identity or output hash/,
+  );
+
+  const missingArtifact = structuredClone(base.linkedMissionSnapshot);
+  missingArtifact.artifacts = [];
+  await assert.rejects(
+    () => runReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: missingArtifact, model: responseModel([]),
+    }),
+    /does not match the exact persisted task artifact/,
+  );
+
+  const missingRisk = structuredClone(base.linkedMissionSnapshot);
+  missingRisk.verifications = [];
+  await assert.rejects(
+    () => runReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: missingRisk, model: responseModel([]),
+    }),
+    /does not match the persisted Risk Auditor verification record/,
+  );
+
+  const unfinishedMission = structuredClone(base.linkedMissionSnapshot);
+  unfinishedMission.mission.status = "running";
+  await assert.rejects(
+    () => runReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: unfinishedMission, model: responseModel([]),
+    }),
+    /does not point to a completed finance-only mission/,
+  );
 });
 
 test("delegated review rejects mismatched handoff IDs and unfinished mission tasks", async () => {
