@@ -306,7 +306,7 @@ export async function runBrowserLearningReview(
         continue;
       }
       onStage?.("Risk Auditor · independently review Data Scout follow-up " + (index + 1));
-      const risk = await infer(kernel, "risk-auditor", [
+      const risk = await infer(api, kernel, modelState.modelId, "risk-auditor", [
         "You are Risk Auditor independently reviewing a proposed targeted Data Scout re-research request.",
         "Review only the exact cited source records and determine whether they demonstrate a real stale-source, missing-evidence, failed/blocked task, failed/recovered run, or incomplete review that warrants new research.",
         "Confirm the request is narrow, finance-research-only, public/read-only, non-duplicative and suitable for Data Scout. Reject unsupported, ambiguous, already-resolved, overbroad or unsafe requests.",

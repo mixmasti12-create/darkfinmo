@@ -229,7 +229,7 @@ async function revalidateQueuedBrowserTaskInference(
 export async function revalidateQueuedBrowserAgentRoleInference(
   api: AgentOSApi,
   kernel: RuntimeModelKernel,
-  agentId: RuntimeAgentId,
+  agentId: RuntimeAgentId | "evolution-agent",
   expectedModelName: string,
   requiredPermissions: string[],
   requireModelAssignment = true,
@@ -247,6 +247,9 @@ export async function revalidateQueuedBrowserAgentRoleInference(
     throw new Error("The assigned browser-local model changed while role inference was queued; no model request was sent.");
   }
   if (requireModelAssignment) {
+    if (agentId === "evolution-agent") {
+      throw new Error("Evolution Agent does not receive an ordinary task model assignment.");
+    }
     const assignmentState = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
     const assignment = assignmentState.assignments.find((item) => item.agentId === agentId);
     assertBrowserAgentModelRoute(agentId, assignment, status);
