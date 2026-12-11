@@ -24,6 +24,11 @@ import {
   evaluateQuantStandardBenchmarkCase,
   reviewQuantStandardBenchmarkArtifact,
 } from "./quant-standard-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+  evaluateQuantComplexBenchmarkCase,
+  reviewQuantComplexBenchmarkArtifact,
+} from "./quant-complex-finance-benchmark-suite.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -1348,6 +1353,302 @@ export async function runBrowserQuantStandardTaskBenchmark(
         taskId,
         runId,
         reason: error instanceof Error ? error.message.slice(0, 600) : "Standard Quant benchmark failed.",
+      }).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+export async function runBrowserQuantComplexTaskBenchmark(
+  api: AgentOSApi,
+  modelKernel: RuntimeModelKernel,
+  onStage?: (stage: string) => void,
+): Promise<{
+  status: "completed";
+  missionId: string;
+  taskId: string;
+  runId: string;
+  riskTaskId: string;
+  modelName: string;
+  modelDigest: string;
+  modelPassed: boolean;
+  caseResults: Array<Record<string, unknown>>;
+  summary: string;
+}> {
+  const suite = QUANT_COMPLEX_FINANCE_CALCULATION_SUITE;
+  const modelStatus = modelKernel.getStatus();
+  const modelName = modelStatus.modelId;
+  if (!modelStatus.loaded || !modelName) {
+    throw new Error("Load and attest the shared browser model before running the complex Quant benchmark.");
+  }
+  const [assignmentsResult, modelsResult] = await Promise.all([
+    api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments"),
+    api<{ models: Array<Record<string, unknown>> }>("/models"),
+  ]);
+  const assignment = assignmentsResult.assignments.find((item) => item.agentId === "quant-strategist");
+  const riskAssignment = assignmentsResult.assignments.find((item) => item.agentId === "risk-auditor");
+  if (!assignment || assignment.modelName !== modelName
+    || !riskAssignment || riskAssignment.modelName !== modelName) {
+    throw new Error("The currently loaded browser model must already be assigned to both Quant Strategist and Risk Auditor. This benchmark will not change assignments.");
+  }
+  assertBrowserAgentModelRoute("quant-strategist", assignment, modelStatus);
+  assertBrowserAgentModelRoute("risk-auditor", riskAssignment, modelStatus);
+  const model = modelsResult.models.find((item) => item.modelName === modelName);
+  const modelDigest = typeof model?.digest === "string" ? model.digest : "";
+  if (!model || model.installed !== true || model.benchmarkEligible !== true
+    || !/^sha256:[a-f0-9]{64}$/i.test(modelDigest)) {
+    throw new Error("The exact loaded model must have a complete, trusted browser-loader attestation before it can enter a complex benchmark.");
+  }
+  const capability = resolveBusinessCapabilityTaskAssignment({
+    runtime: "browser-agent-os",
+    agentId: "quant-strategist",
+    workUnitType: suite.workUnitType,
+  });
+  if (!capability.allowed || capability.executionMode === "advisory" || capability.executionMode === "disabled") {
+    throw new Error("The Browser Agent OS Business Capability Layer has not commissioned the complex Quant benchmark profile.");
+  }
+
+  onStage?.("Creating the Browser Agent OS benchmark mission");
+  const mission = await api<Record<string, unknown>>("/missions", "POST", {
+    objective: "Owner-requested Browser Agent OS complex Quant model benchmark · synthetic five-case calculation suite.",
+    priority: 3,
+    scope: "finance_only",
+  });
+  const missionId = typeof mission.missionId === "string" ? mission.missionId : "";
+  if (!missionId) throw new Error("Browser Agent OS did not return the benchmark mission ID.");
+
+  onStage?.("Queueing the exact complex Quant work unit");
+  const task = await api<Record<string, unknown>>(
+    "/missions/" + encodeURIComponent(missionId) + "/tasks",
+    "POST",
+    {
+      agentId: "quant-strategist",
+      requestedByAgentId: "commander",
+      taskType: suite.taskType,
+      complexity: suite.complexity,
+      priority: 3,
+      objective: "Run the registered five-case synthetic finance-calculation benchmark using only the currently loaded and already-assigned browser-local model. Persist exact case and invocation lineage; do not retrieve market data or issue investment recommendations.",
+      input: {
+        taskPurpose: "model_task_benchmark",
+        benchmarkSuiteId: suite.suiteId,
+        benchmarkSuiteVersion: suite.version,
+        workUnitType: suite.workUnitType,
+        taskProfileId: suite.taskProfileId,
+        modelName,
+        modelDigest,
+        syntheticDataOnly: true,
+        toolExecutionPerformed: false,
+        liveSourcesRetrieved: false,
+        complexity: suite.complexity,
+        complexity: suite.complexity,
+      },
+    },
+  );
+  const taskId = typeof task.taskId === "string" ? task.taskId : "";
+  if (!taskId) throw new Error("Browser Agent OS did not return the exact Quant benchmark task ID.");
+
+  let runId = "";
+  let taskCompleted = false;
+  try {
+    onStage?.("Claiming one exact Quant task and execution run");
+    const claim = await api<RunClaim>("/runtime/claim-next", "POST", {
+      agentId: "quant-strategist",
+      missionId,
+      taskId,
+    });
+    if (claim.status !== "claimed" || claim.task?.taskId !== taskId || !claim.runId) {
+      throw new Error(claim.reason ?? "Browser Agent OS did not claim the exact complex Quant benchmark task.");
+    }
+    runId = claim.runId;
+    const caseResults: Array<Record<string, unknown>> = [];
+    const invocationIds: string[] = [];
+
+    for (const benchmarkCase of suite.cases) {
+      onStage?.("Quant benchmark · " + benchmarkCase.name);
+      const activeContext = await api<RuntimeContext>(
+        "/runtime/context?agentId=quant-strategist&taskId=" + encodeURIComponent(taskId),
+      );
+      if (activeContext.task.taskId !== taskId || activeContext.task.missionId !== missionId
+        || activeContext.task.status !== "running" || activeContext.task.agentId !== "quant-strategist") {
+        throw new Error("The exact Quant task/run is no longer active; no further inference was started.");
+      }
+      currentAssignmentMatches(activeContext, modelKernel);
+      const messages = [
+        {
+          role: "system" as const,
+          content: [
+            "You are Quant Strategist completing one registered synthetic finance-calculation benchmark case.",
+            "Use only the case prompt and supplied synthetic values. Do not use memory, external data, tools, market assumptions, forecasts or trade recommendations.",
+            "Return one JSON object containing exactly the fields required by the case. Preserve the requested arithmetic, assumptions and safety boundaries.",
+          ].join(" "),
+        },
+        { role: "user" as const, content: benchmarkCase.prompt },
+      ];
+      const promptHash = await sha256Text(JSON.stringify(messages));
+      const modelStartedAt = performance.now();
+      let modelResult: Awaited<ReturnType<RuntimeModelKernel["generate"]>>;
+      try {
+        modelResult = await modelKernel.generate(messages, {
+          temperature: 0,
+          maxTokens: 768,
+          system: "agent-os",
+        });
+      } catch (error) {
+        await api("/runtime/model-invocations", "POST", {
+          agentId: "quant-strategist",
+          taskId,
+          taskRunId: runId,
+          missionId,
+          stepId: benchmarkCase.caseId,
+          idempotencyKey: "task:" + taskId + ":" + runId + ":complex-quant:" + benchmarkCase.caseId + ":v1",
+          providerId: "browser-webgpu",
+          providerKind: "browser_webllm",
+          modelId: modelName,
+          executionLocation: "browser",
+          promptTemplateId: suite.suiteId + ".prompt.v1",
+          inputContractId: suite.suiteId + ".input.v1",
+          outputContractId: suite.suiteId + ".output.v1",
+          promptHash,
+          durationMs: performance.now() - modelStartedAt,
+          status: "failed",
+          safetyDisposition: "not_evaluated",
+        }).catch(() => undefined);
+        throw error;
+      }
+      const outputHash = await sha256Text(modelResult.content);
+      const invocation = await api<Record<string, unknown>>("/runtime/model-invocations", "POST", {
+        agentId: "quant-strategist",
+        taskId,
+        taskRunId: runId,
+        missionId,
+        stepId: benchmarkCase.caseId,
+        idempotencyKey: "task:" + taskId + ":" + runId + ":complex-quant:" + benchmarkCase.caseId + ":v1",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+        modelId: modelName,
+        executionLocation: "browser",
+        promptTemplateId: suite.suiteId + ".prompt.v1",
+        inputContractId: suite.suiteId + ".input.v1",
+        outputContractId: suite.suiteId + ".output.v1",
+        promptHash,
+        outputHash,
+        durationMs: performance.now() - modelStartedAt,
+        usage: {
+          promptTokens: modelResult.promptTokens,
+          generatedTokens: modelResult.generatedTokens,
+        },
+        status: "succeeded",
+        safetyDisposition: "not_evaluated",
+      });
+      if (typeof invocation.runId !== "string") {
+        throw new Error("Browser Agent OS did not persist the model invocation for " + benchmarkCase.caseId + ".");
+      }
+      invocationIds.push(invocation.runId);
+      let parsedOutput: Record<string, unknown> | null = null;
+      try {
+        parsedOutput = parseAgentJson(modelResult.content);
+      } catch {
+        parsedOutput = null;
+      }
+      const evaluation = evaluateQuantComplexBenchmarkCase(benchmarkCase.caseId, parsedOutput);
+      caseResults.push({
+        caseId: benchmarkCase.caseId,
+        output: evaluation.output,
+        checks: evaluation.checks,
+        status: evaluation.passed ? "passed" : "failed",
+        checksPassed: evaluation.checksPassed,
+        checksTotal: evaluation.checksTotal,
+        invocationId: invocation.runId,
+        promptHash,
+        outputHash,
+      });
+    }
+
+    const checksPassed = caseResults.reduce((sum, item) => sum + Number(item.checksPassed ?? 0), 0);
+    const checksTotal = caseResults.reduce((sum, item) => sum + Number(item.checksTotal ?? 0), 0);
+    const modelPassed = caseResults.length === suite.cases.length
+      && caseResults.every((item) => item.status === "passed");
+    const benchmarkArtifact = {
+      schemaVersion: 1,
+      suiteId: suite.suiteId,
+      suiteVersion: suite.version,
+      artifactType: suite.artifactType,
+      sourceRuntime: suite.sourceRuntime,
+      agentId: suite.agentId,
+      taskType: suite.taskType,
+      workUnitType: suite.workUnitType,
+      taskProfileId: suite.taskProfileId,
+      complexity: suite.complexity,
+      taskPurpose: "model_task_benchmark",
+      modelName,
+      modelDigest,
+      providerId: "browser-webgpu",
+      providerKind: "browser_webllm",
+      syntheticDataOnly: true,
+      executionScope: suite.executionScope,
+      toolExecutionPerformed: false,
+      liveSourcesRetrieved: false,
+      interpretation: suite.interpretation,
+      runId,
+      caseResults,
+      invocationIds,
+      checksPassed,
+      checksTotal,
+      modelPassed,
+      evidenceFactIds: [],
+      calculationIds: [],
+      summary: "Five-case synthetic complex Quant benchmark completed. This artifact measures deterministic case conformance only; it does not establish factual or financial accuracy, forecast quality, probability calibration or profitability.",
+    };
+    const artifactReview = reviewQuantComplexBenchmarkArtifact(benchmarkArtifact);
+    if (!artifactReview.passed) {
+      throw new Error("The newly produced benchmark artifact did not pass deterministic suite replay; it will not be persisted as a completed benchmark.");
+    }
+
+    onStage?.("Persisting the benchmark artifact against its exact task and run");
+    await api("/runtime/complete", "POST", {
+      agentId: "quant-strategist",
+      taskId,
+      runId,
+      output: benchmarkArtifact,
+      summary: benchmarkArtifact.summary,
+    });
+    taskCompleted = true;
+
+    onStage?.("Queueing independent Risk Auditor verification");
+    const riskTask = await api<Record<string, unknown>>(
+      "/missions/" + encodeURIComponent(missionId) + "/tasks",
+      "POST",
+      {
+        agentId: "risk-auditor",
+        requestedByAgentId: "commander",
+        taskType: "risk_review",
+        complexity: "complex",
+        priority: 3,
+        objective: "Independently review the exact Browser Agent OS complex Quant benchmark task artifact, all five deterministic replays and the five invocation records. Verify suite, model digest, task/run lineage and the boundary that synthetic benchmark success is not financial accuracy.",
+        input: { targetTaskId: taskId, reviewPurpose: "model_task_benchmark_artifact_integrity" },
+      },
+    );
+    const riskTaskId = typeof riskTask.taskId === "string" ? riskTask.taskId : "";
+    if (!riskTaskId) throw new Error("The benchmark artifact is persisted, but Risk Auditor review task creation was not confirmed.");
+    return {
+      status: "completed",
+      missionId,
+      taskId,
+      runId,
+      riskTaskId,
+      modelName,
+      modelDigest,
+      modelPassed,
+      caseResults,
+      summary: benchmarkArtifact.summary,
+    };
+  } catch (error) {
+    if (runId && !taskCompleted) {
+      await api("/runtime/fail", "POST", {
+        agentId: "quant-strategist",
+        taskId,
+        runId,
+        reason: error instanceof Error ? error.message.slice(0, 600) : "Complex Quant benchmark failed.",
       }).catch(() => undefined);
     }
     throw error;
