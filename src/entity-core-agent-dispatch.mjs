@@ -2,6 +2,7 @@ import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-co
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
+import { verifyFinanceReportQualityReview } from "./entity-core-finance-report-quality.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
@@ -396,6 +397,61 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
             ...output,
             summary: (typeof output.summary === "string" ? output.summary : "Risk Auditor completed the experience-report review.")
               + " Deterministic report integrity passed; live interface behavior, WCAG conformance and usability were not tested.",
+            experienceReviewStatus: "passed",
+          };
+        }
+      }
+
+      const financeReportUxExpected = binding.executorId === "entity-core-finance-news-ux-risk-audit"
+        && bindings.has("review-finance-report-quality");
+      if (agentId === "risk-auditor" && financeReportUxExpected) {
+        const reviewedUx = priorOutputs.find((item) =>
+          item?.stepId === "review-finance-report-quality"
+          && item?.agentId === "ux-intelligence"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const commanderDraft = priorOutputs.find((item) =>
+          item?.stepId === "synthesize-finance-report"
+          && item?.agentId === "commander"
+          && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const review = verifyFinanceReportQualityReview({
+          commanderReport: commanderDraft?.output?.commanderReport ?? null,
+          commanderInvocation: commanderDraft?.output?.entityCoreToolInvocation ?? null,
+          uxReview: reviewedUx?.output?.financeReportQualityReview ?? null,
+          uxReviewToolInvocation: reviewedUx?.output?.entityCoreToolInvocation ?? null,
+          uxStepCompleted: reviewedUx?.output?.taskDisposition === "completed",
+          riskStepCompleted: output?.taskDisposition === "completed",
+        });
+        const uxVerified = review.verificationStatus === "passed";
+        await queueVerification({
+          taskId: input.task.taskId,
+          traceId: input.task.traceId,
+          executionRunId: input.task.executionRunId,
+          reviewerAgentId: "risk-auditor",
+          reviewedAgentId: "ux-intelligence",
+          reviewedStepId: "review-finance-report-quality",
+          reviewScope: "experience-report-integrity",
+          reviewedOutput: reviewedUx?.output ?? {
+            summary: "UX Intelligence did not return a Finance & News report-quality review.",
+            evidenceRefs: [],
+            financeReportQualityReview: null,
+          },
+          reviewSummary: review.summary,
+          reviewChecks: review.checks,
+          evidenceRefs: [],
+          verificationStatus: uxVerified ? "passed" : "failed",
+        });
+        if (!uxVerified) {
+          finalOutput = {
+            ...output,
+            taskDisposition: "blocked",
+            summary: "Risk Auditor blocked Finance & News publication because the UX Intelligence report-quality review failed independent verification.",
+            error: review.summary,
+            experienceReviewStatus: "failed",
+          };
+        } else {
+          finalOutput = {
+            ...output,
+            summary: review.summary + " The review was bound to the exact Commander synthesis and UX invocation receipts.",
             experienceReviewStatus: "passed",
           };
         }

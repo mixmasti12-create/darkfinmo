@@ -61,6 +61,7 @@ const definitions = [
         "entity-core-public-research-risk-audit": ["risk-auditor"],
         "entity-core-public-research-commander-risk-audit": ["risk-auditor"],
         "entity-core-finance-news-risk-audit": ["risk-auditor"],
+        "entity-core-finance-news-ux-risk-audit": ["risk-auditor"],
         "entity-core-finance-news-commander-risk-audit": ["risk-auditor"],
         "entity-core-local-documents-commander-risk-audit": ["risk-auditor"],
         "entity-core-github-commander-risk-audit": ["risk-auditor"],
@@ -81,7 +82,10 @@ const definitions = [
     assignments: {
       "node-agent-os": { ux_audit: ["ux-intelligence"], ux_observation_review: ["ux-intelligence"], first_party_experience_review: ["ux-intelligence"] },
       "browser-agent-os": { ux_audit: ["ux-intelligence"] },
-      "entity-core": { "entity-core-ux-review": ["ux-intelligence"] }
+      "entity-core": {
+        "entity-core-ux-review": ["ux-intelligence"],
+        "entity-core-finance-news-ux-review": ["ux-intelligence"]
+      }
     },
     supportingAgentIds: ["commander", "risk-auditor"], reviewerAgentId: "risk-auditor",
     executionMode: "read-only", approvalGate: "approved-task",

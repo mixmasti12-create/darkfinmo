@@ -103,6 +103,18 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-ux-review",
+    agentId: "ux-intelligence",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-ux-risk-audit",
+    agentId: "risk-auditor",
+    executionMode: "deterministic-audit",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-commander-risk-audit",
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
@@ -369,7 +381,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
-      ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      ? ["risk-auditor", "ux-intelligence", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -559,12 +571,28 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
             {
+              stepId: "review-finance-report-quality",
+              instruction: "UX Intelligence reviews the exact Commander Finance & News report for a clear title and request, scannable sections, source chronology, explicit evidence boundaries, uncertainty and no-trade disclosures. It records only a bounded rubric result and the exact Commander invocation receipt.",
+              expectedOutcome: "A deterministic report-quality artifact tied to the exact Commander synthesis output hash; no live interface, customer telemetry or private memory access.",
+              agentId: "ux-intelligence",
+              executorId: "entity-core-finance-news-ux-review",
+              dependsOn: ["synthesize-finance-report"],
+            },
+            {
+              stepId: "audit-finance-report-quality",
+              instruction: "Risk Auditor independently reconstructs the UX report-quality result from the exact Commander report and UX output, and persists a task/run/step-bound verification against the UX invocation.",
+              expectedOutcome: "An experience-report-integrity receipt bound to the exact UX tool invocation and its Commander report reference; veto publication on any failed check.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-ux-risk-audit",
+              dependsOn: ["review-finance-report-quality"],
+            },
+            {
               stepId: "audit-finance-report",
-              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit.",
-              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence.",
+              instruction: "Risk Auditor independently reconstructs the Commander Finance & News report from the accepted source ledger, checks its exact evidence references and verifies that source and no-trade limitations remain explicit after UX review passes.",
+              expectedOutcome: "A task/run/step-bound commander-output-integrity verification; block publication if the draft differs from accepted task evidence or the preceding UX review is not Risk-approved.",
               agentId: "risk-auditor",
               executorId: "entity-core-finance-news-commander-risk-audit",
-              dependsOn: ["synthesize-finance-report"],
+              dependsOn: ["audit-finance-report-quality"],
             },
             {
               stepId: "publish-finance-report",
