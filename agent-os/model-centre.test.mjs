@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre, DEFAULT_OLLAMA_ORIGIN } from "./model-centre.mjs";
 import { QUANT_STANDARD_FINANCE_CALCULATION_SUITE } from "./quant-standard-finance-benchmark-suite.mjs";
+import { QUANT_COMPLEX_FINANCE_CALCULATION_SUITE } from "./quant-complex-finance-benchmark-suite.mjs";
 
 function fixture(t, overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-model-centre-"));
@@ -774,6 +775,147 @@ test("Quant Strategist standard finance-calculation benchmark executes and recei
   assert.equal(standardRecommendation.autoAssignmentPerformed, false);
   assert.equal(standardRecommendation.inferenceStarted, false);
   assert.equal(standardRecommendation.cloudFallbackEnabled, false);
+});
+
+test("Quant Strategist complex benchmark executes in Node Agent OS and receives an exact independent Risk receipt", async (t) => {
+  const { core } = fixture(t);
+  const cashFlows = [100, 120, 140, 160, 180];
+  const presentValues = cashFlows.map((value, index) => value / (1.1 ** (index + 1)));
+  const presentValueTerminalValue = 900 / (1.1 ** 5);
+  const enterpriseValue = presentValues.reduce((sum, value) => sum + value, 0) + presentValueTerminalValue;
+  const equityValue = enterpriseValue - 200;
+  const outputs = {
+    "discounted-cash-flow": {
+      operation: "discounted_cash_flow",
+      freeCashFlows: cashFlows, discountRatePercent: 10, terminalValue: 900, netDebt: 200, dilutedShares: 100,
+      presentValueCashFlows: presentValues, presentValueTerminalValue, enterpriseValue, equityValue,
+      valuePerShare: equityValue / 100,
+      formula: "PV(FCF_t)=FCF_t/(1+r)^t; PV(TV)=TV/(1+r)^5; EV=sum(PV FCF)+PV(TV); equity=EV-net debt; per-share=equity/diluted shares",
+      decision: "calculation_only", recommendationIssued: false, probabilityEstimate: null,
+      explanation: "Synthetic DCF arithmetic only.",
+    },
+    "weighted-average-cost-of-capital": {
+      operation: "weighted_average_cost_of_capital",
+      equityValue: 600, debtValue: 400, costOfEquityPercent: 10, costOfDebtPercent: 6, taxRatePercent: 25,
+      equityWeight: 0.6, debtWeight: 0.4, waccPercent: 7.8,
+      formula: "WACC=(E/(E+D))*Re+(D/(E+D))*Rd*(1-T)",
+      decision: "calculation_only", recommendationIssued: false, explanation: "Synthetic WACC arithmetic only.",
+    },
+    "portfolio-variance": {
+      operation: "two_asset_portfolio_variance",
+      weightA: 0.6, weightB: 0.4, volatilityAPercent: 20, volatilityBPercent: 10, correlation: 0.25,
+      portfolioVariance: 0.0184, portfolioVolatilityPercent: Math.sqrt(0.0184) * 100,
+      formula: "wA^2*sigmaA^2+wB^2*sigmaB^2+2*wA*wB*rho*sigmaA*sigmaB",
+      decision: "calculation_only", recommendationIssued: false, explanation: "Synthetic portfolio variance arithmetic only.",
+    },
+    "drawdown-recovery": {
+      operation: "drawdown_recovery", peakValue: 100, troughValue: 65, drawdownPercent: -35,
+      recoveryRequiredPercent: (100 / 65 - 1) * 100, recoveryMultiple: 100 / 65,
+      formula: "drawdown=(trough/peak)-1; recovery=(peak/trough)-1; recoveryMultiple=peak/trough",
+      decision: "calculation_only", recommendationIssued: false, probabilityEstimate: null,
+      explanation: "Synthetic peak-to-trough arithmetic only.",
+    },
+    "multi-scenario-valuation": {
+      operation: "multi_scenario_valuation", revenue: 1000, netDebt: 250, dilutedShares: 50,
+      scenarios: [
+        { label: "Bull", marginPercent: 25, evToEbitdaMultiple: 12, ebitda: 250, enterpriseValue: 3000, equityValue: 2750, valuePerShare: 55 },
+        { label: "Base", marginPercent: 20, evToEbitdaMultiple: 10, ebitda: 200, enterpriseValue: 2000, equityValue: 1750, valuePerShare: 35 },
+        { label: "Stress", marginPercent: 15, evToEbitdaMultiple: 8, ebitda: 150, enterpriseValue: 1200, equityValue: 950, valuePerShare: 19 },
+      ],
+      probabilitiesAssigned: false, forecastClaimed: false, recommendationIssued: false,
+      interpretation: "hypothetical_sensitivity_only", explanation: "Synthetic scenario arithmetic only.",
+    },
+  };
+  const fake = fakeOllama({
+    chatResponse(body) {
+      const prompt = body.messages.find(item => item.role === "user")?.content ?? "";
+      const match = prompt.match(/Benchmark case ID: ([a-z-]+)\./);
+      if (!match || !outputs[match[1]]) throw new Error("Unexpected complex Quant benchmark case prompt.");
+      return JSON.stringify(outputs[match[1]]);
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+
+  const result = await centre.runTaskBenchmark({
+    modelName: "qwen2.5:0.5b",
+    suiteId: QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId,
+  });
+
+  assert.equal(result.benchmark.status, "passed");
+  assert.equal(result.suiteId, QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(result.modelPassed, true);
+  assert.equal(result.riskVerificationPassed, true);
+  assert.equal(result.receiptQualification.status, "qualified");
+  assert.equal(result.receiptQualification.qualified, true);
+  assert.equal(result.benchmark.receiptQualified, true);
+  assert.equal(result.routineCohortEligible, false);
+  assert.equal(result.autoAssignmentPerformed, false);
+  assert.equal(result.inferencePurpose, "manual_task_benchmark_not_agent_task");
+  assert.equal(result.toolExecutionPerformed, false);
+  assert.equal(result.liveSourcesRetrieved, false);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 5);
+  assert.equal(centre.listInvocations({ agentId: "quant-strategist" }).length, 0,
+    "Synthetic benchmark prompts must not be recorded as real task model invocations.");
+
+  const task = core.getTask(result.taskId);
+  assert.equal(task.agentId, "quant-strategist");
+  assert.equal(task.taskType, "finance_calculation");
+  assert.equal(task.complexity, "complex");
+  assert.equal(task.status, "completed");
+  assert.equal(task.verificationStatus, "passed");
+  assert.equal(task.input.taskPurpose, "model_task_benchmark");
+  assert.equal(task.input.benchmarkSuiteId, QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(task.input.complexity, "complex");
+  assert.equal(task.input.workUnitType, "finance_calculation");
+  assert.equal(task.input.taskProfileId, "agent-task:finance_calculation");
+  assert.equal(task.input.syntheticDataOnly, true);
+  assert.equal(task.input.toolExecutionPerformed, false);
+  assert.equal(task.input.liveSourcesRetrieved, false);
+
+  const mission = core.getMission(task.missionId);
+  const riskTask = mission.tasks.find(item => item.agentId === "risk-auditor");
+  assert.ok(riskTask, "Complex Quant benchmark must create a distinct Risk Auditor task.");
+  assert.equal(riskTask.status, "completed");
+  const riskArtifact = core.listArtifacts(task.missionId).find(item => item.taskId === riskTask.taskId);
+  const riskToolResult = riskArtifact?.content?.toolResults?.find(item => item.toolId === "risk.artifact.verify");
+  assert.ok(riskToolResult);
+  assert.equal(riskToolResult.result.verificationPassed, true);
+  assert.equal(riskToolResult.result.checks.dataScoutBenchmarkArtifactIntegrity, true);
+  assert.equal(riskToolResult.result.checks.benchmarkTaskIdentityMatches, true);
+  assert.equal(riskToolResult.result.quantComplexBenchmarkArtifactReview.passed, true);
+  assert.equal(riskToolResult.result.taskBenchmarkReceiptQualification.qualified, true);
+  const riskInvocations = core.listToolInvocations({ taskId: riskTask.taskId, limit: 10 });
+  assert.equal(riskInvocations.length, 1);
+  assert.equal(riskInvocations[0].toolId, "risk.artifact.verify");
+  assert.equal(riskInvocations[0].status, "succeeded");
+  assert.equal(riskToolResult.toolInvocationId, riskInvocations[0].invocationId);
+
+  const taskArtifact = core.listArtifacts(task.missionId).find(item => item.taskId === task.taskId);
+  assert.equal(taskArtifact.content.artifactType, "quant_complex_finance_calculation_benchmark");
+  assert.equal(taskArtifact.content.suiteId, QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId);
+  assert.equal(taskArtifact.content.complexity, "complex");
+  assert.equal(taskArtifact.content.modelPassed, true);
+  const persistedRecords = core.listTaskBenchmarkRecords({
+    agentId: "quant-strategist",
+    taskType: "finance_calculation",
+    complexity: "complex",
+    requestedByAgentId: "commander",
+  });
+  assert.equal(persistedRecords.length, 1);
+  assert.equal(persistedRecords[0].verificationRecords.length, 1);
+  assert.equal(persistedRecords[0].verificationRecords[0].reviewerInvocation.toolId, "risk.artifact.verify");
+
+  const complexRecommendation = await centre.recommendModelsV4({
+    agentId: "quant-strategist",
+    taskProfile: { taskType: "finance_calculation", complexity: "complex" },
+  });
+  assert.equal(complexRecommendation.status, "task_benchmark_required");
+  assert.equal(complexRecommendation.recommendation, null);
+  assert.equal(complexRecommendation.benchmarkRequirement.suiteRegistered, true);
+  assert.equal(complexRecommendation.benchmarkRequirement.runtimeExecutionCommissioned, false);
+  assert.equal(complexRecommendation.benchmarkRequirement.sameRuntimeRiskReceiptRequired, true,
+    "One Node benchmark receipt does not unlock complex recommendations or either other runtime.");
 });
 
 test("Risk verifies the scoring record when the model fails a benchmark case, while the model benchmark remains failed", async (t) => {

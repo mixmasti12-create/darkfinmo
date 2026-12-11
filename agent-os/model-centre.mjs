@@ -17,6 +17,10 @@ import {
   evaluateQuantStandardBenchmarkCase,
 } from "./quant-standard-finance-benchmark-suite.mjs";
 import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+  evaluateQuantComplexBenchmarkCase,
+} from "./quant-complex-finance-benchmark-suite.mjs";
+import {
   TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
   hashTaskBenchmarkArtifact,
   reviewTaskBenchmarkReceipt,
@@ -774,11 +778,19 @@ export function createModelCentre(options = {}) {
         roleLabel: "Quant Strategist",
         objective: "finance calculation",
       }],
+      [QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId, {
+        suite: QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+        evaluateCase: evaluateQuantComplexBenchmarkCase,
+        artifactType: "quant_complex_finance_calculation_benchmark",
+        recordedSuite: "darkfinmo-quant-complex-finance-calculation-benchmark-v1",
+        roleLabel: "Quant Strategist",
+        objective: "complex finance calculation",
+      }],
     ]);
     const requestedSuiteId = input.suiteId ?? DATA_SCOUT_STANDARD_FINANCE_RESEARCH_SUITE.suiteId;
     const registration = suiteRegistrations.get(requestedSuiteId);
     if (!registration) {
-      throw fail("task_benchmark_suite_not_supported", "Only the registered Node Data Scout standard finance-research and Quant Strategist standard finance-calculation suites can be run.");
+      throw fail("task_benchmark_suite_not_supported", "Only registered Node Data Scout standard research and Quant Strategist standard or complex finance-calculation suites can be run.");
     }
     const { suite, evaluateCase } = registration;
     const workUnitType = suite.workUnitType ?? suite.taskType;
@@ -826,7 +838,7 @@ export function createModelCentre(options = {}) {
 
       const mission = core.createMission({
         createdByAgentId: "commander",
-        objective: "Measure the " + registration.roleLabel + " standard " + registration.objective
+        objective: "Measure the " + registration.roleLabel + " " + suite.complexity + " " + registration.objective
           + " workload using a bounded synthetic benchmark suite.",
       });
       const benchmarkTask = core.enqueueTask({
@@ -835,12 +847,13 @@ export function createModelCentre(options = {}) {
         agentId: suite.agentId,
         taskType: suite.taskType,
         complexity: suite.complexity,
-        objective: "Run the registered synthetic " + registration.roleLabel + " standard "
+        objective: "Run the registered synthetic " + registration.roleLabel + " " + suite.complexity + " "
           + registration.objective + " benchmark; this is not a live financial assignment.",
         input: {
           taskPurpose: "model_task_benchmark",
           benchmarkSuiteId: suite.suiteId,
           benchmarkSuiteVersion: suite.version,
+          complexity: suite.complexity,
           workUnitType,
           taskProfileId,
           modelName,
@@ -874,7 +887,7 @@ export function createModelCentre(options = {}) {
             { role: "user", content: benchmarkCase.prompt },
           ], benchmarkCase.schema, {
             temperature: 0,
-            numPredict: 420,
+            numPredict: suite.complexity === "complex" ? 1_200 : 420,
             timeoutMs: timeout,
           });
           durationMs += Math.max(0, performance.now() - startedAt);
@@ -982,7 +995,7 @@ export function createModelCentre(options = {}) {
         agentId: "risk-auditor",
         taskType: "risk_review",
         objective: "Independently replay and verify the persisted " + registration.roleLabel
-          + " standard workload benchmark artifact, exact task identity and deterministic scoring.",
+          + " " + suite.complexity + " workload benchmark artifact, exact task identity and deterministic scoring.",
         input: {
           taskPurpose: "model_task_benchmark_risk_review",
           targetTaskId: benchmarkTask.taskId,
