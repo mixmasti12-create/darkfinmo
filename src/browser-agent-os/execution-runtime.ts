@@ -226,27 +226,44 @@ async function revalidateQueuedBrowserTaskInference(
   }
 }
 
+export async function revalidateQueuedBrowserAgentRoleInference(
+  api: AgentOSApi,
+  kernel: RuntimeModelKernel,
+  agentId: RuntimeAgentId,
+  expectedModelName: string,
+  requiredPermissions: string[],
+  requireModelAssignment = true,
+): Promise<void> {
+  const agentState = await api<{ agents: Array<JsonObject> }>("/agents");
+  const agent = agentState.agents.find((item) => item.agentId === agentId);
+  const permissions = Array.isArray(agent?.permissions) ? agent.permissions : [];
+  if (!agent || agent.status === "paused"
+    || !requiredPermissions.every((permission) => permissions.includes(permission))) {
+    throw new Error(agentId + " is paused or lacks the permissions required for this queued model inference.");
+  }
+
+  const status = kernel.getStatus();
+  if (!status.loaded || status.modelId !== expectedModelName) {
+    throw new Error("The assigned browser-local model changed while role inference was queued; no model request was sent.");
+  }
+  if (requireModelAssignment) {
+    const assignmentState = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
+    const assignment = assignmentState.assignments.find((item) => item.agentId === agentId);
+    assertBrowserAgentModelRoute(agentId, assignment, status);
+    if (assignment?.modelName !== expectedModelName) {
+      throw new Error(agentId + " model assignment changed while role inference was queued; no model request was sent.");
+    }
+  }
+}
+
 async function revalidateQueuedBrowserCommanderInference(
   api: AgentOSApi,
   kernel: RuntimeModelKernel,
   expectedModelName: string,
 ): Promise<void> {
-  const [agentState, assignmentState] = await Promise.all([
-    api<{ agents: Array<JsonObject> }>("/agents"),
-    api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments"),
-  ]);
-  const commander = agentState.agents.find((item) => item.agentId === "commander");
-  const permissions = Array.isArray(commander?.permissions) ? commander.permissions : [];
-  if (!commander || commander.status === "paused"
-    || !permissions.includes("tasks.assign") || !permissions.includes("tasks.review")) {
-    throw new Error("Commander is paused or no longer has mission-planning permissions; queued planning inference was rejected.");
-  }
-  const assignment = assignmentState.assignments.find((item) => item.agentId === "commander");
-  const status = kernel.getStatus();
-  assertBrowserAgentModelRoute("commander", assignment, status);
-  if (assignment?.modelName !== expectedModelName) {
-    throw new Error("Commander's model assignment changed while planning inference was queued; no model request was sent.");
-  }
+  return revalidateQueuedBrowserAgentRoleInference(
+    api, kernel, "commander", expectedModelName, ["tasks.assign", "tasks.review"],
+  );
 }
 
 function assertCurrentTaskToolAuthorization(

@@ -369,3 +369,20 @@ test("Browser Agent OS revalidates task/run and Commander authority after acquir
     "the shared kernel must re-check Agent OS authority immediately before and after provider inference",
   );
 });
+
+
+test("Browser Agent OS Round Table and terminal Evolution inference revalidate each role at the queue boundary", async () => {
+  const [learning, roundTable] = await Promise.all([
+    readFile(new URL("../src/browser-agent-os/learning-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-agent-os/round-table-runtime.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(learning, /authorize: \(\) => revalidateQueuedBrowserAgentRoleInference\(/,
+    "Commander, Evolution and Risk inference must use current role status and permission checks");
+  assert.match(learning, /\["learning\.review", "learning\.model\.invoke"\]/,
+    "Evolution inference must remain limited to its governed learning permissions");
+  assert.equal(
+    (roundTable.match(/authorize: \(\) => revalidateQueuedBrowserAgentRoleInference\(/g) ?? []).length,
+    1,
+    "the shared Round Table model helper must authorize each role at the actual queue boundary",
+  );
+});
