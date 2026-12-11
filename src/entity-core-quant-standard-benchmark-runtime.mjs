@@ -348,8 +348,11 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
     quant_invocations_task_run_account_bound: invocationsExact && ACCOUNT_UUID.test(accountId)
       && artifact?.taskId === task?.taskId && artifact?.traceId === task?.traceId
       && artifact?.executionRunId === task?.executionRunId && artifact?.accountId === accountId,
-    quant_invocations_model_provider_bound: invocationsExact && artifact?.modelName === riskInvocationRows[0]?.modelId
-      && artifact?.modelDigest && SHA256.test(artifact.modelDigest),
+    quant_invocations_model_provider_bound: invocationsExact
+      && artifact?.providerId === PROVIDER_ID
+      && artifact?.providerKind === PROVIDER_KIND
+      && typeof artifact?.modelName === "string" && artifact.modelName.trim().length > 0
+      && SHA256.test(String(artifact?.modelDigest ?? "")),
     case_outputs_match_invocation_hashes: caseOutputsValid && invocationsExact,
     synthetic_response_only_boundary_preserved: artifact?.syntheticDataOnly === true
       && artifact?.executionScope === SUITE.executionScope
