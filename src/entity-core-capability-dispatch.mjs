@@ -1014,6 +1014,7 @@ function capabilityOutput(outcome) {
     && rawQuantStandardBenchmarkRiskReview.passed === (rawQuantStandardBenchmarkRiskReview.status === "passed")
     && rawQuantStandardBenchmarkRiskReview.reviewerAgentId === "risk-auditor"
     && rawQuantStandardBenchmarkRiskReview.sourceRuntime === "entity-core"
+    && rawQuantStandardBenchmarkRiskReview.reviewScope === "model_task_benchmark_artifact_integrity"
     && typeof rawQuantStandardBenchmarkRiskReview.targetTaskId === "string"
     && typeof rawQuantStandardBenchmarkRiskReview.targetRunId === "string"
     && /^sha256:[a-f0-9]{64}$/.test(rawQuantStandardBenchmarkRiskReview.targetArtifactHash ?? "")
