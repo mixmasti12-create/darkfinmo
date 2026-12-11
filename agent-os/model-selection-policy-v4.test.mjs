@@ -5,6 +5,7 @@ import {
   MIN_ROUTINE_DISTINCT_TASKS,
   recommendTaskModelsV4,
 } from "./model-selection-policy-v4.mjs";
+import { TASK_BENCHMARK_SUITE_PROFILES } from "./task-benchmark-receipt-contract.mjs";
 
 const NOW = "2026-12-07T12:00:00.000Z";
 const models = [
@@ -201,6 +202,67 @@ test("unclassified, standard and complex tasks fail closed pending exact benchma
     });
     assert.equal(result.status, "task_benchmark_required");
     assert.equal(result.recommendation, null);
+  }
+});
+
+
+test("complex Quant suite registration never commissions a runtime or unlocks v4 recommendations", () => {
+  const profiles = [
+    {
+      agentId: "quant-strategist",
+      taskProfile: {
+        sourceRuntime: "node-agent-os",
+        taskType: "finance_calculation",
+        complexity: "complex",
+        providerId: "node-agent-os.local-model-centre",
+        providerKind: "local_ollama",
+      },
+    },
+    {
+      agentId: "quant-strategist",
+      taskProfile: {
+        sourceRuntime: "browser-agent-os",
+        taskType: "finance_calculation",
+        complexity: "complex",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+      },
+    },
+    {
+      agentId: "quant-strategist",
+      taskProfile: {
+        sourceRuntime: "entity-core",
+        capabilityId: "finance-news.direct-research",
+        complexity: "complex",
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+      },
+    },
+  ];
+  for (const item of profiles) {
+    const result = recommendTaskModelsV4({
+      ...item,
+      models: [{ ...models[0], digest: "sha256:" + "a".repeat(64) }],
+      benchmarksByModel: { "model-a": roleBenchmarks("node-agent-os", "quant-strategist")["model-a"] },
+      taskEvidenceRecords: [],
+      taskBenchmarkReceipts: [{ qualified: true, status: "qualified", sourceRuntime: item.taskProfile.sourceRuntime }],
+      now: NOW,
+    });
+    assert.equal(result.status, "task_benchmark_required");
+    assert.equal(result.recommendation, null);
+    assert.equal(result.benchmarkRequirement.suiteRegistered, true);
+    assert.equal(result.benchmarkRequirement.runtimeExecutionCommissioned, false);
+    assert.equal(result.benchmarkRequirement.sameRuntimeRiskReceiptRequired, true);
+    assert.equal(result.benchmarkRequirement.recommendationAllowed, false);
+    assert.equal(result.benchmarkRequirement.suiteId,
+      TASK_BENCHMARK_SUITE_PROFILES.find(profile =>
+        profile.sourceRuntime === item.taskProfile.sourceRuntime
+        && profile.agentId === "quant-strategist"
+        && profile.complexity === "complex"
+      )?.suiteId);
+    assert.equal(result.autoAssignmentPerformed, false);
+    assert.equal(result.inferenceStarted, false);
+    assert.equal(result.cloudFallbackEnabled, false);
   }
 });
 
