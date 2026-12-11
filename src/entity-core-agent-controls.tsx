@@ -169,11 +169,13 @@ export function EntityCoreAgentControls() {
                 <div className="entity-core-agent-activity-metrics">
                   <span><strong>{activity.assignedTaskCount}</strong> assigned</span>
                   <span><strong>{activity.completedTaskCount}</strong> completed</span>
+                  <span><strong>{activity.activeTaskCount}</strong> open</span>
+                  <span><strong>{activity.failedTaskCount}</strong> failed</span>
                   <span><strong>{activity.checkpointCounts.completed}</strong> steps done</span>
                   <span><strong>{activity.checkpointCounts.failed}</strong> steps failed</span>
                 </div>
                 <p>
-                  Tool receipts: {activity.toolReceiptCounts.succeeded} succeeded · {activity.toolReceiptCounts.failed} failed · {activity.toolReceiptCounts.started} in progress
+                  Tool receipts: {activity.toolReceiptCounts.succeeded} succeeded · {activity.toolReceiptCounts.failed} failed · {activity.toolReceiptCounts.started} still started
                 </p>
                 {agentId === "risk-auditor" ? (
                   <p>Independent reviews: {activity.riskReviewCounts.performed ?? 0} total · {activity.riskReviewCounts.passed} passed · {activity.riskReviewCounts.failed} failed</p>
@@ -188,6 +190,11 @@ export function EntityCoreAgentControls() {
                     </small>
                     {activity.latestCheckpoint.taskQuery ? <small>{activity.latestCheckpoint.taskQuery}</small> : null}
                     <small>{new Date(activity.latestCheckpoint.recordedAt).toLocaleString()}</small>
+                  </div>
+                ) : activity.latestActivity ? (
+                  <div className="entity-core-agent-activity-latest">
+                    <strong>Latest activity: {activity.latestActivity.kind}</strong>
+                    <small>{new Date(activity.latestActivity.recordedAt).toLocaleString()}</small>
                   </div>
                 ) : (
                   <p className="entity-core-agent-activity-empty">No persisted Entity Core task-step checkpoint in this browser profile.</p>
