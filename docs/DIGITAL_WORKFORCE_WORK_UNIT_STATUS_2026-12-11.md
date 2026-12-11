@@ -1,7 +1,7 @@
 # DarkFinMo Digital Workforce — Work-unit status register
 
 **Checkpoint:** 11 December 2026  
-**Verified main commit:** `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528`  
+**Last verified implementation main commit:** `2bef5ecf5edaeeab27e45e0e314ca74c2e97295d`  
 **Purpose:** distinguish registered responsibility from operationally accepted work. This register is subordinate to the shared Business Capability Layer (BCL), the main acceptance matrix and the Digital Workforce Charter.
 
 ## How to read this register
@@ -45,12 +45,23 @@ Synthetic fixtures, integrity receipts and deterministic tests are not represent
 | Data Scout | `entity-core-public-research`, `entity-core-finance-news`, `entity-core-local-documents`, `entity-core-github-readonly`, `entity-core-render-readonly` | **Selected workflows accepted.** Bounded public/finance research, local document analysis and selected GitHub/Render reads are accepted with the corresponding Commander/Risk review paths (#326/#327/#331/#491). File parsing remains bounded and local; GitHub/Render access is read-only. |
 | Quant Strategist | `entity-core-finance-news-quant` | **Selected workflow accepted.** Deterministic finance analysis is part of the Entity Core Finance & News path (#491), with independent quantitative-output Risk review. It is not a validated probabilistic forecast. |
 | Risk Auditor | `entity-core-public-research-risk-audit`, `entity-core-public-research-commander-risk-audit`, `entity-core-finance-news-risk-audit`, `entity-core-finance-news-commander-risk-audit`, `entity-core-local-documents-commander-risk-audit`, `entity-core-github-commander-risk-audit`, `entity-core-render-commander-risk-audit`, `entity-core-ux-review-risk-audit` | **Selected workflow accepted.** Each verifier is capability-specific and bound to its target task/run/output and reviewer invocation. The paths cover public research, finance news, local documents, GitHub/Render reports and UX review (#314/#326/#327/#331/#491). A passing receipt establishes integrity and reviewer lineage, not source truth or authenticity. |
-| UX Intelligence | `entity-core-ux-review` | **Selected workflow accepted, narrow scope.** Reviews explicitly supplied first-party UX observations and receives independent Risk output-integrity verification (#253/#314). It does not inspect private customer telemetry, arbitrary live sites or claim WCAG conformance. |
+| UX Intelligence | `entity-core-ux-review` | **Selected workflow accepted, narrow scope.** Reviews explicitly supplied first-party UX observations and receives independent Risk output-integrity verification (#253/#314). It does not inspect private customer telemetry, arbitrary live sites or claim WCAG conformance. A UX report-quality review inside the same Entity Core Finance & News mission is not yet implemented or accepted. |
 | Evolution Agent | `entity-core-evolution-review` | **Advisory / owner-initiated.** Entity Core registers the role-bound Model Centre invocation and owner-started review path (#537/#538). It may propose findings; it cannot grant itself permissions, create follow-up tasks, change model weights, write production code or activate doctrine. |
 
 ## Website-native Entity Core surface — PR #560
 
 The Entity Core website home no longer exposes the separate Native Companion Status / Device Runner / Termux setup panel. The website continues to provide Entity Core Chat, Digital Workforce Outcomes and the Autonomous Entity Console (memory, skills, Model Centre, document intake and task ledger). The underlying companion protocol, schema/migrations and Android implementation remain in the repository; removing setup controls from the website does not mean that the companion implementation was deleted. No external installation or device pairing is required for the website-native Entity Core path. This is a navigation/setup-boundary change, not evidence of additional autonomous execution capability.
+
+## Entity Core command-centre controls and activity evidence — PRs #564, #566 and #567
+
+- **PR #564 — employee pause/resume:** six distinct Entity Core role controls are persisted in a dedicated browser-profile IndexedDB record and enforced at the next step/model authorization boundary. An in-flight operation is not force-terminated.
+- **PR #566 — cooperative task cancellation:** Entity Core owner cancellation is exposed only while the current chat owns the active task. The active step/wave settles; completed evidence is retained; later steps do not start; a distinct terminal `cancelled` status is persisted.
+- **PR #567 — employee activity evidence:** the six employee cards read Entity Core task assignments, checkpoints, tool invocation receipts and Risk review metadata. Private memory and workspace contents are not projected. Node Agent OS and Browser Agent OS stores remain separate.
+- These are real owner governance and observability controls, but they do not establish background execution, cross-device persistence or blanket L2 capability for all six roles.
+
+## Entity Core six-role finance mission — remaining acceptance gap
+
+The existing Finance & News route has accepted Data Scout, Risk Auditor, Quant Strategist (instrument queries), further Risk review and Commander synthesis/publication steps. UX Intelligence has a separate narrow first-party observation workflow; it is not yet a report-quality reviewer within the same Finance & News mission. Evolution remains owner-initiated/advisory and must not create follow-up jobs or change doctrine autonomously. Therefore the acceptance criterion “one Entity Core finance mission demonstrates all six employees exchanging task-linked information, Risk verification, persisted evidence and a verified Commander closeout” remains **not accepted**.
 
 ## Browser model artifact identity — PR #561
 
@@ -59,12 +70,12 @@ PR #561 is merged as `dabeb39bfb6bff2e6d2eebdc8501be7ed85e8528` and live in prod
 ## Organization-wide gates
 
 1. **Work-unit evidence:** every BCL tuple still requires its own accepted execution evidence. A passing sibling workflow or a shared agent persona cannot substitute for it.
-2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cancellation, bounded retry and interruption/restart.
+2. **Negative paths:** broaden acceptance for wrong-role tasks, paused agents, revoked permissions, disabled/unavailable tools, stale or mismatched evidence, failed reviewer receipts, cooperative cancellation, bounded retry and interruption/restart.
 3. **Persistence:** Node SQLite and the Browser/Entity Core IndexedDB or account-linked projections have runtime-specific recovery; full host-loss and cross-device workspace/checkpoint reconstruction is still open. Do not merge private stores.
 4. **Model Centre:** v4 exact-cohort policy and all three runtime projections are implemented, but real settled routine cohorts are not quality-qualified. At least five distinct recent settled tasks are required per exact routine cohort. Standard Quant suite definitions exist for all three runtimes (#540–#542) and the shared exact-profile/Risk-receipt contract exists (#544); Node Quant execution and independent Risk replay merged in #547, and Node v4 receipt consumption merged in #551. Browser and Entity Core execution/receipt consumption remain open. Complex suites and receipts remain open across runtimes. Synthetic suites are eligibility gates only; they do not establish real market-data accuracy, forecasting quality or investment skill. No model is automatically assigned.
 5. **Evolution:** proposals are advisory. Measure subsequent settled outcomes independently before claiming an improvement; owner approval is required before any doctrine activation.
 6. **Free-tier operation:** bounded worker code and controls exist, but recurring autonomous departments are not commissioned. Prove budgets, quotas, stop/pause, lease fencing, bounded retries, monitoring and restart behavior under free-tier constraints.
-7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific; L3 autonomous departments and L4 governed-organization autonomy are not commissioned.
+7. **Autonomy:** L1 assisted workflows are substantially present; L2 is selective and work-unit-specific. Pause/resume, cancellation and activity visibility improve governance, but do not commission L3 autonomous departments or L4 governed-organization autonomy.
 
 ## Evidence and implementation links
 
