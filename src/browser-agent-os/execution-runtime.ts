@@ -39,6 +39,7 @@ export interface RuntimeModelKernel {
   generate(
     messages: Array<{ role: "system" | "user"; content: string }>,
     options: { temperature: number; maxTokens: number; system: "agent-os" },
+    authorize?: () => void | Promise<void>,
   ): Promise<{ content: string; promptTokens?: number | null; generatedTokens?: number | null; inferenceTimeMs?: number | null }>;
 }
 
@@ -168,6 +169,31 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
   if (!permissions.includes("tasks.execute") || !permissions.includes("tools.execute")) {
     throw new Error("The selected agent does not have the active task and tool execution permissions required for a manual run.");
   }
+}
+
+/**
+ * Refresh the exact Browser Agent OS task context at the serialized Model Centre
+ * boundary. The shared kernel invokes this check both before and after provider
+ * inference, so queued work cannot outlive a pause, reassignment or task change.
+ */
+async function assertQueuedTaskInferenceAuthorization(
+  api: AgentOSApi,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  expectedTaskId: string,
+  expectedMissionId: string,
+  kernel: RuntimeModelKernel,
+): Promise<void> {
+  const context = await api<RuntimeContext>(
+    "/runtime/context?agentId=" + encodeURIComponent(agentId)
+      + "&taskId=" + encodeURIComponent(expectedTaskId),
+  );
+  if (context.agent.agentId !== agentId || context.agent.status === "paused"
+    || context.task.taskId !== expectedTaskId
+    || context.task.missionId !== expectedMissionId
+    || context.task.agentId !== agentId || context.task.status !== "running") {
+    throw new Error("The exact Browser Agent OS task or assigned role is no longer authorized for model inference.");
+  }
+  currentAssignmentMatches(context, kernel);
 }
 
 function assertCurrentTaskToolAuthorization(
@@ -1225,7 +1251,9 @@ export async function runBrowserQuantStandardTaskBenchmark(
           temperature: 0,
           maxTokens: 384,
           system: "agent-os",
-        });
+        }, async () => assertQueuedTaskInferenceAuthorization(
+          api, "quant-strategist", taskId, missionId, modelKernel,
+        ));
       } catch (error) {
         await api("/runtime/model-invocations", "POST", {
           agentId: "quant-strategist",
@@ -1520,7 +1548,9 @@ export async function runBrowserQuantComplexTaskBenchmark(
           temperature: 0,
           maxTokens: 768,
           system: "agent-os",
-        });
+        }, async () => assertQueuedTaskInferenceAuthorization(
+          api, "quant-strategist", taskId, missionId, modelKernel,
+        ));
       } catch (error) {
         await api("/runtime/model-invocations", "POST", {
           agentId: "quant-strategist",
@@ -1870,7 +1900,9 @@ export async function runBrowserAgentTask(
     try {
       modelResult = await modelKernel.generate(modelMessages, {
         temperature: 0.15, maxTokens: 260, system: "agent-os",
-      });
+      }, async () => assertQueuedTaskInferenceAuthorization(
+        api, agentId, task.taskId, task.missionId, modelKernel,
+      ));
     } catch (error) {
       await api("/runtime/model-invocations", "POST", {
         agentId, taskId: task.taskId, taskRunId: runId, missionId: task.missionId,
