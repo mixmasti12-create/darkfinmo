@@ -185,9 +185,7 @@ test("a tampered Cache API hit is rejected and evicted before WebLLM can consume
   };
   installBrowserModelIntegrityGuard(scope);
   const guardedCache = await scope.caches.open("webllm/model");
-  const guardedResponse = await guardedCache.match(url);
-  assert.ok(guardedResponse);
-  await assert.rejects(() => guardedResponse.arrayBuffer(), /Pinned Git blob identity mismatch/);
+  await assert.rejects(() => guardedCache.match(url), /Pinned Git blob identity mismatch/);
   assert.equal(deleted, 1);
 });
 
