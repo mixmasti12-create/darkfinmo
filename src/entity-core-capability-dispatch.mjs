@@ -109,12 +109,6 @@ const AUXILIARY_EXECUTORS = Object.freeze([
   },
   {
     capabilityId: "finance-news.direct-research",
-    executorId: "entity-core-finance-news-ux-review",
-    agentId: "ux-intelligence",
-    executionMode: "deterministic-review",
-  },
-  {
-    capabilityId: "finance-news.direct-research",
     executorId: "entity-core-finance-news-commander-risk-audit",
     agentId: "risk-auditor",
     executionMode: "deterministic-audit",
