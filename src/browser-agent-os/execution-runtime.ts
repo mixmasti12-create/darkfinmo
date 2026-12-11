@@ -26,6 +26,10 @@ import {
 } from "./quant-standard-finance-benchmark-suite.mjs";
 import {
   QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
+  reviewQuantComplexBenchmarkArtifact,
+} from "./quant-complex-finance-benchmark-suite.mjs";
+import {
+  QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
   evaluateQuantComplexBenchmarkCase,
   reviewQuantComplexBenchmarkArtifact,
 } from "./quant-complex-finance-benchmark-suite.mjs";
@@ -820,7 +824,32 @@ async function executeLocalTool(
             },
           }
         : {}),
-      independentChecks: "The Risk Auditor verifier independently recomputes artifact hashes, evidence links, source freshness, calculation hashes and deterministic calculations after the model's review notes are generated. For a standard Quant benchmark, the verifier also replays the registered five-case suite and binds every case to its exact Browser-local invocation.",
+      ...(isObject(targetTask.input) && targetTask.input.taskPurpose === "model_task_benchmark"
+        && targetTask.input.complexity === "complex"
+        && artifactContent.suiteId === QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.suiteId
+        ? {
+            complexQuantBenchmark: {
+              suiteId: artifactContent.suiteId,
+              suiteVersion: artifactContent.suiteVersion,
+              sourceRuntime: artifactContent.sourceRuntime,
+              complexity: artifactContent.complexity,
+              modelName: artifactContent.modelName,
+              modelDigest: artifactContent.modelDigest,
+              providerId: artifactContent.providerId,
+              providerKind: artifactContent.providerKind,
+              caseResults: Array.isArray(artifactContent.caseResults)
+                ? artifactContent.caseResults.slice(0, 5).map((item) => ({
+                    caseId: item.caseId, output: item.output, checks: item.checks,
+                    status: item.status, checksPassed: item.checksPassed, checksTotal: item.checksTotal,
+                    invocationId: item.invocationId, promptHash: item.promptHash, outputHash: item.outputHash,
+                  }))
+                : [],
+              deterministicArtifactReplay: reviewQuantComplexBenchmarkArtifact(artifactContent),
+              interpretation: QUANT_COMPLEX_FINANCE_CALCULATION_SUITE.interpretation,
+            },
+          }
+        : {}),
+      independentChecks: "The Risk Auditor verifier independently recomputes artifact hashes, evidence links, source freshness, calculation hashes and deterministic calculations after the model's review notes are generated. For standard or complex Quant benchmarks, the verifier replays the exact registered runtime-owned suite and binds every case to its exact Browser-local invocation.",
     },
     evidenceFactIds: evidenceRefs,
     calculationIds: calculationRefs,
@@ -919,6 +948,9 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
     "Separate facts, assumptions, arithmetic and interpretation. Preserve limitations and missing information.",
     ...(agentId === "risk-auditor" && isObject(tool.result.standardQuantBenchmark) ? [
       "STANDARD QUANT MODEL-TASK BENCHMARK REVIEW: assess only the registered synthetic five-case suite, exact model digest, case outputs and task/run-bound browser invocations. Challenge arithmetic, preserved assumptions, scenario ordering and the no-forecast/no-probability/no-trade boundaries. The deterministic verifier—not this model's self-assessment—decides artifact and invocation integrity. A passing receipt is not evidence of factual accuracy, financial accuracy, forecast quality or profitability.",
+    ] : []),
+    ...(agentId === "risk-auditor" && isObject(tool.result.complexQuantBenchmark) ? [
+      "COMPLEX QUANT MODEL-TASK BENCHMARK REVIEW: assess only the exact registered synthetic complex five-case suite (DCF, WACC, portfolio variance, drawdown/recovery, multi-scenario valuation), its exact task/run/model digest and browser-local invocation lineage. Challenge each intermediate calculation, assumption fidelity, scenario ordering, and the no-probability/no-forecast/no-recommendation boundaries. Deterministic replay and invocation checks—not the model's self-assessment—decide integrity. A passing receipt does not establish factual accuracy, market accuracy, forecast calibration, investment merit or profitability.",
     ] : []),
     ...(agentId === "data-scout" && context.task.input?.requestType === "owner_public_news_research" ? [
       "OWNER-REQUESTED PUBLIC NEWS RESEARCH: execute only the exact owner query copied from the active UX Intelligence parent task. Use the fixed same-origin public-search and page-reader adapters with the 1–3 result cap and approved publisher allowlist. Preserve search and page retrieval timestamps, publisher attribution status and explicit publication metadata separately.",
