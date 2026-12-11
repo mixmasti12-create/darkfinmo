@@ -4,6 +4,7 @@ import { buildEvidenceReview, extractPublicationDateMetadata } from "./evidence-
 import { resolveRiskPassedDataScoutCandidate } from "./quant-source-binding.mjs";
 import { reviewDataScoutStandardBenchmarkArtifact } from "./task-benchmark-suite.mjs";
 import { reviewQuantStandardBenchmarkArtifact } from "./quant-standard-finance-benchmark-suite.mjs";
+import { reviewQuantComplexBenchmarkArtifact } from "./quant-complex-finance-benchmark-suite.mjs";
 import { getFinanceSourceIdentityForUrl, matchFinanceSourceLabelToHostname } from "./finance-source-identity.mjs";
 import {
   buildFirstPartyExperienceCoverageIndex,
@@ -2017,18 +2018,28 @@ export function createTrustedToolExecutors(options = {}) {
       const isDataScoutBenchmarkTask = isModelTaskBenchmark
         && task.agentId === "data-scout" && task.taskType === "finance_research";
       const isQuantStandardBenchmarkTask = isModelTaskBenchmark
-        && task.agentId === "quant-strategist" && task.taskType === "finance_calculation";
+        && task.agentId === "quant-strategist" && task.taskType === "finance_calculation"
+        && task.complexity === "standard";
+      const isQuantComplexBenchmarkTask = isModelTaskBenchmark
+        && task.agentId === "quant-strategist" && task.taskType === "finance_calculation"
+        && task.complexity === "complex"
+        && task.input?.benchmarkSuiteId === "node-agent-os.quant-strategist.finance-calculation.complex";
       const dataScoutBenchmarkArtifactReview = isDataScoutBenchmarkTask
         ? reviewDataScoutStandardBenchmarkArtifact(artifact?.content)
         : null;
       const quantBenchmarkArtifactReview = isQuantStandardBenchmarkTask
         ? reviewQuantStandardBenchmarkArtifact(artifact?.content)
         : null;
+      const quantComplexBenchmarkArtifactReview = isQuantComplexBenchmarkTask
+        ? reviewQuantComplexBenchmarkArtifact(artifact?.content)
+        : null;
       const expectedBenchmarkArtifactType = isDataScoutBenchmarkTask
         ? "data_scout_standard_task_benchmark"
         : isQuantStandardBenchmarkTask
           ? "quant_standard_finance_calculation_benchmark"
-          : null;
+          : isQuantComplexBenchmarkTask
+            ? "quant_complex_finance_calculation_benchmark"
+            : null;
       const benchmarkTaskIdentityMatches = !isModelTaskBenchmark || Boolean(
         expectedBenchmarkArtifactType
         && artifact?.content?.artifactType === expectedBenchmarkArtifactType
@@ -2040,6 +2051,8 @@ export function createTrustedToolExecutors(options = {}) {
         && artifact.content.suiteVersion === task.input.benchmarkSuiteVersion
         && artifact.content.modelName === task.input.modelName
         && artifact.content.modelDigest === task.input.modelDigest
+        && artifact.content.complexity === task.complexity
+        && artifact.content.complexity === task.input.complexity
         && artifact.content.syntheticDataOnly === true
         && task.input.syntheticDataOnly === true
         && artifact.content.toolExecutionPerformed === false
@@ -2160,7 +2173,8 @@ export function createTrustedToolExecutors(options = {}) {
         // This legacy slot covers the registered task-benchmark artifact for
         // either Data Scout or Quant without increasing the persisted check set.
         dataScoutBenchmarkArtifactIntegrity: (!isDataScoutBenchmarkTask || dataScoutBenchmarkArtifactReview.passed)
-          && (!isQuantStandardBenchmarkTask || quantBenchmarkArtifactReview.passed),
+          && (!isQuantStandardBenchmarkTask || quantBenchmarkArtifactReview.passed)
+          && (!isQuantComplexBenchmarkTask || quantComplexBenchmarkArtifactReview.passed),
         benchmarkTaskIdentityMatches,
         quantSourceCandidateBinding: quantSourceCandidateBindingPassed,
         uxObservationHashBound,
@@ -2204,6 +2218,7 @@ export function createTrustedToolExecutors(options = {}) {
           checks, calculationReviews,
           ...(dataScoutBenchmarkArtifactReview ? { benchmarkArtifactReview: dataScoutBenchmarkArtifactReview } : {}),
           ...(quantBenchmarkArtifactReview ? { quantBenchmarkArtifactReview } : {}),
+          ...(quantComplexBenchmarkArtifactReview ? { quantComplexBenchmarkArtifactReview } : {}),
           ...(sourceEvidenceAssessment ? { sourceEvidenceAssessment: compactDataScoutSourceEvidenceAssessment(sourceEvidenceAssessment) } : {}),
           ...(dataScoutFinancialClaimReview ? { dataScoutFinancialClaimReview: compactDataScoutFinancialClaimReview(dataScoutFinancialClaimReview) } : {}),
           ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
