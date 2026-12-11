@@ -1020,8 +1020,6 @@ export function createInitialEntityState(): EntityState {
 }
 export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
 
-export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
-
 export function createInitialEntityAgentOperationalState(): EntityAgentOperationalState {
   return {
     schemaVersion: 1,
