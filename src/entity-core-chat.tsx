@@ -17,6 +17,8 @@ import {
   listEntityModelInvocations,
   listEntityModelBenchmarks,
   recordEntityModelBenchmark,
+  listEntityCoreTaskBenchmarkReceipts,
+  recordEntityCoreTaskBenchmarkReceipt,
 } from "./autonomous-entity-store";
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
@@ -47,6 +49,11 @@ import {
 import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import {
+  hashTaskBenchmarkArtifact,
+  TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+} from "../agent-os/task-benchmark-receipt-contract.mjs";
 import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
