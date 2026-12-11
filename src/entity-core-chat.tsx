@@ -98,6 +98,12 @@ import {
   runEntityCoreQuantStandardBenchmarkRiskAudit,
 } from "./entity-core-quant-standard-benchmark-runtime.mjs";
 import {
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+  runEntityCoreQuantComplexBenchmark,
+  runEntityCoreQuantComplexBenchmarkRiskAudit,
+} from "./entity-core-quant-complex-benchmark-runtime.mjs";
+import {
   assessEntityCoreQuantSourceCandidates,
   createEntityCoreQuantSourceSensitivity,
   reviewEntityCoreQuantSourceSensitivity,
@@ -3284,7 +3290,8 @@ export function EntityCoreChat() {
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
-          complexity: executionPlan.route === "entity-core-quant-standard-benchmark" ? "standard" : undefined,
+          complexity: executionPlan.route === "entity-core-quant-complex-benchmark"
+            ? "complex" : executionPlan.route === "entity-core-quant-standard-benchmark" ? "standard" : undefined,
           executionPlan: coordinatedPlan,
         });
         trackedTask = created.task;
@@ -3523,6 +3530,8 @@ export function EntityCoreChat() {
       let financeResearchResult: ResearchResponse | null = null;
       let entityCoreQuantBenchmarkResult: Record<string, unknown> | null = null;
       let entityCoreQuantBenchmarkRiskResult: Record<string, unknown> | null = null;
+      let entityCoreQuantComplexBenchmarkResult: Record<string, unknown> | null = null;
+      let entityCoreQuantComplexBenchmarkRiskResult: Record<string, unknown> | null = null;
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
@@ -7631,6 +7640,12 @@ export function EntityCoreChat() {
           ? {
               entityCoreQuantStandardBenchmark: true,
               entityCoreQuantStandardBenchmarkSuiteId: "entity-core.quant-strategist.finance-news.standard",
+            }
+          : {}),
+        ...(executionPlan.route === "entity-core-quant-complex-benchmark"
+          ? {
+              entityCoreQuantComplexBenchmark: true,
+              entityCoreQuantComplexBenchmarkSuiteId: "entity-core.quant-strategist.finance-news.complex",
             }
           : {}),
       });
