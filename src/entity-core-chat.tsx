@@ -12,7 +12,7 @@ import {
   type EntityCapabilityCheckpointQuantitativeSynthesis,
 } from "./autonomous-entity-core";
 import {
-  loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
+  loadEntityState, loadEntityAgentOperationalState, saveEntityState, ENTITY_STATE_CHANGED_EVENT,
   recordEntityModelInvocation,
   listEntityModelInvocations,
   listEntityModelBenchmarks,
@@ -7341,8 +7341,10 @@ export function EntityCoreChat() {
         },
         modelCentre: sharedEntityCoreModelCentre,
         getAgentStatus: async (agentId: EntityCoreAgentId) => {
-          const current = entityStateRef.current ?? await loadEntityState();
-          return getEntityAgentOperationalStatus(current, agentId);
+          // Read the separate durable control record at every execution and
+          // inference boundary. Any storage/validation failure is fail-closed.
+          const operationalState = await loadEntityAgentOperationalState();
+          return getEntityAgentOperationalStatus(operationalState, agentId);
         },
       });
       const orchestrator = createUniversalEntityOrchestrator({
