@@ -166,6 +166,16 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function verifiedResponseHeaders(response: Response): Headers {
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("content-range");
+  headers.delete("transfer-encoding");
+  return headers;
+}
+
+
 async function verifyGitBlobResponse(
   response: Response,
   file: BrowserModelIntegrityFile,
@@ -191,7 +201,7 @@ async function verifyGitBlobResponse(
     return new Response(content, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers: verifiedResponseHeaders(response),
     });
   } catch (error) {
     await onFailure?.();
@@ -199,13 +209,16 @@ async function verifyGitBlobResponse(
   }
 }
 
-function createSha256Response(
+async function createSha256Response(
   response: Response,
   file: BrowserModelIntegrityFile,
   onFailure?: FailureHandler,
-): Response {
+): Promise<Response> {
   if (!response.ok) return response;
-  if (!response.body) throw new Error("Response body is missing for pinned artifact " + file.path + ".");
+  if (!response.body) {
+    await onFailure?.();
+    throw new Error("Response body is missing for pinned artifact " + file.path + ".");
+  }
   const reader = response.body.getReader();
   const hasher = new BrowserSha256();
   let totalBytes = 0;
@@ -240,7 +253,7 @@ function createSha256Response(
   return new Response(stream, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: verifiedResponseHeaders(response),
   });
 }
 
