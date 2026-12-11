@@ -4,15 +4,22 @@ import {
   getBrowserModelIntegrityFiles,
   type BrowserModelIntegrityFile,
 } from "../browser-model-artifact-manifest.ts";
+import { createBrowserModelLoaderAttestation } from "./model-artifact-identity.mjs";
 
 export interface BrowserModelIntegrityWorkerScope {
   fetch: typeof fetch;
   caches: CacheStorage;
   crypto: Crypto;
   location: Location;
+  postMessage?: (message: unknown) => void;
 }
 
 type FailureHandler = () => void | Promise<void>;
+type VerifiedArtifactDigests = {
+  actualGitBlobSha1: string | null;
+  actualSha256: string;
+};
+type VerificationHandler = (digests: VerifiedArtifactDigests) => void | Promise<void>;
 
 const INSTALLED_SCOPES = new WeakSet<object>();
 const WEBLLM_CACHE_NAMES = new Set(["webllm/model", "webllm/config", "webllm/wasm"]);
@@ -182,6 +189,7 @@ async function verifyGitBlobResponse(
   file: BrowserModelIntegrityFile,
   cryptoProvider: Crypto,
   onFailure?: FailureHandler,
+  onVerified?: VerificationHandler,
 ): Promise<Response> {
   if (!response.ok) return response;
   try {
@@ -199,6 +207,8 @@ async function verifyGitBlobResponse(
     if (actual !== file.expected) {
       throw new Error("Pinned Git blob identity mismatch for " + file.path + ".");
     }
+    const actualSha256 = bytesToHex(new Uint8Array(await cryptoProvider.subtle.digest("SHA-256", content)));
+    await onVerified?.({ actualGitBlobSha1: actual, actualSha256 });
     return new Response(content, {
       status: response.status,
       statusText: response.statusText,
@@ -214,6 +224,7 @@ async function createSha256Response(
   response: Response,
   file: BrowserModelIntegrityFile,
   onFailure?: FailureHandler,
+  onVerified?: VerificationHandler,
 ): Promise<Response> {
   if (!response.ok) return response;
   if (!response.body) {
@@ -235,6 +246,7 @@ async function createSha256Response(
           if (actual !== file.expected) {
             throw new Error("Pinned SHA-256 identity mismatch for " + file.path + ".");
           }
+          await onVerified?.({ actualGitBlobSha1: null, actualSha256: actual });
           controller.close();
           return;
         }
@@ -263,17 +275,20 @@ export async function createBrowserIntegrityGuardedResponse(
   file: BrowserModelIntegrityFile,
   cryptoProvider: Crypto,
   onFailure?: FailureHandler,
+  onVerified?: VerificationHandler,
 ): Promise<Response> {
-  if (file.algorithm === "sha256") return createSha256Response(response, file, onFailure);
-  return verifyGitBlobResponse(response, file, cryptoProvider, onFailure);
+  if (file.algorithm === "sha256") return createSha256Response(response, file, onFailure, onVerified);
+  return verifyGitBlobResponse(response, file, cryptoProvider, onFailure, onVerified);
 }
 
+type ModelIntegrityFileRef = { modelId: string; file: BrowserModelIntegrityFile };
+
 function findIntegrityFile(
-  filesByCacheAndUrl: ReadonlyMap<string, BrowserModelIntegrityFile>,
+  filesByCacheAndUrl: ReadonlyMap<string, ModelIntegrityFileRef>,
   cacheName: string,
   input: RequestInfo | URL,
   baseUrl: string,
-): BrowserModelIntegrityFile | undefined {
+): ModelIntegrityFileRef | undefined {
   const url = requestUrl(input, baseUrl);
   return filesByCacheAndUrl.get(cacheName + "|" + url);
 }
@@ -282,15 +297,53 @@ export function installBrowserModelIntegrityGuard(
   scope: BrowserModelIntegrityWorkerScope,
 ): void {
   if (INSTALLED_SCOPES.has(scope as object)) return;
-  const filesByCacheAndUrl = new Map<string, BrowserModelIntegrityFile>();
-  const filesByUrl = new Map<string, BrowserModelIntegrityFile>();
+  const filesByCacheAndUrl = new Map<string, ModelIntegrityFileRef>();
+  const filesByUrl = new Map<string, ModelIntegrityFileRef>();
+  const expectedFilesByModel = new Map<string, readonly BrowserModelIntegrityFile[]>();
+  const verifiedByModel = new Map<string, Map<string, VerifiedArtifactDigests>>();
+  const emittedModels = new Set<string>();
+
   for (const modelId of Object.keys(BROWSER_MODEL_ARTIFACT_PINS)) {
-    for (const file of getBrowserModelIntegrityFiles(modelId)) {
+    const expectedFiles = getBrowserModelIntegrityFiles(modelId);
+    expectedFilesByModel.set(modelId, expectedFiles);
+    verifiedByModel.set(modelId, new Map());
+    for (const file of expectedFiles) {
       const url = getBrowserModelIntegrityFileUrl(modelId, file);
-      filesByCacheAndUrl.set(file.cacheName + "|" + url, file);
-      filesByUrl.set(url, file);
+      const entry = { modelId, file };
+      filesByCacheAndUrl.set(file.cacheName + "|" + url, entry);
+      filesByUrl.set(url, entry);
     }
   }
+
+  const recordVerifiedArtifact: (entry: ModelIntegrityFileRef, digests: VerifiedArtifactDigests) => Promise<void> = async (entry, digests) => {
+    const expectedFiles = expectedFilesByModel.get(entry.modelId);
+    const verifiedFiles = verifiedByModel.get(entry.modelId);
+    if (!expectedFiles || !verifiedFiles) throw new Error("Browser model integrity tracker is not initialized.");
+    const previous = verifiedFiles.get(entry.file.path);
+    if (previous && (previous.actualSha256 !== digests.actualSha256
+      || previous.actualGitBlobSha1 !== digests.actualGitBlobSha1)) {
+      throw new Error("Browser model artifact bytes changed after an earlier successful verification: " + entry.file.path + ".");
+    }
+    verifiedFiles.set(entry.file.path, digests);
+    if (verifiedFiles.size !== expectedFiles.length || emittedModels.has(entry.modelId)) return;
+
+    const completeRecords = expectedFiles.map((file) => {
+      const proof = verifiedFiles.get(file.path);
+      if (!proof) throw new Error("Browser model attestation is missing a verified artifact: " + file.path + ".");
+      return {
+        path: file.path,
+        cacheName: file.cacheName,
+        algorithm: file.algorithm,
+        expected: file.expected,
+        size: file.size,
+        actualGitBlobSha1: proof.actualGitBlobSha1,
+        actualSha256: proof.actualSha256,
+      };
+    });
+    const attestation = await createBrowserModelLoaderAttestation(entry.modelId, completeRecords);
+    emittedModels.add(entry.modelId);
+    scope.postMessage?.({ type: "darkfinmo-browser-model-attestation", attestation });
+  };
 
   const originalFetch = scope.fetch.bind(scope);
   Object.defineProperty(scope, "fetch", {
@@ -298,10 +351,16 @@ export function installBrowserModelIntegrityGuard(
     writable: true,
     value: async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = requestUrl(input, scope.location.href);
-      const file = filesByUrl.get(url);
+      const entry = filesByUrl.get(url);
       const response = await originalFetch(input, init);
-      if (!file) return response;
-      return createBrowserIntegrityGuardedResponse(response, file, scope.crypto);
+      if (!entry) return response;
+      return createBrowserIntegrityGuardedResponse(
+        response,
+        entry.file,
+        scope.crypto,
+        undefined,
+        (digests) => recordVerifiedArtifact(entry, digests),
+      );
     },
   });
 
@@ -317,8 +376,8 @@ export function installBrowserModelIntegrityGuard(
           if (property === "add") {
             return async (input: RequestInfo | URL): Promise<void> => {
               const url = requestUrl(input, scope.location.href);
-              const file = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
-              if (!file) {
+              const entry = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
+              if (!entry) {
                 await target.add(input);
                 return;
               }
@@ -328,7 +387,7 @@ export function installBrowserModelIntegrityGuard(
                 // after the complete response has passed its pinned identity.
                 const response = await scope.fetch(input);
                 if (!response.ok) {
-                  throw new Error("Pinned artifact fetch failed for " + file.path + ": HTTP " + response.status + ".");
+                  throw new Error("Pinned artifact fetch failed for " + entry.file.path + ": HTTP " + response.status + ".");
                 }
                 await target.put(url, response);
               } catch (error) {
@@ -342,20 +401,63 @@ export function installBrowserModelIntegrityGuard(
               const url = requestUrl(input, scope.location.href);
               const response = await target.match(url, options);
               if (!response) return undefined;
-              const file = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
-              if (!file) return response;
+              const entry = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
+              if (!entry) return response;
               return createBrowserIntegrityGuardedResponse(
                 response,
-                file,
+                entry.file,
                 scope.crypto,
                 async () => { await target.delete(url, options); },
+                (digests) => recordVerifiedArtifact(entry, digests),
               );
+            };
+          }
+          if (property === "put") {
+            return async (input: RequestInfo | URL, response: Response): Promise<void> => {
+              const url = requestUrl(input, scope.location.href);
+              const entry = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
+              if (!entry) {
+                await target.put(input, response);
+                return;
+              }
+              const verified = await createBrowserIntegrityGuardedResponse(
+                response.clone(),
+                entry.file,
+                scope.crypto,
+                async () => { await target.delete(url); },
+                (digests) => recordVerifiedArtifact(entry, digests),
+              );
+              await target.put(input, verified);
             };
           }
           const value = Reflect.get(target, property, target) as unknown;
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
+    },
+  });
+
+  const originalStorageMatch = scope.caches.match.bind(scope.caches);
+  Object.defineProperty(scope.caches, "match", {
+    configurable: true,
+    writable: true,
+    value: async (input: RequestInfo | URL, options?: MultiCacheQueryOptions): Promise<Response | undefined> => {
+      const url = requestUrl(input, scope.location.href);
+      const entry = filesByUrl.get(url);
+      const response = await originalStorageMatch(input, options);
+      if (!response || !entry) return response;
+      return createBrowserIntegrityGuardedResponse(
+        response,
+        entry.file,
+        scope.crypto,
+        async () => {
+          await Promise.all([...WEBLLM_CACHE_NAMES].map(async (cacheName) => {
+            const cache = await originalOpen(cacheName);
+            await cache.delete(url, options);
+          }));
+        },
+        (digests) => recordVerifiedArtifact(entry, digests),
+      );
     },
   });
   INSTALLED_SCOPES.add(scope as object);
