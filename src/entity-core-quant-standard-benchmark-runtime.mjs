@@ -4,6 +4,7 @@ import {
   reviewQuantStandardBenchmarkArtifact,
 } from "./entity-core-quant-standard-finance-benchmark-suite.mjs";
 import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
+import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
 export const ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID = "run-entity-core-quant-standard-benchmark";
 export const ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID = "audit-entity-core-quant-standard-benchmark";
@@ -41,11 +42,7 @@ function canonical(value) {
 }
 
 async function digest(value) {
-  if (!globalThis.crypto?.subtle || typeof TextEncoder !== "function") {
-    throw new Error("Web Crypto is required for Entity Core benchmark integrity.");
-  }
-  const result = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(value)));
-  return "sha256:" + [...new Uint8Array(result)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hashTaskBenchmarkArtifact(value);
 }
 
 function parseObject(content) {
@@ -479,6 +476,7 @@ export async function runEntityCoreQuantStandardBenchmarkRiskAudit(input) {
     quantStandardBenchmarkRiskReview: {
       ...output.quantStandardBenchmarkRiskReview,
       status: passed ? "passed" : "failed",
+      passed,
       checks: evaluation.reviewChecks,
     },
     reviewChecks: evaluation.reviewChecks,
