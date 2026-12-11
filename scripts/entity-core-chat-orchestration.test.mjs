@@ -304,7 +304,8 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "persistedInvocationMatch",
   ]) assert.ok(quantRisk.includes(item), "Quant-output Risk stage must own " + item);
 
-  assert.ok(chat.includes('return input.step.stepId === "audit-finance-quantitative-output"'));
+  assert.ok(chat.includes("return input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID")
+    && chat.includes('|| input.step.stepId === "audit-finance-quantitative-output"'));
   assert.ok(chat.includes("executeFinanceNewsQuantRiskAuditCapability(input)"));
   assert.ok(chat.includes("quantitativeReviewStatus: financeQuantReviewResult.verificationStatus"));
   assert.ok(chat.includes("quantitativeReview: financeQuantReviewResult"));
@@ -557,7 +558,7 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.doesNotMatch(chat, /sessionStorage\.getItem\(ENTITY_CHAT_EXECUTION_SESSION_KEY\)/);
   assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
   assert.match(chat, /executionSessionId,/);
-  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
+  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string, queryOverride\?: string\)/);
   assert.match(chat, /resumeCandidate\.conversationId !== conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
   assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
@@ -611,7 +612,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
     readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chat, /acquireEntityTaskExecutionLock/);
-  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
+  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string, queryOverride?: string)");
   const submitTry = chat.indexOf("try {", submitStart);
   const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
   const latestConversationRead = chat.indexOf("await loadEntityChatConversation(conversationId)", profileLock);
