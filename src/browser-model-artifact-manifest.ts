@@ -165,14 +165,14 @@ export interface BrowserModelIntegrityFile {
   readonly size: number | null;
 }
 
-const configFile = (expected: string, size: number): BrowserModelIntegrityFile => ({
+const configFile = (expected: string, size: number): BrowserModelIntegrityFile => Object.freeze({
   path: "mlc-chat-config.json", cacheName: "webllm/config",
   algorithm: "git-sha1", expected, size,
 });
-const modelGitFile = (path: string, expected: string, size: number): BrowserModelIntegrityFile => ({
+const modelGitFile = (path: string, expected: string, size: number): BrowserModelIntegrityFile => Object.freeze({
   path, cacheName: "webllm/model", algorithm: "git-sha1", expected, size,
 });
-const modelLfsFile = (path: string, expected: string, size: number): BrowserModelIntegrityFile => ({
+const modelLfsFile = (path: string, expected: string, size: number): BrowserModelIntegrityFile => Object.freeze({
   path, cacheName: "webllm/model", algorithm: "sha256", expected, size,
 });
 
