@@ -314,6 +314,29 @@ export function installBrowserModelIntegrityGuard(
       if (!WEBLLM_CACHE_NAMES.has(cacheName)) return cache;
       return new Proxy(cache, {
         get(target, property) {
+          if (property === "add") {
+            return async (input: RequestInfo | URL): Promise<void> => {
+              const url = requestUrl(input, scope.location.href);
+              const file = findIntegrityFile(filesByCacheAndUrl, cacheName, url, scope.location.href);
+              if (!file) {
+                await target.add(input);
+                return;
+              }
+              try {
+                // Cache.add() performs its own internal fetch, bypassing the
+                // worker's fetch hook. Fetch through our guard and only write
+                // after the complete response has passed its pinned identity.
+                const response = await scope.fetch(input);
+                if (!response.ok) {
+                  throw new Error("Pinned artifact fetch failed for " + file.path + ": HTTP " + response.status + ".");
+                }
+                await target.put(url, response);
+              } catch (error) {
+                await target.delete(url).catch(() => false);
+                throw error;
+              }
+            };
+          }
           if (property === "match") {
             return async (input: RequestInfo | URL, options?: CacheQueryOptions): Promise<Response | undefined> => {
               const url = requestUrl(input, scope.location.href);
