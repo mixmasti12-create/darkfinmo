@@ -217,6 +217,7 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
     taskProfileId: SUITE.taskProfileId,
     complexity: SUITE.complexity,
     taskPurpose: "model_task_benchmark",
+    artifactType: SUITE.artifactType,
     modelName,
     modelDigest,
     providerId: PROVIDER_ID,
@@ -329,7 +330,6 @@ export async function evaluateEntityCoreQuantComplexBenchmarkReview(input) {
     && riskReview?.passed === true
     && riskReview?.reviewerAgentId === "risk-auditor"
     && riskReview?.sourceRuntime === "entity-core"
-    && riskReview?.reviewScope === TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
     && riskReview?.reviewScope === TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
     && riskReview?.targetTaskId === task?.taskId
     && riskReview?.targetRunId === task?.executionRunId
