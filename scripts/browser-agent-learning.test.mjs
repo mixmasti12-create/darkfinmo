@@ -16,9 +16,9 @@ test("Evolution Agent proposes bounded evidence-linked improvements, Risk Audito
   ]);
   assert.match(runtime, /propose zero to three/i);
   assert.match(runtime, /slice\(0, 3\)/);
-  assert.match(runtime, /infer\(kernel, "commander"/);
-  assert.match(runtime, /infer\(kernel, "evolution-agent"/);
-  assert.match(runtime, /infer\(kernel, "risk-auditor"/);
+  assert.match(runtime, /infer\(api, kernel, modelState\.modelId, "commander"/);
+  assert.match(runtime, /infer\(api, kernel, modelState\.modelId, "evolution-agent"/);
+  assert.match(runtime, /infer\(api, kernel, modelState\.modelId, "risk-auditor"/);
   assert.match(runtime, /Evolution Agent · propose at most three evidence-linked process improvements/);
   assert.match(runtime, /agentId: "evolution-agent", memoryType: "lesson"/);
   assert.match(runtime, /\/memory\?agentId=evolution-agent&limit=60/);
@@ -324,4 +324,6 @@ test("Browser Evolution learning checks its separate advisory BCL assignment", a
   assert.match(runtime, /workUnitType: "learning-review", agentId: "evolution-agent"/);
   assert.match(runtime, /business capability assignment is unavailable/);
   assert.match(runtime, /resolveBusinessCapabilityTaskAssignment/);
+  assert.match(runtime, /revalidateQueuedBrowserAgentRoleInference/);
+  assert.match(runtime, /\["learning\.review", "learning\.model\.invoke"\]/);
 });
