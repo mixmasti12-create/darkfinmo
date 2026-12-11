@@ -2622,7 +2622,10 @@ export class BrowserAgentOSCore {
 
           const recoveredTaskIds = new Set<string>();
           for (const stale of tasks.filter((item) =>
-            item.agentId === agentId && item.status === "running" &&
+            item.agentId === agentId &&
+            (!requestedTaskId || String(item.taskId ?? "") === requestedTaskId) &&
+            (!missionId || item.missionId === missionId) &&
+            item.status === "running" &&
             typeof item.leaseUntil === "string" && item.leaseUntil <= now
           )) {
             const staleTaskId = String(stale.taskId);
