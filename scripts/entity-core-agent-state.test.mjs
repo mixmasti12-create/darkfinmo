@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import {
   appendEntityAgentMemories,
   createInitialEntityState,
+  getEntityAgentOperationalStatus,
   getEntityAgentCheckpoint,
   recordEntityAgentCheckpoint,
   retrieveEntityAgentMemories,
+  setEntityAgentOperationalStatus,
 } from "../src/autonomous-entity-core.ts";
+import { readFile } from "node:fs/promises";
 
 const now = new Date("2026-12-05T03:30:00.000Z");
 
@@ -163,5 +166,54 @@ test("checkpoint lookup never falls back across an explicitly requested executio
     getEntityAgentCheckpoint(state, "data-scout", "task-isolated", "research", null).state.cursor,
     "run-two",
     "legacy callers without a run ID retain latest-checkpoint compatibility",
+  );
+});
+
+test("Entity Core employee pause and resume are isolated and append an audit event", () => {
+  let state = createInitialEntityState();
+  assert.equal(getEntityAgentOperationalStatus(state, "commander"), "active");
+  assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "active");
+
+  let eventNumber = 0;
+  const makeId = (prefix) => prefix + "-" + (++eventNumber);
+  state = setEntityAgentOperationalStatus(state, "data-scout", "paused", now, makeId);
+  assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "paused");
+  assert.equal(getEntityAgentOperationalStatus(state, "commander"), "active");
+  assert.equal(getEntityAgentOperationalStatus(state, "quant-strategist"), "active");
+  assert.deepEqual(state.agentStatusEvents.at(-1), {
+    eventId: "entity-agent-status-1",
+    agentId: "data-scout",
+    previousStatus: "active",
+    status: "paused",
+    occurredAt: now.toISOString(),
+    source: "entity-core-web",
+  });
+
+  const unchanged = setEntityAgentOperationalStatus(state, "data-scout", "paused", now, makeId);
+  assert.equal(unchanged, state, "re-applying the current status must not create a duplicate event");
+
+  state = setEntityAgentOperationalStatus(state, "data-scout", "active", now, makeId);
+  assert.equal(getEntityAgentOperationalStatus(state, "data-scout"), "active");
+  assert.equal(state.agentStatusEvents.length, 2);
+  assert.equal(state.agentStatusEvents[1].previousStatus, "paused");
+  assert.equal(state.agentStatusEvents[1].status, "active");
+  assert.equal(state.agentStatusEvents[1].eventId, "entity-agent-status-2");
+});
+
+test("the live Entity Core dispatcher consults persisted employee status before role execution", async () => {
+  const source = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(source, /getAgentStatus: async \(agentId: EntityCoreAgentId\)/);
+  assert.match(source, /getEntityAgentOperationalStatus\(current, agentId\)/);
+});
+
+test("employee status rejects unknown roles and invalid values", () => {
+  const state = createInitialEntityState();
+  assert.throws(
+    () => setEntityAgentOperationalStatus(state, "unknown-agent", "paused"),
+    /Unknown Entity Core agent/,
+  );
+  assert.throws(
+    () => setEntityAgentOperationalStatus(state, "risk-auditor", "sleeping"),
+    /must be active or paused/,
   );
 });
