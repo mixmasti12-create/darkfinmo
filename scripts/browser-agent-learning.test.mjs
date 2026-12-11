@@ -325,5 +325,6 @@ test("Browser Evolution learning checks its separate advisory BCL assignment", a
   assert.match(runtime, /business capability assignment is unavailable/);
   assert.match(runtime, /resolveBusinessCapabilityTaskAssignment/);
   assert.match(runtime, /revalidateQueuedBrowserAgentRoleInference/);
-  assert.match(runtime, /\["learning\.review", "learning\.model\.invoke"\]/);
+  assert.match(runtime, /\["learning\.review"\]/);
+  assert.doesNotMatch(runtime, /learning\.model\.invoke/);
 });
