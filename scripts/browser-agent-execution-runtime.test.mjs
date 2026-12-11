@@ -83,13 +83,14 @@ test("Commander may plan UX Intelligence news triage as a separate bounded resea
     getStatus: () => ({ loaded: true, modelId }),
     generate: async (_messages, _options, authorize) => {
       await authorize?.();
-      const result = ({
-      content: JSON.stringify({ tasks: [
-        { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
-        { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
-        { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
-        { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
-      ] }),
+      const result = {
+        content: JSON.stringify({ tasks: [
+          { agentId: "data-scout", taskType: "finance_research", objective: "Capture a permitted official issuer source.", requiredInput: "User-supplied HTTPS source capture." },
+          { agentId: "quant-strategist", taskType: "finance_calculation", objective: "Calculate a deterministic issuer ratio.", requiredInput: "Explicit numeric inputs and units." },
+          { agentId: "ux-intelligence", taskType: "ux_audit", objective: "Review a user-supplied mobile UX observation.", requiredInput: "A bounded first-party observation." },
+          { agentId: "ux-intelligence", taskType: "news_research", objective: "Triage a user-supplied financial-news capture.", requiredInput: "Publisher, title, excerpt, URL and separate dates." },
+        ] }),
+      };
       await authorize?.();
       return result;
     },
