@@ -218,6 +218,8 @@ export async function runEntityCoreQuantStandardBenchmark(input) {
     taskPurpose: "model_task_benchmark",
     modelName,
     modelDigest,
+    providerId: PROVIDER_ID,
+    providerKind: PROVIDER_KIND,
     modelAttestation: attestation,
     syntheticDataOnly: true,
     executionScope: SUITE.executionScope,
