@@ -63,17 +63,24 @@ test("every wrong canonical role is rejected for every declared work unit", () =
 test("work-unit assignments never fall through to another runtime", () => {
   for (const row of ASSIGNMENTS) {
     for (const runtime of RUNTIMES.filter((candidate) => candidate !== row.runtime)) {
+      const targetRuntimeRows = listBusinessCapabilityAssignments({ runtime })
+        .filter((candidate) => candidate.workUnitType === row.workUnitType);
       const resolved = resolveBusinessCapabilityTaskAssignment({
         runtime, workUnitType: row.workUnitType, agentId: row.agentId,
       });
-      assert.equal(resolved.allowed, false,
-        row.runtime + " assignment leaked into " + runtime + " for " + row.workUnitType);
-      assert.equal(
-        resolved.reasonCode,
-        listBusinessCapabilityAssignments({ runtime }).some((candidate) => candidate.workUnitType === row.workUnitType)
-          ? "agent_not_accountable_for_work_unit"
-          : "work_unit_not_supported",
-      );
+      if (targetRuntimeRows.length === 0) {
+        assert.equal(resolved.allowed, false,
+          row.runtime + " assignment leaked into " + runtime + " for " + row.workUnitType);
+        assert.equal(resolved.reasonCode, "work_unit_not_supported");
+      } else if (targetRuntimeRows.some((candidate) => candidate.agentId === row.agentId)) {
+        assert.equal(resolved.allowed, true,
+          "a work unit may be supported in two runtimes only when that runtime declares the same accountable role");
+        assert.ok(targetRuntimeRows.some((candidate) => candidate.capabilityId === resolved.capabilityId));
+      } else {
+        assert.equal(resolved.allowed, false,
+          "a work unit assigned to a different role in " + runtime + " must not inherit " + row.agentId);
+        assert.equal(resolved.reasonCode, "agent_not_accountable_for_work_unit");
+      }
     }
   }
 });
