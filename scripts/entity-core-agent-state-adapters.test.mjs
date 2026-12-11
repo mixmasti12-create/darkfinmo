@@ -1045,3 +1045,108 @@ test("Entity Core owner claim dispositions are account-bound, hash-bound, idempo
     /currently signed-in account/,
   );
 });
+
+
+test("verification adapter requires the unique six-check Finance Commander review including UX hash binding", async () => {
+  let state = createInitialEntityState();
+  let sequence = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => { state = next; return { supported: true, backend: "indexeddb" }; },
+    now: () => new Date("2026-12-11T08:00:00.000Z"),
+    makeId: (prefix) => prefix + "-finance-ux-" + (++sequence),
+  });
+
+  async function recordTool(agentId, stepId, toolId, output) {
+    const started = await adapters.toolInvocations.start({
+      taskId: "finance-ux-task",
+      traceId: "finance-ux-trace",
+      executionRunId: "finance-ux-run",
+      stepId,
+      agentId,
+      toolId,
+      capabilityId: "finance-news.direct-research",
+      accountId: null,
+      permissionKeys: ["entity.evidence.read"],
+      inputManifest: { stepId },
+    });
+    const finished = await adapters.toolInvocations.finish({
+      invocationId: started.invocationId,
+      status: "succeeded",
+      output,
+    });
+    return finished.executionToolInvocations.find((item) => item.invocationId === started.invocationId);
+  }
+
+  const commanderOutput = {
+    taskDisposition: "completed",
+    summary: "Commander draft linked to the accepted Finance evidence ledger.",
+    commanderReport: {
+      reportText: "Finance & News research report with explicit evidence boundaries.",
+      evidenceRefs: ["finance-evidence-1"],
+    },
+    evidenceRefs: ["finance-evidence-1"],
+  };
+  const commander = await recordTool(
+    "commander",
+    "synthesize-finance-report",
+    "entity-core-finance-news-synthesis",
+    commanderOutput,
+  );
+  const riskOutput = {
+    taskDisposition: "completed",
+    summary: "Risk Auditor independently checked the draft and the UX receipt.",
+  };
+  const risk = await recordTool(
+    "risk-auditor",
+    "audit-finance-report",
+    "entity-core-finance-news-commander-risk-audit",
+    riskOutput,
+  );
+  const reviewChecks = [
+    { checkId: "commander_report_present", status: "passed" },
+    { checkId: "report_matches_deterministic_rebuild", status: "passed" },
+    { checkId: "evidence_references_match_accepted_ledger", status: "passed" },
+    { checkId: "accepted_source_urls_present", status: "passed" },
+    { checkId: "limitations_and_no_trade_boundary_preserved", status: "passed" },
+    { checkId: "ux_review_bound_to_exact_report", status: "passed" },
+  ];
+  const valid = {
+    taskId: "finance-ux-task",
+    traceId: "finance-ux-trace",
+    executionRunId: "finance-ux-run",
+    reviewerAgentId: "risk-auditor",
+    reviewedAgentId: "commander",
+    reviewedStepId: "synthesize-finance-report",
+    reviewerStepId: "audit-finance-report",
+    reviewedToolInvocationId: commander.invocationId,
+    reviewedToolOutputHash: commander.outputHash,
+    reviewerToolInvocationId: risk.invocationId,
+    reviewScope: "commander-output-integrity",
+    reviewedOutput: commanderOutput,
+    reviewSummary: "All six independent report-integrity checks passed.",
+    reviewChecks,
+    evidenceRefs: ["finance-evidence-1"],
+    verificationStatus: "passed",
+  };
+
+  await assert.rejects(
+    () => adapters.verifications.record({ ...valid, reviewChecks: reviewChecks.slice(0, 5) }),
+    /complete unique deterministic suite/,
+  );
+  await assert.rejects(
+    () => adapters.verifications.record({
+      ...valid,
+      reviewChecks: [...reviewChecks.slice(0, 5), reviewChecks[0]],
+    }),
+    /complete unique deterministic suite/,
+  );
+  assert.equal(state.executionVerifications.length, 0);
+  await adapters.verifications.record(valid);
+  assert.equal(state.executionVerifications.length, 1);
+  assert.equal(state.executionVerifications[0].reviewScope, "commander-output-integrity");
+  assert.equal(state.executionVerifications[0].reviewChecks.length, 6);
+  assert.equal(state.executionVerifications[0].reviewChecks.at(-1).checkId, "ux_review_bound_to_exact_report");
+  assert.equal(state.executionVerifications[0].reviewedToolInvocationId, commander.invocationId);
+  assert.equal(state.executionVerifications[0].reviewerToolInvocationId, risk.invocationId);
+});
