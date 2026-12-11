@@ -29,7 +29,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
   const hasAttachments = input.hasAttachments === true;
   const quantStandardBenchmark = !connector && !hasAttachments
-    && /\\b(?:run|start|execute)\\b.{0,100}\\bquant(?:itative)?\\b.{0,60}\\bbenchmark\\b/i.test(query);
+    && /\b(?:run|start|execute)\b.{0,100}\bquant(?:itative)?\b.{0,60}\bbenchmark\b/i.test(query);
   const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
   const codeIntent = codingIntent(query) || input.containsSourceCode === true;
   const explicitResearchIntent = input.researchEnabled === true || searchIntent(query);
