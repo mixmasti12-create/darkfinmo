@@ -1133,7 +1133,7 @@ export async function runBrowserQuantStandardTaskBenchmark(
       taskType: suite.taskType,
       complexity: suite.complexity,
       priority: 3,
-      objective: "Run the registered five-case synthetic finance-calculation benchmark using only the currently loaded and already-assigned browser-local model. Persist exact case and invocation lineage; do not retrieve market data or issue investment recommendations.",
+      objective: "Run the registered five-case synthetic complex finance-calculation benchmark using only the currently loaded and already-assigned browser-local model. Persist exact case and invocation lineage; do not retrieve market data or issue investment recommendations.",
       input: {
         taskPurpose: "model_task_benchmark",
         benchmarkSuiteId: suite.suiteId,
@@ -1182,7 +1182,7 @@ export async function runBrowserQuantStandardTaskBenchmark(
         {
           role: "system" as const,
           content: [
-            "You are Quant Strategist completing one registered synthetic finance-calculation benchmark case.",
+            "You are Quant Strategist completing one registered synthetic complex finance-calculation benchmark case.",
             "Use only the case prompt and supplied synthetic values. Do not use memory, external data, tools, market assumptions, forecasts or trade recommendations.",
             "Return one JSON object containing exactly the fields required by the case. Preserve the requested arithmetic, assumptions and safety boundaries.",
           ].join(" "),
@@ -1439,8 +1439,6 @@ export async function runBrowserQuantComplexTaskBenchmark(
         syntheticDataOnly: true,
         toolExecutionPerformed: false,
         liveSourcesRetrieved: false,
-        complexity: suite.complexity,
-        complexity: suite.complexity,
       },
     },
   );
