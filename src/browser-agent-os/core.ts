@@ -3527,7 +3527,7 @@ export class BrowserAgentOSCore {
       && targetTaskInput.liveSourcesRetrieved === false
       && targetTaskInput.modelName === output.modelName
       && targetTaskInput.modelDigest === output.modelDigest
-      && (isQuantComplexBenchmarkTask ? output.artifactType === quantBenchmarkSuite.artifactType : true)
+      && (!isQuantComplexBenchmarkTask || output.artifactType === BROWSER_QUANT_COMPLEX_SUITE.artifactType)
     );
     const quantBenchmarkArtifactReview = isQuantComplexBenchmarkTask
       ? reviewQuantComplexBenchmarkArtifact(output)
