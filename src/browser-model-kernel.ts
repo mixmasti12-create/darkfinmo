@@ -1,5 +1,6 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -145,7 +146,11 @@ export class BrowserModelKernel {
           name: "darkfinmo-shared-browser-model",
         });
         this.worker = worker;
-        const appConfig = { ...prebuiltAppConfig, cacheBackend: "cache" as const };
+        const appConfig = {
+          ...prebuiltAppConfig,
+          cacheBackend: "cache" as const,
+          model_list: pinBrowserModelRecords(prebuiltAppConfig.model_list),
+        };
         const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
           appConfig,
           initProgressCallback: (report: ProgressReport) => {
