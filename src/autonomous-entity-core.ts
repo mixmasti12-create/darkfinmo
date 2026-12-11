@@ -32,6 +32,12 @@ export interface EntityAgentStatusEvent {
   occurredAt: string;
   source: "entity-core-web";
 }
+export interface EntityAgentOperationalState {
+  schemaVersion: 1;
+  statuses: Record<EntityCoreAgentId, EntityAgentOperationalStatus>;
+  events: EntityAgentStatusEvent[];
+  updatedAt: string | null;
+}
 const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
@@ -693,10 +699,6 @@ export interface EntityState {
   executionClaimDispositions?: EntityCoreExecutionClaimDisposition[];
   /** Bounded, task-scoped virtual artifacts isolated by agent identity. */
   agentWorkspaces?: EntityAgentWorkspace[];
-  /** Owner-controlled Entity Core role status for this browser profile. */
-  agentStatuses?: Partial<Record<EntityCoreAgentId, EntityAgentOperationalStatus>>;
-  /** Append-only local audit trail for per-agent status changes. */
-  agentStatusEvents?: EntityAgentStatusEvent[];
   hypotheses?: EntityHypothesis[];
   learningRecords?: EntityLearningRecord[];
   modelUsage?: EntityModelUsage;
@@ -1002,15 +1004,6 @@ export function createInitialEntityState(): EntityState {
     executionVerifications: [],
     executionClaimDispositions: [],
     agentWorkspaces: [],
-    agentStatuses: {
-      commander: "active",
-      "data-scout": "active",
-      "quant-strategist": "active",
-      "risk-auditor": "active",
-      "ux-intelligence": "active",
-      "evolution-agent": "active",
-    },
-    agentStatusEvents: [],
     hypotheses: [],
     learningRecords: [],
     modelUsage: createInitialEntityModelUsage(),
@@ -1027,28 +1020,46 @@ export function createInitialEntityState(): EntityState {
 }
 export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
 
+export const ENTITY_MAX_AGENT_STATUS_EVENTS = 400;
+
+export function createInitialEntityAgentOperationalState(): EntityAgentOperationalState {
+  return {
+    schemaVersion: 1,
+    statuses: {
+      commander: "active",
+      "data-scout": "active",
+      "quant-strategist": "active",
+      "risk-auditor": "active",
+      "ux-intelligence": "active",
+      "evolution-agent": "active",
+    },
+    events: [],
+    updatedAt: null,
+  };
+}
+
 export function getEntityAgentOperationalStatus(
-  state: EntityState | null | undefined,
+  state: EntityAgentOperationalState | null | undefined,
   agentId: EntityCoreAgentId,
 ): EntityAgentOperationalStatus {
   if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
     throw new Error("Unknown Entity Core agent: " + agentId + ".");
   }
-  return state?.agentStatuses?.[agentId] === "paused" ? "paused" : "active";
+  return state?.statuses?.[agentId] === "paused" ? "paused" : "active";
 }
 
 /**
  * Change one Entity Core employee's execution state without changing any
- * other role. Status changes are kept in the same local Entity Core store and
- * receive an append-only audit event. Missing legacy status defaults to active.
+ * other role. Status changes are append-only and belong to the separate
+ * browser-profile employee-control ledger, not the task/memory state record.
  */
 export function setEntityAgentOperationalStatus(
-  state: EntityState,
+  state: EntityAgentOperationalState,
   agentId: EntityCoreAgentId,
   status: EntityAgentOperationalStatus,
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
-): EntityState {
+): EntityAgentOperationalState {
   if (!ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(agentId)) {
     throw new Error("Unknown Entity Core agent: " + agentId + ".");
   }
@@ -1057,18 +1068,20 @@ export function setEntityAgentOperationalStatus(
   }
   const previousStatus = getEntityAgentOperationalStatus(state, agentId);
   if (previousStatus === status) return state;
+  const occurredAt = now.toISOString();
   const event: EntityAgentStatusEvent = {
     eventId: makeId("entity-agent-status"),
     agentId,
     previousStatus,
     status,
-    occurredAt: now.toISOString(),
+    occurredAt,
     source: "entity-core-web",
   };
   return {
     ...state,
-    agentStatuses: { ...(state.agentStatuses ?? {}), [agentId]: status },
-    agentStatusEvents: [...(state.agentStatusEvents ?? []), event].slice(-ENTITY_MAX_AGENT_STATUS_EVENTS),
+    statuses: { ...state.statuses, [agentId]: status },
+    events: [...state.events, event].slice(-ENTITY_MAX_AGENT_STATUS_EVENTS),
+    updatedAt: occurredAt,
   };
 }
 
