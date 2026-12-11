@@ -408,6 +408,190 @@ test("Browser Agent OS revalidates active tool permission immediately before loc
   assert.equal(failureWrites.length, 1, "the claimed task is terminally failed rather than reported as completed");
 });
 
+
+test("every executable Browser BCL work unit fails closed when paused or its exact tool permission is revoked", async () => {
+  const modelId = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+  const cases = [
+    {
+      agentId: "data-scout",
+      taskType: "finance_research",
+      toolId: "public-web-search",
+      permission: "finance.research.readonly",
+      extraPermissions: ["evidence.create"],
+      input: { sources: [{ sourceName: "Owner supplied source", publicationDate: "2026-12-06", eventDate: "2026-12-06", claim: "A supplied filing excerpt is available.", sourceLocation: "https://issuer.example/filings/test", retrievedAtUtc: "2026-12-07T00:00:00.000Z", content: "Bounded test excerpt." }] },
+    },
+    {
+      agentId: "quant-strategist",
+      taskType: "finance_calculation",
+      toolId: "finance-calculator",
+      permission: "finance.calculate",
+      extraPermissions: [],
+      input: { calculation: { operation: "percent_change", fromValue: 100, toValue: 105 } },
+    },
+    {
+      agentId: "risk-auditor",
+      taskType: "risk_review",
+      toolId: "evidence-validator",
+      permission: "audit.verify",
+      extraPermissions: [],
+      input: { targetTaskId: "completed-target-task" },
+    },
+    {
+      agentId: "ux-intelligence",
+      taskType: "ux_audit",
+      toolId: "ux-experience-review",
+      permission: "ux.review.readonly",
+      extraPermissions: [],
+      input: { uxObservations: [{ observationId: "ux-observation-1", observation: "The supplied mobile label wraps below its value.", severity: "medium" }] },
+    },
+    {
+      agentId: "ux-intelligence",
+      taskType: "news_research",
+      toolId: "news-source-triage",
+      permission: "news.intelligence.readonly",
+      extraPermissions: ["evidence.create"],
+      input: { requestType: "public_news_search", query: "RBI policy announcement", limit: 2, autoDispatch: false },
+    },
+  ];
+
+  for (const workUnit of cases) {
+    for (const failureMode of ["permission-revoked", "agent-paused"]) {
+      const taskId = "task-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const missionId = "mission-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const runId = "run-" + workUnit.agentId + "-" + workUnit.taskType + "-" + failureMode;
+      const task = {
+        taskId,
+        missionId,
+        parentTaskId: null,
+        requestedByAgentId: "commander",
+        agentId: workUnit.agentId,
+        taskType: workUnit.taskType,
+        objective: "Exercise the exact Browser Agent OS business work-unit authorization boundary.",
+        status: "running",
+        input: workUnit.input,
+      };
+      const permissions = ["tasks.execute", "tools.execute", workUnit.permission, ...workUnit.extraPermissions];
+      const initialContext = {
+        agent: {
+          agentId: workUnit.agentId,
+          displayName: workUnit.agentId,
+          status: "active",
+          permissions,
+          operatingInstructions: "Use only the assigned local tool and preserve evidence limitations.",
+        },
+        mission: { missionId, objective: "Exercise one registered Browser Agent OS work unit.", status: "running", scope: "finance_only", priority: 3 },
+        task,
+        privateMemories: [],
+        evidence: [],
+        calculations: [],
+        priorArtifacts: [],
+        delegatedChildren: [],
+        inboxMessages: [],
+        allowedTools: [{ toolId: workUnit.toolId, permission: workUnit.permission, executable: true, status: "enabled" }],
+        modelAssignment: { agentId: workUnit.agentId, modelName: modelId },
+      };
+      const executionContext = {
+        ...initialContext,
+        agent: {
+          ...initialContext.agent,
+          status: failureMode === "agent-paused" ? "paused" : "active",
+          permissions: failureMode === "permission-revoked"
+            ? permissions.filter((permission) => permission !== workUnit.permission)
+            : permissions,
+        },
+      };
+      const invocationWrites = [];
+      const failureWrites = [];
+      const forbiddenSideEffects = [];
+      let contextReads = 0;
+      let modelCalls = 0;
+
+      const api = async (path, method = "GET", body) => {
+        if (path === "/models/assignments") {
+          return { assignments: [{ agentId: workUnit.agentId, modelName: modelId }] };
+        }
+        if (path === "/missions?limit=200") {
+          return { missions: [{
+            missionId,
+            scope: "finance_only",
+            intakeSource: "commander-created",
+            tasks: [{ ...task, status: "queued" }],
+          }] };
+        }
+        if (path === "/runtime/claim-next") {
+          return { status: "claimed", agentId: workUnit.agentId, task, runId, latestCheckpoint: null };
+        }
+        if (path.startsWith("/runtime/context?")) {
+          contextReads += 1;
+          return contextReads === 1 ? initialContext : executionContext;
+        }
+        if (path === "/runtime/invocations" && method === "POST") {
+          invocationWrites.push({ ...body });
+          return { saved: true };
+        }
+        if (path === "/runtime/fail" && method === "POST") {
+          failureWrites.push({ ...body });
+          return { saved: true };
+        }
+        if ([
+          "/runtime/evidence",
+          "/runtime/calculations",
+          "/runtime/verify-task",
+          "/runtime/checkpoint",
+          "/runtime/complete",
+          "/runtime/model-invocations",
+        ].includes(path)) {
+          forbiddenSideEffects.push({ path, method, body });
+          return { saved: true };
+        }
+        throw new Error("Unexpected Browser Agent OS API route: " + method + " " + path);
+      };
+      const modelKernel = {
+        getStatus: () => ({ loaded: true, modelId }),
+        generate: async () => {
+          modelCalls += 1;
+          return { content: JSON.stringify({
+            summary: "This result must not be produced after authorization is lost.",
+            findings: [],
+            limitations: [],
+            openQuestions: [],
+            confidence: 0.5,
+            evidenceFactIds: [],
+            calculationIds: [],
+            requestReview: false,
+            reviewReason: "",
+            delegations: [],
+          }) };
+        },
+      };
+
+      const result = await runBrowserAgentTask(api, modelKernel, workUnit.agentId, undefined, missionId);
+      const label = workUnit.agentId + "/" + workUnit.taskType + "/" + failureMode;
+      assert.equal(result.status, "failed", label + " must not complete after authorization is lost.");
+      assert.equal(result.taskId, taskId);
+      assert.equal(result.runId, runId);
+      if (failureMode === "permission-revoked") {
+        assert.match(result.error, /tool permission was revoked or its tool was disabled/i, label);
+      } else {
+        assert.match(result.error, /active task or assigned agent changed/i, label);
+      }
+      assert.equal(contextReads, 2, label + " must reload the persisted execution context at the tool boundary.");
+      assert.equal(forbiddenSideEffects.length, 0, label + " must not write evidence, calculations, verification, checkpoints or completion.");
+      assert.equal(modelCalls, 0, label + " must not invoke the local model.");
+      assert.equal(invocationWrites.length, 1, label + " must retain one auditable failed tool invocation.");
+      assert.equal(invocationWrites[0].agentId, workUnit.agentId);
+      assert.equal(invocationWrites[0].taskId, taskId);
+      assert.equal(invocationWrites[0].runId, runId);
+      assert.equal(invocationWrites[0].toolId, workUnit.toolId);
+      assert.equal(invocationWrites[0].status, "failed");
+      assert.equal(failureWrites.length, 1, label + " must persist the task failure rather than success.");
+      assert.equal(failureWrites[0].agentId, workUnit.agentId);
+      assert.equal(failureWrites[0].taskId, taskId);
+      assert.equal(failureWrites[0].runId, runId);
+    }
+  }
+});
+
 test("specialist model assignment is refreshed after local tool work and before browser inference", async () => {
   const initialModel = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
   const replacementModel = "SmolLM2-360M-Instruct-q4f32_1-MLC";
