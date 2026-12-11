@@ -284,7 +284,7 @@ test("the browser worker source installs the integrity guard before accepting We
 });
 
 
-test("verified response reports the exact Git identity and full-byte SHA-256", async () => {
+test("verified Git-blob response reports only its pinned blob identity", async () => {
   const content = new TextEncoder().encode("model-config-fixture");
   const file = gitFile(gitBlobSha1(content), content.byteLength);
   let proof = null;
@@ -296,7 +296,7 @@ test("verified response reports the exact Git identity and full-byte SHA-256", a
     (value) => { proof = value; },
   );
   assert.equal(proof.actualGitBlobSha1, file.expected);
-  assert.equal(proof.actualSha256, hex("sha256", content));
+  assert.equal(proof.actualSha256, null);
   assert.deepEqual(new Uint8Array(await guarded.arrayBuffer()), content);
 });
 
