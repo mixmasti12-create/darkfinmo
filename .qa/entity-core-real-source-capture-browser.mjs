@@ -63,6 +63,9 @@ async function readFinanceTask() {
       const sourceRiskCheckpoint = checkpoint("risk-review");
       const sensitivityCheckpoint = checkpoint("quantitative-sensitivity");
       const quantRiskCheckpoint = checkpoint("quantitative-integrity-review");
+      const financeReportUxCheckpoint = checkpoint("finance-report-ux-review");
+      const commanderReportRiskCheckpoint = checkpoint("commander-report-risk-review");
+      const financeReportPublishedCheckpoint = checkpoint("finance-report-published");
       const instrumentCheckpoint = checkpoint("instrument-research");
       const sourceOutput = instrumentCheckpoint?.output ?? dataScoutOutput?.output ?? null;
       const evidenceCheckpoint = checkpoint("evidence-ledger");
@@ -93,6 +96,28 @@ async function readFinanceTask() {
           executorId: item.executorId,
           evidenceMemoryIds: item.evidenceMemoryIds ?? [],
         })),
+        financeReportUxReview: financeReportUxCheckpoint?.output?.financeReportUxReview ?? null,
+        financeReportUxCheckpoint: financeReportUxCheckpoint ? {
+          stageId: financeReportUxCheckpoint.stageId,
+          status: financeReportUxCheckpoint.status,
+          agentId: financeReportUxCheckpoint.agentId,
+          executorId: financeReportUxCheckpoint.executorId,
+          evidenceMemoryIds: financeReportUxCheckpoint.evidenceMemoryIds ?? [],
+        } : null,
+        commanderReportRiskCheckpoint: commanderReportRiskCheckpoint ? {
+          stageId: commanderReportRiskCheckpoint.stageId,
+          status: commanderReportRiskCheckpoint.status,
+          agentId: commanderReportRiskCheckpoint.agentId,
+          executorId: commanderReportRiskCheckpoint.executorId,
+          evidenceMemoryIds: commanderReportRiskCheckpoint.evidenceMemoryIds ?? [],
+        } : null,
+        financeReportPublishedCheckpoint: financeReportPublishedCheckpoint ? {
+          stageId: financeReportPublishedCheckpoint.stageId,
+          status: financeReportPublishedCheckpoint.status,
+          agentId: financeReportPublishedCheckpoint.agentId,
+          executorId: financeReportPublishedCheckpoint.executorId,
+          evidenceMemoryIds: financeReportPublishedCheckpoint.evidenceMemoryIds ?? [],
+        } : null,
         publicSearchOutput: publicSearchCheckpoint?.output ?? null,
         publicSearchEvidenceMemoryIds: publicSearchCheckpoint?.evidenceMemoryIds ?? [],
         dataScoutOutput: sourceOutput,
@@ -352,6 +377,87 @@ try {
   assert.equal(result.quantitativeReviewMaterial?.forecast?.status, "abstain");
   assert.equal(result.quantitativeReviewMaterial?.marketData?.status, "disabled_or_unavailable");
 
+  // Extend the real-source acceptance through UX Intelligence, final Risk review
+  // and Commander publication. Entity Core must persist the exact UX review
+  // artifact as a typed task checkpoint, not merely retain its progress label.
+  // These records must belong to the same task/run;
+  // a detached UX note or a green report with no exact Risk receipt is rejected.
+  assert.equal(result.financeReportUxCheckpoint?.stageId, "finance-report-ux-review");
+  assert.equal(result.financeReportUxCheckpoint?.status, "completed");
+  assert.equal(result.financeReportUxCheckpoint?.agentId, "ux-intelligence");
+  assert.ok(result.financeReportUxCheckpoint.evidenceMemoryIds.length >= 1);
+  assert.equal(result.commanderReportRiskCheckpoint?.stageId, "commander-report-risk-review");
+  assert.equal(result.commanderReportRiskCheckpoint?.status, "completed");
+  assert.equal(result.commanderReportRiskCheckpoint?.agentId, "risk-auditor");
+  assert.equal(result.financeReportPublishedCheckpoint?.stageId, "finance-report-published");
+  assert.equal(result.financeReportPublishedCheckpoint?.status, "completed");
+  assert.equal(result.financeReportPublishedCheckpoint?.agentId, "commander");
+
+  const financeReportUxReview = result.financeReportUxReview;
+  assert.equal(financeReportUxReview?.reviewType, "finance-report-presentation-review.v1");
+  assert.equal(financeReportUxReview?.verificationStatus, "passed");
+  assert.match(financeReportUxReview?.reportSha256 ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(financeReportUxReview?.evidenceRefs, result.financeReportUxCheckpoint.evidenceMemoryIds);
+  assert.ok(financeReportUxReview?.checks?.length >= 5);
+  assert.ok(financeReportUxReview.checks.every((item) => item.status === "passed"));
+
+  const financeInvocation = (agentId, stepId) => result.invocations.find((item) =>
+    item.agentId === agentId && item.stepId === stepId);
+  const commanderDraftInvocation = financeInvocation("commander", "synthesize-finance-report");
+  const uxReviewInvocation = financeInvocation("ux-intelligence", "review-finance-report-ux");
+  const reportRiskInvocation = financeInvocation("risk-auditor", "audit-finance-report");
+  const reportPublishInvocation = financeInvocation("commander", "publish-finance-report");
+  for (const [name, invocation] of [
+    ["Commander report draft", commanderDraftInvocation],
+    ["UX Intelligence exact-report review", uxReviewInvocation],
+    ["final Risk Auditor report review", reportRiskInvocation],
+    ["Commander publication", reportPublishInvocation],
+  ]) {
+    assert.ok(invocation, name + " must have a persisted tool invocation.");
+    assert.equal(invocation.status, "succeeded", name + " must have succeeded.");
+    assert.equal(invocation.taskId, result.task.taskId);
+    assert.equal(invocation.traceId, result.task.traceId);
+    assert.equal(invocation.executionRunId, result.task.executionRunId);
+    assert.match(invocation.outputHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  }
+
+  const reportRisk = result.verifications.find((item) =>
+    item.taskId === result.task.taskId
+    && item.traceId === result.task.traceId
+    && item.executionRunId === result.task.executionRunId
+    && item.reviewScope === "commander-output-integrity"
+    && item.reviewedAgentId === "commander"
+    && item.reviewedStepId === "synthesize-finance-report"
+    && item.reviewerAgentId === "risk-auditor"
+    && item.reviewerStepId === "audit-finance-report"
+    && item.verificationStatus === "passed");
+  assert.ok(reportRisk, "Risk Auditor must independently verify the exact Commander report after UX review.");
+  assert.equal(reportRisk.reviewedToolInvocationId, commanderDraftInvocation.invocationId);
+  assert.equal(reportRisk.reviewedToolOutputHash, commanderDraftInvocation.outputHash);
+  assert.equal(reportRisk.reviewerToolInvocationId, reportRiskInvocation.invocationId);
+  assert.equal(reportRisk.reviewerToolOutputHash, reportRiskInvocation.outputHash);
+  assert.match(reportRisk.reviewOutputHash ?? "", /^sha256:[a-f0-9]{64}$/);
+  assert.ok(reportRisk.reviewChecks?.some((check) =>
+    check.checkId === "ux_review_bound_to_exact_report" && check.status === "passed"),
+  "Final Risk must explicitly attest the UX review is bound to the exact report.");
+
+  const requiredFiveRoleEvents = [
+    ["data-scout", "collect-finance-evidence"],
+    ["risk-auditor", "audit-finance-evidence"],
+    ["quant-strategist", "analyze-finance-instrument"],
+    ["risk-auditor", "audit-finance-quantitative-output"],
+    ["commander", "synthesize-finance-report"],
+    ["ux-intelligence", "review-finance-report-ux"],
+    ["risk-auditor", "audit-finance-report"],
+    ["commander", "publish-finance-report"],
+  ];
+  for (const [agentId, stepId] of requiredFiveRoleEvents) {
+    assert.ok(result.traceEvents.some((event) => event.agentId === agentId && event.stepId === stepId),
+      agentId + " must have a trace event for " + stepId + ".");
+  }
+  assert.equal(result.traceEvents.some((event) => event.agentId === "evolution-agent"), false,
+    "Evolution must not be inserted into the ordinary specialist dispatch graph.");
+
   // Prove the source-derived Quant path is either fully hash-bound and Risk-recomputed,
   // or explicitly withheld when no single unambiguous numeric claim can be extracted.
   const candidateReview = result.quantSourceCandidateReview;
@@ -445,6 +551,27 @@ try {
     "The exact source-bound Quant sensitivity or its explicit absence must survive reload.");
   assert.deepEqual(afterReload.quantitativeRiskReview, beforeReload.quantitativeRiskReview,
     "The independent Risk review checks for candidate extraction and sensitivity must survive reload.");
+  assert.deepEqual(afterReload.financeReportUxReview, beforeReload.financeReportUxReview,
+    "The exact UX Intelligence report hash and evidence references must survive same-profile reload.");
+  assert.deepEqual(afterReload.financeReportUxCheckpoint, beforeReload.financeReportUxCheckpoint);
+  assert.deepEqual(afterReload.commanderReportRiskCheckpoint, beforeReload.commanderReportRiskCheckpoint);
+  assert.deepEqual(afterReload.financeReportPublishedCheckpoint, beforeReload.financeReportPublishedCheckpoint);
+  const restoredReportRisk = afterReload.verifications.find((item) =>
+    item.verificationId === reportRisk.verificationId);
+  assert.equal(restoredReportRisk?.reviewOutputHash, reportRisk.reviewOutputHash);
+  assert.equal(restoredReportRisk?.reviewedToolInvocationId, commanderDraftInvocation.invocationId);
+  assert.equal(restoredReportRisk?.reviewerToolInvocationId, reportRiskInvocation.invocationId);
+  for (const [agentId, stepId, original] of [
+    ["commander", "synthesize-finance-report", commanderDraftInvocation],
+    ["ux-intelligence", "review-finance-report-ux", uxReviewInvocation],
+    ["risk-auditor", "audit-finance-report", reportRiskInvocation],
+    ["commander", "publish-finance-report", reportPublishInvocation],
+  ]) {
+    const restored = afterReload.invocations.find((item) =>
+      item.agentId === agentId && item.stepId === stepId);
+    assert.equal(restored?.invocationId, original.invocationId);
+    assert.equal(restored?.outputHash, original.outputHash);
+  }
   const restoredRisk = afterReload.verifications.find((item) => item.verificationId === sourceRisk.verificationId);
   assert.equal(restoredRisk.reviewOutputHash, sourceRisk.reviewOutputHash);
   assert.deepEqual(
@@ -454,7 +581,17 @@ try {
   );
   assert.deepEqual(pageErrors, [], "The real-source browser run must not emit uncaught application errors.");
 
-  console.log("PASS: Entity Core retrieved the real SEC EDGAR Form 8-K exhibit, resolved one adjacent same-paragraph issuer/period context against the exact structured Apple Inc. hint, extracted one hash-bound quarterly revenue candidate, calculated a non-forecast illustrative sensitivity, and passed independent Risk re-extraction/arithmetic checks. Forecast generation remained abstained because market prices and validated forecast inputs were unavailable. The captured page, entity hint, candidate context hashes, sensitivity and Risk receipt survived same-profile reload. Search discovery was fixed test input; claim truth, publisher authenticity, source independence, forecast quality and reuse rights remain unassessed.");
+  // Evolution is a sixth, distinct employee. Its review is not a normal
+  // finance-plan step: without an explicitly loaded local model, the UI must
+  // expose only the disabled owner action and must not auto-run a review.
+  assert.equal(afterReload.traceEvents.some((event) => event.agentId === "evolution-agent"), false);
+  const evolutionAction = page.getByRole("button", { name: "Load local model to review", exact: true });
+  await evolutionAction.waitFor({ state: "visible" });
+  assert.equal(await evolutionAction.isDisabled(), true,
+    "Evolution must remain owner-triggered and unavailable until the owner loads the browser-local model.");
+  assert.match(await page.locator(".entity-chat-model").innerText(), /No model loaded/i);
+
+  console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; all records survived same-profile reload. Evolution remained a separate, disabled owner action because no local model was loaded. Search discovery was a fixed test input. This does not establish claim truth, publisher authenticity, source independence, forecast quality, reuse rights, or a human owner completing Evolution review.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
     sourceUrl: secRelease.url,
     sourcePageHash: secRelease.pageExcerptSha256,

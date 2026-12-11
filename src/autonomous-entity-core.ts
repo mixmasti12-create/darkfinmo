@@ -1385,6 +1385,13 @@ export function resumeInterruptedEntityTask(
 
 const ENTITY_MAX_CAPABILITY_CHECKPOINTS = 32;
 const ENTITY_MAX_CHECKPOINT_SOURCES = 6;
+const ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS = new Set([
+  "report_length_bounded",
+  "report_section_hierarchy_clear",
+  "request_scope_visible",
+  "accepted_sources_attributed",
+  "limitations_and_no_trade_boundary_visible",
+]);
 
 function sanitizeCapabilityCheckpointOutput(
   value: EntityCapabilityCheckpointOutput | null | undefined,
@@ -1602,6 +1609,54 @@ function sanitizeCapabilityCheckpointOutput(
         checks: quantitativeReviewChecks,
       }
     : null;
+  const rawFinanceReportUxReview = value.financeReportUxReview
+    && typeof value.financeReportUxReview === "object" && !Array.isArray(value.financeReportUxReview)
+    ? value.financeReportUxReview
+    : null;
+  const rawFinanceReportUxEvidenceRefs = rawFinanceReportUxReview?.evidenceRefs;
+  const financeReportUxEvidenceRefsValid = Array.isArray(rawFinanceReportUxEvidenceRefs)
+    && rawFinanceReportUxEvidenceRefs.length <= 40
+    && rawFinanceReportUxEvidenceRefs.every((item) =>
+      typeof item === "string" && item.trim().length > 0 && item.length <= 140);
+  const financeReportUxEvidenceRefs = financeReportUxEvidenceRefsValid
+    ? [...new Set((rawFinanceReportUxEvidenceRefs as string[]).map((item) => cleanText(item, 140)).filter(Boolean))]
+    : [];
+  const rawFinanceReportUxChecks = rawFinanceReportUxReview?.checks;
+  const financeReportUxChecks = Array.isArray(rawFinanceReportUxChecks)
+    ? rawFinanceReportUxChecks.slice(0, ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size).flatMap((item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        && typeof item.checkId === "string"
+        && ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.has(item.checkId)
+        && (item.status === "passed" || item.status === "failed")
+        ? [{ checkId: item.checkId, status: item.status as "passed" | "failed" }]
+        : [])
+    : [];
+  const financeReportUxCheckIds = new Set(financeReportUxChecks.map((item) => item.checkId));
+  const financeReportUxHasExactChecks = financeReportUxChecks.length === ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size
+    && financeReportUxCheckIds.size === ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS.size
+    && [...ENTITY_FINANCE_REPORT_UX_REVIEW_CHECK_IDS].every((checkId) => financeReportUxCheckIds.has(checkId));
+  const financeReportUxExpectedStatus = financeReportUxChecks.some((item) => item.status === "failed")
+    ? "failed" : "passed";
+  const financeReportUxReview = rawFinanceReportUxReview
+    && rawFinanceReportUxReview.reviewType === "finance-report-presentation-review.v1"
+    && typeof rawFinanceReportUxReview.reportSha256 === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(rawFinanceReportUxReview.reportSha256)
+    && (rawFinanceReportUxReview.verificationStatus === "passed" || rawFinanceReportUxReview.verificationStatus === "failed")
+    && rawFinanceReportUxReview.verificationStatus === financeReportUxExpectedStatus
+    && typeof rawFinanceReportUxReview.summary === "string"
+    && rawFinanceReportUxReview.summary.trim().length > 0
+    && rawFinanceReportUxReview.summary.length <= 500
+    && financeReportUxEvidenceRefsValid
+    && financeReportUxHasExactChecks
+    ? {
+        reviewType: "finance-report-presentation-review.v1" as const,
+        reportSha256: rawFinanceReportUxReview.reportSha256,
+        verificationStatus: rawFinanceReportUxReview.verificationStatus as "passed" | "failed",
+        summary: cleanText(rawFinanceReportUxReview.summary, 500),
+        evidenceRefs: financeReportUxEvidenceRefs,
+        checks: financeReportUxChecks,
+      }
+    : null;
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
@@ -1635,6 +1690,7 @@ function sanitizeCapabilityCheckpointOutput(
     ...(quantSourceCandidateReview ? { quantSourceCandidateReview } : {}),
     ...(quantSourceSensitivity ? { quantSourceSensitivity } : {}),
     ...(quantitativeReview ? { quantitativeReview } : {}),
+    ...(financeReportUxReview ? { financeReportUxReview } : {}),
     ...(audit ? { audit } : {}),
   };
 }
