@@ -510,6 +510,8 @@ try {
   assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-evidence"));
   assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-quantitative-output"));
   assert.ok(workspaceSteps.get("risk-auditor").has("audit-finance-report"));
+  assert.ok(workspaceSteps.get("ux-intelligence").has("review-finance-report-ux"),
+    "UX Intelligence must persist a task-local artifact for the exact Commander draft it reviews.");
 
   const invocationFor = (stepId, agentId) => beforeReload.invocations.find((item) =>
     item.stepId === stepId
@@ -521,6 +523,7 @@ try {
     ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant"],
     ["audit-finance-quantitative-output", "risk-auditor", "entity-core-finance-news-risk-audit"],
     ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis"],
+    ["review-finance-report-ux", "ux-intelligence", "entity-core-finance-news-ux-review"],
     ["audit-finance-report", "risk-auditor", "entity-core-finance-news-commander-risk-audit"],
     ["publish-finance-report", "commander", "entity-core-finance-news-publish"],
   ];
@@ -542,6 +545,9 @@ try {
   assert.equal(sourceRisk?.verificationStatus, "passed");
   assert.equal(quantRisk?.verificationStatus, "passed");
   assert.equal(commanderRisk?.verificationStatus, "passed");
+  assert.ok(commanderRisk?.reviewChecks?.some((item) =>
+    item.checkId === "ux_review_bound_to_exact_report" && item.status === "passed"),
+  "Risk Auditor must verify that UX Intelligence reviewed the exact Commander report before publication.");
   const quantInvocation = invocationFor("analyze-finance-instrument", "quant-strategist");
   const quantRiskInvocation = invocationFor("audit-finance-quantitative-output", "risk-auditor");
   assert.equal(quantRisk.reviewedToolInvocationId, quantInvocation.invocationId);
