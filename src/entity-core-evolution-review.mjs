@@ -148,8 +148,8 @@ function assertCompletedLinkedMissionReceipt(task, mission, missionTasks, value)
     || task.linkedMissionProgress?.missionStatus !== "completed") {
     fail("is incomplete, non-terminal or not Risk-qualified.");
   }
-  if (mission.status !== "completed" || mission.scope !== "finance_only") {
-    fail("does not point to a completed finance-only mission.");
+  if (!["running", "completed"].includes(mission.status) || mission.scope !== "finance_only") {
+    fail("does not point to a closeout-eligible finance-only mission.");
   }
   if (!Array.isArray(missionTasks) || missionTasks.length < 1 || missionTasks.length > 500) {
     fail("does not contain a bounded, non-empty specialist task set.");
