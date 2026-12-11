@@ -181,7 +181,7 @@ test("Cache.add routes pinned network data through verification before Cache.put
   };
   const scope = {
     fetch: async () => new Response(corrupted),
-    caches: { open: async () => cache },
+    caches: { open: async () => cache, match: async () => undefined },
     crypto: webcrypto,
     location: { href: "https://darkfinmo.example/" },
   };
@@ -228,7 +228,7 @@ test("Cache.add only commits a fully verified response and bypasses native Cache
   };
   const scope = {
     fetch: async () => new Response(bytes),
-    caches: { open: async () => cache },
+    caches: { open: async () => cache, match: async () => undefined },
     crypto: cryptoStub,
     location: { href: "https://darkfinmo.example/" },
   };
@@ -261,6 +261,7 @@ test("a tampered Cache API hit is rejected and evicted before WebLLM can consume
       assert.equal(name, "webllm/model");
       return cache;
     },
+    match: async () => undefined,
   };
   const scope = {
     fetch: async () => new Response("not-used"),
