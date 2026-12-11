@@ -1982,7 +1982,7 @@ export async function runBrowserAgentTask(
       modelResult = await modelKernel.generate(modelMessages, {
         temperature: 0.15, maxTokens: 260, system: "agent-os",
       }, async () => assertQueuedTaskInferenceAuthorization(
-        api, agentId, task.taskId, task.missionId, runId, modelStatus.modelId, modelKernel,
+        api, agentId, task.taskId, task.missionId, runId, modelStatus.modelId!, modelKernel,
       ));
     } catch (error) {
       await api("/runtime/model-invocations", "POST", {
