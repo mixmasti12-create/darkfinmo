@@ -352,6 +352,13 @@ export function isEntityCoreInstrumentResearchRequest(value) {
   return candidates.some((token) => token === token.toUpperCase() && !stopWords.has(token));
 }
 
+function isEntityCoreCommanderHandoffRequest(query) {
+  if (typeof query !== "string") return false;
+  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
+    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
+    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
+}
+
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Capability dispatch plan input must be an object.");
@@ -371,11 +378,12 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   const isSelectedConnectorReadOnly = isGitHubReadOnly || isRenderReadOnly;
   const isExperienceReview = capabilityId === "general.first-party-experience-review";
   const isFinanceNews = capabilityId === "finance-news.direct-research";
+  const isFinanceCommanderHandoff = isFinanceNews && isEntityCoreCommanderHandoffRequest(input.query);
   const isFinanceInstrumentQuery = isFinanceNews && isEntityCoreInstrumentResearchRequest(input.query);
   const requiredAgentIds = isPublicResearch || isExperienceReview || isLocalDocumentAnalysis || isSelectedConnectorReadOnly
     ? ["risk-auditor"]
     : isFinanceNews
-      ? ["risk-auditor", "ux-intelligence", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      ? ["risk-auditor", ...(isFinanceCommanderHandoff ? [] : ["ux-intelligence"]), ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
       : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -564,30 +572,32 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
               executorId: "entity-core-finance-news-synthesis",
               dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
             },
-            {
-              stepId: "review-finance-report-ux",
-              instruction: "UX Intelligence inspects the exact unpublished Commander report for scope clarity, section hierarchy, source attribution, readability and visible limitations. It must not alter the report, add financial claims or present this presentation check as factual or usability-test verification.",
-              expectedOutcome: "A report-hash-bound, evidence-linked presentation review with bounded deterministic checks and explicit limits.",
-              agentId: "ux-intelligence",
-              executorId: "entity-core-finance-news-ux-review",
-              dependsOn: ["synthesize-finance-report"],
-            },
-            {
-              stepId: "audit-finance-report",
-              instruction: "Risk Auditor independently reconstructs the Commander report from the accepted source ledger, verifies the exact draft and evidence references, and confirms UX Intelligence reviewed the same report hash before publication.",
-              expectedOutcome: "A task/run/step-bound Commander integrity verification including a passing UX review bound to the exact draft; block publication if any check fails.",
-              agentId: "risk-auditor",
-              executorId: "entity-core-finance-news-commander-risk-audit",
-              dependsOn: ["review-finance-report-ux"],
-            },
-            {
-              stepId: "publish-finance-report",
-              instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
-              expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
-              agentId: "commander",
-              executorId: "entity-core-finance-news-publish",
-              dependsOn: ["audit-finance-report"],
-            },
+            ...(!isFinanceCommanderHandoff ? [
+              {
+                stepId: "review-finance-report-ux",
+                instruction: "UX Intelligence inspects the exact unpublished Commander report for scope clarity, section hierarchy, source attribution, readability and visible limitations. It must not alter the report, add financial claims or present this presentation check as factual or usability-test verification.",
+                expectedOutcome: "A report-hash-bound, evidence-linked presentation review with bounded deterministic checks and explicit limits.",
+                agentId: "ux-intelligence",
+                executorId: "entity-core-finance-news-ux-review",
+                dependsOn: ["synthesize-finance-report"],
+              },
+              {
+                stepId: "audit-finance-report",
+                instruction: "Risk Auditor independently reconstructs the Commander report from the accepted source ledger, verifies the exact draft and evidence references, and confirms UX Intelligence reviewed the same report hash before publication.",
+                expectedOutcome: "A task/run/step-bound Commander integrity verification including a passing UX review bound to the exact draft; block publication if any check fails.",
+                agentId: "risk-auditor",
+                executorId: "entity-core-finance-news-commander-risk-audit",
+                dependsOn: ["review-finance-report-ux"],
+              },
+              {
+                stepId: "publish-finance-report",
+                instruction: "Commander publishes the reviewed report and closes the originating task only after the persisted Risk Auditor verification passes.",
+                expectedOutcome: "A published, evidence-linked report with a terminal task record backed by the persisted passing Risk review.",
+                agentId: "commander",
+                executorId: "entity-core-finance-news-publish",
+                dependsOn: ["audit-finance-report"],
+              },
+            ] : []),
           ]
         : [{
             stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
