@@ -214,6 +214,7 @@ const ENTITY_TASK_CANONICAL_STATUS: Record<string, string> = {
   completed: "completed",
   failed: "failed",
   interrupted: "interrupted",
+  cancelled: "cancelled",
 };
 const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
   created: "task_created",
@@ -224,6 +225,7 @@ const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
   completed: "task_completed",
   failed: "task_failed",
   interrupted: "task_interrupted",
+  cancelled: "task_cancelled",
 };
 
 const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
@@ -1202,7 +1204,7 @@ const LINKED_MISSION_TERMINAL_STATUSES = new Set([
 ]);
 
 function isEntityCoreEvolutionReviewAvailable(task: EntityTaskRecord): boolean {
-  if (["completed", "failed", "interrupted"].includes(task.status)) return true;
+  if (["completed", "failed", "interrupted", "cancelled"].includes(task.status)) return true;
   const progress = task.linkedMissionProgress;
   return task.status === "delegated"
     && Boolean(task.linkedMissionId && task.coordinationMessageId && progress)
@@ -1550,6 +1552,8 @@ export function EntityCoreChat() {
   const [files, setFiles] = useState<EntityDocumentAnalysis[]>([]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cancellableTaskId, setCancellableTaskId] = useState<string | null>(null);
+  const [cancellationPending, setCancellationPending] = useState(false);
   const submitInFlightRef = useRef(false);
   const [streamingText, setStreamingText] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -1608,6 +1612,22 @@ export function EntityCoreChat() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
+  const activeTaskCancellationRef = useRef<(() => Promise<unknown>) | null>(null);
+
+  const requestActiveTaskCancellation = useCallback(async () => {
+    const requestCancellation = activeTaskCancellationRef.current;
+    if (!requestCancellation || cancellationPending) return;
+    setCancellationPending(true);
+    setError("");
+    setStreamingText("Cancellation requested. The active step is settling; no later step will start.");
+    try {
+      await requestCancellation();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Entity Core could not confirm task cancellation.");
+    } finally {
+      setCancellationPending(false);
+    }
+  }, [cancellationPending]);
 
   const speechSupported = typeof window !== "undefined"
     && "speechSynthesis" in window
@@ -2390,7 +2410,7 @@ export function EntityCoreChat() {
             const pendingEvents = [...(task.canonicalPendingEvents ?? [])];
             const currentCanonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
             const currentCanonicalEvent = ENTITY_TASK_CANONICAL_EVENT[task.status];
-            if (["completed", "failed", "interrupted", "delegated"].includes(task.status)
+            if (["completed", "failed", "interrupted", "cancelled", "delegated"].includes(task.status)
               && !pendingEvents.some((item) => item.status === "running")) {
               const startedIdempotencyKey = globalThis.crypto?.randomUUID?.();
               if (startedIdempotencyKey) pendingEvents.push({
@@ -3105,6 +3125,9 @@ export function EntityCoreChat() {
     const taskCapability = executionPlan.capabilityId;
 
     submitInFlightRef.current = true;
+    activeTaskCancellationRef.current = null;
+    setCancellableTaskId(null);
+    setCancellationPending(false);
     setBusy(true);
     setStreamingText("");
     setError("");
@@ -7382,6 +7405,11 @@ export function EntityCoreChat() {
         trackedTask.taskId,
         dispatchedTask.events,
       ));
+      activeTaskCancellationRef.current = () => orchestrator.cancelActive(
+        dispatchedTask.task,
+        "Owner requested cancellation from Entity Core.",
+      );
+      setCancellableTaskId(trackedTask.taskId);
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, {
         userInitiated: true,
         ...(typeof trackedTask!.canonicalAccountId === "string" && trackedTask!.canonicalAccountId.trim()
@@ -7391,7 +7419,37 @@ export function EntityCoreChat() {
           ? { entityCoreUxObservation: uxObservationForExecution }
           : {}),
       });
+      activeTaskCancellationRef.current = null;
+      setCancellableTaskId(null);
+      setCancellationPending(false);
       await flushOrchestrationEvents();
+      if (dispatchResult.status === "cancelled") {
+        const latestState = taskState ?? await loadEntityState() ?? createInitialEntityState();
+        const latestTask = latestState.tasks?.find((item) => item.taskId === trackedTask!.taskId);
+        if (!latestTask) throw new Error("The cancelled Entity Core task could not be read back from its durable ledger.");
+        taskState = latestTask.status === "cancelled"
+          ? latestState
+          : await persistSharedEntityState(transitionEntityTaskRecord(
+              latestState,
+              trackedTask!.taskId,
+              "cancelled",
+              { summary: dispatchResult.task.error ?? "Cancelled by the owner at a safe execution boundary." },
+            ));
+        activeState = taskState;
+        const completedSteps = dispatchResult.task.steps.filter((step) => step.status === "completed").length;
+        const cancelledMessage = createEntityChatMessage({
+          role: "assistant",
+          content: "Task cancelled at a safe execution boundary. "
+            + completedSteps + " step(s) had already completed; their saved evidence and checkpoints remain available. "
+            + "No subsequent step was started. Any step already in flight was allowed to settle rather than being forcibly terminated.",
+          taskId: trackedTask!.taskId,
+          taskStatus: "cancelled",
+        });
+        working = { ...working, messages: [...working.messages, cancelledMessage].slice(-200) };
+        await persist(working);
+        setStreamingText("");
+        return;
+      }
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
       }
@@ -7479,7 +7537,7 @@ export function EntityCoreChat() {
       }
       if (trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
-        if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
+        if (currentTask && !["completed", "failed", "interrupted", "cancelled"].includes(currentTask.status)) {
           try {
             taskState = await persistSharedEntityState(transitionEntityTaskRecord(
               taskState, trackedTask.taskId, "failed", { summary: message.slice(0, 500) },
@@ -7520,6 +7578,9 @@ export function EntityCoreChat() {
         try { await release(); } catch { /* A closed document will cause the browser to release its Web Lock. */ }
       }
       submitInFlightRef.current = false;
+      activeTaskCancellationRef.current = null;
+      setCancellableTaskId(null);
+      setCancellationPending(false);
       setStreamingText("");
       setBusy(false);
       setResearchEnabled(false);
@@ -7539,7 +7600,7 @@ export function EntityCoreChat() {
       });
       const sourceState = entityStateRef.current ?? await loadEntityState();
       const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
-      const standaloneTerminal = Boolean(task && ["completed", "failed", "interrupted"].includes(task.status));
+      const standaloneTerminal = Boolean(task && ["completed", "failed", "interrupted", "cancelled"].includes(task.status));
       const delegatedMissionTask = task?.status === "delegated";
       if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
         throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
@@ -7618,7 +7679,7 @@ export function EntityCoreChat() {
           ? latestTask.status === "delegated"
             && latestTask.linkedMissionId === task.linkedMissionId
             && latestTask.coordinationMessageId === task.coordinationMessageId
-          : ["completed", "failed", "interrupted"].includes(latestTask.status));
+          : ["completed", "failed", "interrupted", "cancelled"].includes(latestTask.status));
       if (!latestTask || !taskUnchanged) {
         throw new Error("The task changed while the review was running. Review output was not saved.");
       }
@@ -8513,6 +8574,13 @@ export function EntityCoreChat() {
               <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? (speechLanguage === "hi-IN" ? "Hindi" : "English") + " browser voice playback available" : "Browser voice playback unavailable")}</span>
               <span className="entity-chat-small-note">{storageNotice}</span>
             </div>
+            {cancellableTaskId ? (
+              <button type="button" className="btn btn-secondary"
+                onClick={() => void requestActiveTaskCancellation()}
+                disabled={cancellationPending}>
+                {cancellationPending ? "Stopping at safe boundary…" : "Cancel task"}
+              </button>
+            ) : null}
             <button type="submit" className="entity-chat-send" disabled={busy || (!draft.trim() && files.length === 0) || loadingHistory || loadingEntityState}>
               {busy ? "Working…" : "Send ↑"}
             </button>
