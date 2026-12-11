@@ -549,7 +549,7 @@ export interface EntityCoreTaskBenchmarkReceiptRecord extends Record<string, unk
   capabilityId: string;
   workUnitType: string;
   taskProfileId: string;
-  complexity: "standard";
+  complexity: "standard" | "complex";
   modelName: string;
   modelDigest: string;
   providerId: "browser-webgpu";
@@ -584,7 +584,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
   if (!isPlainObject(input) || input.sourceRuntime !== "entity-core"
     || input.agentId !== "quant-strategist"
     || input.taskType !== null
-    || input.complexity !== "standard"
+    || (input.complexity !== "standard" && input.complexity !== "complex")
     || input.providerId !== "browser-webgpu"
     || input.providerKind !== "browser_webllm"
     || input.syntheticDataOnly !== true
@@ -603,6 +603,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId) {
     throw new Error("Entity Core task benchmark receipt is incomplete or crosses a runtime boundary.");
   }
+  const complexity = input.complexity as "standard" | "complex";
   const expectedProfile = {
     sourceRuntime: "entity-core",
     agentId: "quant-strategist",
@@ -610,7 +611,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     capabilityId: input.capabilityId,
     workUnitType: input.workUnitType,
     taskProfileId: input.taskProfileId,
-    complexity: "standard",
+    complexity,
     providerId: "browser-webgpu",
     providerKind: "browser_webllm",
     modelName: input.modelName,
@@ -618,11 +619,11 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
   };
   const qualification = await reviewTaskBenchmarkReceipt(input, expectedProfile, { maxAgeDays: 30 });
   if (!qualification.qualified || qualification.status !== "qualified") {
-    throw new Error("Entity Core refuses to persist a standard Quant receipt without a fresh, exact, independently Risk-verified benchmark artifact.");
+    throw new Error("Entity Core refuses to persist a benchmark receipt without a fresh, exact, independently Risk-verified artifact.");
   }
   const artifactHash = await hashTaskBenchmarkArtifact(input.artifact);
   if (input.artifactHash !== artifactHash || input.riskReview.targetArtifactHash !== artifactHash) {
-    throw new Error("Entity Core standard Quant receipt does not match the exact Risk-reviewed artifact hash.");
+    throw new Error("Entity Core benchmark receipt does not match the exact Risk-reviewed artifact hash.");
   }
   const riskReview = input.riskReview;
   const record: EntityCoreTaskBenchmarkReceiptRecord = {
@@ -638,7 +639,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     capabilityId: input.capabilityId,
     workUnitType: input.workUnitType,
     taskProfileId: input.taskProfileId,
-    complexity: "standard",
+    complexity,
     modelName: input.modelName,
     modelDigest: input.modelDigest,
     providerId: "browser-webgpu",
@@ -659,7 +660,7 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     checksTotal: qualification.checksTotal,
   };
   if (JSON.stringify(record).length > 40_000) {
-    throw new Error("Entity Core standard Quant receipt exceeds its bounded local storage size.");
+    throw new Error("Entity Core benchmark receipt exceeds its bounded local storage size.");
   }
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
