@@ -4,6 +4,7 @@ const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "t
 import { AutonomousEntityConsole } from "./autonomous-entity-console";
 import { DigitalWorkforceOutcomes } from "./digital-workforce-outcomes-panel";
 import { EntityCoreChat } from "./entity-core-chat";
+import { EntityCoreAgentControls } from "./entity-core-agent-controls";
 import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
 import "./entity-core-home.css";
 
@@ -33,6 +34,7 @@ export function EntityCoreHome() {
 
   return (
     <div className="entity-core-home">
+      <EntityCoreAgentControls />
       <EntityCoreChat />
       <DigitalWorkforceOutcomes />
       <section className="entity-core-tools-toggle">
