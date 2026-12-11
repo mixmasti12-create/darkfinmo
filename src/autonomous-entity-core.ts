@@ -340,6 +340,10 @@ export interface EntityCapabilityCheckpointOutput {
   quantStandardBenchmark?: Record<string, unknown> | null;
   /** Independent Risk Auditor result for the synthetic Quant benchmark. */
   quantStandardBenchmarkRiskReview?: Record<string, unknown> | null;
+  /** Compact local checkpoint for the owner-triggered synthetic complex Quant benchmark. */
+  quantComplexBenchmark?: Record<string, unknown> | null;
+  /** Independent Risk Auditor result for the synthetic complex Quant benchmark. */
+  quantComplexBenchmarkRiskReview?: Record<string, unknown> | null;
   /** Hash-bound, lexically extracted numeric claim; the claim itself is not verified. */
   quantSourceCandidateReview?: EntityCoreQuantSourceCandidateReview | null;
   /** Deterministic sensitivity derived only from the single candidate passed by Risk Auditor. */
