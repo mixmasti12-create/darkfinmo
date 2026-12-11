@@ -1254,9 +1254,9 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
   if (missionTasks.some((item) => !LINKED_MISSION_TERMINAL_STATUSES.has(String(item.status ?? "")))) {
     throw new Error("The linked Finance mission still has queued, active or unfinished specialist tasks.");
   }
-  if (completedLinkedSourceTask && (mission.status !== "completed" || mission.scope !== "finance_only"
+  if (completedLinkedSourceTask && (!["running", "completed"].includes(String(mission.status)) || mission.scope !== "finance_only"
     || missionTasks.some((item) => item.status !== "completed"))) {
-    throw new Error("The completed Entity Core handoff requires a completed finance-only mission with no failed specialist tasks.");
+    throw new Error("The completed Entity Core handoff requires a closeout-eligible finance-only mission with no failed specialist tasks.");
   }
   const encodedMissionId = encodeURIComponent(mission.missionId);
   const [runResult, traceResult, evidenceResult, calculationResult, artifactResult, verificationResult, vetoResult] = await Promise.all([
