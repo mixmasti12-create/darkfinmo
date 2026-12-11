@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, parseEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "../src/entity-core-evolution-review.mjs";
 
 function fixture(overrides = {}) {
@@ -420,11 +421,25 @@ function completedLinkedFixture() {
       resultArtifactId: artifactId,
     }],
     receiptId: "mission_execution_" + "b".repeat(32),
-    resultHash: "sha256:" + "c".repeat(64),
+    resultHash: "",
     receiptCount: 1,
     openCriticalVetoCount: 0,
     recordedAtUtc: "2026-12-05T06:05:00.000Z",
   };
+  const terminalMaterial = {
+    version: 1,
+    sourceTaskRef: terminalReceipt.sourceTaskRef,
+    sourceMessageRef: terminalReceipt.sourceMessageRef,
+    targetMissionRef: terminalReceipt.targetMissionRef,
+    outcome: "completed",
+    targetTaskCount: terminalReceipt.targetTaskCount,
+    verifiedSpecialistTaskCount: terminalReceipt.verifiedSpecialistTaskCount,
+    riskReviewTaskCount: terminalReceipt.riskReviewTaskCount,
+    targetExecutionReceiptRefs: terminalReceipt.targetExecutionReceiptRefs,
+  };
+  const terminalDigest = createHash("sha256").update(JSON.stringify(terminalMaterial)).digest("hex");
+  terminalReceipt.receiptId = "mission_execution_" + terminalDigest.slice(0, 32);
+  terminalReceipt.resultHash = "sha256:" + terminalDigest;
   task.linkedMissionProgress.terminalReceipt = terminalReceipt;
   task.linkedMissionProgress.receiptSummary = {
     version: 1,
