@@ -1133,7 +1133,7 @@ export async function runBrowserQuantStandardTaskBenchmark(
       taskType: suite.taskType,
       complexity: suite.complexity,
       priority: 3,
-      objective: "Run the registered five-case synthetic complex finance-calculation benchmark using only the currently loaded and already-assigned browser-local model. Persist exact case and invocation lineage; do not retrieve market data or issue investment recommendations.",
+      objective: "Run the registered five-case synthetic standard finance-calculation benchmark using only the currently loaded and already-assigned browser-local model. Persist exact case and invocation lineage; do not retrieve market data or issue investment recommendations.",
       input: {
         taskPurpose: "model_task_benchmark",
         benchmarkSuiteId: suite.suiteId,
