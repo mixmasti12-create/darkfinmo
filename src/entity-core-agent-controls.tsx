@@ -60,6 +60,7 @@ export function EntityCoreAgentControls() {
     };
     window.addEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
     void loadEntityAgentOperationalState()
       .then(applyState)
       .catch((cause) => {
@@ -73,6 +74,7 @@ export function EntityCoreAgentControls() {
       mounted = false;
       window.removeEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
     };
   }, []);
 
