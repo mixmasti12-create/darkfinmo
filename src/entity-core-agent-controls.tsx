@@ -35,6 +35,8 @@ type EmployeeActivity = {
   activeTaskCount: number;
   waitingTaskCount: number;
   failedTaskCount: number;
+  interruptedTaskCount: number;
+  cancelledTaskCount: number;
   checkpointCounts: { started: number; completed: number; failed: number };
   toolReceiptCounts: { started: number; succeeded: number; failed: number; interrupted: number };
   riskReviewCounts: { performed?: number; reviewed?: number; passed: number; failed: number };
@@ -46,7 +48,6 @@ type EmployeeActivity = {
     attempt: number;
     recordedAt: string;
     taskStatus: string | null;
-    taskQuery: string | null;
   } | null;
 };
 
@@ -170,7 +171,10 @@ export function EntityCoreAgentControls() {
                   <span><strong>{activity.assignedTaskCount}</strong> assigned</span>
                   <span><strong>{activity.completedTaskCount}</strong> completed</span>
                   <span><strong>{activity.activeTaskCount}</strong> open</span>
+                  <span><strong>{activity.waitingTaskCount}</strong> waiting</span>
                   <span><strong>{activity.failedTaskCount}</strong> failed</span>
+                  <span><strong>{activity.interruptedTaskCount}</strong> interrupted</span>
+                  <span><strong>{activity.cancelledTaskCount}</strong> cancelled</span>
                   <span><strong>{activity.checkpointCounts.completed}</strong> steps done</span>
                   <span><strong>{activity.checkpointCounts.failed}</strong> steps failed</span>
                 </div>
@@ -188,7 +192,6 @@ export function EntityCoreAgentControls() {
                     <small>
                       {activity.latestCheckpoint.phase} · task {activity.latestCheckpoint.taskStatus ?? "status unavailable"} · attempt {activity.latestCheckpoint.attempt}
                     </small>
-                    {activity.latestCheckpoint.taskQuery ? <small>{activity.latestCheckpoint.taskQuery}</small> : null}
                     <small>{new Date(activity.latestCheckpoint.recordedAt).toLocaleString()}</small>
                   </div>
                 ) : activity.latestActivity ? (
