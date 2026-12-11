@@ -286,6 +286,37 @@ test("instrument classification ignores capitalized country names and standalone
   assert.equal(macroPlan.steps.some((step) => step.stepId === "audit-finance-quantitative-output"), false);
 });
 
+test("explicit Finance & News Commander handoffs stop before UX report review and publication", () => {
+  const macroHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this macro finance request to Commander for review.",
+  });
+  assert.deepEqual(macroHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(macroHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+
+  const instrumentHandoff = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Send this AAPL stock research request to Commander for review.",
+  });
+  assert.deepEqual(instrumentHandoff.steps.map((step) => step.stepId), [
+    "collect-finance-evidence",
+    "audit-finance-evidence",
+    "analyze-finance-instrument",
+    "audit-finance-quantitative-output",
+    "synthesize-finance-report",
+  ]);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("quant-strategist"), true);
+  assert.equal(instrumentHandoff.selectedAgentIds.includes("ux-intelligence"), false);
+  assert.equal(instrumentHandoff.steps.some((step) =>
+    ["review-finance-report-ux", "audit-finance-report", "publish-finance-report"].includes(step.stepId)), false);
+});
+
 test("unsupported or mismatched capability routes fail closed", () => {
   assert.throws(() => getEntityCoreCapabilityExecutorId("unknown.capability", "conversation-assistance"), /No registered Entity Core executor/);
   assert.throws(() => getEntityCoreCapabilityExecutorId("general.github-readonly", "render-readonly"), /No registered Entity Core executor/);
