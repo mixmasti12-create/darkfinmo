@@ -1,6 +1,7 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
-import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
+import { pinBrowserModelRecords, getBrowserModelArtifactPin } from "./browser-model-artifact-manifest";
+import type { BrowserModelArtifactAttestation } from "./browser-model-artifact-cache-gate.mjs";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -24,7 +25,12 @@ interface SharedEngine {
   chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
   unload(): Promise<void>;
 }
-type ProgressReport = { progress?: number; text?: string };
+type ProgressReport = {
+  progress?: number;
+  text?: string;
+  darkfinmoArtifactAttestation?: BrowserModelArtifactAttestation;
+  darkfinmoArtifactAttestationError?: string;
+};
 type Listener = (status: BrowserModelKernelStatus) => void;
 
 function extractPartialJsonString(raw: string, key: string): string | null {
@@ -97,9 +103,18 @@ export class BrowserModelKernel {
   private queue: Promise<unknown> = Promise.resolve();
   private listeners = new Set<Listener>();
   private loadPromise: Promise<void> | null = null;
+  private artifactAttestation: BrowserModelArtifactAttestation | null = null;
 
   getStatus(): BrowserModelKernelStatus {
     return { ...this.status };
+  }
+
+  getArtifactAttestation(): BrowserModelArtifactAttestation | null {
+    const attestation = this.artifactAttestation;
+    return attestation ? {
+      ...attestation,
+      artifacts: attestation.artifacts.map((item) => ({ ...item })),
+    } : null;
   }
 
   subscribe(listener: Listener): () => void {
@@ -134,7 +149,17 @@ export class BrowserModelKernel {
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = this.serialize(async () => {
       if (this.status.loaded && this.status.modelId === modelId) return;
-      this.publish({ loading: true, loaded: false, modelId, progress: 0, message: "Preparing the shared browser model…", lastError: null });
+      this.artifactAttestation = null;
+      this.publish({ loading: true, loaded: false, modelId, progress: 0, message: "Preparing and verifying the shared browser model…", lastError: null });
+      let resolveArtifactAttestation: ((value: BrowserModelArtifactAttestation) => void) | null = null;
+      let rejectArtifactAttestation: ((reason: Error) => void) | null = null;
+      const artifactAttestationPromise = new Promise<BrowserModelArtifactAttestation>((resolve, reject) => {
+        resolveArtifactAttestation = resolve;
+        rejectArtifactAttestation = reject;
+      });
+      // If WebLLM fails before reporting an attestation, avoid an unhandled rejection
+      // while the worker is being torn down.
+      void artifactAttestationPromise.catch(() => undefined);
       try {
         if (this.engine) {
           await this.engine.unload().catch(() => undefined);
@@ -154,21 +179,55 @@ export class BrowserModelKernel {
         const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
           appConfig,
           initProgressCallback: (report: ProgressReport) => {
+            if (report.darkfinmoArtifactAttestation) {
+              resolveArtifactAttestation?.(report.darkfinmoArtifactAttestation);
+            }
+            if (typeof report.darkfinmoArtifactAttestationError === "string") {
+              rejectArtifactAttestation?.(new Error(report.darkfinmoArtifactAttestationError));
+            }
             this.publish({
               progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
-              message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
+              message: typeof report.text === "string" ? report.text : "Loading and verifying the shared browser model…",
             });
           },
         });
+        let attestationTimer: ReturnType<typeof setTimeout> | null = null;
+        let attestation: BrowserModelArtifactAttestation;
+        try {
+          attestation = await Promise.race([
+            artifactAttestationPromise,
+            new Promise<never>((_, reject) => {
+              attestationTimer = setTimeout(() => {
+                reject(new Error("WebLLM completed model loading without returning a complete Browser artifact attestation."));
+              }, 10_000);
+            }),
+          ]);
+        } finally {
+          if (attestationTimer !== null) clearTimeout(attestationTimer);
+        }
+        const pin = getBrowserModelArtifactPin(modelId);
+        if (!pin
+          || attestation.modelId !== modelId
+          || attestation.modelRevision !== pin.modelRevision
+          || !/^sha256:[a-f0-9]{64}$/.test(attestation.modelDigest)
+          || attestation.weightsContentVerified !== true
+          || attestation.benchmarkEligible !== true
+          || attestation.verifiedWeightShardCount < 1
+          || attestation.verifiedArtifactCount < attestation.verifiedWeightShardCount + 4) {
+          throw new Error("Browser model artifact attestation is incomplete or does not match the selected immutable model pin.");
+        }
         this.engine = engine as unknown as SharedEngine;
+        this.artifactAttestation = attestation;
         this.publish({
           loaded: true, loading: false, modelId, progress: 1,
-          message: "Shared browser model loaded and ready.", lastError: null,
+          message: "Shared browser model loaded; immutable config, tokenizer, tensor manifest, every weight shard and WASM were verified.",
+          lastError: null,
         });
       } catch (error) {
         this.worker?.terminate();
         this.worker = null;
         this.engine = null;
+        this.artifactAttestation = null;
         const message = error instanceof Error ? error.message : "Browser model loading failed.";
         this.publish({ loaded: false, loading: false, progress: null, message: "Browser model could not be loaded.", lastError: message });
         throw error instanceof Error ? error : new Error(message);
@@ -181,6 +240,7 @@ export class BrowserModelKernel {
     await this.serialize(async () => {
       const engine = this.engine;
       this.engine = null;
+      this.artifactAttestation = null;
       try { await engine?.unload(); }
       finally {
         this.worker?.terminate();
