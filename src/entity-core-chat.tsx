@@ -4998,7 +4998,11 @@ export function EntityCoreChat() {
             && uxVerification.reviewedToolOutputHash === uxDraftReceipt.outputHash
             && uxVerification.reviewerToolInvocationId === uxRiskReceipt.invocationId
             && uxVerification.reviewerToolOutputHash === uxRiskReceipt.outputHash;
-          const financeUxReview = uxDraft?.output?.financeReportQualityReview;
+          const financeUxReview = uxDraft?.output?.financeReportQualityReview as {
+            qualityStatus?: unknown;
+            commanderReportInvocationId?: unknown;
+            commanderReportOutputHash?: unknown;
+          } | null | undefined;
           const uxReviewBindsExactCommanderReport = financeUxReview?.qualityStatus === "passed"
             && financeUxReview?.commanderReportInvocationId === draftReceipt?.invocationId
             && financeUxReview?.commanderReportOutputHash === draftReceipt?.outputHash;
