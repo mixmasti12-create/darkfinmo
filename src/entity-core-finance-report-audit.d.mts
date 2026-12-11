@@ -14,4 +14,12 @@ export function verifyEntityCoreFinanceReport(input?: {
   expectedReportText: string;
   expectedEvidenceRefs?: string[];
   acceptedSourceUrls?: string[];
+  expectedReportSha256?: string;
+  financeReportUxReview?: {
+    reviewType?: string;
+    reportSha256?: string;
+    verificationStatus?: string;
+    evidenceRefs?: string[];
+    checks?: Array<{ checkId?: string; status?: string }>;
+  };
 }): EntityCoreFinanceReportReviewResult;
