@@ -325,7 +325,15 @@ export async function evaluateEntityCoreQuantStandardBenchmarkReview(input) {
       return matches.length === 1 && matches[0].status === "passed";
     })
     && riskReview?.status === "passed"
-    && riskReview?.reviewerAgentId === "risk-auditor");
+    && riskReview?.passed === true
+    && riskReview?.reviewerAgentId === "risk-auditor"
+    && riskReview?.sourceRuntime === "entity-core"
+    && riskReview?.reviewScope === TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE
+    && riskReview?.targetTaskId === task?.taskId
+    && riskReview?.targetRunId === task?.executionRunId
+    && riskReview?.targetArtifactHash === suppliedHash
+    && typeof riskReview?.reviewedAt === "string"
+    && Number.isFinite(Date.parse(riskReview.reviewedAt)));
   const targetToolValid = Boolean(quantToolReceipt
     && typeof quantToolReceipt.invocationId === "string" && quantToolReceipt.invocationId.trim()
     && SHA256.test(String(quantToolReceipt.outputHash ?? "")));
@@ -450,12 +458,20 @@ export async function runEntityCoreQuantStandardBenchmarkRiskAudit(input) {
     throw new Error("Risk Auditor's benchmark review lacks a persisted same-run local Model Centre invocation.");
   }
   const response = parseObject(generated.content);
+  const reviewedAt = new Date().toISOString();
   const output = {
     taskDisposition: "completed",
     summary: "Risk Auditor completed an independent review of the Entity Core standard Quant benchmark artifact.",
     quantStandardBenchmarkRiskReview: {
       status: response?.status === "passed" ? "passed" : "failed",
+      passed: response?.status === "passed",
       reviewerAgentId: "risk-auditor",
+      sourceRuntime: "entity-core",
+      reviewScope: TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
+      targetTaskId: task.taskId,
+      targetRunId: task.executionRunId,
+      targetArtifactHash: target.output.quantStandardBenchmarkArtifactHash,
+      reviewedAt,
       response,
       modelInvocation: {
         invocationId: generated.invocationId,
