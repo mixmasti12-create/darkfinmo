@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 import { recommendLocalModels } from "../agent-os/model-selection-policy.mjs";
+import { BrowserModelWorkerClient } from "../src/browser-model-worker-client.ts";
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
-  const [runtime, kernel, core, mission, catalogue] = await Promise.all([
+  const [runtime, kernel, worker, core, mission, catalogue] = await Promise.all([
     read("src/browser-agent-os/model-commissioning.ts"),
     read("src/browser-model-kernel.ts"),
+    read("src/browser-model-inference.worker.ts"),
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
     read("src/browser-model-kernel-status.ts"),
@@ -34,7 +36,7 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(runtime, /automaticExecution: false/);
   assert.match(runtime, /modelWeightTraining: false/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
-  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(worker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /runWithTimeout\(/);
   assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
   assert.match(kernel, /worker.addEventListener\("error"/);
@@ -194,4 +196,153 @@ test("loaded browser model generation is deadline-bound and interrupts WebLLM", 
   assert.match(kernel, /worker\?\.terminate\(\)/);
   assert.match(kernel, /this\.engine = null/);
   assert.match(kernel, /loaded: false,[\s\S]*?modelAttestation: null/);
+});
+
+
+class FakeBrowserModelWorker extends EventTarget {
+  messages = [];
+  nonStreamingResponse = { choices: [{ message: { content: '{"answer":"ok"}' } }] };
+  streamResponses = [];
+  failLoad = false;
+
+  postMessage(message) {
+    this.messages.push(message);
+    const reply = (content, kind = "return") => queueMicrotask(() => {
+      this.dispatchEvent(new MessageEvent("message", {
+        data: { kind, uuid: message.uuid, content },
+      }));
+    });
+    if (message.type === "darkfinmo-browser-model-load") {
+      reply(this.failLoad ? "The model is not available in this worker." : null, this.failLoad ? "throw" : "return");
+    } else if (message.kind === "chatCompletionNonStreaming") {
+      reply(this.nonStreamingResponse);
+    } else if (message.kind === "chatCompletionStreamInit") {
+      reply(null);
+    } else if (message.kind === "completionStreamNextChunk") {
+      reply(this.streamResponses.shift());
+    } else if (message.kind === "completionStreamReturn" || message.kind === "unload") {
+      reply(null);
+    } else if (message.kind === "interruptGenerate") {
+      reply(null);
+    }
+  }
+
+  emit(data) {
+    this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+}
+
+test("page-side WebLLM worker client loads by worker protocol without importing the inference package", async () => {
+  const worker = new FakeBrowserModelWorker();
+  const progress = [];
+  const client = new BrowserModelWorkerClient(worker, report => progress.push(report));
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  worker.emit({ kind: "initProgressCallback", uuid: "", content: { progress: 0.4, text: "Loading model" } });
+  assert.equal(worker.messages[0].type, "darkfinmo-browser-model-load");
+  assert.equal(worker.messages[0].modelId, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  assert.equal(progress[0].progress, 0.4);
+  const response = await client.chat.completions.create({ messages: [{ role: "user", content: "test" }], stream: false });
+  assert.deepEqual(response, worker.nonStreamingResponse);
+  const request = worker.messages.find(message => message.kind === "chatCompletionNonStreaming");
+  assert.deepEqual(request.content.modelId, ["Llama-3.2-1B-Instruct-q4f16_1-MLC"]);
+  await client.unload();
+  assert.ok(worker.messages.some(message => message.kind === "unload"));
+});
+
+test("page-side WebLLM worker client preserves streaming chunk and iterator cleanup protocol", async () => {
+  const worker = new FakeBrowserModelWorker();
+  worker.streamResponses = [
+    { choices: [{ delta: { content: "one" } }] },
+    { choices: [{ delta: { content: "two" } }] },
+    undefined,
+  ];
+  const client = new BrowserModelWorkerClient(worker);
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  const stream = await client.chat.completions.create({ messages: [{ role: "user", content: "test" }], stream: true });
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  assert.equal(worker.messages.filter(message => message.kind === "chatCompletionStreamInit").length, 1);
+  assert.equal(worker.messages.filter(message => message.kind === "completionStreamNextChunk").length, 3);
+  assert.deepEqual(chunks.map(chunk => chunk.choices[0].delta.content), ["one", "two"]);
+  assert.equal(worker.messages.some(message => message.kind === "completionStreamReturn"), false);
+});
+
+test("page-side WebLLM worker client interrupts generation and rejects pending requests on worker failure", async () => {
+  const worker = new FakeBrowserModelWorker();
+  const client = new BrowserModelWorkerClient(worker);
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  client.interruptGenerate();
+  assert.ok(worker.messages.some(message => message.kind === "interruptGenerate"));
+  const pending = client.chat.completions.create({ messages: [{ role: "user", content: "test" }], stream: false });
+  worker.dispatchEvent(new Event("error"));
+  await assert.rejects(pending, /worker stopped unexpectedly/);
+  client.dispose();
+});
+
+test("browser model client and inference engine are isolated into the dedicated worker", async () => {
+  const [kernel, worker] = await Promise.all([
+    read("src/browser-model-kernel.ts"),
+    read("src/browser-model-inference.worker.ts"),
+  ]);
+  assert.match(kernel, /BrowserModelWorkerClient/);
+  assert.doesNotMatch(kernel, /@mlc-ai\/web-llm/);
+  assert.match(worker, /WebWorkerMLCEngineHandler/);
+  assert.match(worker, /prebuiltAppConfig/);
+  assert.match(worker, /pinBrowserModelRecords/);
+  assert.match(worker, /darkfinmo-browser-model-load/);
+  assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
+});
+
+
+test("page-side WebLLM worker client closes a stream when its consumer stops early", async () => {
+  const worker = new FakeBrowserModelWorker();
+  worker.streamResponses = [
+    { choices: [{ delta: { content: "first" } }] },
+    { choices: [{ delta: { content: "second" } }] },
+  ];
+  const client = new BrowserModelWorkerClient(worker);
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  const stream = await client.chat.completions.create({ messages: [{ role: "user", content: "test" }], stream: true });
+  for await (const _chunk of stream) break;
+  assert.equal(worker.messages.filter(message => message.kind === "completionStreamReturn").length, 1);
+  client.dispose();
+});
+
+test("page-side WebLLM worker client propagates a model-load failure from the worker", async () => {
+  const worker = new FakeBrowserModelWorker();
+  worker.failLoad = true;
+  const client = new BrowserModelWorkerClient(worker);
+  await assert.rejects(client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC"), /not available in this worker/);
+  client.dispose();
+});
+
+test("worker model loading validates the pinned model and applies the integrity-pinned app config before reload", async () => {
+  const worker = await read("src/browser-model-inference.worker.ts");
+  const setConfigAt = worker.indexOf('kind: "setAppConfig"');
+  const reloadAt = worker.indexOf('kind: "reload"');
+  assert.ok(setConfigAt >= 0 && reloadAt > setConfigAt);
+  assert.match(worker, /PREBUILT_MODEL_IDS\.has\(modelId\)/);
+  assert.match(worker, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
+});
+
+
+test("a crash after model load resets the shared browser model client and reports its failure", async () => {
+  const worker = new FakeBrowserModelWorker();
+  const failures = [];
+  const client = new BrowserModelWorkerClient(worker, undefined, error => failures.push(error));
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  worker.dispatchEvent(new Event("error"));
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].message, /worker stopped unexpectedly/);
+  await assert.rejects(
+    client.chat.completions.create({ messages: [{ role: "user", content: "retry" }], stream: false }),
+    /Load the shared browser model in Model Centre first/,
+  );
+});
+
+test("the shared model kernel clears loaded state when the inference worker crashes", async () => {
+  const kernel = await read("src/browser-model-kernel.ts");
+  assert.match(kernel, /new BrowserModelWorkerClient\([\s\S]*?\(error\) => \{/);
+  assert.match(kernel, /if \(this\.worker !== worker\) return/);
+  assert.match(kernel, /this\.engine = null;[\s\S]*?this\.worker = null;[\s\S]*?loaded: false,[\s\S]*?modelId: null/);
 });

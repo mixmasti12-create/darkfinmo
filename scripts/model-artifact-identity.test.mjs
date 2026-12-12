@@ -93,10 +93,12 @@ test("WebLLM prebuilt records receive immutable URLs and fail-closed WASM SRI wi
   assert.equal(pinBrowserModelRecords([unknown])[0], unknown);
 });
 
-test("shared browser kernel applies the pinned records before creating the WebLLM engine", async () => {
-  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
-  assert.match(kernel, /import \{ pinBrowserModelRecords \} from "\.\/browser-model-artifact-manifest"/);
-  assert.match(kernel, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
+test("shared browser inference worker applies the pinned records before loading the WebLLM engine", async () => {
+  const worker = await readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8");
+  assert.match(worker, /import \{ pinBrowserModelRecords \} from "\.\/browser-model-artifact-manifest"/);
+  assert.match(worker, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
+  assert.match(worker, /kind: "setAppConfig"/);
+  assert.match(worker, /kind: "reload"/);
 });
 
 

@@ -210,18 +210,29 @@ test("malformed browser model response fails closed", async () => {
 
 
 test("one shared WebLLM worker serves both systems", async () => {
-  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
+  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson, pageClient] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-worker-client.ts", import.meta.url), "utf8"),
   ]);
   const pkg = JSON.parse(packageJson);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
   assert.match(modelWorker, /WebWorkerMLCEngineHandler/);
-  assert.match(kernel, /CreateWebWorkerMLCEngine/);
-  assert.match(kernel, /cacheBackend: "cache"/);
+  assert.match(modelWorker, /prebuiltAppConfig/);
+  assert.match(modelWorker, /pinBrowserModelRecords/);
+  assert.match(modelWorker, /cacheBackend: "cache"/);
+  assert.match(modelWorker, /darkfinmo-browser-model-load/);
+  assert.match(kernel, /BrowserModelWorkerClient/);
+  assert.doesNotMatch(kernel, /CreateWebWorkerMLCEngine|from ["']@mlc-ai\/web-llm["']/);
+  assert.match(pageClient, /chatCompletionNonStreaming/);
+  assert.match(pageClient, /chatCompletionStreamInit/);
+  assert.match(pageClient, /completionStreamNextChunk/);
+  assert.match(pageClient, /completionStreamReturn/);
+  assert.match(pageClient, /interruptGenerate/);
+  assert.match(pageClient, /kind: "unload"/);
   assert.match(kernel, /serialize<T>/);
   assert.match(kernel, /entityCoreCalls/);
   assert.match(kernel, /agentOsCalls/);
@@ -273,8 +284,9 @@ test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 wi
 });
 
 test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
-  const [kernel, status, runtime, core, mission, entityConsole] = await Promise.all([
+  const [kernel, modelWorker, status, runtime, core, mission, entityConsole] = await Promise.all([
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
@@ -290,7 +302,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
     assert.ok(status.includes(modelId), "Shared catalogue is missing " + modelId);
     assert.ok(core.includes(modelId), "Agent OS cannot register " + modelId);
   }
-  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(modelWorker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
   assert.match(mission, /Download and load selected model/);
