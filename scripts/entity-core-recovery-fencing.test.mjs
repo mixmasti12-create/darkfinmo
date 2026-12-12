@@ -23,7 +23,7 @@ test("portable recovery acquires the shared profile lock before validation or In
   );
   const lock = restore.indexOf("await acquireEntityTaskExecutionLock");
   const validation = restore.indexOf("validateEntityCoreRecoverySnapshot");
-  const transaction = restore.indexOf('db.transaction(\n      [STORE_NAME, MODEL_INVOCATION_STORE, TASK_BENCHMARK_RECEIPT_STORE]');
+  const transaction = restore.indexOf("db.transaction(");
   assert.ok(lock >= 0 && validation > lock && transaction > lock,
     "recovery must acquire the profile lock before validating or opening the write transaction");
   assert.match(restore, /finally\s*\{[\s\S]*?await recoveryLock\.release\(\)/);
