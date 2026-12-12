@@ -1,9 +1,10 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #610 merge and production deployment  
+**Last verified:** 12 December 2026 — after PR #609 merge, post-merge validation and production deployment  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `94b0ec186e94d7ead5c8ea9259cf5dd2a953d0ac`  
+**Verified implementation main commit:** `ffbb7a90f43b00bcb831faa806ef7eaabee2e881`  
+**Verified live deployment:** `dep-dceigvk9v7es73bi4uhg` on exact SHA `ffbb7a90f43b00bcb831faa806ef7eaabee2e881`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -12,13 +13,33 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Latest verified live deploy: `dep-dcea4imq1p3s73c9c5l0`, [Render deployment record](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcea4imq1p3s73c9c5l0), status `live`, completed 12 December 2026 01:25:55 UTC.
-- Exact deployed GitHub main commit: `94b0ec186e94d7ead5c8ea9259cf5dd2a953d0ac` (merge of PR #610). PR #608's account-scoped private-memory protection is included in its parent release `a556d76fb91bd25079219b4553df12f7804160ad`.
-- The configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. Render's deployment for the exact main commit completed and is `live`.
-- Post-merge GitHub DarkFinMo CI [48912195140](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195140), browser/workspace/auth acceptance [48912195127](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195127), Android Companion [48912195157](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195157), GitLab mirror [48912195115](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48912195115), CircleCI and the isolated Function bundle/standalone-entry artifact job all passed on `94b0ec18`. The Function was published as a build artifact only; no hosted worker was activated.
-- Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. The deployment started automatically after checks passed; no manual deploy or gate override was used.
-- Automated browser acceptance and built-server smoke passed. A human owner has not yet performed an actual production-session backup followed by a restore onto another device/profile; do not represent the CI fixtures or mocked account flow as that owner-run recovery acceptance.
+- Latest verified live deploy: [dep-dceigvk9v7es73bi4uhg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceigvk9v7es73bi4uhg), status `live`, completed 12 December 2026 10:58:45 UTC.
+- Exact deployed GitHub main commit: `ffbb7a90f43b00bcb831faa806ef7eaabee2e881` (merge of PR #609).
+- Configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. The exact-main Render build and built-server smoke passed.
+- Post-merge DarkFinMo CI [48965568366](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568366), browser/workspace/account acceptance [48965568392](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568392), GitLab backup mirror [48965568351](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568351) and CircleCI passed. The isolated Function was bundled and published as a build artifact only; no hosted worker was activated.
+- Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. Deployment started automatically after checks passed; no manual deploy or gate override was used.
+- Automated browser acceptance and built-server smoke passed. A human owner has not yet completed the real signed-in Finance & News mission or an actual backup/restore transfer onto another device/profile; CI and mocked auth are not those owner-run acceptances.
 - No hosted worker, recurring task, always-on worker or scheduled department is commissioned. No real-money or paper trading is enabled.
+
+## Latest continuation update — PR #609 (12 December 2026)
+
+**Merged and live:** [PR #609 — Harden Entity Core workspace and checkpoint account isolation](https://github.com/mixmasti12-create/darkfinmo/pull/609) merged as `ffbb7a90f43b00bcb831faa806ef7eaabee2e881`. Render deployment [dep-dceigvk9v7es73bi4uhg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceigvk9v7es73bi4uhg) is `live` on that exact main commit.
+
+**Implementation in the existing Entity Core command centre:**
+- Entity Core private employee workspaces and execution checkpoints now carry an authenticated owner account ID. Adapter reads and writes resolve the active session and pass the canonical account scope through the private-memory, workspace and checkpoint boundaries.
+- Workspace lookup, checkpoint recovery, task history, task traces and six-employee activity projections are scoped to the currently signed-in owner. Session-change and foreground refresh reload the owner-filtered state.
+- Evolution review checks that its source task belongs to the current signed-in account before it reads or writes the Evolution workspace. An account mismatch fails closed.
+- Legacy unscoped workspaces/checkpoints are not inherited by signed-in accounts and are not silently reassigned. Signed-out profile-local compatibility remains separate from authenticated account data.
+- The cross-tab execution-lock conflict refresh uses the same owner-filtered selectors; it cannot repopulate the visible workspace list with another account's records.
+- Node Agent OS and Browser Agent OS remain independent. No private ledger, identity or runtime was merged; no new permission, model provider, tool authority, worker, schedule or trading action was added.
+
+**Exact PR-head validation:** corrected final head `52ae006479f7de093ed604dd5ad8af025610eb6b` passed DarkFinMo CI [48965220294](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965220294), browser/workspace/account acceptance [48965220261](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965220261), signed-in owner-review browser acceptance [48965220263](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965220263), and [CircleCI](https://app.circleci.com/workflow/1ebe1005-bece-4ac3-bf61-589b76f064fe/job/c66bcd2d-5a8e-4c2d-a002-f82685f93791). Two earlier test attempts exposed stale source-contract assertions that still expected unfiltered projections; those assertions were corrected to require owner-filtered selectors before the final passing run.
+
+**Post-merge validation:** main CI [48965568366](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568366), browser/SEC/forecast/workspace/account-lifecycle acceptance [48965568392](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568392), GitLab backup mirror [48965568351](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48965568351), and [CircleCI](https://app.circleci.com/workflow/b202509a-dce1-4dfd-92fe-f4f692320de4/job/445ab8ad-55ab-4728-ad7c-dad5292a0268) all passed. Main CI includes the isolated Agent OS Function bundle/standalone-entry artifact check; it was published as a build artifact only and no worker was activated.
+
+**Production:** Render [dep-dceigvk9v7es73bi4uhg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceigvk9v7es73bi4uhg) is `live` on exact SHA `ffbb7a90f43b00bcb831faa806ef7eaabee2e881`. Build `bld-dceigvk9v7es73bi4ui0` succeeded, the release manifest recorded the exact commit, `npm run test:built` passed, the built-server smoke passed and the service started on port 10000. Render remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual and human signed-in production acceptance are not claimed.
+
+**Still open:** a human owner has not yet run the full Finance & News mission in the actual browser profile with an attested, loaded local model and allowed source retrieval, followed by the separate owner-triggered Evolution terminal review on the same task lineage. The owner has also not yet performed a real encrypted backup-and-restore transfer to another device/profile. PR #610's portable recovery remains a user-managed file flow, not cloud sync; Browser Model Centre invocation history and separate Quant benchmark receipts are not in that backup. Stale PR #607 was closed as superseded by #610/#609; its distinct Model Centre history idea is retained as a follow-up gap, not merged code. Five settled complex-Quant task outcomes per runtime/profile, free-tier operational safeguards and L3/L4 remain open.
 
 ## Latest continuation update — PR #610 (12 December 2026)
 
