@@ -4707,8 +4707,8 @@ export function EntityCoreChat() {
         }
         const child = activeState.tasks?.find((item) => item.taskId === input.task.taskId);
         if (!child
+          || child.taskId !== input.task.taskId
           || child.parentTaskId !== activeTask.taskId
-          || child.parentTaskId !== input.task.taskId && child.taskId === activeTask.taskId
           || child.assignedAgentId !== (input.step.agentId === "data-scout" ? "data-scout" : "risk-auditor")
           || child.taskType !== "finance_research"
           || child.capabilityId !== "finance-news.direct-research"
@@ -4972,10 +4972,15 @@ export function EntityCoreChat() {
             || !isInstrumentResearchQuery(userText)) {
             throw new Error("Quant Strategist requires a completed Data Scout instrument intake and an instrument-specific request.");
           }
-          const sourceRiskOutput = (input.priorOutputs ?? []).find((item) =>
-            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor");
-          if (sourceRiskOutput?.output?.sourceProvenanceStatus !== "passed" || !researchAuditResult) {
-            throw new Error("Quant Strategist is blocked until the exact Data Scout source-provenance Risk review passes.");
+          const childResearchOutput = (input.priorOutputs ?? []).find((item) =>
+            item.stepId === "plan-finance-news-research" && item.agentId === "ux-intelligence");
+          const childReceipt = childResearchOutput?.output?.financeNewsChildReceipt as Record<string, unknown> | undefined;
+          if (!childReceipt
+            || childReceipt.verificationId !== financeNewsConsumptionResult?.verificationId
+            || childReceipt.childTaskId !== financeNewsChildReceipt?.childTaskId
+            || !researchAuditResult
+            || !financeNewsConsumptionResult) {
+            throw new Error("Quant Strategist is blocked until UX Intelligence provides the exact separately completed Data Scout child and persisted Risk verification receipt.");
           }
           if (!financeResearchResult.quantitativeReviewMaterial
             || financeResearchResult.quantitativeReviewMaterial.materialVersion !== 1) {
@@ -5725,6 +5730,9 @@ export function EntityCoreChat() {
       };
 
       const executeFinanceNewsUxReviewCapability = async (input: UniversalEntityExecutorInput) => {
+        if (input.step.stepId === "plan-finance-news-research") {
+          return executeFinanceNewsUxResearchCapability(input);
+        }
         const priorOutputs = input.priorOutputs ?? [];
         beginCapabilityExecution();
         restoreFinanceNewsExecutionState(priorOutputs);
@@ -5733,31 +5741,12 @@ export function EntityCoreChat() {
             || !financeResearchResult || !researchAuditResult || !financeSynthesisResult) {
             throw new Error("UX Intelligence requires a completed Commander draft and the Risk-reviewed finance evidence ledger.");
           }
-          const executorContext = input.context && typeof input.context === "object" && !Array.isArray(input.context)
-            ? input.context as Record<string, unknown>
-            : {};
-          financeNewsConsumptionResult = await createEntityCoreVerifiedNewsConsumption({
-            task: input.task,
-            accountId: typeof executorContext.entityCoreCanonicalAccountId === "string"
-              ? executorContext.entityCoreCanonicalAccountId
-              : null,
-            priorOutputs,
-            verifications: activeState.executionVerifications ?? [],
-            toolInvocations: activeState.executionToolInvocations ?? [],
-            acceptedSources: financeResearchResult.sources,
-            evidenceRefs: researchAuditResult.evidenceMemoryIds,
-          });
-          await recordCapabilityProgress(
-            "finance-news-ux-consumption",
-            "ux-intelligence",
-            activeCapabilityExecutorId,
-            "UX Intelligence consumed " + financeNewsConsumptionResult.sourceCount
-              + " Risk-reviewed source(s) after exact Data Scout/Risk invocation verification "
-              + financeNewsConsumptionResult.verificationId
-              + ". Source claims remain unverified; publisher authenticity, source independence and event dates were not inferred.",
-            financeNewsConsumptionResult.evidenceRefs,
-            "completed",
-          );
+          if (!financeNewsConsumptionResult || !financeNewsChildReceipt
+            || financeNewsChildReceipt.verificationId !== financeNewsConsumptionResult.verificationId
+            || financeNewsChildReceipt.childTaskId !== (activeState.tasks ?? []).find((item) =>
+              item.taskId === financeNewsChildReceipt?.childTaskId && item.parentTaskId === activeTask.taskId)?.taskId) {
+            throw new Error("UX Intelligence cannot review the Commander report until the separate Data Scout child receipt and exact Risk verification are present.");
+          }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport as
@@ -7958,7 +7947,9 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news": (input) => {
               setActiveCapabilityIdentity(input);
-              return executeFinanceNewsDataScoutCapability(input);
+              return input.context?.entityCoreFinanceNewsChildTask === true
+                ? executeFinanceNewsChildDataScoutCapability(input)
+                : executeFinanceNewsDataScoutCapability(input);
             },
             "entity-core-finance-news-quant": (input) => {
               setActiveCapabilityIdentity(input);
@@ -7966,10 +7957,12 @@ export function EntityCoreChat() {
             },
             "entity-core-finance-news-risk-audit": (input) => {
               setActiveCapabilityIdentity(input);
-              return input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
-                || input.step.stepId === "audit-finance-quantitative-output"
-                ? executeFinanceNewsQuantRiskAuditCapability(input)
-                : executeFinanceNewsRiskAuditCapability(input.priorOutputs);
+              return input.context?.entityCoreFinanceNewsChildTask === true
+                ? executeFinanceNewsChildRiskAuditCapability(input)
+                : input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
+                  || input.step.stepId === "audit-finance-quantitative-output"
+                  ? executeFinanceNewsQuantRiskAuditCapability(input)
+                  : executeFinanceNewsRiskAuditCapability(input.priorOutputs);
             },
             "entity-core-finance-news-synthesis": (input) => {
               setActiveCapabilityIdentity(input);
@@ -8033,7 +8026,11 @@ export function EntityCoreChat() {
         executeCapability: () => executeConversationCompletionPipeline(),
         handlers: capabilityHandlerImplementations,
         readOutcome: (input) => {
-            const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === input.task.taskId);
+            if (input.context?.entityCoreFinanceNewsChildTask === true) {
+              return financeNewsChildOutcomes.get(input.task.taskId + ":" + input.step.stepId)
+                ?? { status: "failed", summary: "The separate Data Scout child step produced no persisted task outcome." };
+            }
             if (taskCapability === "general.public-web-research"
               && input.step.executorId === "entity-core-public-research") {
               return publicResearchResult
@@ -8266,6 +8263,16 @@ export function EntityCoreChat() {
                   dataScoutSynthesis: savedOutput.dataScoutSynthesis,
                   ...(savedOutput.dataScoutSynthesis.modelInvocation
                     ? { modelInvocation: savedOutput.dataScoutSynthesis.modelInvocation } : {}),
+                };
+              }
+              if (input.step.stepId === "plan-finance-news-research" && financeNewsChildReceipt) {
+                return {
+                  status: "completed",
+                  summary: "UX Intelligence delegated to the separate Data Scout child and consumed its output only after the persisted Risk Auditor verification passed.",
+                  evidenceMemoryIds: Array.isArray(financeNewsChildReceipt.evidenceRefs)
+                    ? financeNewsChildReceipt.evidenceRefs.filter((item): item is string => typeof item === "string")
+                    : [],
+                  financeNewsChildReceipt,
                 };
               }
               if (input.step.executorId === "entity-core-finance-news-quant" && financeQuantCompleted && financeResearchResult) {
