@@ -355,6 +355,23 @@ export interface EntityCapabilityCheckpointOutput {
     acceptedSourceCount: number;
     rejectedSourceCount: number;
     sourceClaimsIndependentlyVerified: false;
+    sourceDiversity?: {
+      version: 1;
+      sourceCount: number;
+      uniqueHostCount: number;
+      registeredIdentityCount: number;
+      registeredPublisherCount: number;
+      registeredOfficialCount: number;
+      unregisteredHostCount: number;
+      registeredIdentities: Array<{ canonicalName: string; category: "publisher" | "official" }>;
+      status: "no_sources" | "single_hostname" | "multiple_hostnames" | "multiple_registered_domain_labels";
+      interpretation: "domain_registry_diversity_only_not_publisher_independence";
+      publisherAuthenticityStatus: "not_assessed";
+      documentAuthorshipStatus: "not_assessed";
+      sourceIndependenceStatus: "not_assessed";
+      claimTruthStatus: "not_assessed";
+      contentReuseRightsStatus: "not_assessed";
+    };
   };
 }
 
@@ -1666,6 +1683,61 @@ function sanitizeCapabilityCheckpointOutput(
   const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
     ? value.audit
     : null;
+  const rawSourceDiversity = rawAudit?.sourceDiversity && typeof rawAudit.sourceDiversity === "object"
+    && !Array.isArray(rawAudit.sourceDiversity) ? rawAudit.sourceDiversity : null;
+  const rawSourceDiversityIdentities = Array.isArray(rawSourceDiversity?.registeredIdentities)
+    ? rawSourceDiversity.registeredIdentities : [];
+  const sourceDiversityIdentities = rawSourceDiversityIdentities.flatMap((item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      && typeof item.canonicalName === "string" && item.canonicalName.trim().length > 0
+      && item.canonicalName.length <= 120
+      && (item.category === "publisher" || item.category === "official")
+      ? [{ canonicalName: cleanText(item.canonicalName, 120), category: item.category as "publisher" | "official" }]
+      : []);
+  const sourceDiversityIdentityKeys = new Set(sourceDiversityIdentities.map((item) => item.category + ":" + item.canonicalName));
+  const sourceDiversityRegisteredPublisherCount = sourceDiversityIdentities.filter((item) => item.category === "publisher").length;
+  const sourceDiversityRegisteredOfficialCount = sourceDiversityIdentities.filter((item) => item.category === "official").length;
+  const sourceDiversityExpectedStatus = !rawSourceDiversity || rawSourceDiversity.sourceCount === 0 ? "no_sources"
+    : rawSourceDiversity.registeredIdentityCount >= 2 ? "multiple_registered_domain_labels"
+      : rawSourceDiversity.uniqueHostCount >= 2 ? "multiple_hostnames" : "single_hostname";
+  const sourceDiversityValid = rawSourceDiversity
+    && rawSourceDiversity.version === 1
+    && Number.isInteger(rawSourceDiversity.sourceCount) && rawSourceDiversity.sourceCount >= 0 && rawSourceDiversity.sourceCount <= 6
+    && Number.isInteger(rawSourceDiversity.uniqueHostCount) && rawSourceDiversity.uniqueHostCount >= 0
+      && rawSourceDiversity.uniqueHostCount <= rawSourceDiversity.sourceCount
+    && Number.isInteger(rawSourceDiversity.registeredIdentityCount) && rawSourceDiversity.registeredIdentityCount >= 0
+      && rawSourceDiversity.registeredIdentityCount <= rawSourceDiversity.uniqueHostCount
+    && Number.isInteger(rawSourceDiversity.registeredPublisherCount) && rawSourceDiversity.registeredPublisherCount === sourceDiversityRegisteredPublisherCount
+    && Number.isInteger(rawSourceDiversity.registeredOfficialCount) && rawSourceDiversity.registeredOfficialCount === sourceDiversityRegisteredOfficialCount
+    && rawSourceDiversity.registeredIdentityCount === sourceDiversityIdentities.length
+    && sourceDiversityIdentityKeys.size === sourceDiversityIdentities.length
+    && Number.isInteger(rawSourceDiversity.unregisteredHostCount) && rawSourceDiversity.unregisteredHostCount >= 0
+      && rawSourceDiversity.unregisteredHostCount <= rawSourceDiversity.uniqueHostCount
+    && rawSourceDiversity.registeredIdentityCount + rawSourceDiversity.unregisteredHostCount <= rawSourceDiversity.uniqueHostCount
+    && rawSourceDiversity.status === sourceDiversityExpectedStatus
+    && rawSourceDiversity.interpretation === "domain_registry_diversity_only_not_publisher_independence"
+    && rawSourceDiversity.publisherAuthenticityStatus === "not_assessed"
+    && rawSourceDiversity.documentAuthorshipStatus === "not_assessed"
+    && rawSourceDiversity.sourceIndependenceStatus === "not_assessed"
+    && rawSourceDiversity.claimTruthStatus === "not_assessed"
+    && rawSourceDiversity.contentReuseRightsStatus === "not_assessed";
+  const sourceDiversity = sourceDiversityValid ? {
+    version: 1 as const,
+    sourceCount: rawSourceDiversity.sourceCount as number,
+    uniqueHostCount: rawSourceDiversity.uniqueHostCount as number,
+    registeredIdentityCount: rawSourceDiversity.registeredIdentityCount as number,
+    registeredPublisherCount: rawSourceDiversity.registeredPublisherCount as number,
+    registeredOfficialCount: rawSourceDiversity.registeredOfficialCount as number,
+    unregisteredHostCount: rawSourceDiversity.unregisteredHostCount as number,
+    registeredIdentities: sourceDiversityIdentities,
+    status: rawSourceDiversity.status as "no_sources" | "single_hostname" | "multiple_hostnames" | "multiple_registered_domain_labels",
+    interpretation: "domain_registry_diversity_only_not_publisher_independence" as const,
+    publisherAuthenticityStatus: "not_assessed" as const,
+    documentAuthorshipStatus: "not_assessed" as const,
+    sourceIndependenceStatus: "not_assessed" as const,
+    claimTruthStatus: "not_assessed" as const,
+    contentReuseRightsStatus: "not_assessed" as const,
+  } : null;
   const audit = rawAudit
     && Number.isInteger(rawAudit.reviewedSourceCount)
     && rawAudit.reviewedSourceCount >= 0
@@ -1683,6 +1755,7 @@ function sanitizeCapabilityCheckpointOutput(
         acceptedSourceCount: rawAudit.acceptedSourceCount,
         rejectedSourceCount: rawAudit.rejectedSourceCount,
         sourceClaimsIndependentlyVerified: false as const,
+        ...(sourceDiversity ? { sourceDiversity } : {}),
       }
     : null;
   return {
