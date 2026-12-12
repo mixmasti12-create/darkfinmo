@@ -40,3 +40,20 @@ test("recovery import clears stale session ownership and does not claim or resum
   assert.doesNotMatch(component, /claimCanonicalEntityCoreTaskExecution|resumeInterruptedEntityTask|\.claimExecution\s*\(/);
   assert.match(component, /nothing was resumed/);
 });
+
+
+test("Entity Core state and Model Centre invocation recovery share one atomic IndexedDB transaction", async () => {
+  const store = await read("src/autonomous-entity-store.ts");
+  const start = store.indexOf("export async function restoreEntityCoreRecoveryData(");
+  const end = store.indexOf("\nconst ENTITY_MODEL_INVOCATION_AGENTS", start);
+  assert.ok(start >= 0 && end > start, "Atomic recovery adapter must remain a bounded store operation.");
+  const adapter = store.slice(start, end);
+  assert.match(adapter, /db\\.transaction\\(stores, "readwrite"\\)/);
+  assert.match(adapter, /invocationStore\\.count\\(\\)/);
+  assert.match(adapter, /benchmarkStore\\.count\\(\\)/);
+  assert.match(adapter, /receiptStore\\.count\\(\\)/);
+  assert.match(adapter, /stateStore\\.put\\(\\{ key: PRIMARY_KEY, state: normalizedState \\}\\)/);
+  assert.match(adapter, /invocationStore\\.add\\(record\\)/);
+  assert.match(adapter, /transaction\\.onabort/);
+  assert.match(adapter, /entityStateHasData \\|\\| invocationCount > 0 \\|\\| benchmarkCount > 0 \\|\\| receiptCount > 0/);
+});
