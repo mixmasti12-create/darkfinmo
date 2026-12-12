@@ -918,6 +918,10 @@ test("Evolution bounds large task evidence before every browser-model message", 
   assert.ok(jsonStart >= 0);
   const boundedSnapshot = JSON.parse(userMessage.content.slice(jsonStart + "JSON only:\n".length));
   assert.ok(boundedSnapshot.reviewContextCoverage);
+  assert.ok(boundedSnapshot.availableSourceReferences.some((reference) =>
+    reference.type === "checkpoint" && reference.id === "checkpoint-23"),
+  "The exact reference for a retained checkpoint must remain citable after compaction.");
+  assert.ok(boundedSnapshot.reviewContextCoverage.sourceReferences.included > 0);
   assert.ok(boundedSnapshot.reviewContextCoverage.traceEvents.truncated);
   assert.ok(boundedSnapshot.reviewContextCoverage.capabilityCheckpoints.truncated);
 });
