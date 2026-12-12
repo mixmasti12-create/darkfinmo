@@ -376,7 +376,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         traceId: task.traceId,
         executionRunId: task.executionRunId ?? null,
         stepId: step.stepId,
-        accountId,
+        ...(accountId ? { accountId } : {}),
       });
       const skills = normalizeSkills(await loadSkills({
         agentId,
@@ -400,7 +400,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           agentId,
           taskId: task.taskId,
           traceId: task.traceId,
-          accountId,
+          ...(accountId ? { accountId } : {}),
         }), "Agent workspace", 20_000);
       } else {
         workspace = cloneJsonObject(await createWorkspace({
@@ -416,7 +416,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         taskId: task.taskId,
         traceId: task.traceId,
         executionRunId: task.executionRunId ?? null,
-        accountId,
+        ...(accountId ? { accountId } : {}),
         stepId: step.stepId,
         phase: "started",
         recordedAt: now().toISOString(),
@@ -536,7 +536,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
                 traceId: task.traceId,
                 stepId: step.stepId,
                 entries: normalizedWorkspaceEntries,
-                accountId,
+                ...(accountId ? { accountId } : {}),
               });
               workspaceWriteStatus = "saved";
             } catch (workspaceError) {
@@ -558,7 +558,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
           taskId: task.taskId,
           traceId: task.traceId,
           executionRunId: task.executionRunId ?? null,
-          accountId,
+          ...(accountId ? { accountId } : {}),
           stepId: step.stepId,
           phase: "completed",
           recordedAt: now().toISOString(),
@@ -576,7 +576,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
             taskId: task.taskId,
             traceId: task.traceId,
             executionRunId: task.executionRunId ?? null,
-            accountId,
+            ...(accountId ? { accountId } : {}),
             stepId: step.stepId,
             phase: "failed",
             recordedAt: now().toISOString(),
