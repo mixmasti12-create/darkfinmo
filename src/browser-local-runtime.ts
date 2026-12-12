@@ -25,6 +25,7 @@ export interface BrowserRuntimeStatus {
   webgpu: boolean;
   indexedDb: boolean;
   shaderF16Available: boolean;
+  deviceMemoryGiB: number | null;
   usageBytes: number | null;
   quotaBytes: number | null;
   reason: string | null;
