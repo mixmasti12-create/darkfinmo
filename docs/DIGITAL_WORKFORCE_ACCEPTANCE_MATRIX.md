@@ -1,5 +1,3 @@
-**Previous acceptance snapshot — 12 December 2026, after PR #619 (superseded by the verified update above):** GitHub main is 59653bbc00f01f87c973a689f2dc06ab0eb6260f. Render deployment [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on that exact commit. Post-merge DarkFinMo CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/workspace/account acceptance [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. PR #619 added an actual two-page Chromium test of profile-lock exclusion, atomic IndexedDB task/model-evidence restore and peer-tab BroadcastChannel refresh. Render built the exact SHA, passed 1,935 tests with zero failures, release-manifest verification and built-server smoke. Real owner-run Finance & News/Evolution acceptance, actual second-device restore, public visual/signed-in owner acceptance, settled Quant cohorts, free-tier safeguards and L3/L4 remain open; no worker or schedule was activated.
-
 ## Verified mainline and production update — 13 December 2026
 
 **Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
@@ -35,6 +33,9 @@ The real-source qualification retrieves and hash-binds an actual SEC filing page
 
 No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
 
+
+
+**Previous acceptance snapshot — 12 December 2026, after PR #619 (superseded by the verified update above):** GitHub main is 59653bbc00f01f87c973a689f2dc06ab0eb6260f. Render deployment [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on that exact commit. Post-merge DarkFinMo CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/workspace/account acceptance [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. PR #619 added an actual two-page Chromium test of profile-lock exclusion, atomic IndexedDB task/model-evidence restore and peer-tab BroadcastChannel refresh. Render built the exact SHA, passed 1,935 tests with zero failures, release-manifest verification and built-server smoke. Real owner-run Finance & News/Evolution acceptance, actual second-device restore, public visual/signed-in owner acceptance, settled Quant cohorts, free-tier safeguards and L3/L4 remain open; no worker or schedule was activated.
 
 ## Mainline acceptance update — PRs #647, #625, #648, #652 and #653 (13 December 2026)
 
