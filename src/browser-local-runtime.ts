@@ -1,4 +1,5 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import {
   BROWSER_MODEL_CATALOG,
   COMPATIBLE_SHARED_BROWSER_MODEL_ID,
@@ -150,6 +151,16 @@ export function formatStorageSize(bytes: number | null): string {
   return value.toFixed(index > 1 ? 1 : 0) + " " + units[index];
 }
 
+async function loadSharedBrowserModelKernel() {
+  return runWithTimeout(
+    () => import("./browser-model-kernel"),
+    {
+      timeoutMs: 60_000,
+      errorMessage: "Loading the browser model runtime module timed out after 60 seconds. Check your network connection and retry.",
+    },
+  );
+}
+
 export class BrowserInferenceClient implements BrowserInferencePort {
   private probeWorker: Worker | null = null;
   private nextProbeId = 0;
@@ -217,12 +228,12 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   }
 
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
-    const { getBrowserModelKernel } = await import("./browser-model-kernel");
+    const { getBrowserModelKernel } = await loadSharedBrowserModelKernel();
     await getBrowserModelKernel().load(modelId);
   }
 
   async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
-    const { getBrowserModelKernel } = await import("./browser-model-kernel");
+    const { getBrowserModelKernel } = await loadSharedBrowserModelKernel();
     return getBrowserModelKernel().generate(messages, { ...options, system: "entity-core" });
   }
 
@@ -242,7 +253,7 @@ export function getBrowserInferenceClient(onProgress?: (progress: number | null,
 }
 
 export async function unloadBrowserInferenceClient(): Promise<void> {
-  const { getBrowserModelKernel } = await import("./browser-model-kernel");
+  const { getBrowserModelKernel } = await loadSharedBrowserModelKernel();
   await getBrowserModelKernel().unload();
 }
 
