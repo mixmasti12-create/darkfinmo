@@ -420,6 +420,8 @@ export interface EntityCanonicalPendingTaskCheckpoint {
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
+  assignedAgentId?: EntityCoreAgentId | null;
+  taskType?: string | null;
   /** Direct parent in the same Entity Core task ledger; null/absent denotes an owner-created root task. */
   parentTaskId?: string | null;
   /** Direct child task IDs. Nested task trees are deliberately limited to one child level. */
@@ -459,6 +461,8 @@ export interface EntityTaskRecord {
 export interface EntityTaskDraft {
   taskId?: string;
   traceId?: string;
+  assignedAgentId?: EntityCoreAgentId | null;
+  taskType?: string | null;
   /** Create this task as a direct child of an existing running task in the same conversation and domain. */
   parentTaskId?: string | null;
   conversationId?: string | null;
@@ -1196,6 +1200,22 @@ export function createEntityTaskRecord(
   if (!capabilityMatches) {
     throw new Error("Entity Core task capability does not match its explicitly selected execution domain.");
   }
+  const assignedAgentId = draft.assignedAgentId == null ? null : draft.assignedAgentId;
+  if (assignedAgentId && !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(assignedAgentId)) {
+    throw new Error("Entity Core task assigned agent identity is invalid.");
+  }
+  const taskType = draft.taskType == null ? null : cleanText(draft.taskType, 40);
+  if (taskType && !/^[a-z][a-z0-9_-]{0,39}$/.test(taskType)) {
+    throw new Error("Entity Core task type is invalid.");
+  }
+  if (draft.parentTaskId != null && parentTask) {
+    if (parentTask.taskType === "news_research" && parentTask.assignedAgentId !== "ux-intelligence") {
+      throw new Error("A news-research parent task must be owned by UX Intelligence.");
+    }
+    if (taskType === "finance_research" && assignedAgentId !== "data-scout") {
+      throw new Error("A finance-research child task must be assigned to Data Scout.");
+    }
+  }
   const executionPlan = draft.executionPlan ?? null;
   if (executionPlan && (
     executionPlan.version !== 1
@@ -1245,6 +1265,8 @@ export function createEntityTaskRecord(
   const task: EntityTaskRecord = {
     taskId,
     traceId,
+    ...(assignedAgentId ? { assignedAgentId } : {}),
+    ...(taskType ? { taskType } : {}),
     ...(parentTaskId ? { parentTaskId } : {}),
     childTaskIds: [],
     conversationId,
