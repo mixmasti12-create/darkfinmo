@@ -22,6 +22,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
   assert.match(markets, /researchRequestRef\.current\?\.abort\(\)/);
   assert.match(markets, /onTimeout:\s*\(\)\s*=>\s*controller\.abort\(\)/);
   assert.match(markets, /if \(researchRequestRef\.current === controller\)/);
+  assert.match(markets, /if \(researchRequestRef\.current !== controller \|\| controller\.signal\.aborted\) return/);
 
   assert.match(scholarly, /runWithTimeout\(/);
   assert.match(scholarly, /timeoutMs:\s*30_000/);
