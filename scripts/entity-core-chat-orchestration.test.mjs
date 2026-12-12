@@ -1159,7 +1159,7 @@ test("Entity Core assigns ordered retention priority to final Finance & News che
   assert.ok(start >= 0 && end > start);
   const stageMap = chat.slice(start, end);
   const stageIndex = (stageId) => {
-    const match = stageMap.match(new RegExp('"' + stageId + '"\\\\s*:\\\\s*(\\\\d+)'));
+    const match = stageMap.match(new RegExp('"' + stageId + '"\\s*:\\s*(\\d+)'));
     return match ? Number(match[1]) : null;
   };
   const ux = stageIndex("finance-report-ux-review");
