@@ -228,7 +228,7 @@ try {
   assert.equal(restored.counts.importedTasks, 1);
   assert.equal(restored.counts.importedModelInvocations, 1);
 
-  await secondPage.waitForFunction(() => window.__darkfinmoPeerRefreshComplete === true, { timeout: 10_000 });
+  await secondPage.waitForFunction(() => window.__darkfinmoPeerRefreshComplete === true, undefined, { timeout: 10_000 });
   const peerAfterRestore = await secondPage.evaluate(() => ({
     events: window.__darkfinmoPeerRefreshEvents,
     state: window.__darkfinmoPeerReloadedState,
