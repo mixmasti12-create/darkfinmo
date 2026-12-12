@@ -1,5 +1,28 @@
 # DarkFinMo continuation checkpoint
 
+## Latest continuation update — PR #645 and production release (12–13 December 2026)
+
+**Current GitHub main:** `58fd47ac439e0eb63f268d584ea51493e7a7ce61`.
+
+- **PR #645 merged:** [Bound browser diagnostics and recover hung workers](https://github.com/mixmasti12-create/darkfinmo/pull/645). Squash merge commit `58fd47ac439e0eb63f268d584ea51493e7a7ce61`.
+- **Scope:** the existing Browser Model Centre diagnostic/readiness path only. Browser diagnostic Worker requests now have a 15-second deadline. A timed-out worker is terminated, its pending requests fail explicitly, and a fresh worker is created on retry. Late error events from a retired worker are fenced from affecting a newer retry.
+- **Bounded operations:** model config and model-shard diagnostic fetches use abortable 12-second deadlines; WebGPU adapter discovery is bounded to 8 seconds; browser storage quota estimation and persistent-storage requests are bounded to 3 seconds.
+- **Regression coverage:** deterministic fake-Worker tests exercise timeout, worker termination, clean retry and late-event fencing; tests assert the asset-fetch and device-capability deadlines. The shared model inference kernel, model-selection policy, artifact identity, role/permission policy, task lifecycle, Quant/Risk gates, runtime-owned ledgers and private memories were not changed by this PR.
+- **Exact PR-head validation:** GitHub main CI run [49010673824](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49010673824) passed; browser smoke run [49010704250](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49010704250) passed; CircleCI passed. Post-merge main CI [49011480751](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49011480751), browser/workspace/account acceptance [49011480766](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49011480766), GitLab backup mirror [49011480793](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49011480793), and CircleCI passed.
+- **Render production:** service `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`) deployed exact main `58fd47a` via [deployment `dep-dcepc1lg1s2s7393crig`](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcepc1lg1s2s7393crig). Build `bld-dcepc1lg1s2s7393crj0` passed typecheck, **1,971 tests with zero failures**, application smoke, Vite production build, exact release-manifest verification and built-server smoke. The service started successfully on port 10000; Render recorded `deploy_ended` with `deployStatus=succeeded` at 12 December 2026 18:46:05 UTC. The existing checks-pass auto-deploy path was used.
+- **Production URL:** https://darkfinmo-production.onrender.com. Render remains Free / Singapore / one instance, `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`.
+- **Performance qualification boundary:** the diagnostic deadlock and indefinite-wait paths are now bounded in source and regression tests. This does not prove that the user's previously reported search/model UI freeze has been eliminated on physical devices or under real owner traffic. Render HTTP request-count and latency metrics returned no samples in the reviewed window; no live latency or owner-traffic success claim is made.
+- **Still open:** a real signed-in owner-initiated Finance & News mission with a loaded and attested browser-local model, followed by the separate terminal Evolution review; physical second-device encrypted backup/restore; source authenticity, claim truth, editorial independence and reuse-rights evidence; five distinct settled complex-Quant tasks per exact runtime/profile; physical Android use; free-tier stop/pause/monitoring safeguards; and L3/L4 commissioning. No hosted worker or schedule is commissioned. No paper or real-money trading is enabled.
+
+**Last verified:** 12 December 2026 — exact main `58fd47a` is live in Render.
+**Repository:** `mixmasti12-create/darkfinmo`
+**Canonical branch:** `main`
+**Latest live deployment:** `dep-dcepc1lg1s2s7393crig`
+**Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
+
+---
+
+
 ## Latest continuation update — PR #643 and production release (12 December 2026)
 
 **Current GitHub main:** `fe68cd9b0fefff9a1622637f6b7332b9129be97a`.
