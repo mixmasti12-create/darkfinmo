@@ -41,8 +41,8 @@ test("a committed recovery notifies other Entity Core tabs before releasing the 
   const release = restore.indexOf("await recoveryLock.release();", broadcast);
   assert.ok(committedOwnerCheck >= 0 && broadcast > committedOwnerCheck && release > broadcast,
     "other tabs must be invalidated after commit and before a new task can acquire the lock");
-  assert.match(chatSource, /subscribeEntityCoreStateInvalidation/);
-  assert.match(chatSource, /loadEntityState\\(\\)/);
+  assert.ok(chatSource.includes("subscribeEntityCoreStateInvalidation"));
+  assert.ok(chatSource.includes("void loadEntityState().then((state) => {"));
 });
 
 test("the existing execution lock remains profile-wide, so restore conflicts with every foreground task lane", () => {
