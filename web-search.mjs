@@ -1,3 +1,5 @@
+import { readLimitedResponseText } from "./upstream-response-limits.mjs";
+
 const DEFAULT_INSTANCES = Object.freeze([
   "https://search.jeremyh.xyz",
   "https://priv.au",
@@ -11,6 +13,7 @@ const MAX_QUERY_LENGTH = 220;
 const MAX_RESULTS = 10;
 const MAX_AGGREGATED_RESULTS = 20;
 const MAX_CALLS_PER_MINUTE = 24;
+const MAX_UPSTREAM_RESPONSE_BYTES = 1_000_000;
 
 function makeError(code, message, statusCode = 503) {
   const error = new Error(message);
@@ -177,7 +180,7 @@ async function queryInstance(fetchImpl, base, query, timeoutMs, timeRange = "") 
   const contentType = response.headers?.get?.("content-type") || "";
   if (!contentType.includes("html")) throw makeError("search_node_unavailable", "The search page returned an unsupported format.");
   let html = "";
-  try { html = await response.text(); } catch {}
+  try { html = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Free HTML search response exceeded the 1 MB collection limit."); } catch {}
   const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
   if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
   return results;
@@ -270,7 +273,7 @@ async function queryGoogleNewsRss(fetchImpl, query, timeoutMs, timeRange = "") {
   const contentType = response.headers?.get?.("content-type") || "";
   if (!/(xml|rss)/i.test(contentType)) throw makeError("search_node_unavailable", "Google News returned an unsupported feed format.");
   let xml = "";
-  try { xml = await response.text(); } catch {}
+  try { xml = await readLimitedResponseText(response, MAX_UPSTREAM_RESPONSE_BYTES, "Google News RSS exceeded the 1 MB collection limit."); } catch {}
   if (xml.length > 1_000_000) throw makeError("search_node_unavailable", "Google News RSS exceeded the collection size limit.");
   const results = parseGoogleNewsRss(xml);
   if (!results.length) throw makeError("search_node_no_results", "Google News RSS returned no parseable news items.");

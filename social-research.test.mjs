@@ -180,3 +180,29 @@ test("requires two topic words for multi-word Mastodon queries to reduce hashtag
   assert.equal(result.resultCount, 1);
   assert.deepEqual(result.results[0].matchedTerms, ["stock", "market"]);
 });
+
+
+test("social collector rejects oversized source responses before reading their bodies", async () => {
+  let bodyRead = false;
+  let cancelled = false;
+  const service = createSocialResearchService({
+    blueskyHosts: ["https://public.api.bsky.app"],
+    mastodonInstances: [],
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name) => name.toLowerCase() === "content-type"
+          ? "application/json"
+          : name.toLowerCase() === "content-length" ? "900000" : null,
+      },
+      body: { cancel: () => { cancelled = true; return Promise.resolve(); } },
+      text: async () => { bodyRead = true; return JSON.stringify({ posts: [] }); },
+    }),
+  });
+  const result = await service.search("market risk");
+  assert.equal(result.status, "sources_unavailable");
+  assert.equal(result.sourceStatuses[0].status, "unavailable");
+  assert.equal(bodyRead, false);
+  assert.equal(cancelled, true);
+});
