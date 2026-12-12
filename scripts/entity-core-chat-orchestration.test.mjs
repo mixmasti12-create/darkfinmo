@@ -1128,8 +1128,11 @@ test("Entity Core performs handoff network reads outside the profile lock and co
   const lockAcquire = synchronizer.indexOf("syncLock = await acquireEntityTaskExecutionLock");
   const freshSnapshot = synchronizer.indexOf("const currentState = await loadEntityState() ?? loadedState;");
   const localPersist = synchronizer.indexOf("persistSharedEntityState(next)");
-  assert.ok(inboxRead >= 0 && missionRead > inboxRead && lockAcquire > missionRead,
-    "Coordination-bus and Browser Agent OS reads must finish before the Entity Core profile lock is acquired.");
+  const noOpGuard = synchronizer.indexOf("if (!hasInboxTransition && !hasMissionProgressToApply)");
+  const noOpReturn = synchronizer.indexOf("return await loadEntityState() ?? loadedState;");
+  assert.ok(inboxRead >= 0 && missionRead > inboxRead && noOpGuard > missionRead
+    && noOpReturn > noOpGuard && lockAcquire > noOpReturn,
+    "Coordination-bus and Browser Agent OS reads must finish before lock acquisition, and no-op refreshes must remain read-only.");
   assert.ok(freshSnapshot > lockAcquire && localPersist > freshSnapshot,
     "The synchronizer must reload the latest Entity Core snapshot under the lock before persisting a reconciliation.");
   assert.match(synchronizer, /finally\s*\{\s*if \(syncLock\)[\s\S]*?await syncLock\.release\(\)/);
