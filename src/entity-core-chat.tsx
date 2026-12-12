@@ -4851,8 +4851,12 @@ export function EntityCoreChat() {
           warning: rejectedSourceCount
             ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
             : null,
-          analysis: childResearch.analysis ?? scout.output.analysis ?? null,
-          quantitativeReviewMaterial: childResearch.quantitativeReviewMaterial ?? scout.output.quantitativeReviewMaterial ?? null,
+          analysis: childResearch.analysis ?? (typeof scout.output.analysis === "string" ? scout.output.analysis : null),
+          quantitativeReviewMaterial: childResearch.quantitativeReviewMaterial ?? (scout.output.quantitativeReviewMaterial
+            && typeof scout.output.quantitativeReviewMaterial === "object"
+            && !Array.isArray(scout.output.quantitativeReviewMaterial)
+            ? scout.output.quantitativeReviewMaterial as Record<string, unknown>
+            : null),
           dataScoutSynthesis: scout.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis,
           quantSourceCandidateReview,
           sourceDiversity,
@@ -5665,6 +5669,7 @@ export function EntityCoreChat() {
           version: 1,
           route: "entity-core-finance-news-child-research",
           capabilityId: "finance-news.direct-research",
+          createdAt: new Date().toISOString(),
           approvalGate: "user-action",
           selectedAgentIds: ["data-scout", "risk-auditor"],
           steps: [
@@ -5717,7 +5722,9 @@ export function EntityCoreChat() {
           const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
           const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
           const { getEntityCoreToolContracts } = await import("./entity-core-capability-dispatch.mjs");
-          const registeredExecutorIds = childPlan.steps.map((step) => step.executorId);
+          const registeredExecutorIds = childPlan.steps
+            .map((step) => step.executorId)
+            .filter((executorId): executorId is string => typeof executorId === "string" && executorId.trim().length > 0);
           const childCapabilities = getEntityCoreCapabilities({
             indexedDbSupported: typeof indexedDB !== "undefined",
             localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
@@ -8272,7 +8279,16 @@ export function EntityCoreChat() {
         readOutcome: (input) => {
             const currentTask = taskState?.tasks?.find((task) => task.taskId === input.task.taskId);
             if (input.context?.entityCoreFinanceNewsChildTask === true) {
-              return financeNewsChildOutcomes.get(input.task.taskId + ":" + input.step.stepId)
+              return (financeNewsChildOutcomes.get(input.task.taskId + ":" + input.step.stepId) as {
+                status?: string;
+                summary?: string;
+                evidenceMemoryIds?: string[];
+                sourceProvenanceStatus?: "passed";
+                sources?: unknown[];
+                acceptedSources?: unknown[];
+                audit?: unknown;
+                [key: string]: unknown;
+              } | undefined)
                 ?? { status: "failed", summary: "The separate Data Scout child step produced no persisted task outcome." };
             }
             if (taskCapability === "general.public-web-research"
