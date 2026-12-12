@@ -6,6 +6,7 @@ import { DigitalWorkforceOutcomes } from "./digital-workforce-outcomes-panel";
 import { EntityCoreChat } from "./entity-core-chat";
 import { EntityCoreAgentControls } from "./entity-core-agent-controls";
 import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
+import { EntityCoreRecovery } from "./entity-core-recovery";
 import "./entity-core-home.css";
 
 type EntityCorePanelId = "entity-memory-status" | "entity-skills-title";
@@ -35,6 +36,7 @@ export function EntityCoreHome() {
   return (
     <div className="entity-core-home">
       <EntityCoreAgentControls />
+      <EntityCoreRecovery />
       <EntityCoreChat />
       <DigitalWorkforceOutcomes />
       <section className="entity-core-tools-toggle">
