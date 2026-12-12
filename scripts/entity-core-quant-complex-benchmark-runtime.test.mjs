@@ -145,6 +145,15 @@ async function createModelAttestation() {
 function makeModelCentre(attestation, options = {}) {
   const rows = [];
   let calls = 0;
+  const modelArtifactIdentity = {
+    attestationVersion: attestation.attestationVersion,
+    modelDigest: attestation.modelDigest,
+    modelRepository: attestation.modelRepository,
+    modelRevision: attestation.modelRevision,
+    webLlmPackageVersion: attestation.webLlmPackageVersion,
+    modelLibraryRepositoryRevision: attestation.modelLibraryRepositoryRevision,
+    modelLibrarySha256: attestation.modelLibrarySha256,
+  };
   const status = {
     providerId: "browser-webgpu",
     providerKind: "browser-local",
@@ -191,6 +200,8 @@ function makeModelCentre(attestation, options = {}) {
         providerKind: "browser_webllm",
         modelId: MODEL_ID,
         executionLocation: "browser",
+        modelIdentityStatus: "verified",
+        modelArtifactIdentity,
         ...source,
         stepId: generateOptions.agentId === "quant-strategist"
           ? ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
@@ -214,7 +225,10 @@ function makeModelCentre(attestation, options = {}) {
         invocationRecorded: true,
         invocationId,
         invocationOutputHash: outputHash,
+        invocationModelDigest: attestation.modelDigest,
+        invocationModelIdentityStatus: "verified",
         modelId: MODEL_ID,
+        modelAttestation: attestation,
       };
     },
   };
