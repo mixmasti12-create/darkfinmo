@@ -9,6 +9,7 @@ import {
 import {
   inspectEntityPersistence,
   loadEntityState,
+  listEntityModelInvocations,
   restoreEntityCoreRecoveryData,
 } from "./autonomous-entity-store";
 import { authConfigured, neonClient } from "./auth-client";
