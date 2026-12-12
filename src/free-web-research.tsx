@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createTimedAbortController } from "./search-request-guard.mjs";
 import {
   listRecoveredResearchPages,
   removeRecoveredResearchPage,
@@ -123,6 +124,8 @@ export function FreeWebResearch() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
   const [savedError, setSavedError] = useState("");
+  const activeSearchRequestRef = useRef<ReturnType<typeof createTimedAbortController> | null>(null);
+  const activeImportRequestRef = useRef<ReturnType<typeof createTimedAbortController> | null>(null);
 
   const analysis = useMemo(() => activePage ? localAnalyze(activePage) : null, [activePage]);
 
@@ -136,20 +139,41 @@ export function FreeWebResearch() {
     }).finally(() => {
       if (mounted) setSavedLoading(false);
     });
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      const searchRequest = activeSearchRequestRef.current;
+      const importRequest = activeImportRequestRef.current;
+      activeSearchRequestRef.current = null;
+      activeImportRequestRef.current = null;
+      searchRequest?.dispose();
+      importRequest?.dispose();
+      searchRequest?.controller.abort();
+      importRequest?.controller.abort();
+    };
   }, []);
 
   async function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const previousRequest = activeSearchRequestRef.current;
+    previousRequest?.dispose();
+    previousRequest?.controller.abort();
+    activeSearchRequestRef.current = null;
+    setSearchLoading(false);
     const cleanQuery = query.trim();
     if (cleanQuery.length < 2) {
+      setResults([]);
       setSearchError("Enter at least two characters to search.");
+      setSearchNotice("The previous search was stopped. Enter a longer query.");
       return;
     }
     if (cleanQuery.length > 220) {
+      setResults([]);
       setSearchError("Search terms must be 220 characters or fewer.");
+      setSearchNotice("The previous search was stopped. Shorten the query.");
       return;
     }
+    const request = createTimedAbortController(15_000);
+    activeSearchRequestRef.current = request;
     setSearchLoading(true);
     setSearchError("");
     setResults([]);
@@ -163,8 +187,10 @@ export function FreeWebResearch() {
         method: "GET",
         cache: "no-store",
         headers: { accept: "application/json" },
+        signal: request.controller.signal,
       });
       const body = await response.json() as Partial<FreeSearchResponse> & { message?: string };
+      if (request.controller.signal.aborted || activeSearchRequestRef.current !== request) return;
       if (!response.ok) throw new Error(body.message || "Free public HTML search is unavailable.");
       if (!Array.isArray(body.results) || typeof body.retrievedAt !== "string") {
         throw new Error("The HTML search response did not match the expected result format.");
@@ -179,15 +205,29 @@ export function FreeWebResearch() {
           ? "Found " + body.results.length + " result(s). Choose a public page to bring its readable text into DarkFinMo."
           : "No results were returned. Try a different query or open a search engine directly below.");
     } catch (error) {
+      if (request.controller.signal.aborted) {
+        if (request.didTimeout() && activeSearchRequestRef.current === request) {
+          setSearchError("Free web search exceeded its 15-second time limit. Try again or use a narrower query.");
+          setSearchNotice("The stalled request was stopped. No result was invented.");
+        }
+        return;
+      }
+      if (activeSearchRequestRef.current !== request) return;
       setSearchError(error instanceof Error ? error.message : "Free search could not be completed.");
       setSearchNotice("Search could not complete. No result was invented.");
     } finally {
-      setSearchLoading(false);
+      request.dispose();
+      if (activeSearchRequestRef.current === request) {
+        activeSearchRequestRef.current = null;
+        setSearchLoading(false);
+      }
     }
   }
 
   async function importPage(item: FreeSearchResult) {
-    if (importingUrl) return;
+    if (importingUrl || activeImportRequestRef.current) return;
+    const request = createTimedAbortController(25_000);
+    activeImportRequestRef.current = request;
     setImportingUrl(item.url);
     setImportError("");
     setImportNotice("Opening the selected public page and extracting readable text…");
@@ -198,8 +238,10 @@ export function FreeWebResearch() {
         cache: "no-store",
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ url: item.url }),
+        signal: request.controller.signal,
       });
       const body = await response.json() as Partial<RecoveredResponse> & { message?: string };
+      if (request.controller.signal.aborted || activeImportRequestRef.current !== request) return;
       if (!response.ok) throw new Error(body.message || "The selected page could not be recovered.");
       if (body.status !== "extracted_unverified_public_page" || typeof body.text !== "string" || typeof body.retrievedAt !== "string") {
         throw new Error("The page reader returned no verified extraction record.");
@@ -208,10 +250,22 @@ export function FreeWebResearch() {
       setActivePage(page);
       setImportNotice("Public page text returned to DarkFinMo. Run the local analysis below or save a copy on this device.");
     } catch (error) {
+      if (request.controller.signal.aborted) {
+        if (request.didTimeout() && activeImportRequestRef.current === request) {
+          setImportError("Public page retrieval exceeded its 25-second time limit. Try another public page.");
+          setImportNotice("The stalled page request was stopped. No page content was imported.");
+        }
+        return;
+      }
+      if (activeImportRequestRef.current !== request) return;
       setImportError(error instanceof Error ? error.message : "The public page could not be imported.");
       setImportNotice("The page was not imported. Login, paywall, CAPTCHA and JavaScript-only pages are not bypassed.");
     } finally {
-      setImportingUrl("");
+      request.dispose();
+      if (activeImportRequestRef.current === request) {
+        activeImportRequestRef.current = null;
+        setImportingUrl("");
+      }
     }
   }
 

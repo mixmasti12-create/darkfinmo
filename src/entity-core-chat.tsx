@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { createTimedAbortController } from "./search-request-guard.mjs";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
@@ -381,8 +382,26 @@ function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocu
 }
 
 async function loadEntityBrowserModelKernel() {
-  const module = await import("./browser-model-kernel");
-  return module.getBrowserModelKernel();
+  const request = createTimedAbortController(20_000);
+  let onTimeout: (() => void) | null = null;
+  try {
+    const module = await Promise.race([
+      import("./browser-model-kernel"),
+      new Promise<never>((_resolve, reject) => {
+        onTimeout = () => reject(new Error("Browser model runtime module import exceeded its 20-second safety limit."));
+        request.controller.signal.addEventListener("abort", onTimeout, { once: true });
+      }),
+    ]);
+    return module.getBrowserModelKernel();
+  } catch (caught) {
+    if (request.didTimeout()) {
+      throw new Error("Browser model runtime module import exceeded its 20-second safety limit. Retry after checking the connection.");
+    }
+    throw caught;
+  } finally {
+    if (onTimeout) request.controller.signal.removeEventListener("abort", onTimeout);
+    request.dispose();
+  }
 }
 
 const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
@@ -586,18 +605,44 @@ function parseModelReply(raw: string): ModelReply {
   if (!text) throw new Error("The local model returned an empty response.");
   return { answer: text, needs: [], followUpQuestion: "" };
 }
+async function fetchEntityCoreResearchResponse(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 15_000,
+): Promise<{ response: Response; body: unknown }> {
+  const request = createTimedAbortController(timeoutMs);
+  try {
+    const response = await fetch(url, { ...init, signal: request.controller.signal });
+    const body: unknown = await response.json().catch(() => null);
+    if (request.didTimeout() || request.controller.signal.aborted) {
+      throw new Error("Entity Core public research exceeded its " + Math.round(timeoutMs / 1000) + "-second request limit.");
+    }
+    return { response, body };
+  } catch (caught) {
+    if (request.didTimeout()) {
+      throw new Error("Entity Core public research exceeded its " + Math.round(timeoutMs / 1000) + "-second request limit. Try again or narrow the search.");
+    }
+    throw caught instanceof Error ? caught : new Error("Entity Core public research request failed.");
+  } finally {
+    request.dispose();
+  }
+}
+
 async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise<ResearchResponse> {
   if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
   const pageWarnings: string[] = [];
   for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
     try {
-      const pageResponse = await fetch("/api/v1/research/page", {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ url: source.url }),
-      });
-      const pageBody: unknown = await pageResponse.json().catch(() => null);
+      const { response: pageResponse, body: pageBody } = await fetchEntityCoreResearchResponse(
+        "/api/v1/research/page",
+        {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ url: source.url }),
+        },
+        10_000,
+      );
       if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
         const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
           ? (pageBody as Record<string, unknown>).message
@@ -652,11 +697,10 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
 }
 
 async function runPublicResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+  const { response, body } = await fetchEntityCoreResearchResponse(
+    "/api/v1/research/search?q=" + encodeURIComponent(query),
+    { headers: { Accept: "application/json" }, cache: "no-store" },
+  );
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
@@ -695,11 +739,10 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
 }
 
 async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+  const { response, body } = await fetchEntityCoreResearchResponse(
+    "/api/v1/intelligence/search?q=" + encodeURIComponent(query),
+    { headers: { Accept: "application/json" }, cache: "no-store" },
+  );
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
   }
@@ -972,11 +1015,10 @@ function buildFinanceResearchAnswer(
   return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
 async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
+  const { response, body } = await fetchEntityCoreResearchResponse(
+    "/api/v1/research/world-bank?q=" + encodeURIComponent(query),
+    { headers: { Accept: "application/json" }, cache: "no-store" },
+  );
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("World Bank macro data returned HTTP " + response.status + ".");
   }

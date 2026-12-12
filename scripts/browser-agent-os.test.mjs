@@ -647,7 +647,10 @@ test("Entity Core retrieves a bounded number of public pages after search and ke
   assert.match(chat, /sanitizeEntityCoreCapturedPageExcerpt\(pageText\)/);
   assert.match(sourceCandidates, /MAX_SOURCE_EXCERPT_CHARS = 2_200/);
   assert.match(sourceCandidates, /function cleanExcerpt\(value\)/);
-  assert.match(chat, /fetch\("\/api\/v1\/research\/page"/);
+  assert.match(chat, /fetchEntityCoreResearchResponse\(\s*"\/api\/v1\/research\/page"/);
+  assert.match(chat, /createTimedAbortController\(timeoutMs\)/);
+  assert.match(chat, /signal: request\.controller\.signal/);
+  assert.match(chat, /},\s*10_000,\s*\)/);
   assert.match(chat, /pagePublishedAt/);
   assert.match(chat, /pageRetrievedAt/);
   assert.match(chat, /pageStatus = "retrieved-unverified"/);

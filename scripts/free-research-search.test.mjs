@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { searchFreeResearch } from "../src/browser-agent-os/free-research-search.mjs";
+import { createTimedAbortController } from "../src/search-request-guard.mjs";
 
 function response(payload, ok = true) {
   return { ok, json: async () => payload };
@@ -107,4 +109,59 @@ test("search fails closed on unavailable services, malformed payloads and missin
     status: "ok", query: "issuer update", results: [{ title: "Missing UTC", url: "https://issuer.example/a" }],
   })), /no valid UTC retrieval timestamp/);
   await assert.rejects(searchFreeResearch("issuer update", async () => { throw new Error("offline"); }), /could not be reached/);
+});
+
+test("search request guard aborts stalled work and can be disposed", async () => {
+  const timed = createTimedAbortController(10);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(timed.controller.signal.aborted, true);
+  assert.equal(timed.didTimeout(), true);
+  timed.dispose();
+
+  const cancelled = createTimedAbortController(100);
+  cancelled.dispose();
+  cancelled.controller.abort();
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(cancelled.controller.signal.aborted, true);
+  assert.equal(cancelled.didTimeout(), false);
+});
+
+test("all search surfaces bound requests, cancel stale queries and clean up on unmount", async () => {
+  const [market, free, scholarly, social, entityCore] = await Promise.all([
+    readFile(new URL("../src/market-history-panel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/free-web-research.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/social-research.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(market, /createTimedAbortController\(30_000\)/);
+  assert.match(market, /signal: request\.controller\.signal/);
+  assert.match(market, /activeResearchRequestRef\.current !== request/);
+  assert.match(market, /active\?\.controller\.abort\(\)/);
+  assert.ok(market.indexOf("previousRequest?.controller.abort()") < market.indexOf("if (cleanQuery.length < 2 || cleanQuery.length > 220)"),
+    "Stock Intelligence must cancel an old request before rejecting a new query.");
+  assert.match(free, /createTimedAbortController\(15_000\)/);
+  assert.match(free, /createTimedAbortController\(25_000\)/);
+  assert.match(free, /activeSearchRequestRef\.current !== request/);
+  assert.match(free, /activeImportRequestRef\.current !== request/);
+  assert.ok(free.indexOf("previousRequest?.controller.abort()") < free.indexOf("if (cleanQuery.length < 2)"),
+    "Free web search must cancel an old request before rejecting a new query.");
+  assert.match(scholarly, /createTimedAbortController\(15_000\)/);
+  assert.match(scholarly, /activeRequest\.current !== request/);
+  assert.ok(scholarly.indexOf("previousRequest?.controller.abort()") < scholarly.indexOf("if (cleanQuery.length < 2)"),
+    "Scholarly search must cancel an old request before rejecting a new query.");
+  assert.match(social, /createTimedAbortController\(15_000\)/);
+  assert.match(social, /signal: request\.controller\.signal/);
+  assert.match(social, /activeSearchRequestRef\.current !== request/);
+  assert.match(social, /searchRequest\?\.controller\.abort\(\)/);
+  assert.match(social, /createTimedAbortController\(5_000\)/);
+  assert.match(entityCore, /fetchEntityCoreResearchResponse/);
+  assert.match(entityCore, /createTimedAbortController\(20_000\)/);
+  assert.match(entityCore, /Browser model runtime module import exceeded its 20-second safety limit/);
+  assert.match(entityCore, /createTimedAbortController\(timeoutMs\)/);
+  assert.match(entityCore, /signal: request\.controller\.signal/);
+  assert.match(entityCore, /\},\s*10_000,\s*\)/);
+  assert.match(entityCore, /\/api\/v1\/research\/search/);
+  assert.match(entityCore, /\/api\/v1\/intelligence\/search/);
+  assert.match(entityCore, /\/api\/v1\/research\/world-bank/);
 });
