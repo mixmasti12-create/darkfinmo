@@ -384,6 +384,70 @@ export async function recordEntityModelInvocation(input: EntityModelInvocationRe
   });
 }
 
+/**
+ * Restores account-bound model invocation lineage from an owner-decrypted
+ * recovery file. Existing identical rows are idempotent; conflicting IDs abort
+ * the complete transaction and never overwrite an existing invocation.
+ */
+export async function restoreEntityModelInvocations(
+  input: {
+    records: readonly EntityModelInvocationRecord[];
+    accountId: string;
+    taskIds: readonly string[];
+  },
+): Promise<{ restoredCount: number; existingCount: number }> {
+  if (typeof input?.accountId !== "string" || !ACCOUNT_UUID.test(input.accountId)) {
+    throw new TypeError("Model invocation recovery requires a canonical signed-in account UUID.");
+  }
+  if (!Array.isArray(input.records) || input.records.length > 1000
+    || !Array.isArray(input.taskIds) || input.taskIds.length > 200) {
+    throw new TypeError("Model invocation recovery is outside its bounded record limits.");
+  }
+  const accountId = input.accountId.toLowerCase();
+  const taskIds = new Set(input.taskIds.filter((item) => typeof item === "string" && item.trim()));
+  const records = input.records.map((item) => normalizeModelInvocation(item));
+  const invocationIds = new Set<string>();
+  for (const record of records) {
+    if (record.accountId !== accountId || !record.taskId || !taskIds.has(record.taskId)
+      || invocationIds.has(record.invocationId)) {
+      throw new Error("Model invocation recovery contains a mismatched account, task or duplicate identity.");
+    }
+    invocationIds.add(record.invocationId);
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(MODEL_INVOCATION_STORE, "readwrite");
+    const store = transaction.objectStore(MODEL_INVOCATION_STORE);
+    let restoredCount = 0;
+    let existingCount = 0;
+    let conflict: Error | null = null;
+    for (const record of records) {
+      const request = store.get(record.invocationId);
+      request.onsuccess = () => {
+        const existing = request.result as EntityModelInvocationRecord | undefined;
+        if (existing) {
+          if (JSON.stringify(existing) !== JSON.stringify(record)) {
+            conflict = new Error("An existing model invocation ID has different content; recovery import was aborted.");
+            try { transaction.abort(); } catch { /* Preserve the conflict below. */ }
+          } else {
+            existingCount += 1;
+          }
+          return;
+        }
+        store.add(record);
+        restoredCount += 1;
+      };
+      request.onerror = () => {
+        conflict = new Error("Could not inspect an existing model invocation during recovery.");
+        try { transaction.abort(); } catch { /* Preserve the conflict below. */ }
+      };
+    }
+    transaction.oncomplete = () => resolve({ restoredCount, existingCount });
+    transaction.onerror = () => reject(conflict ?? transaction.error ?? new Error("Model invocation recovery transaction failed."));
+    transaction.onabort = () => reject(conflict ?? transaction.error ?? new Error("Model invocation recovery transaction was aborted."));
+  });
+}
+
 export async function listEntityModelInvocations(input: { agentId?: string | null; taskId?: string | null; limit?: number } = {}): Promise<EntityModelInvocationRecord[]> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
