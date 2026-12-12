@@ -855,6 +855,74 @@ test("Data Scout Finance & News output blocks unsafe or ambiguous source manifes
   assert.equal(Object.hasOwn(result, "sources"), false);
 });
 
+test("UX Intelligence capability output preserves a bounded Data Scout child verification receipt", async () => {
+  const receipt = {
+    schemaVersion: 1,
+    parentTaskId: "ux-parent-task",
+    childTaskId: "data-scout-child-task",
+    childTraceId: "data-scout-child-trace",
+    childExecutionRunId: "data-scout-child-run",
+    verificationId: "child-risk-verification",
+    dataScoutInvocationId: "child-data-scout-invocation",
+    dataScoutInvocationOutputHash: "sha256:" + "a".repeat(64),
+    riskInvocationId: "child-risk-invocation",
+    riskInvocationOutputHash: "sha256:" + "b".repeat(64),
+    sourceCount: 2,
+    evidenceRefs: ["evidence-child-1", "evidence-child-2"],
+  };
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-ux-review",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "UX Intelligence consumed the completed Data Scout child.",
+      evidenceMemoryIds: receipt.evidenceRefs,
+      financeNewsChildReceipt: receipt,
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-ux-review"),
+    step: { stepId: "plan-finance-news-research", executorId: "entity-core-finance-news-ux-review", agentId: "ux-intelligence" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.deepEqual(result.financeNewsChildReceipt, receipt);
+  assert.deepEqual(result.evidenceRefs, receipt.evidenceRefs);
+});
+
+test("UX Intelligence capability output blocks malformed child task and invocation receipts", async () => {
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news-ux-review",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Malformed child receipt.",
+      financeNewsChildReceipt: {
+        schemaVersion: 1,
+        parentTaskId: "same-task",
+        childTaskId: "same-task",
+        childTraceId: "child-trace",
+        childExecutionRunId: "child-run",
+        verificationId: "risk-verification",
+        dataScoutInvocationId: "scout-invocation",
+        dataScoutInvocationOutputHash: "not-a-hash",
+        riskInvocationId: "risk-invocation",
+        riskInvocationOutputHash: "sha256:" + "b".repeat(64),
+        sourceCount: 1,
+        evidenceRefs: ["evidence-1"],
+      },
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news-ux-review"),
+    step: { stepId: "plan-finance-news-research", executorId: "entity-core-finance-news-ux-review", agentId: "ux-intelligence" },
+  });
+  assert.equal(result.taskDisposition, "blocked");
+  assert.match(result.summary, /child-task receipt failed/);
+  assert.equal(Object.hasOwn(result, "financeNewsChildReceipt"), false);
+});
+
 test("source-provenance Risk pass marker survives capability output normalization", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news-risk-audit",
