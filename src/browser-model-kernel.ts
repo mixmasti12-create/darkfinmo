@@ -247,6 +247,25 @@ export class BrowserModelKernel {
     });
   }
 
+  private interruptInference(engine: SharedEngine): void {
+    if (this.engine !== engine) return;
+    try { engine.interruptGenerate(); } catch {
+      // Worker termination below is the hard stop if the interrupt message cannot be delivered.
+    }
+    const worker = this.worker;
+    this.worker = null;
+    this.engine = null;
+    worker?.terminate();
+    this.publish({
+      loaded: false,
+      loading: false,
+      modelAttestation: null,
+      progress: null,
+      message: "Browser model worker stopped after an inference timeout. Reload it in Model Centre before retrying.",
+      lastError: MODEL_INFERENCE_TIMEOUT_MESSAGE,
+    });
+  }
+
   async generateStreaming(
     messages: ChatMessage[],
     options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
@@ -301,7 +320,7 @@ export class BrowserModelKernel {
           errorMessage: MODEL_INFERENCE_TIMEOUT_MESSAGE,
           onTimeout: () => {
             timedOut = true;
-            engine.interruptGenerate();
+            this.interruptInference(engine);
           },
         });
         // A role may be paused or its task cancelled while generation is in flight.
@@ -354,7 +373,7 @@ export class BrowserModelKernel {
           {
             timeoutMs: MODEL_INFERENCE_TIMEOUT_MS,
             errorMessage: MODEL_INFERENCE_TIMEOUT_MESSAGE,
-            onTimeout: () => engine.interruptGenerate(),
+            onTimeout: () => this.interruptInference(engine),
           },
         );
         const completion = response as NonStreamingChatCompletion;
