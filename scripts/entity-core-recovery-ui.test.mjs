@@ -48,12 +48,14 @@ test("Entity Core state and Model Centre invocation recovery share one atomic In
   const end = store.indexOf("\nconst ENTITY_MODEL_INVOCATION_AGENTS", start);
   assert.ok(start >= 0 && end > start, "Atomic recovery adapter must remain a bounded store operation.");
   const adapter = store.slice(start, end);
-  assert.match(adapter, /db\\.transaction\\(stores, "readwrite"\\)/);
-  assert.match(adapter, /invocationStore\\.count\\(\\)/);
-  assert.match(adapter, /benchmarkStore\\.count\\(\\)/);
-  assert.match(adapter, /receiptStore\\.count\\(\\)/);
-  assert.match(adapter, /stateStore\\.put\\(\\{ key: PRIMARY_KEY, state: normalizedState \\}\\)/);
-  assert.match(adapter, /invocationStore\\.add\\(record\\)/);
-  assert.match(adapter, /transaction\\.onabort/);
-  assert.match(adapter, /entityStateHasData \\|\\| invocationCount > 0 \\|\\| benchmarkCount > 0 \\|\\| receiptCount > 0/);
+  for (const fragment of [
+    'db.transaction(stores, "readwrite")',
+    "invocationStore.count()",
+    "benchmarkStore.count()",
+    "receiptStore.count()",
+    "stateStore.put({ key: PRIMARY_KEY, state: normalizedState })",
+    "invocationStore.add(record)",
+    "transaction.onabort",
+    "entityStateHasData || invocationCount > 0 || benchmarkCount > 0 || receiptCount > 0",
+  ]) assert.ok(adapter.includes(fragment), "Atomic recovery adapter must include " + fragment);
 });
