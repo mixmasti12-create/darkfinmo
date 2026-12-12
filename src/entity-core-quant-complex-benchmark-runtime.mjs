@@ -104,6 +104,9 @@ function validInvocation(row, expected) {
     && (row.accountId ?? null) === expected.accountId
     && row.status === "succeeded"
     && row.modelId === expected.modelName
+    && row.modelIdentityStatus === "verified"
+    && row.modelArtifactIdentity?.attestationVersion === 1
+    && row.modelArtifactIdentity?.modelDigest === expected.modelDigest
     && row.providerId === PROVIDER_ID
     && row.providerKind === PROVIDER_KIND
     && row.executionLocation === "browser"
@@ -166,7 +169,9 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
       || generated.executionLocation !== "browser" || generated.cloudFallbackUsed === true
       || generated.invocationRecorded !== true || typeof generated.invocationId !== "string"
       || !generated.invocationId.trim() || !SHA256.test(String(generated.invocationOutputHash ?? ""))
-      || generated.modelId !== modelName) {
+      || generated.modelId !== modelName
+      || generated.invocationModelIdentityStatus !== "verified"
+      || generated.invocationModelDigest !== modelDigest) {
       throw new Error("Quant Strategist's " + benchmarkCase.caseId + " response lacks a persisted, exact browser-local model invocation receipt.");
     }
     const evaluated = evaluateQuantComplexBenchmarkCase(benchmarkCase.caseId, parseObject(generated.content) ?? {});
@@ -181,6 +186,7 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
         invocationId: generated.invocationId,
         outputHash: generated.invocationOutputHash,
         modelName,
+        modelDigest,
         promptTemplateId,
       },
     });
@@ -197,7 +203,9 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
       executionRunId: task.executionRunId,
       accountId,
       modelName,
-    }) && matches[0].promptTemplateId === result.modelInvocation.promptTemplateId
+      modelDigest,
+    }) && result.modelInvocation.modelDigest === modelDigest
+      && matches[0].promptTemplateId === result.modelInvocation.promptTemplateId
       && matches[0].outputHash === result.modelInvocation.outputHash;
   });
   if (!caseInvocationsValid) {
@@ -314,7 +322,9 @@ export async function evaluateEntityCoreQuantComplexBenchmarkReview(input) {
     executionRunId: task?.executionRunId,
     accountId,
     modelName: artifact?.modelName,
-  }) && riskInvocationRows[0].outputHash === riskInvocation?.outputHash
+    modelDigest: artifact?.modelDigest,
+  }) && riskInvocation?.modelDigest === artifact?.modelDigest
+    && riskInvocationRows[0].outputHash === riskInvocation?.outputHash
     && riskInvocationRows[0].promptTemplateId === SUITE.suiteId + ".risk-audit.prompt.v1";
   const riskResponseAccepted = Boolean(riskResponse
     && riskResponse.status === "passed"
@@ -393,8 +403,10 @@ export async function runEntityCoreQuantComplexBenchmarkRiskAudit(input) {
   const artifact = object(target.output.quantComplexBenchmarkArtifact);
   if (!artifact) throw new Error("Risk Auditor requires the exact Quant benchmark artifact.");
   const modelCentre = input.modelCentre ?? context.entityAgent?.modelCentre;
-  const { modelName } = await loadedModel(modelCentre);
-  if (modelName !== artifact.modelName) throw new Error("Risk Auditor and Quant must use the same explicitly loaded Entity Core model.");
+  const { modelName, modelDigest } = await loadedModel(modelCentre);
+  if (modelName !== artifact.modelName || modelDigest !== artifact.modelDigest) {
+    throw new Error("Risk Auditor and Quant must use the same attested Entity Core model identity.");
+  }
   const preflight = await evaluateEntityCoreQuantComplexBenchmarkReview({
     task,
     quantOutput: target.output,
@@ -458,7 +470,9 @@ export async function runEntityCoreQuantComplexBenchmarkRiskAudit(input) {
     || generated.executionLocation !== "browser" || generated.cloudFallbackUsed === true
     || generated.invocationRecorded !== true || typeof generated.invocationId !== "string"
     || !generated.invocationId.trim() || !SHA256.test(String(generated.invocationOutputHash ?? ""))
-    || generated.modelId !== modelName) {
+    || generated.modelId !== modelName
+      || generated.invocationModelIdentityStatus !== "verified"
+      || generated.invocationModelDigest !== modelDigest) {
     throw new Error("Risk Auditor's benchmark review lacks a persisted same-run local Model Centre invocation.");
   }
   const response = parseObject(generated.content);
@@ -480,6 +494,7 @@ export async function runEntityCoreQuantComplexBenchmarkRiskAudit(input) {
       modelInvocation: {
         invocationId: generated.invocationId,
         outputHash: generated.invocationOutputHash,
+        modelDigest,
       },
     },
   };
