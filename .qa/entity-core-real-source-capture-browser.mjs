@@ -727,7 +727,16 @@ try {
   assert.equal(await readyEvolutionAction.isDisabled(), false,
     "The owner review action must become available only after the explicit local-model load.");
   await readyEvolutionAction.click();
-  await page.getByRole("button", { name: "Evolution review saved", exact: true }).waitFor({ state: "visible" });
+  const evolutionSaved = page.getByRole("button", { name: "Evolution review saved", exact: true });
+  const evolutionError = page.getByRole("alert");
+  await Promise.race([
+    evolutionSaved.waitFor({ state: "visible" }),
+    evolutionError.waitFor({ state: "visible" }),
+  ]);
+  if (await evolutionSaved.count() === 0) {
+    throw new Error("Owner-triggered Evolution review was rejected by Entity Core: "
+      + (await evolutionError.innerText().catch(() => "No owner-facing error text was rendered.")));
+  }
 
   const afterEvolution = await readFinanceTask();
   assert.equal(afterEvolution.task.taskId, beforeReload.task.taskId,
