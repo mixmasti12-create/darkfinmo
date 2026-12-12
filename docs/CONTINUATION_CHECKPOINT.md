@@ -1,10 +1,10 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #614 merge, post-merge validation and production deployment  
+**Last verified:** 12 December 2026 — after PR #616 merge, post-merge validation and production deployment  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `782482724b0cf957fd745f0e13f01893bfe73d0f`  
-**Verified live deployment:** `dep-dcej495g1s2s738rd6h0` on exact SHA `782482724b0cf957fd745f0e13f01893bfe73d0f`  
+**Verified implementation main commit:** `4e06579883df690324244d23439af0416e409d44`  
+**Verified live deployment:** `dep-dcejjn8jo6nc73c4975g` on exact SHA `4e06579883df690324244d23439af0416e409d44`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -13,13 +13,27 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Latest verified live deploy: [dep-dcej495g1s2s738rd6h0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcej495g1s2s738rd6h0), status `live`, completed 12 December 2026 11:39:48 UTC.
-- Exact deployed GitHub main commit: `782482724b0cf957fd745f0e13f01893bfe73d0f` (merge of PR #614).
-- Configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. The exact-main Render build and service startup passed.
-- Post-merge DarkFinMo CI [48969356872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356872), browser/workspace/account acceptance [48969356805](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356805), GitLab backup mirror [48969356845](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48969356845), CircleCI and isolated Function packaging passed. The Function was published as a build artifact only; no hosted worker was activated.
+- Latest verified live deploy: [dep-dcejjn8jo6nc73c4975g](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcejjn8jo6nc73c4975g), status `live`, completed 12 December 2026 12:13:00 UTC.
+- Exact deployed GitHub main commit: `4e06579883df690324244d23439af0416e409d44` (merge of PR #616).
+- Configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. The exact-main Render build completed 1,935 tests with zero failures, the Vite production build, release-manifest SHA verification and built-server smoke; the service started successfully on port 10000.
+- Post-merge DarkFinMo CI [48972352201](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352201), browser/workspace/account acceptance [48972352216](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352216), Android Companion [48972352225](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352225), GitLab backup mirror [48972352280](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352280) and [CircleCI](https://app.circleci.com/workflow/d06ca3f6-10c2-45dc-8e0f-f45236024044/job/683bb4dd-3b30-428a-8bbd-975aedc4243b) all passed. The isolated Function was published as a build artifact only; no hosted worker was activated.
 - Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. Deployment started automatically after checks passed; no manual deploy or gate override was used.
 - Automated browser acceptance and built-server smoke passed. A human owner has not yet completed the real signed-in Finance & News mission or an actual backup/restore transfer onto another device/profile; CI and mocked auth are not those owner-run acceptances.
 - No hosted worker, recurring task, always-on worker or scheduled department is commissioned. No real-money or paper trading is enabled.
+
+## Latest continuation update — PR #616 (12 December 2026)
+
+**Merged and live:** [PR #616 — fence recovery export and restore across tabs](https://github.com/mixmasti12-create/darkfinmo/pull/616) merged as `4e06579883df690324244d23439af0416e409d44`. Render [dep-dcejjn8jo6nc73c4975g](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcejjn8jo6nc73c4975g) is live on that exact SHA.
+
+- The owner-triggered encrypted backup now acquires the same origin-wide Entity Core profile lock before reading the primary task state and the separate Entity Core model-invocation and Quant-receipt stores. The exported task/evidence snapshot is taken at one stable profile point; export is refused when another Entity Core task or profile operation holds the lock.
+- Restore acquires the shared profile lock inside the store adapter (one lock owner, no nested UI lock) before validation or IndexedDB access. It is refused while another tab is mutating Entity Core; its task state, model invocations and Quant receipts still commit atomically.
+- After transaction commit and owner revalidation, the store sends a metadata-only BroadcastChannel invalidation before releasing the profile lock. The notification contains no owner/task/evidence data. Other Entity Core tabs queue for the same lock, reload the authoritative IndexedDB state, then refresh their UI; they do not replace a task's in-memory state while its tab is still executing.
+- This is Entity Core profile coordination only. Node Agent OS and Browser Agent OS identities, stores, permissions and evidence ledgers remain separate. It adds no cloud sync, worker, schedule, permission, paid dependency or trading action.
+- Exact PR head `f690218050227f8500a0c4bf1771ed21fbaafb79` passed DarkFinMo CI [48971947985](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48971947985), signed-in owner-review acceptance [48971947975](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48971947975), browser/workspace/account acceptance [48971948012](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48971948012), Android [48971947959](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48971947959) and CircleCI.
+- Post-merge DarkFinMo CI [48972352201](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352201), browser/workspace/account acceptance [48972352216](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352216), Android [48972352225](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352225), GitLab mirror [48972352280](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352280) and [CircleCI](https://app.circleci.com/workflow/d06ca3f6-10c2-45dc-8e0f-f45236024044/job/683bb4dd-3b30-428a-8bbd-975aedc4243b) passed.
+- Render built `4e065798`, passed 1,935 tests (zero failures), production bundle, exact release-manifest SHA check and built-server smoke; deployment `dep-dcejjn8jo6nc73c4975g` is live. Free / Singapore / one instance / checks-pass auto-deploy remain unchanged.
+
+**Still open:** real owner-run signed-in Finance & News with an attested loaded local model, permitted sources, persisted deliverables and separate Evolution terminal review on the same task lineage; an actual owner-created encrypted backup restored on a second device/profile; public visual and human signed-in production acceptance; source truth/independent corroboration; five settled complex-Quant outcomes per runtime/profile; physical Android use; free-tier stop/pause/monitoring budgets; L3/L4. CI and mocked-auth browser acceptance are not substitutes for owner-operated evidence. No workers, schedules, paper trading or real-money trading are enabled.
 
 ## Latest continuation update — PRs #613 and #614 (12 December 2026)
 
@@ -52,7 +66,7 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 **Production:** Render [dep-dceigvk9v7es73bi4uhg](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceigvk9v7es73bi4uhg) is `live` on exact SHA `ffbb7a90f43b00bcb831faa806ef7eaabee2e881`. Build `bld-dceigvk9v7es73bi4ui0` succeeded, the release manifest recorded the exact commit, `npm run test:built` passed, the built-server smoke passed and the service started on port 10000. Render remains Free / Singapore / one instance / checks-pass auto-deploy. Public visual and human signed-in production acceptance are not claimed.
 
-**Still open:** a human owner has not yet run the full Finance & News mission in the actual browser profile with an attested, loaded local model and permitted source retrieval, followed by a separate owner-triggered Evolution terminal review on the same task lineage. The owner has not yet performed a real encrypted backup-and-restore transfer to another device/profile. The file now includes Entity Core's account-owned task-bound model invocation history and Risk-qualified standard/complex Quant receipts; it still does not sync to a server or merge Node/Browser Agent OS stores. Global readiness benchmark history without account/task ownership, cached weights and provider credentials remain excluded. Stale PR #607 remains closed as superseded; its original clean-destination restore contract is not used. Five settled complex-Quant task outcomes per runtime/profile, source truth/corroboration, free-tier operational safeguards, physical Android and L3/L4 remain open.
+**Still open:** a human owner has not yet run the full Finance & News mission in the actual browser profile with an attested, loaded local model and permitted source retrieval, followed by a separate owner-triggered Evolution terminal review on the same task lineage. The owner has not yet performed a real encrypted backup-and-restore transfer to another device/profile. The file includes Entity Core's account-owned task-bound model invocation history and Risk-qualified standard/complex Quant receipts, and export/restore are now serialized against same-profile task mutation with cross-tab refresh. It remains a manual file, not cloud sync; Node/Browser Agent OS ledgers, global readiness benchmarks without owner/task scope, cached weights and provider credentials remain excluded. Stale PR #607 remains closed as superseded; its original clean-destination restore contract is not used. Five settled complex-Quant task outcomes per runtime/profile, source truth/corroboration, free-tier operational safeguards, physical Android and L3/L4 remain open.
 
 ## Latest continuation update — PR #610 (12 December 2026)
 
