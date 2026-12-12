@@ -281,6 +281,163 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
   }
   return result;
 }
+/**
+ * Atomically imports a decrypted Entity Core recovery state and its separate
+ * Model Centre invocation lineage. The destination must have no existing
+ * Entity Core/model history; a failed transaction writes neither store.
+ */
+export async function restoreEntityCoreRecoveryData(input: {
+  state: EntityState;
+  modelInvocations: readonly EntityModelInvocationRecord[];
+  accountId: string;
+}): Promise<EntityPersistenceStatus> {
+  if (typeof input?.accountId !== "string" || !ACCOUNT_UUID.test(input.accountId)) {
+    throw new TypeError("Entity Core recovery requires the currently signed-in account UUID.");
+  }
+  if (!input.state || typeof input.state !== "object" || input.state.schemaVersion !== 1
+    || input.state.entityId !== "darkfinmo-autonomous-entity") {
+    throw new TypeError("Entity Core recovery state is invalid.");
+  }
+  if (!Array.isArray(input.modelInvocations) || input.modelInvocations.length > 1000) {
+    throw new TypeError("Entity Core recovery model invocation history is outside its bounded limit.");
+  }
+  const accountId = input.accountId.toLowerCase();
+  const tasks = Array.isArray(input.state.tasks) ? input.state.tasks : [];
+  if (!tasks.length || tasks.some((task) => task.canonicalAccountId !== accountId)) {
+    throw new Error("Every restored Entity Core task must belong to the currently signed-in account.");
+  }
+  const taskIds = new Set(tasks.flatMap((task) => [task.taskId, task.canonicalTaskId])
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0));
+  const normalizedInvocations = input.modelInvocations.map((record) => normalizeModelInvocation(record));
+  const invocationIds = new Set<string>();
+  for (const record of normalizedInvocations) {
+    if (record.accountId !== accountId || !record.taskId || !taskIds.has(record.taskId)
+      || invocationIds.has(record.invocationId)) {
+      throw new Error("Model invocation records do not match the recovery account and task set.");
+    }
+    invocationIds.add(record.invocationId);
+  }
+
+  const normalizedState: EntityState = {
+    ...input.state,
+    tasks,
+    taskTrace: Array.isArray(input.state.taskTrace) ? input.state.taskTrace : [],
+    agentMemories: normalizeAgentMemories(input.state.agentMemories),
+    agentCheckpoints: normalizeAgentCheckpoints(input.state.agentCheckpoints),
+    agentWorkspaces: normalizeEntityAgentWorkspaces(input.state.agentWorkspaces),
+    modelUsage: { ...createInitialEntityModelUsage(), ...(input.state.modelUsage ?? {}) },
+  };
+  if (new TextEncoder().encode(JSON.stringify(normalizedState)).byteLength > 8 * 1024 * 1024) {
+    throw new Error("Entity Core recovery state exceeds its bounded storage size.");
+  }
+
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const stores = [STORE_NAME, MODEL_INVOCATION_STORE, MODEL_BENCHMARK_STORE, TASK_BENCHMARK_RECEIPT_STORE];
+      const transaction = db.transaction(stores, "readwrite");
+      const stateStore = transaction.objectStore(STORE_NAME);
+      const invocationStore = transaction.objectStore(MODEL_INVOCATION_STORE);
+      const benchmarkStore = transaction.objectStore(MODEL_BENCHMARK_STORE);
+      const receiptStore = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE);
+      let stateRow: { state?: EntityState } | undefined;
+      let invocationCount = 0;
+      let benchmarkCount = 0;
+      let receiptCount = 0;
+      let remaining = 4;
+      let failure: Error | null = null;
+
+      const abortWith = (error: Error) => {
+        failure = error;
+        try { transaction.abort(); } catch { /* Preserve the first validation or request error. */ }
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || failure) return;
+        const current = stateRow?.state;
+        if (stateRow && (!current || current.schemaVersion !== 1
+          || current.entityId !== "darkfinmo-autonomous-entity")) {
+          abortWith(new Error("The destination contains an invalid Entity Core state record; recovery was stopped."));
+          return;
+        }
+        const entityStateHasData = Boolean(current && (
+          (current.tasks?.length ?? 0) > 0
+          || (current.taskTrace?.length ?? 0) > 0
+          || (current.goals?.length ?? 0) > 0
+          || (current.memories?.length ?? 0) > 0
+          || Object.values(current.agentMemories ?? {}).some((items) => (items?.length ?? 0) > 0)
+          || (current.agentCheckpoints?.length ?? 0) > 0
+          || (current.agentWorkspaces?.length ?? 0) > 0
+          || (current.executionToolInvocations?.length ?? 0) > 0
+          || (current.executionVerifications?.length ?? 0) > 0
+          || (current.executionClaimDispositions?.length ?? 0) > 0
+          || (current.learningRecords?.length ?? 0) > 0
+          || (current.hypotheses?.length ?? 0) > 0
+        ));
+        if (entityStateHasData || invocationCount > 0 || benchmarkCount > 0 || receiptCount > 0) {
+          abortWith(new Error("This browser profile already contains Entity Core or Model Centre history. Import into a clean profile so existing records are not overwritten or combined."));
+          return;
+        }
+        try {
+          stateStore.put({ key: PRIMARY_KEY, state: normalizedState });
+          for (const record of normalizedInvocations) invocationStore.add(record);
+        } catch (caught) {
+          abortWith(caught instanceof Error ? caught : new Error("Entity Core recovery could not be committed."));
+        }
+      };
+
+      const stateRequest = stateStore.get(PRIMARY_KEY);
+      stateRequest.onsuccess = () => {
+        stateRow = stateRequest.result as { state?: EntityState } | undefined;
+        ready();
+      };
+      stateRequest.onerror = () => abortWith(stateRequest.error ?? new Error("Could not verify the destination Entity Core state."));
+
+      const invocationRequest = invocationStore.count();
+      invocationRequest.onsuccess = () => {
+        invocationCount = invocationRequest.result;
+        ready();
+      };
+      invocationRequest.onerror = () => abortWith(invocationRequest.error ?? new Error("Could not inspect destination Model Centre history."));
+
+      const benchmarkRequest = benchmarkStore.count();
+      benchmarkRequest.onsuccess = () => {
+        benchmarkCount = benchmarkRequest.result;
+        ready();
+      };
+      benchmarkRequest.onerror = () => abortWith(benchmarkRequest.error ?? new Error("Could not inspect destination model benchmark history."));
+
+      const receiptRequest = receiptStore.count();
+      receiptRequest.onsuccess = () => {
+        receiptCount = receiptRequest.result;
+        ready();
+      };
+      receiptRequest.onerror = () => abortWith(receiptRequest.error ?? new Error("Could not inspect destination Quant benchmark receipts."));
+
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error("Entity Core recovery transaction failed."));
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Entity Core recovery transaction was aborted."));
+    });
+    memoryFallback = normalizedState;
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, { detail: normalizedState }));
+    }
+    return {
+      supported: true,
+      backend: "indexeddb",
+      message: "Entity Core recovery state and Model Centre invocation history were restored atomically in this browser profile.",
+    };
+  } catch (error) {
+    return {
+      supported: false,
+      backend: "memory-only",
+      message: error instanceof Error
+        ? "Entity Core recovery could not be durably restored: " + error.message
+        : "Entity Core recovery could not be durably restored.",
+    };
+  }
+}
+
 const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
