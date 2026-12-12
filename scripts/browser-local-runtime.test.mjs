@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import {
+  BrowserModelInferenceDeadlineError,
+  BrowserModelLoadDeadlineError,
+  MAX_BROWSER_MODEL_INFERENCE_MS,
+  MAX_BROWSER_MODEL_LOAD_MS,
+  runWithBrowserModelInferenceDeadline,
+  runWithBrowserModelLoadDeadline,
+} from "../src/browser-inference-deadline.ts";
+import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -209,6 +217,77 @@ test("malformed browser model response fails closed", async () => {
 });
 
 
+
+test("browser-local model inference has a 120-second hard ceiling and stops the local model worker", async () => {
+  let stopped = 0;
+  let started = 0;
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(
+      async () => {
+        started += 1;
+        return await new Promise(() => {});
+      },
+      () => { stopped += 1; },
+      10,
+    ),
+    error => error instanceof BrowserModelInferenceDeadlineError && error.code === "budget_exhausted",
+  );
+  assert.equal(started, 1);
+  assert.equal(stopped, 1);
+  assert.equal(MAX_BROWSER_MODEL_INFERENCE_MS, 120_000);
+});
+
+test("browser-local model initialization has a 15-minute hard ceiling and stops its worker", async () => {
+  let stopped = 0;
+  await assert.rejects(
+    runWithBrowserModelLoadDeadline(
+      async () => await new Promise(() => {}),
+      () => { stopped += 1; },
+      10,
+    ),
+    error => error instanceof BrowserModelLoadDeadlineError && error.code === "budget_exhausted",
+  );
+  assert.equal(stopped, 1);
+  assert.equal(MAX_BROWSER_MODEL_LOAD_MS, 900_000);
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.match(kernel, /runWithBrowserModelLoadDeadline\(\s*async \(\) => \{ await previousEngine\.unload\(\)\.catch\(\(\) => undefined\); \}/);
+  assert.match(kernel, /stopBrowserModelWorkerAfterLoadDeadline\(previousWorker, 15_000\)/);
+  assert.match(kernel, /Browser model loading or cleanup exceeded its/);
+});
+
+test("browser-local model load deadline preserves successful startup and provider failures", async () => {
+  let stopped = 0;
+  assert.equal(await runWithBrowserModelLoadDeadline(async () => "engine-ready", () => { stopped += 1; }, 100), "engine-ready");
+  await assert.rejects(
+    runWithBrowserModelLoadDeadline(async () => { throw new Error("worker startup failed"); }, () => { stopped += 1; }, 100),
+    /worker startup failed/,
+  );
+  assert.equal(stopped, 0);
+});
+
+test("browser-local inference deadline preserves successful and failed provider outcomes", async () => {
+  let stopped = 0;
+  const result = await runWithBrowserModelInferenceDeadline(async () => "local-result", () => { stopped += 1; }, 100);
+  assert.equal(result, "local-result");
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(async () => { throw new Error("provider failed"); }, () => { stopped += 1; }, 100),
+    /provider failed/,
+  );
+  assert.equal(stopped, 0);
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(async () => true, () => {}, MAX_BROWSER_MODEL_INFERENCE_MS + 1),
+    /between 1 and 120,000 milliseconds/,
+  );
+});
+
+test("shared browser model kernel applies the deadline to both streaming and non-streaming inference", async () => {
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  assert.equal((kernel.match(/runWithBrowserModelInferenceDeadline\(/g) ?? []).length, 2);
+  assert.equal((kernel.match(/stopBrowserModelWorkerAfterDeadline\(\)/g) ?? []).length, 3);
+  assert.match(kernel, /worker\?\.terminate\(\)/);
+  assert.match(kernel, /cached files remain in browser storage/);
+});
+
 test("one shared WebLLM worker serves both systems", async () => {
   const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
@@ -239,13 +318,17 @@ test("one shared WebLLM worker serves both systems", async () => {
 });
 
 
-test("browser worker errors expose the underlying crash details", async () => {
+test("browser worker diagnostics expose crashes, reset failed workers and enforce a request deadline", async () => {
   const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
   assert.match(runtime, /Browser model diagnostic worker crashed:/);
   assert.match(runtime, /event\.message/);
   assert.match(runtime, /event\.filename/);
   assert.match(runtime, /event\.lineno/);
   assert.match(runtime, /onmessageerror/);
+  assert.match(runtime, /failDiagnosticWorker\(worker, new Error\("Browser model diagnostic worker crashed:/);
+  assert.match(runtime, /Browser model diagnostics exceeded their 15-second safety limit/);
+  assert.match(runtime, /clearTimeout\(pending\.timer\)/);
+  assert.match(runtime, /private probePending = new Map<number, \{/);
 });
 
 test("browser model recovers a JSON key-value fragment and exposes non-JSON diagnostics", async () => {
@@ -265,9 +348,11 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
 });
 
 
-test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 without shader-f16", () => {
-  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
-  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+test("browser model selector requires reported memory headroom before recommending Llama 3.2 1B", () => {
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
   assert.equal(DEFAULT_BROWSER_MODEL_ID, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
@@ -416,8 +501,14 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
   ]);
 
   assert.doesNotMatch(missionControl, /from ["']\.\/browser-model-kernel["']/);
-  assert.match(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
+  assert.match(missionControl, /loadBrowserModelKernelModule\(\)/);
+  assert.doesNotMatch(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
   assert.match(missionControl, /subscribeBrowserModelKernelStatus/);
+  assert.match(runtime, /loadBrowserModelKernelModule/);
+  assert.match(runtime, /20_000/);
+  assert.match(runtime, /withCapabilityTimeout\(navigator\.storage\.persist\(\), 3_000/);
+  assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(selectedModel\.modelId, capability\.recommendedModelId\)/);
+  assert.match(missionControl, /isBrowserModelWithinDeviceRecommendation\(item\.modelId, recommendedBrowserModelId\)/);
   assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
   assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
 
@@ -435,12 +526,28 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
 });
 
 
-test("Entity Core quick-load checks device capability and chooses the compatible shared model", async () => {
+test("Entity Core quick-load checks device capability and selects a conservative model size", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
   assert.match(chat, /import \{ inspectBrowserRuntime \} from "\.\/browser-local-runtime"/);
   assert.match(chat, /const runtime = await inspectBrowserRuntime\(\)/);
   assert.match(chat, /if \(!runtime\.supported\)/);
   assert.match(chat, /runtime\.reason/);
   assert.match(chat, /load\(runtime\.recommendedModelId\)/);
   assert.doesNotMatch(chat, /load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(COMPATIBLE_BROWSER_MODEL_ID, DEFAULT_BROWSER_MODEL_ID), true);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), false);
+  assert.equal(isBrowserModelWithinDeviceRecommendation("unapproved-model", COMPATIBLE_BROWSER_MODEL_ID), false);
+  assert.match(runtime, /deviceMemory\?: number/);
+  assert.match(runtime, /nav\?\.deviceMemory/);
+  assert.match(runtime, /withCapabilityTimeout\(navigator\.storage\.persist\(\), 3_000/);
+  assert.match(runtime, /withCapabilityTimeout\(nav\.gpu\.requestAdapter\(\), 8_000/);
+  assert.match(kernel, /runWithBrowserModelLoadDeadline/);
+  assert.match(kernel, /addEventListener\("error"/);
+  assert.match(kernel, /addEventListener\("messageerror"/);
 });

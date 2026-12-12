@@ -1893,7 +1893,7 @@ test("Browser task, role and model-assignment authorization is wired into every 
   for (const [label, source] of [["streaming", streaming], ["non-streaming", regular]]) {
     const serialized = source.indexOf("return this.serialize(async () =>");
     const firstAuthorization = source.indexOf("await authorize?.();");
-    const provider = source.indexOf("this.engine.chat.completions.create");
+    const provider = source.indexOf("engine.chat.completions.create");
     const secondAuthorization = source.indexOf("await authorize?.();", firstAuthorization + 1);
     assert.ok(serialized >= 0 && serialized < firstAuthorization,
       label + " authorization must execute inside the shared serialized queue");
