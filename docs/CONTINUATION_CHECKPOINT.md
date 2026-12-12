@@ -1,10 +1,23 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #619 merge, post-merge validation and production deployment  
+## Latest continuation update — PRs #632 and #628 (12 December 2026)
+
+**Current GitHub main:** `fdf2c2d3916a7b9d80474bf40e0e42e66f73285e`.
+
+- PR #632 merged as `6d7bf13aeee07fb8f5e426f84f3ad6d4b4657331`. Free public HTML search and Google News RSS reads are capped at 1 MB; Bluesky and Mastodon JSON reads are capped at 750 KB. The shared reader stops incrementally at the byte limit, rejects declared oversized bodies before buffering, and suppresses asynchronous cancellation rejections. Exact corrected PR-head validation passed typecheck, the full default test suite, production build, built-server/API smoke, full browser regression and CircleCI.
+- PR #628 merged as `fdf2c2d3916a7b9d80474bf40e0e42e66f73285e`. The existing persistent Agent OS worker path enforces a maximum 20-second per-task execution budget, propagates the abort signal into official-source retrieval and records `budget_exhausted` distinctly from per-source timeout. Exact PR-head GitHub CI and CircleCI passed. The worker remains inactive/pre-commissioning: no new trigger, schedule, worker service, permission or background execution was enabled.
+- Post-merge DarkFinMo CI [49002467272](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49002467272) completed successfully on exact main `fdf2c2d`, including TypeScript, tests, production build, built-server/API smoke and full browser regression. CircleCI passed and GitLab backup mirror [49002467252](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49002467252) passed.
+- **Production release boundary:** Render remains configured for automatic deploy on `checksPass`, branch `main`. The latest observed live deployment is `dep-dcent75bedkc73c2628g` on prior main `82351207012f77d8f06abd5031331a358cf7a72f`. No Render deploy event or new deployment for `6d7bf13` or `fdf2c2d` was present at this checkpoint. Do not say the two new server-side changes are live and do not manually bypass the configured auto-deploy gate. Recheck Render events/deploys before the next release claim.
+- The existing production URL remains https://darkfinmo-production.onrender.com. External HTTP retrieval from this execution environment was unavailable, so no fresh public visual or signed-in owner acceptance is claimed.
+
+**Remaining acceptance priority:** a human owner-initiated instrument-specific Finance & News mission in the actual website/browser profile using an already loaded, worker-attested local model and permitted source retrieval. Verify persisted Data Scout source evidence, source Risk receipt, Quant artifact/invocation digest lineage, Quant Risk receipt, Commander report, UX review bound to the exact report, final Risk receipt and Commander publication on one task. Then trigger Evolution separately after the task is terminal, using the owner action, with independent Risk review and human approval. The actual second-device encrypted backup/restore, source authenticity/independence/rights evidence, five distinct settled complex-Quant tasks per exact runtime/profile, physical Android, free-tier operational stop/monitoring safeguards and L3/L4 commissioning remain open.
+
+
+**Last verified:** 12 December 2026 — after PRs #632 and #628 merge; post-merge checks passed; Render auto-deployment still pending  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `59653bbc00f01f87c973a689f2dc06ab0eb6260f`  
-**Verified live deployment:** `dep-dcek3ji4lgvc73el14o0` on exact SHA `59653bbc00f01f87c973a689f2dc06ab0eb6260f`  
+**Verified implementation main commit:** `fdf2c2d3916a7b9d80474bf40e0e42e66f73285e`  
+**Latest observed live deployment:** `dep-dcent75bedkc73c2628g` on exact SHA `82351207012f77d8f06abd5031331a358cf7a72f`; it does not yet include current main `fdf2c2d`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
