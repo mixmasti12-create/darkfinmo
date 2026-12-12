@@ -1,7 +1,6 @@
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
-import { analyzeEntityOfficeDocument } from "./entity-office-parser.ts";
-import { analyzeEntityPdfDocument, type EntityPdfParserLimits, type EntityPdfProfile, type EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
+import type { EntityPdfParserLimits, EntityPdfProfile, EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
 
 export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024,
@@ -328,21 +327,23 @@ export function analyzeEntityDocument(
   }
 
   if (isOffice) {
-    return analyzeEntityOfficeDocument({ name: fileName, bytes: input.bytes }).then((office) =>
+    return import("./entity-office-parser.ts").then(({ analyzeEntityOfficeDocument }) =>
+      analyzeEntityOfficeDocument({ name: fileName, bytes: input.bytes })).then((office) =>
       finalizeEntityDocumentAnalysis(fileName, kind, input.size, office.content, office.warnings, office.csvProfile));
   }
 
   if (isPdf) {
-    return analyzeEntityPdfDocument({
-      name: fileName,
-      bytes: input.bytes,
-    }, {
-      maxPages: dependencies.pdfLimits?.maxPages ?? ENTITY_DOCUMENT_LIMITS.maxPdfPages,
-      maxPageTextItems: dependencies.pdfLimits?.maxPageTextItems ?? ENTITY_DOCUMENT_LIMITS.maxPdfTextItemsPerPage,
-      maxPageChars: dependencies.pdfLimits?.maxPageChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfPageChars,
-      maxTotalChars: dependencies.pdfLimits?.maxTotalChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars,
-      timeoutMs: dependencies.pdfLimits?.timeoutMs ?? ENTITY_DOCUMENT_LIMITS.maxPdfProcessingMs,
-    }, dependencies.pdfjsLoader).then((pdf) =>
+    return import("./entity-pdf-parser.ts").then(({ analyzeEntityPdfDocument }) =>
+      analyzeEntityPdfDocument({
+        name: fileName,
+        bytes: input.bytes,
+      }, {
+        maxPages: dependencies.pdfLimits?.maxPages ?? ENTITY_DOCUMENT_LIMITS.maxPdfPages,
+        maxPageTextItems: dependencies.pdfLimits?.maxPageTextItems ?? ENTITY_DOCUMENT_LIMITS.maxPdfTextItemsPerPage,
+        maxPageChars: dependencies.pdfLimits?.maxPageChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfPageChars,
+        maxTotalChars: dependencies.pdfLimits?.maxTotalChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars,
+        timeoutMs: dependencies.pdfLimits?.timeoutMs ?? ENTITY_DOCUMENT_LIMITS.maxPdfProcessingMs,
+      }, dependencies.pdfjsLoader)).then((pdf) =>
       finalizeEntityDocumentAnalysis(fileName, kind, input.size, pdf.content, pdf.warnings, undefined, undefined, pdf.profile));
   }
 
