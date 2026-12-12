@@ -670,7 +670,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
   assert.match(chat, /setLoadingEntityState\(false\)/);
   assert.match(chat, /loadingHistory \|\| loadingEntityState/);
-  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)[\s\S]*?return;/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(filterEntityCoreAgentWorkspaces\(latestState\.agentWorkspaces, ownerAccountId\)\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
