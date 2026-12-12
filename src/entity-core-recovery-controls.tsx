@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
+import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
+import { broadcastEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import {
   createEntityCoreRecoverySnapshot,
   decryptEntityCoreRecoverySnapshot,
@@ -145,12 +147,22 @@ export function EntityCoreRecoveryControls() {
     if (busy || !preparedSnapshot) return;
     resetMessages();
     setBusy("restore");
+    let recoveryLock: { release: () => Promise<void> } | null = null;
     try {
+      // Use the same profile-wide exclusion as task execution. A running task
+      // in another tab must finish before a restore can replace shared state.
+      recoveryLock = await acquireEntityTaskExecutionLock({
+        taskId: "entity-core-recovery-restore",
+        traceId: "entity-core-recovery-" + preparedSnapshot.createdAt,
+      });
       const result = await restoreEntityCoreAccountRecoverySnapshot(preparedSnapshot, {
         getCurrentAccountId: async () => {
           try { return await getSignedInAccountId(); } catch { return null; }
         },
       });
+      // Other idle tabs reload the authoritative state before their next
+      // interaction; the broadcast contains no task or owner information.
+      broadcastEntityCoreStateInvalidation();
       const counts = result.counts;
       const skippedForCapacity = counts.skippedPrivateMemoriesForCapacity
         + counts.skippedCheckpointsForCapacity
@@ -179,6 +191,11 @@ export function EntityCoreRecoveryControls() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Entity Core recovery could not be restored.");
     } finally {
+      if (recoveryLock) {
+        try { await recoveryLock.release(); } catch {
+          setError("Recovery completed, but the browser profile lock could not be released cleanly. Reload this tab before continuing.");
+        }
+      }
       setBusy(null);
     }
   };
@@ -281,9 +298,9 @@ export function EntityCoreRecoveryControls() {
 
       <p className="entity-core-recovery-footnote">
         Recovery is account-bound and encrypted with AES-256-GCM; the passphrase is not stored by DarkFinMo.
-        Before restoring, close other DarkFinMo tabs or windows and avoid starting new tasks until the import finishes.
-        The IndexedDB import is atomic, but a different open tab can later save stale in-memory state. Import merges
-        records without overwriting existing identities. Tasks that were running in the backup are restored as
+        Restore uses the same browser-profile lock as task execution and is refused while another tab is running
+        a task. After a successful import, other open tabs are notified to reload the authoritative IndexedDB state.
+        Keep other tabs open but idle until their state refreshes. Import merges records without overwriting existing identities. Tasks that were running in the backup are restored as
         interrupted and are not re-executed. The recovery file includes account-bound tasks, referenced evidence,
         private employee memories, checkpoints, workspaces, tool receipts, task Risk verifications, owner claim
         dispositions, task-bound Entity Core model invocation history and independently Risk-qualified standard/
