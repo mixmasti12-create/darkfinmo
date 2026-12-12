@@ -1,6 +1,42 @@
 # DarkFinMo Universal Entity Core — Temporary Build Checkpoint
 
-## Updated Entity Core build checkpoint — recovery, Evolution and Risk source-diversity release (13 December 2026)
+## Verified mainline and production update — 13 December 2026
+
+**Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
+
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dceres59el5s739mmc40](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceres59el5s739mmc40). The existing Free Singapore web service completed its configured typecheck, repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
+
+### Merged implementation
+
+- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads now complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints have retention priority above generic work.
+- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local streaming and non-streaming inference have a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control prevents selecting a model above that recommendation.
+- **PR #657** is closed as superseded by #660; its five-file implementation was carried forward and merged. PR #656 and #658 were similarly superseded by the integrated #659 branch.
+
+### Exact-main verification
+
+The final mainline workflows for `7c7578f` passed:
+- DarkFinMo CI run [49025989195](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989195): typecheck, full repository tests, production build, built-server smoke and full Chromium regression.
+- Browser/workspace/account smoke run [49025989179](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989179).
+- Real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification run [49025989262](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989262).
+- GitLab backup mirror run [49025989224](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49025989224).
+- CircleCI verification passed.
+
+The real-source qualification retrieves and hash-binds an actual SEC filing page and verifies the tested Finance & News task, persisted evidence and separate Evolution/Risk review flow. Its model Worker responses are deterministic synthetic fixtures; it does **not** prove real local-model reasoning quality or a human owner-operated run.
+
+### Remaining acceptance gates
+
+- Human owner-run, signed-in Entity Core Finance & News using an actually loaded and attested browser-local model, followed by the separate Evolution review on the same task/trace.
+- Physical second-device encrypted recovery and host/power-loss recovery. Separate Chromium profile tests are not physical-device acceptance.
+- Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
+- Settled Quant benchmark cohorts for each exact runtime/profile.
+- Physical Android pairing, model loading, throughput and foreground execution. The Android companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
+- Free-tier stop/pause/resource monitoring and budget evidence.
+- L3 departments and L4 governed organization management remain uncommissioned.
+
+No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
+
+
+## Previous Entity Core build snapshot — recovery, Evolution and Risk source-diversity release (13 December 2026; superseded by the verified update above)
 
 **Current GitHub main:** `b08b0e3797771e8500139220ae7bbdaa033e422a`. PR #653 is a duplicate merge of the same seven-file source-diversity change already merged by PR #652; comparison from `6e3d223e7a754b7a5b32ed4649b2c6c88dc07af5` to `b08b0e3797771e8500139220ae7bbdaa033e422a` reports zero changed files.  
 **Latest confirmed production release:** Render `darkfinmo-production` is live on exact main `b08b0e3797771e8500139220ae7bbdaa033e422a`, deployment [dep-dceq6j4nqljs73a02nj0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dceq6j4nqljs73a02nj0). Render reports successful build, exact release-manifest SHA, built-server smoke pass and `deploy_ended` / `live` for the existing Free Singapore service.
