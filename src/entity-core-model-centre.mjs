@@ -329,6 +329,9 @@ export function createEntityCoreModelCentre(options = {}) {
         modelId: actualModelId,
         executionLocation: "browser",
         modelIdentityStatus: verifiedAttestation ? "verified" : "unattested",
+        // The storage adapter derives this field only after independently
+        // verifying the one-shot attestation; never accept a caller summary.
+        modelArtifactIdentity: null,
         ...(verifiedAttestation ? { modelAttestation: verifiedAttestation } : {}),
         ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
         ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
