@@ -415,17 +415,17 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
         && riskReview.reviewerModelDigest !== row.modelDigest)) {
       throw new Error("An Entity Core Quant benchmark receipt lacks its exact same-runtime Risk review.");
     }
+    const verifiedInvocationLineageRequired = artifact.caseResults.some((item) => item?.modelInvocation?.modelDigest != null)
+      || riskReview.reviewerModelDigest != null;
     for (const caseResult of artifact.caseResults) {
       const invocation = caseResult && typeof caseResult === "object" ? caseResult.modelInvocation : null;
       const stored = invocation && modelInvocationsById.get(invocation.invocationId);
       if (!stored || stored.agentId !== "quant-strategist" || stored.accountId !== accountId
         || stored.taskId !== row.benchmarkTaskId || stored.executionRunId !== row.benchmarkRunId
         || stored.modelId !== row.modelName || stored.outputHash !== invocation.outputHash
-        || (invocation.modelDigest != null && (invocation.modelDigest !== row.modelDigest
+        || (verifiedInvocationLineageRequired && (invocation.modelDigest !== row.modelDigest
           || stored.modelIdentityStatus !== "verified"
-          || stored.modelArtifactIdentity?.modelDigest !== row.modelDigest))
-        || (invocation.modelDigest == null && stored.modelIdentityStatus === "verified"
-          && stored.modelArtifactIdentity?.modelDigest !== row.modelDigest)) {
+          || stored.modelArtifactIdentity?.modelDigest !== row.modelDigest))) {
         throw new Error("A Quant benchmark case is missing its exact owner-bound Entity Core model invocation.");
       }
     }
@@ -434,12 +434,9 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
       || storedRiskInvocation.accountId !== accountId || storedRiskInvocation.taskId !== row.benchmarkTaskId
       || storedRiskInvocation.executionRunId !== row.benchmarkRunId || storedRiskInvocation.modelId !== row.modelName
       || storedRiskInvocation.outputHash !== riskReview.reviewerOutputHash
-      || (riskReview.reviewerModelDigest != null && (riskReview.reviewerModelDigest !== row.modelDigest
+      || (verifiedInvocationLineageRequired && (riskReview.reviewerModelDigest !== row.modelDigest
         || storedRiskInvocation.modelIdentityStatus !== "verified"
-        || storedRiskInvocation.modelArtifactIdentity?.modelDigest !== row.modelDigest))
-      || (riskReview.reviewerModelDigest == null
-        && storedRiskInvocation.modelIdentityStatus === "verified"
-        && storedRiskInvocation.modelArtifactIdentity?.modelDigest !== row.modelDigest)) {
+        || storedRiskInvocation.modelArtifactIdentity?.modelDigest !== row.modelDigest))) {
       throw new Error("A Quant benchmark receipt is missing its exact owner-bound Risk model invocation.");
     }
     taskBenchmarkReceiptIds.add(receiptId);
