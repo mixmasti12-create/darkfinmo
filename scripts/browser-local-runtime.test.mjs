@@ -495,6 +495,9 @@ test("diagnostic worker deadline retires a hung worker and permits a clean retry
 
     const retry = client.probe();
     assert.equal(workers.length, 2);
+    // A delayed error from the timed-out worker must not fail the new request.
+    workers[0].onerror({ message: "late error from retired worker" });
+    assert.equal(workers[1].terminated, false);
     const diagnostic = {
       ok: true, status: 200, responseUrl: "https://huggingface.co/config.json",
       contentType: "application/json", bytes: 12, error: null,
