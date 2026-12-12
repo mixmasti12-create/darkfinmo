@@ -577,28 +577,20 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
         : isFinanceNews
         ? [
             {
-              stepId: "collect-finance-evidence",
-              instruction: "Data Scout collects timestamped public finance/news leads and any relevant structured public macroeconomic records.",
-              expectedOutcome: "A bounded finance evidence set with source dates, retrieval timestamps and explicit provider warnings.",
-              agentId: "data-scout",
-              executorId,
+              stepId: "plan-finance-news-research",
+              instruction: "UX Intelligence owns the Finance & News research parent task, creates a separate bounded Data Scout child task in Entity Core's task ledger, and consumes its evidence only after that exact child run passes invocation-bound Risk Auditor source-provenance review.",
+              expectedOutcome: "A completed UX-owned parent task with a direct Data Scout child, distinct task/trace/run identities, a persisted passing Risk receipt, and a bounded source/evidence manifest; otherwise remain blocked.",
+              agentId: "ux-intelligence",
+              executorId: "entity-core-finance-news-ux-review",
               dependsOn: [],
-            },
-            {
-              stepId: "audit-finance-evidence",
-              instruction: "Risk Auditor checks Data Scout finance source URL safety, retrieval timestamp integrity and duplicate records before Quant receives any source-dependent inputs.",
-              expectedOutcome: "A source-provenance verification bound to the exact Data Scout output and Risk invocation; rejected leads are excluded before Quant execution.",
-              agentId: "risk-auditor",
-              executorId: "entity-core-finance-news-risk-audit",
-              dependsOn: ["collect-finance-evidence"],
             },
             ...(isFinanceInstrumentQuery ? [{
               stepId: "analyze-finance-instrument",
-              instruction: "Quant Strategist runs only after the Data Scout source-provenance review passes, using the Risk-accepted research evidence and explicit source limitations.",
+              instruction: "Quant Strategist runs only after UX Intelligence confirms the separate Data Scout child task passed its exact Risk Auditor source-provenance review.",
               expectedOutcome: "Issuer-aware research and available quantitative status, or an explicit provider limitation without invented metrics.",
               agentId: "quant-strategist",
               executorId: "entity-core-finance-news-quant",
-              dependsOn: ["audit-finance-evidence"],
+              dependsOn: ["plan-finance-news-research"],
             }, {
               stepId: "audit-finance-quantitative-output",
               instruction: "Risk Auditor independently validates Quant's deterministic review material and exact output invocation before Commander synthesis.",
@@ -609,11 +601,11 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
             }] : []),
             {
               stepId: "synthesize-finance-report",
-              instruction: "Commander composes the Finance & News report from Risk Auditor-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
+              instruction: "Commander composes the Finance & News report only from the UX Intelligence-consumed, child-task Risk-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
               expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
               agentId: "commander",
               executorId: "entity-core-finance-news-synthesis",
-              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "audit-finance-evidence"],
+              dependsOn: [isFinanceInstrumentQuery ? "audit-finance-quantitative-output" : "plan-finance-news-research"],
             },
             ...(!isFinanceCommanderHandoff ? [
               {
