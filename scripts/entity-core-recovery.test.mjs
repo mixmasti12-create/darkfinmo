@@ -60,6 +60,8 @@ function modelInvocation({
   executionRunId = "run-task-owned-a",
   modelId = "SmolLM2-360M-Instruct-q4f32_1-MLC",
   outputHash = "sha256:" + "b".repeat(64),
+  modelDigest = "sha256:" + "d".repeat(64),
+  identityStatus = "verified",
 } = {}) {
   return {
     invocationId,
@@ -68,6 +70,16 @@ function modelInvocation({
     providerKind: "browser_webllm",
     modelId,
     executionLocation: "browser",
+    modelIdentityStatus: identityStatus,
+    modelArtifactIdentity: identityStatus === "verified" ? {
+      attestationVersion: 1,
+      modelDigest,
+      modelRepository: "huggingface.co/mlc-ai/" + modelId,
+      modelRevision: "a".repeat(40),
+      webLlmPackageVersion: "0.2.89",
+      modelLibraryRepositoryRevision: "b".repeat(40),
+      modelLibrarySha256: "c".repeat(64),
+    } : null,
     taskId,
     stepId: agentId === "risk-auditor" ? "quant-risk-review" : "quant-benchmark",
     executionRunId,
@@ -94,7 +106,11 @@ function qualifiedQuantReceipt(invocations) {
   const artifactHash = "sha256:" + "e".repeat(64);
   const caseResults = invocations.slice(0, 5).map((item, index) => ({
     caseId: ["percentage-change", "compound-growth", "loan-amortization", "short-risk-reward", "scenario-sensitivity"][index],
-    modelInvocation: { invocationId: item.invocationId, outputHash: item.outputHash },
+    modelInvocation: {
+      invocationId: item.invocationId,
+      outputHash: item.outputHash,
+      modelDigest: item.modelArtifactIdentity?.modelDigest,
+    },
   }));
   const artifact = {
     sourceRuntime: "entity-core",
@@ -139,6 +155,7 @@ function qualifiedQuantReceipt(invocations) {
     reviewerRunId: runId,
     reviewerInvocationId: invocations[5].invocationId,
     reviewerOutputHash: invocations[5].outputHash,
+    reviewerModelDigest: invocations[5].modelArtifactIdentity?.modelDigest,
     reviewedAt: NOW,
   };
   return {
@@ -522,5 +539,56 @@ test("v1 recovery files without the new sidecar fields remain valid and merge pr
   assert.equal(merged.state.taskBenchmarkReceipts[0].reviewedAt, currentReceipt.reviewedAt);
   assert.equal(merged.counts.importedModelInvocations, 5);
   assert.equal(merged.counts.importedTaskBenchmarkReceipts, 0);
+});
+
+
+test("recovery rejects a Quant/Risk receipt whose invocation was stored without verified model identity", () => {
+  const state = fixtureState();
+  state.tasks[0].executionRunId = "run-task-owned-a";
+  const invocations = Array.from({ length: 5 }, (_, index) => modelInvocation({
+    invocationId: "quant-unattested-" + (index + 1),
+    outputHash: "sha256:" + String(index + 1).repeat(64),
+  }));
+  invocations.push(modelInvocation({
+    invocationId: "risk-unattested",
+    agentId: "risk-auditor",
+    outputHash: "sha256:" + "f".repeat(64),
+  }));
+  invocations[2] = {
+    ...invocations[2],
+    modelIdentityStatus: "unattested",
+    modelArtifactIdentity: null,
+  };
+  const receipt = qualifiedQuantReceipt(invocations);
+  assert.throws(() => createEntityCoreRecoverySnapshot(state, OWNER, NOW, {
+    modelInvocations: invocations,
+    taskBenchmarkReceipts: [receipt],
+  }), /missing its exact owner-bound Entity Core model invocation/);
+});
+
+test("recovery rejects a stored verified invocation with a different digest from its benchmark artifact", () => {
+  const state = fixtureState();
+  state.tasks[0].executionRunId = "run-task-owned-a";
+  const invocations = Array.from({ length: 5 }, (_, index) => modelInvocation({
+    invocationId: "quant-digest-mismatch-" + (index + 1),
+    outputHash: "sha256:" + String(index + 1).repeat(64),
+  }));
+  invocations.push(modelInvocation({
+    invocationId: "risk-digest-mismatch",
+    agentId: "risk-auditor",
+    outputHash: "sha256:" + "f".repeat(64),
+  }));
+  invocations[1] = {
+    ...invocations[1],
+    modelArtifactIdentity: {
+      ...invocations[1].modelArtifactIdentity,
+      modelDigest: "sha256:" + "0".repeat(64),
+    },
+  };
+  const receipt = qualifiedQuantReceipt(invocations);
+  assert.throws(() => createEntityCoreRecoverySnapshot(state, OWNER, NOW, {
+    modelInvocations: invocations,
+    taskBenchmarkReceipts: [receipt],
+  }), /missing its exact owner-bound Entity Core model invocation/);
 });
 
