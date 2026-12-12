@@ -1656,8 +1656,7 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     let mounted = true;
-    let authRevision = 0;
-    let authSubscription: { unsubscribe: () => void } | null = null;
+    let accountScopeRequest = 0;
     const applyAccountScope = (value: unknown) => {
       const accountId = normalizeEntityCoreAccountScope(value);
       activeEntityCoreAccountIdRef.current = accountId;
@@ -1666,34 +1665,38 @@ export function EntityCoreChat() {
       setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(state?.taskTrace, state?.tasks, accountId));
       setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(state?.agentWorkspaces, accountId));
     };
+    const refreshAccountScope = async () => {
+      const requestId = ++accountScopeRequest;
+      if (!authConfigured || !neonClient) {
+        if (mounted && requestId === accountScopeRequest) applyAccountScope(null);
+        return;
+      }
+      try {
+        const session = await neonClient.auth.getSession();
+        if (!mounted || requestId !== accountScopeRequest) return;
+        applyAccountScope(session.error ? "" : session.data?.user?.id ?? null);
+      } catch {
+        if (mounted && requestId === accountScopeRequest) applyAccountScope("");
+      }
+    };
+    const onForeground = () => {
+      if (document.visibilityState === "visible") void refreshAccountScope();
+    };
 
-    if (!authConfigured || !neonClient) {
-      applyAccountScope(null);
-      return () => { mounted = false; };
-    }
-
-    try {
-      const authChanges = neonClient.auth.onAuthStateChange((_event, session) => {
-        authRevision += 1;
-        applyAccountScope(session?.user?.id ?? null);
-      });
-      authSubscription = authChanges.data?.subscription ?? null;
-    } catch {
-      authRevision += 1;
-      applyAccountScope("");
-    }
-
-    const initialRevision = authRevision;
-    void neonClient.auth.getSession().then((session) => {
-      if (!mounted || authRevision !== initialRevision) return;
-      applyAccountScope(session.error ? "" : session.data?.user?.id ?? null);
-    }).catch(() => {
-      if (mounted && authRevision === initialRevision) applyAccountScope("");
-    });
+    // The configured Neon client exposes getSession, not a Supabase-style
+    // onAuthStateChange subscription. Refresh on foreground and cross-tab
+    // storage signals so account switches immediately clear stale local views.
+    void refreshAccountScope();
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("focus", onForeground);
+    window.addEventListener("storage", onForeground);
 
     return () => {
       mounted = false;
-      authSubscription?.unsubscribe();
+      accountScopeRequest += 1;
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("focus", onForeground);
+      window.removeEventListener("storage", onForeground);
     };
   }, []);
 
