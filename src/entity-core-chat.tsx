@@ -3499,6 +3499,7 @@ export function EntityCoreChat() {
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
+          ...(taskCapability === "finance-news.direct-research" ? { assignedAgentId: "ux-intelligence" as const, taskType: "news_research" } : {}),
           complexity: executionPlan.route === "entity-core-quant-complex-benchmark"
             ? "complex" : executionPlan.route === "entity-core-quant-standard-benchmark" ? "standard" : undefined,
           executionPlan: coordinatedPlan,
@@ -3744,6 +3745,8 @@ export function EntityCoreChat() {
       let financeSynthesisResult: { answer: string; evidenceMemoryIds: string[] } | null = null;
       let financeReportUxReviewResult: ReturnType<typeof reviewEntityCoreFinanceReportPresentation> | null = null;
       let financeNewsConsumptionResult: Awaited<ReturnType<typeof createEntityCoreVerifiedNewsConsumption>> | null = null;
+      let financeNewsChildReceipt: Record<string, unknown> | null = null;
+      const financeNewsChildOutcomes = new Map<string, Record<string, unknown>>();
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
@@ -3812,6 +3815,15 @@ export function EntityCoreChat() {
       const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
         activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
       );
+      const getSavedTaskCheckpoint = (targetTask: EntityTaskRecord, stageId: string) =>
+        targetTask.taskId === activeTask.taskId
+          ? getSavedCheckpoint(stageId)
+          : getEntityTaskCapabilityCheckpoint(
+              activeState,
+              targetTask.taskId,
+              stageId,
+              fingerprintEntityCapabilityInput(targetTask.query, []),
+            );
       const beginCapabilityExecution = () => {
         if (canonicalExecutionLeaseLost) {
           throw new EntityTaskExecutionLockError(
@@ -3968,6 +3980,7 @@ export function EntityCoreChat() {
         evidenceRefs: string[] = [],
         stageStatus: EntityCapabilityCheckpointStatus = "started",
         checkpointOutput?: EntityCapabilityCheckpointOutput | null,
+        targetTask: EntityTaskRecord = activeTask,
       ) => {
         if (canonicalExecutionLeaseLost) {
           throw new EntityTaskExecutionLockError(
@@ -3984,14 +3997,17 @@ export function EntityCoreChat() {
           : "capability-progress-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
         const eventSummary = summary.slice(0, 500);
         const occurredAt = new Date();
+        const targetFingerprint = targetTask.taskId === activeTask.taskId
+          ? capabilityInputFingerprint
+          : fingerprintEntityCapabilityInput(targetTask.query, []);
         activeState = await persistSharedEntityState(recordEntityTaskCapabilityCheckpoint(
           activeState,
-          activeTask.taskId,
+          targetTask.taskId,
           {
             stageId: stepId,
             stageIndex: ENTITY_CAPABILITY_STAGE_INDEX[stepId] ?? 90,
             status: stageStatus,
-            inputFingerprint: capabilityInputFingerprint,
+            inputFingerprint: targetFingerprint,
             agentId,
             executorId: toolId,
             summary: eventSummary,
@@ -4002,11 +4018,11 @@ export function EntityCoreChat() {
         ));
         activeState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
           activeState,
-          activeTask.taskId,
+          targetTask.taskId,
           [{
             eventId,
-            taskId: activeTask.taskId,
-            traceId: activeTask.traceId,
+            taskId: targetTask.taskId,
+            traceId: targetTask.traceId,
             type: "capability_progress",
             occurredAt: occurredAt.toISOString(),
             summary: eventSummary,
@@ -4027,8 +4043,9 @@ export function EntityCoreChat() {
         input: UniversalEntityExecutorInput,
         query: string,
         sources: EntityChatSource[],
+        targetTask: EntityTaskRecord = activeTask,
       ): Promise<EntityCapabilityCheckpointDataScoutSynthesis> => {
-        const saved = getSavedCheckpoint("data-scout-synthesis")?.output?.dataScoutSynthesis;
+        const saved = getSavedTaskCheckpoint(targetTask, "data-scout-synthesis")?.output?.dataScoutSynthesis;
         if (saved?.status === "completed" || saved?.status === "no_sources") {
           return saved;
         }
@@ -4044,6 +4061,7 @@ export function EntityCoreChat() {
             [],
             stageStatus,
             { dataScoutSynthesis: result },
+            targetTask,
           );
           return result;
         };
