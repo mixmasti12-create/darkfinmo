@@ -13,8 +13,7 @@ test("encrypted recovery is exposed from the single Entity Core command centre",
   assert.match(component, /Restore into clean profile/);
   assert.match(component, /getSignedInAccountId/);
   assert.match(component, /inspectEntityPersistence/);
-  assert.match(component, /restoreEntityModelInvocations/);
-  assert.match(component, /existingInvocations\.length > 0/);
+  assert.match(component, /restoreEntityCoreRecoveryData/);
   assert.match(component, /originating chat transcript is not included/);
 });
 
@@ -24,7 +23,7 @@ test("recovery requires encrypted export, same-account verification, and an empt
   assert.match(component, /encryptEntityCoreRecoverySnapshot\(snapshot, passphrase\)/);
   assert.match(component, /decryptEntityCoreRecoverySnapshot\(envelope, passphrase\)/);
   assert.match(component, /latestAccountId !== accountId/);
-  assert.match(component, /saveEntityState\(restoredState\)/);
+  assert.match(component, /restoreEntityCoreRecoveryData\(\{/);
   assert.match(snapshot, /AES-256-GCM/);
   assert.match(snapshot, /PBKDF2-SHA-256/);
   assert.match(snapshot, /already contains Entity Core history/);
