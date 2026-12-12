@@ -964,3 +964,14 @@ test("Entity Core store independently verifies one-shot proof and persists only 
     "the complete file-level attestation must not be copied into every invocation row");
 });
 
+
+
+test("owner Quant receipts bind the Risk model invocation separately from the Risk tool invocation", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /standardRiskReview\?\.\["modelInvocation"\]/);
+  assert.match(chat, /complexRiskReview\?\.\["modelInvocation"\]/);
+  assert.match(chat, /reviewerInvocationId: standardRiskModelInvocation\.invocationId/);
+  assert.match(chat, /reviewerOutputHash: standardRiskModelInvocation\.outputHash/);
+  assert.match(chat, /reviewerInvocationId: complexRiskModelInvocation\.invocationId/);
+  assert.match(chat, /reviewerOutputHash: complexRiskModelInvocation\.outputHash/);
+});
