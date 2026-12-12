@@ -147,11 +147,11 @@ export class BrowserModelKernel {
     });
   }
 
-  private stopBrowserModelWorkerAfterLoadDeadline(worker: Worker): void {
+  private stopBrowserModelWorkerAfterLoadDeadline(worker: Worker | null, timeoutMs: number): void {
     const previous = this.status;
-    if (this.worker === worker) this.worker = null;
+    if (worker && this.worker === worker) this.worker = null;
     this.engine = null;
-    try { worker.terminate(); } catch { /* The timed-out worker is fenced from future requests. */ }
+    try { worker?.terminate(); } catch { /* The timed-out worker is fenced from future requests. */ }
     this.publish({
       ...initialStatus(),
       requestCount: previous.requestCount,
@@ -159,7 +159,7 @@ export class BrowserModelKernel {
       agentOsCalls: previous.agentOsCalls,
       lastInferenceAt: previous.lastInferenceAt,
       lastError: "budget_exhausted",
-      message: "Model loading exceeded its 15-minute safety limit. The worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage.",
+      message: "Browser model loading or cleanup exceeded its " + timeoutMs + " ms safety limit. The worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage.",
     });
   }
 
@@ -185,7 +185,13 @@ export class BrowserModelKernel {
       let removeWorkerFailureListeners = () => undefined;
       try {
         if (this.engine) {
-          await this.engine.unload().catch(() => undefined);
+          const previousEngine = this.engine;
+          const previousWorker = this.worker;
+          await runWithBrowserModelLoadDeadline(
+            async () => { await previousEngine.unload().catch(() => undefined); },
+            () => this.stopBrowserModelWorkerAfterLoadDeadline(previousWorker, 15_000),
+            15_000,
+          );
           this.engine = null;
         }
         this.worker?.terminate();
@@ -242,7 +248,7 @@ export class BrowserModelKernel {
             }),
             workerFailure,
           ]),
-          () => this.stopBrowserModelWorkerAfterLoadDeadline(worker),
+          () => this.stopBrowserModelWorkerAfterLoadDeadline(worker, MAX_BROWSER_MODEL_LOAD_MS),
         );
         this.engine = engine as unknown as SharedEngine;
         this.publish({
@@ -270,7 +276,7 @@ export class BrowserModelKernel {
           lastInferenceAt: previous.lastInferenceAt,
           lastError: timedOut ? "budget_exhausted" : message,
           message: timedOut
-            ? "Model loading exceeded its 15-minute safety limit. The worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage."
+            ? message + " The affected worker was stopped. Check device memory and connection, then retry with the compact model; cached files remain in browser storage."
             : "Browser model could not be loaded.",
         });
         throw error instanceof Error ? error : new Error(message);
