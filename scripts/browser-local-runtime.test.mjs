@@ -243,8 +243,8 @@ test("browser-local inference deadline preserves successful and failed provider 
     /provider failed/,
   );
   assert.equal(interrupted, 0);
-  assert.throws(
-    () => runWithBrowserModelInferenceDeadline(async () => true, () => {}, MAX_BROWSER_MODEL_INFERENCE_MS + 1),
+  await assert.rejects(
+    runWithBrowserModelInferenceDeadline(async () => true, () => {}, MAX_BROWSER_MODEL_INFERENCE_MS + 1),
     /between 1 and 120,000 milliseconds/,
   );
 });
