@@ -789,7 +789,41 @@ function normalizeQuantitativeReview(value) {
   };
 }
 
-function capabilityOutput(outcome) {
+function normalizeEntityCoreFinanceNewsSourceManifest(value) {
+  if (!Array.isArray(value) || value.length > 6) return null;
+  const seen = new Set();
+  const sources = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
+      || typeof item.url !== "string" || item.url.length > 2_048
+      || typeof item.retrievedAt !== "string" || !item.retrievedAt.endsWith("Z")
+      || !Number.isFinite(Date.parse(item.retrievedAt))) return null;
+    let url;
+    try {
+      url = new URL(item.url);
+      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    } catch { return null; }
+    const canonicalUrl = url.href;
+    if (seen.has(canonicalUrl)) return null;
+    seen.add(canonicalUrl);
+    const pageRetrievedAt = typeof item.pageRetrievedAt === "string"
+      && item.pageRetrievedAt.endsWith("Z") && Number.isFinite(Date.parse(item.pageRetrievedAt))
+      ? new Date(item.pageRetrievedAt).toISOString() : null;
+    sources.push({
+      title: item.title.trim(),
+      url: canonicalUrl,
+      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: new Date(item.retrievedAt).toISOString(),
+      pageRetrievedAt,
+      pageStatus: item.pageStatus === "retrieved-unverified" || item.pageStatus === "search-snippet-only"
+        ? item.pageStatus : "unknown",
+    });
+  }
+  return sources;
+}
+
+function capabilityOutput(outcome, executorId) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
       taskDisposition: "blocked",
@@ -818,6 +852,10 @@ function capabilityOutput(outcome) {
     })()
     ? rawReviewMaterial : null;
   const sourceProvenanceStatus = outcome.sourceProvenanceStatus === "passed" ? "passed" : null;
+  const sourceManifest = executorId === "entity-core-finance-news" && Array.isArray(outcome.sources)
+    ? normalizeEntityCoreFinanceNewsSourceManifest(outcome.sources) : null;
+  const sourceManifestBlocked = executorId === "entity-core-finance-news" && Array.isArray(outcome.sources)
+    && sourceManifest === null;
   const rawQuantitativeSynthesis = outcome.quantitativeSynthesis;
   const quantitativeSynthesis = normalizeQuantitativeSynthesis(rawQuantitativeSynthesis);
   const quantSynthesisBlocked = rawQuantitativeSynthesis?.status === "completed" && !quantitativeSynthesis;
@@ -1157,13 +1195,15 @@ function capabilityOutput(outcome) {
   const output = {
     taskDisposition: (dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed")
       || quantSynthesisBlocked || quantitativeReviewBlocked
-      || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
+      || sourceManifestBlocked || quantStandardBenchmarkBlocked || quantStandardBenchmarkRiskBlocked
       || quantComplexBenchmarkBlocked || quantComplexBenchmarkRiskBlocked
       ? "blocked" : "completed",
     summary: dataScoutSynthesis === null && rawDataScoutSynthesis?.status === "completed"
       ? "Data Scout model synthesis had no valid persisted invocation reference; dependent work is blocked."
-      : quantSynthesisBlocked
-        ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
+      : sourceManifestBlocked
+        ? "Data Scout source manifest failed the bounded HTTPS, UTC timestamp, uniqueness or size contract; dependent work is blocked."
+        : quantSynthesisBlocked
+          ? "Quant Strategist commentary did not satisfy its persisted citation, non-directional output and invocation contract; dependent work is blocked."
         : quantitativeReviewBlocked
           ? "Risk Auditor review record failed its bounded schema or check-status validation; dependent work is blocked."
           : quantStandardBenchmarkBlocked
@@ -1177,6 +1217,7 @@ function capabilityOutput(outcome) {
                   : summary,
     evidenceRefs,
     ...(sourceProvenanceStatus ? { sourceProvenanceStatus } : {}),
+    ...(sourceManifest ? { sources: sourceManifest } : {}),
     ...(quantStandardBenchmarkArtifactValid ? {
       quantStandardBenchmarkArtifact: quantStandardBenchmarkArtifactReview,
       quantStandardBenchmarkArtifactHash,
@@ -1275,7 +1316,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome(input));
+    return capabilityOutput(await readOutcome(input), options.executorId);
   };
 }
 
