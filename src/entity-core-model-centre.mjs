@@ -1,4 +1,5 @@
 import { assertModelProviderRoute } from "../shared/agent-model-routing-contract.mjs";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 
 const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const MAX_MESSAGES = 12;
@@ -311,6 +312,12 @@ export function createEntityCoreModelCentre(options = {}) {
       if (!actualModelId || actualModelId === "browser-model-not-reported") {
         return { invocationRecorded: false };
       }
+      const suppliedAttestation = result?.modelAttestation ?? providerStatus.modelAttestation ?? null;
+      // A present but invalid proof fails closed. A genuinely unavailable proof
+      // remains explicit as "unattested" rather than manufacturing a digest.
+      const verifiedAttestation = suppliedAttestation
+        ? await verifyBrowserModelLoaderAttestation(suppliedAttestation, actualModelId)
+        : null;
       const record = {
         invocationId: makeInvocationId(),
         agentId: generateOptions.agentId,
@@ -318,6 +325,8 @@ export function createEntityCoreModelCentre(options = {}) {
         providerKind: "browser_webllm",
         modelId: actualModelId,
         executionLocation: "browser",
+        modelIdentityStatus: verifiedAttestation ? "verified" : "unattested",
+        ...(verifiedAttestation ? { modelAttestation: verifiedAttestation } : {}),
         ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
         ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
         ...(generateOptions.sourceExecutionRunId ? { executionRunId: generateOptions.sourceExecutionRunId } : {}),
@@ -342,6 +351,8 @@ export function createEntityCoreModelCentre(options = {}) {
             invocationRecorded: true,
             invocationId: record.invocationId,
             invocationOutputHash: outputHash,
+            invocationModelDigest: verifiedAttestation?.modelDigest ?? null,
+            invocationModelIdentityStatus: verifiedAttestation ? "verified" : "unattested",
           }
         : { invocationRecorded: false };
     } catch {
@@ -368,8 +379,9 @@ export function createEntityCoreModelCentre(options = {}) {
       throw error;
     }
     const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const { modelAttestation: _ephemeralAttestation, ...safeResult } = result;
     return {
-      ...result,
+      ...safeResult,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
@@ -398,8 +410,9 @@ export function createEntityCoreModelCentre(options = {}) {
       throw error;
     }
     const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const { modelAttestation: _ephemeralAttestation, ...safeResult } = result;
     return {
-      ...result,
+      ...safeResult,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
