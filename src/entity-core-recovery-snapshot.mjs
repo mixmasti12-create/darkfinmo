@@ -96,7 +96,12 @@ export function createEntityCoreRecoverySnapshot(state, input = {}) {
     .filter((task) => task && task.canonicalAccountId === accountId)
     .slice(-100)
     .map((task) => cloneJson(task, "Account task"));
-  const taskIds = new Set(tasks.map((task) => task.taskId).filter((id) => typeof id === "string"));
+  const taskIds = new Set(tasks.flatMap((task) => [task.taskId, task.canonicalTaskId])
+    .filter((id) => typeof id === "string" && id.trim()));
+  const modelInvocations = (Array.isArray(input.modelInvocations) ? input.modelInvocations : [])
+    .filter((item) => item && item.accountId === accountId && taskIds.has(item.taskId))
+    .slice(-1000)
+    .map((item) => cloneJson(item, "Model invocation provenance"));
   const evidenceIds = taskEvidenceIds(tasks);
   const memories = (Array.isArray(state.memories) ? state.memories : [])
     .filter((memory) => memory && evidenceIds.has(memory.id))
@@ -116,6 +121,7 @@ export function createEntityCoreRecoverySnapshot(state, input = {}) {
     tasks,
     taskTrace,
     memories,
+    modelInvocations,
     agentMemories: accountPrivateMemories(state.agentMemories, accountId),
     agentCheckpoints: (Array.isArray(state.agentCheckpoints) ? state.agentCheckpoints : [])
       .filter((item) => item && taskIds.has(item.taskId))
@@ -161,7 +167,7 @@ export function validateEntityCoreRecoverySnapshot(value, expectedAccountId) {
     throw new Error("The recovery file has an invalid creation timestamp.");
   }
   const arrays = [
-    ["tasks", 100], ["taskTrace", 1200], ["memories", 160],
+    ["tasks", 100], ["taskTrace", 1200], ["memories", 160], ["modelInvocations", 1000],
     ["agentCheckpoints", 480], ["agentWorkspaces", 80],
     ["executionToolInvocations", 1000], ["executionVerifications", 500],
     ["executionClaimDispositions", 500],
@@ -173,6 +179,7 @@ export function validateEntityCoreRecoverySnapshot(value, expectedAccountId) {
   }
   if (!snapshot.tasks.length) throw new Error("The recovery file contains no account task history.");
   const taskIds = new Set();
+  const canonicalTaskIds = new Set();
   for (const task of snapshot.tasks) {
     requirePlainObject(task, "Recovery task");
     if (typeof task.taskId !== "string" || !task.taskId.trim()
@@ -186,6 +193,17 @@ export function validateEntityCoreRecoverySnapshot(value, expectedAccountId) {
     }
     if (taskIds.has(task.taskId)) throw new Error("The recovery file contains a duplicate task identity.");
     taskIds.add(task.taskId);
+    if (typeof task.canonicalTaskId === "string") canonicalTaskIds.add(task.canonicalTaskId);
+  }
+  const allTaskIds = new Set([...taskIds, ...canonicalTaskIds]);
+  const invocationIds = new Set();
+  for (const invocation of snapshot.modelInvocations) {
+    requirePlainObject(invocation, "Model invocation provenance");
+    if (invocation.accountId !== accountId || !allTaskIds.has(invocation.taskId)
+      || typeof invocation.invocationId !== "string" || invocationIds.has(invocation.invocationId)) {
+      throw new Error("Model invocation provenance is invalid or crosses the signed-in account boundary.");
+    }
+    invocationIds.add(invocation.invocationId);
   }
   for (const key of ["agentCheckpoints", "agentWorkspaces", "executionToolInvocations", "executionVerifications", "executionClaimDispositions"]) {
     for (const item of snapshot[key]) {
