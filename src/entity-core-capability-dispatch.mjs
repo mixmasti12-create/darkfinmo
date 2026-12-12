@@ -790,29 +790,25 @@ function normalizeQuantitativeReview(value) {
 }
 
 function normalizeEntityCoreFinanceNewsSourceManifest(value) {
-  if (!Array.isArray(value) || value.length > 6) return null;
-  const seen = new Set();
+  if (!Array.isArray(value) || value.length > 24) return null;
   const sources = [];
-  for (const item of value) {
+  // Match the Finance & News Risk intake: at most the first six leads are reviewed.
+  for (const item of value.slice(0, 6)) {
     if (!item || typeof item !== "object" || Array.isArray(item)
       || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
       || typeof item.url !== "string" || item.url.length > 2_048
-      || typeof item.retrievedAt !== "string" || !item.retrievedAt.endsWith("Z")
-      || !Number.isFinite(Date.parse(item.retrievedAt))) return null;
+      || typeof item.retrievedAt !== "string" || !Number.isFinite(Date.parse(item.retrievedAt))) continue;
     let url;
     try {
       url = new URL(item.url);
-      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
-    } catch { return null; }
-    const canonicalUrl = url.href;
-    if (seen.has(canonicalUrl)) return null;
-    seen.add(canonicalUrl);
+      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) continue;
+    } catch { continue; }
     const pageRetrievedAt = typeof item.pageRetrievedAt === "string"
-      && item.pageRetrievedAt.endsWith("Z") && Number.isFinite(Date.parse(item.pageRetrievedAt))
+      && Number.isFinite(Date.parse(item.pageRetrievedAt))
       ? new Date(item.pageRetrievedAt).toISOString() : null;
     sources.push({
       title: item.title.trim(),
-      url: canonicalUrl,
+      url: url.href,
       publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
       retrievedAt: new Date(item.retrievedAt).toISOString(),
       pageRetrievedAt,
