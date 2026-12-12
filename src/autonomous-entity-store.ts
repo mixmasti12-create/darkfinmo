@@ -448,7 +448,16 @@ export async function restoreEntityModelInvocations(
   });
 }
 
-export async function listEntityModelInvocations(input: { agentId?: string | null; taskId?: string | null; limit?: number } = {}): Promise<EntityModelInvocationRecord[]> {
+export async function listEntityModelInvocations(input: {
+  agentId?: string | null;
+  taskId?: string | null;
+  taskIds?: readonly string[];
+  limit?: number;
+} = {}): Promise<EntityModelInvocationRecord[]> {
+  if (input.taskIds !== undefined && (!Array.isArray(input.taskIds) || input.taskIds.length > 200)) {
+    throw new TypeError("Model invocation task filter exceeds its bounded limit.");
+  }
+  const taskIds = input.taskIds ? new Set(input.taskIds.filter((item) => typeof item === "string" && item.trim())) : null;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(MODEL_INVOCATION_STORE, "readonly");
@@ -456,9 +465,11 @@ export async function listEntityModelInvocations(input: { agentId?: string | nul
     request.onsuccess = () => {
       const agentId = input.agentId ?? null;
       const taskId = input.taskId ?? null;
-      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(500, Number(input.limit))) : 200;
+      const limit = Number.isInteger(input.limit) ? Math.max(1, Math.min(1000, Number(input.limit))) : 200;
       const rows = (request.result as EntityModelInvocationRecord[])
-        .filter((item) => (!agentId || item.agentId === agentId) && (!taskId || item.taskId === taskId))
+        .filter((item) => (!agentId || item.agentId === agentId)
+          && (!taskId || item.taskId === taskId)
+          && (!taskIds || taskIds.has(item.taskId)))
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
         .slice(0, limit);
       resolve(rows);
