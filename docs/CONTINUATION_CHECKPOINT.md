@@ -35,7 +35,7 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 **Still open:** real owner-run signed-in Finance & News with an attested loaded local model, permitted sources, persisted deliverables and separate Evolution terminal review on the same task lineage; an actual owner-created encrypted backup restored on a second device/profile; public visual and human signed-in production acceptance; source truth/independent corroboration; five settled complex-Quant outcomes per runtime/profile; physical Android use; free-tier stop/pause/monitoring budgets; L3/L4. CI and mocked-auth browser acceptance are not substitutes for owner-operated evidence. No workers, schedules, paper trading or real-money trading are enabled.
 
-## Latest continuation update — PRs #613 and #614 (12 December 2026)
+## Earlier continuation update — PRs #613 and #614 (12 December 2026)
 
 **Merged and live:** PR #613 added account-bound Entity Core model invocation and Risk-qualified Quant receipt continuity to the existing encrypted v1 recovery file; PR #614 corrected the adapter to the actual persisted flat Risk reviewer schema. Current main is 782482724b0cf957fd745f0e13f01893bfe73d0f. Render [dep-dcej495g1s2s738rd6h0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcej495g1s2s738rd6h0) is live on that exact SHA.
 
@@ -77,7 +77,7 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 - Export filters to the currently signed-in account and linked task identities; other-account and legacy unscoped private data are excluded.
 - Restore validates the current authenticated owner, file format, structure, ownership, task/trace lineage and authenticated ciphertext before preview. The IndexedDB read/merge/write is atomic. Existing records and identities take priority; data that cannot fit existing bounded stores is reported as skipped rather than evicting current records.
 - Tasks that were `running` in the backup are restored as `interrupted`; started tool calls associated with those runs are marked interrupted. No task is silently restarted or automatically re-executed.
-- Before importing, the owner must close other DarkFinMo tabs/windows and avoid starting new work until the restore finishes. The IndexedDB transaction is atomic, but another still-open tab could later persist stale in-memory state.
+- This was the original PR #610 operating limitation. PR #616 supersedes it for current code: export/restore share the Entity Core profile lock, and other open Entity Core tabs are notified after commit and reload after acquiring that lock. A genuine owner-performed second-device restore is still required for cross-device acceptance.
 
 **Validation:** exact PR-head `7063936e92df1879c428bfd942ca107ce6373a85` passed typecheck, the full default test suite, production build, built-server/API smoke, full browser regression, browser/workspace/auth acceptance (including mock-auth sign-up/sign-in/persistence/sign-out/account isolation), signed-in owner-review browser acceptance, Android debug build, CircleCI and isolated Function bundle/standalone-entry artifact validation. The post-merge main workflows above all passed as well.
 
