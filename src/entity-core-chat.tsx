@@ -7974,7 +7974,9 @@ export function EntityCoreChat() {
           taskId: persistedTask.taskId,
           limit: 500,
         });
-        const standardRiskModelInvocationRef = (entityCoreQuantBenchmarkRiskResult?.quantStandardBenchmarkRiskReview as Record<string, unknown> | undefined)?.modelInvocation as Record<string, unknown> | undefined;
+        const standardRiskResult = entityCoreQuantBenchmarkRiskResult as unknown as Record<string, unknown> | null;
+        const standardRiskReview = standardRiskResult?.["quantStandardBenchmarkRiskReview"] as Record<string, unknown> | undefined;
+        const standardRiskModelInvocationRef = standardRiskReview?.["modelInvocation"] as Record<string, unknown> | undefined;
         const standardRiskModelInvocation = standardModelInvocations.find((row) =>
           row.invocationId === standardRiskModelInvocationRef?.invocationId);
         const standardQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
@@ -8163,7 +8165,9 @@ export function EntityCoreChat() {
           taskId: persistedTask.taskId,
           limit: 500,
         });
-        const complexRiskModelInvocationRef = (entityCoreQuantComplexBenchmarkRiskResult?.quantComplexBenchmarkRiskReview as Record<string, unknown> | undefined)?.modelInvocation as Record<string, unknown> | undefined;
+        const complexRiskResult = entityCoreQuantComplexBenchmarkRiskResult as unknown as Record<string, unknown> | null;
+        const complexRiskReview = complexRiskResult?.["quantComplexBenchmarkRiskReview"] as Record<string, unknown> | undefined;
+        const complexRiskModelInvocationRef = complexRiskReview?.["modelInvocation"] as Record<string, unknown> | undefined;
         const complexRiskModelInvocation = complexModelInvocations.find((row) =>
           row.invocationId === complexRiskModelInvocationRef?.invocationId);
         const complexQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
