@@ -3,6 +3,7 @@ import { mergeEntityCoreRecoverySnapshot, validateEntityCoreRecoverySnapshot } f
 import type { EntityCoreRecoverySnapshot } from "./entity-core-recovery.mjs";
 import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-os/task-benchmark-receipt-contract.mjs";
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
+import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 4;
@@ -309,9 +310,9 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
 
 /**
  * Restore an encrypted, pre-validated Entity Core account snapshot into this
- * browser profile. The read/merge/write occurs in one IndexedDB transaction
- * so another tab's Entity Core state write cannot be overwritten by a stale
- * pre-restore snapshot. Existing identities win; running tasks become interrupted.
+ * browser profile. The profile-wide Web Lock excludes active Entity Core work
+ * in other tabs while the read/merge/write occurs in one IndexedDB transaction.
+ * Existing identities win; running tasks become interrupted.
  */
 export async function restoreEntityCoreAccountRecoverySnapshot(
   snapshot: EntityCoreRecoverySnapshot,
@@ -321,6 +322,11 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
   counts: ReturnType<typeof mergeEntityCoreRecoverySnapshot>["counts"];
   message: string;
 }> {
+  const recoveryLock = await acquireEntityTaskExecutionLock({
+    taskId: "entity-core-recovery-restore",
+    traceId: "entity-core-recovery-" + Date.now().toString(36),
+  });
+  try {
   if (!options || typeof options.getCurrentAccountId !== "function") {
     throw new Error("Entity Core recovery requires a live authenticated-session account resolver.");
   }
@@ -490,6 +496,11 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
     counts: merged.counts,
     message: "Account-bound Entity Core records and their local model/Quant evidence were restored into this browser profile. Existing records were preserved.",
   };
+  } finally {
+    // The browser releases the profile-wide lock if this document closes.
+    // Do not turn a committed restore into a failed import on release telemetry.
+    try { await recoveryLock.release(); } catch { /* Browser-managed lock cleanup is best-effort. */ }
+  }
 }
 
 const ENTITY_MODEL_INVOCATION_AGENTS = new Set([
