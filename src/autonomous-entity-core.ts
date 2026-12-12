@@ -676,6 +676,15 @@ export interface EntityModelUsage {
   lastCallAt: string | null;
   lastModelName: string | null;
 }
+export interface EntityModelArtifactIdentity {
+  attestationVersion: 1;
+  modelDigest: string;
+  modelRepository: string;
+  modelRevision: string;
+  webLlmPackageVersion: string;
+  modelLibraryRepositoryRevision: string;
+  modelLibrarySha256: string;
+}
 export interface EntityModelInvocationRecord {
   invocationId: string;
   agentId: EntityCoreAgentId;
@@ -683,6 +692,11 @@ export interface EntityModelInvocationRecord {
   providerKind: "browser_webllm";
   modelId: string;
   executionLocation: "browser";
+  /** Set by the Entity Core store only after replaying the one-shot loader proof. */
+  modelIdentityStatus?: "verified" | "unattested";
+  modelArtifactIdentity?: EntityModelArtifactIdentity | null;
+  /** One-shot input proof. The store verifies it and never persists its file list here. */
+  modelAttestation?: Record<string, unknown> | null;
   taskId?: string | null;
   stepId?: string | null;
   executionRunId?: string | null;
