@@ -1,6 +1,7 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { BROWSER_MODEL_IDS, DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { pinBrowserModelRecords } from "./browser-model-artifact-manifest";
+import { runWithBrowserModelInferenceDeadline } from "./browser-inference-deadline";
 import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import type { BrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
@@ -23,6 +24,7 @@ interface StreamingChatCompletionChunk {
 }
 interface SharedEngine {
   chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
+  interruptGenerate?(): void;
   unload(): Promise<void>;
 }
 type ProgressReport = { progress?: number; text?: string };
@@ -231,41 +233,46 @@ export class BrowserModelKernel {
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
-        const response = await this.engine.chat.completions.create({
-          messages,
-          stream: true,
-          stream_options: { include_usage: true },
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        });
-        if (typeof response !== "object" || response === null || !(Symbol.asyncIterator in response)) {
-          throw new Error("The browser model did not provide a streaming response.");
-        }
-        const stream = response as AsyncIterable<StreamingChatCompletionChunk>;
-        let rawContent = "";
-        let promptTokens: number | null = null;
-        let generatedTokens: number | null = null;
-        let lastPartial = "";
-        for await (const chunk of stream) {
-          const delta = chunk.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) {
-            rawContent += delta;
-            const partial = extractPartialJsonString(rawContent, "answer");
-            if (partial !== null && partial !== lastPartial) {
-              lastPartial = partial;
-              try { onPartialText(partial); } catch { /* UI observers cannot break local inference. */ }
-            }
+        const engine = this.engine;
+        if (!engine) throw new Error("The shared browser model was unloaded before inference could start.");
+        const generated = await runWithBrowserModelInferenceDeadline(async () => {
+          const response = await engine.chat.completions.create({
+            messages,
+            stream: true,
+            stream_options: { include_usage: true },
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          });
+          if (typeof response !== "object" || response === null || !(Symbol.asyncIterator in response)) {
+            throw new Error("The browser model did not provide a streaming response.");
           }
-          if (typeof chunk.usage?.prompt_tokens === "number") promptTokens = chunk.usage.prompt_tokens;
-          if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
-        }
-        if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
-        // A role may be paused or its task cancelled while generation is in flight.
-        await authorize?.();
+          const stream = response as AsyncIterable<StreamingChatCompletionChunk>;
+          let rawContent = "";
+          let promptTokens: number | null = null;
+          let generatedTokens: number | null = null;
+          let lastPartial = "";
+          for await (const chunk of stream) {
+            const delta = chunk.choices?.[0]?.delta?.content;
+            if (typeof delta === "string" && delta) {
+              rawContent += delta;
+              const partial = extractPartialJsonString(rawContent, "answer");
+              if (partial !== null && partial !== lastPartial) {
+                lastPartial = partial;
+                try { onPartialText(partial); } catch { /* UI observers cannot break local inference. */ }
+              }
+            }
+            if (typeof chunk.usage?.prompt_tokens === "number") promptTokens = chunk.usage.prompt_tokens;
+            if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
+          }
+          if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
+          // A role may be paused or its task cancelled while generation is in flight.
+          await authorize?.();
+          return { content: rawContent, promptTokens, generatedTokens };
+        }, () => engine.interruptGenerate?.());
         const usage: BrowserModelUsage = {
-          promptTokens,
-          generatedTokens,
+          promptTokens: generated.promptTokens,
+          generatedTokens: generated.generatedTokens,
           inferenceTimeMs: performance.now() - started,
         };
         this.publish({
@@ -276,7 +283,7 @@ export class BrowserModelKernel {
           message: options.system === "entity-core" ? "Entity Core streaming inference completed." : "Agent OS streaming inference completed.",
           lastError: null,
         });
-        return { content: rawContent, ...usage };
+        return { content: generated.content, ...usage };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
         this.publish({ lastError: message, message: "The shared model streaming request failed." });
@@ -299,21 +306,30 @@ export class BrowserModelKernel {
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
-        const response = await this.engine.chat.completions.create({
-          messages,
-          stream: false,
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        });
-        const completion = response as NonStreamingChatCompletion;
-        const content = completion.choices?.[0]?.message?.content;
-        if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
-        // Never return model output if owner controls changed during inference.
-        await authorize?.();
+        const engine = this.engine;
+        if (!engine) throw new Error("The shared browser model was unloaded before inference could start.");
+        const generated = await runWithBrowserModelInferenceDeadline(async () => {
+          const response = await engine.chat.completions.create({
+            messages,
+            stream: false,
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          });
+          const completion = response as NonStreamingChatCompletion;
+          const content = completion.choices?.[0]?.message?.content;
+          if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
+          // Never return model output if owner controls changed during inference.
+          await authorize?.();
+          return {
+            content,
+            promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
+            generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
+          };
+        }, () => engine.interruptGenerate?.());
         const usage: BrowserModelUsage = {
-          promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
-          generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
+          promptTokens: generated.promptTokens,
+          generatedTokens: generated.generatedTokens,
           inferenceTimeMs: performance.now() - started,
         };
         this.publish({
@@ -324,7 +340,7 @@ export class BrowserModelKernel {
           message: options.system === "entity-core" ? "Entity Core inference completed." : "Agent OS inference completed.",
           lastError: null,
         });
-        return { content, ...usage };
+        return { content: generated.content, ...usage };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser inference failed.";
         this.publish({ lastError: message, message: "The shared model request failed." });
