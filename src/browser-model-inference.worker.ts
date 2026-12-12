@@ -1,5 +1,5 @@
 import { installBrowserModelIntegrityGuard, type BrowserModelIntegrityWorkerScope } from "./browser-agent-os/browser-model-integrity";
-import { WebWorkerMLCEngineHandler } from "@mlc-ai/web-llm";
+import { WebWorkerMLCEngineHandler } from "@mlc-ai/web-llm/lib/web_worker.js";
 
 // Verify pinned model artifacts before WebLLM can download or read cached bytes.
 installBrowserModelIntegrityGuard(self as unknown as BrowserModelIntegrityWorkerScope);
