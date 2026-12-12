@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
-import { broadcastEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 import {
   createEntityCoreRecoverySnapshot,
@@ -167,9 +166,6 @@ export function EntityCoreRecoveryControls() {
           try { return await getSignedInAccountId(); } catch { return null; }
         },
       });
-      // Other idle tabs reload the authoritative state before their next
-      // interaction; the broadcast contains no task or owner information.
-      broadcastEntityCoreStateInvalidation();
       const counts = result.counts;
       const skippedForCapacity = counts.skippedPrivateMemoriesForCapacity
         + counts.skippedCheckpointsForCapacity
