@@ -555,6 +555,8 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
     taskId: "ux-parent-1",
     traceId: "ux-parent-trace-1",
     conversationId: "conversation-news-1",
+    assignedAgentId: "ux-intelligence",
+    taskType: "news_research",
     query: "Research public finance and news developments",
     domain: "finance-news",
     capabilityId: "finance-news.direct-research",
@@ -571,6 +573,8 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
     traceId: "data-scout-child-trace-1",
     parentTaskId: root.task.taskId,
     conversationId: "conversation-news-1",
+    assignedAgentId: "data-scout",
+    taskType: "finance_research",
     query: "Collect public finance and news evidence",
     domain: "finance-news",
     capabilityId: "finance-news.direct-research",
@@ -579,7 +583,11 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
   const parentRecord = child.state.tasks.find((item) => item.taskId === root.task.taskId);
   const childRecord = child.state.tasks.find((item) => item.taskId === child.task.taskId);
   assert.deepEqual(parentRecord.childTaskIds, [child.task.taskId]);
+  assert.equal(parentRecord.assignedAgentId, "ux-intelligence");
+  assert.equal(parentRecord.taskType, "news_research");
   assert.equal(childRecord.parentTaskId, root.task.taskId);
+  assert.equal(childRecord.assignedAgentId, "data-scout");
+  assert.equal(childRecord.taskType, "finance_research");
   assert.equal(childRecord.canonicalAccountId, "account-123");
   assert.deepEqual(childRecord.childTaskIds, []);
   assert.equal(child.state.taskTrace.at(-1).parentTaskId, root.task.taskId);
@@ -619,6 +627,50 @@ test("Entity Core records direct child-task lineage and inherits its parent's ac
     { summary: "UX Intelligence parent completed after the verified child deliverable." },
   );
   assert.equal(parentCompleted.tasks.find((item) => item.taskId === root.task.taskId).status, "completed");
+});
+
+test("Entity Core requires UX Intelligence to own news-research parents and Data Scout to own finance-research children", () => {
+  const root = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "wrong-news-parent",
+    traceId: "wrong-news-parent-trace",
+    conversationId: "news-identity-conversation",
+    assignedAgentId: "commander",
+    taskType: "news_research",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  const running = transitionEntityTaskRecord(root.state, root.task.taskId, "running");
+  assert.throws(() => createEntityTaskRecord(running, {
+    parentTaskId: root.task.taskId,
+    conversationId: "news-identity-conversation",
+    assignedAgentId: "data-scout",
+    taskType: "finance_research",
+    query: "Collect public finance news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }), /news-research parent task must be owned by UX Intelligence/);
+
+  const validParent = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: "valid-news-parent",
+    traceId: "valid-news-parent-trace",
+    conversationId: "news-identity-conversation",
+    assignedAgentId: "ux-intelligence",
+    taskType: "news_research",
+    query: "Research public finance news",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  });
+  const validRunning = transitionEntityTaskRecord(validParent.state, validParent.task.taskId, "running");
+  assert.throws(() => createEntityTaskRecord(validRunning, {
+    parentTaskId: validParent.task.taskId,
+    conversationId: "news-identity-conversation",
+    assignedAgentId: "risk-auditor",
+    taskType: "finance_research",
+    query: "Collect public finance news evidence",
+    domain: "finance-news",
+    capabilityId: "finance-news.direct-research",
+  }), /finance-research child task must be assigned to Data Scout/);
 });
 
 test("Entity Core rejects orphaned, non-running, cross-conversation, cross-domain and nested child tasks", () => {
