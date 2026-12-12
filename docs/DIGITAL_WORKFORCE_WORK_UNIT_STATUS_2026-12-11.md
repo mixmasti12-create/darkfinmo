@@ -1,25 +1,33 @@
-## Verified mainline and production update — 13 December 2026
+## Verified mainline and production update — 13 December 2026 (refreshed)
 
-**Current GitHub main:** `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`.
+**Current GitHub main:** `ff6ab1c6e3b312b6eac55796350d18b3891e700f`.
 
-**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dcert1mk1f9s73a6rjn0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcert1mk1f9s73a6rjn0). The existing Free Singapore web service completed its configured `npm ci`, typecheck, full repository tests, production build and built-server smoke before becoming live. Auto-deploy remains `checksPass`; no manual deployment, paid service or settings override was used.
+**Current production:** Render `darkfinmo-production` is live on the exact main SHA above, deployment [dep-dces4vmk1f9s73a74ap0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dces4vmk1f9s73a74ap0). The existing Free Singapore web service is connected to GitHub and retains its `checksPass` auto-deploy policy. No manual deployment, paid service, settings override or production mutation was made during this continuation.
 
-### Merged implementation
+### Merged implementation on current main
 
-- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads now complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints have retention priority above generic work.
-- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local inference has a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control and Entity Core share that recommendation.
-- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`. The existing Risk source-diversity record distinguishes page content retrieved but still unverified, search-snippet-only leads and legacy/unclassified capture status. Older checkpoints remain readable without inventing historical capture counts. Risk and the owner-facing Finance & News report state explicitly that retrieval does not prove claim truth, publisher authenticity, authorship, source independence or reuse rights.
+- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`.
+- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`.
+- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`.
+- **Current main checkpoint commit:** `ff6ab1c6e3b312b6eac55796350d18b3891e700f`, which records the verified production source-capture status and remaining acceptance gates.
 
 ### Exact-main verification
 
-The post-merge mainline workflows for `61a8b2b` passed:
-- DarkFinMo CI run [49029028059](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028059): typecheck, full repository tests, production build, built-server smoke, full Chromium regression and isolated Agent OS Function bundle/publish.
-- Browser/workspace/account smoke run [49029028092](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028092).
-- Real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification run [49029028056](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028056).
-- GitLab backup mirror run [49029028060](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49029028060).
-- CircleCI verification passed.
+The exact current-main checks completed successfully:
 
-The real-source qualification retrieved and hash-bound an actual SEC filing page and verified the tested Finance & News task, persisted evidence and separate Evolution/Risk review flow. Its Evolution Worker responses were deterministic synthetic fixtures; they do **not** prove real local-model reasoning quality or replace a human owner-operated run.
+- DarkFinMo CI [49030731895](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49030731895).
+- GitLab backup mirror [49030731887](https://github.com/mixmasti12-create/darkfinmo/actions/runs/49030731887).
+- CircleCI `ci/circleci: verify` passed on the same SHA.
+- Render deployment [dep-dces4vmk1f9s73a74ap0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dces4vmk1f9s73a74ap0) reports `live` on the same commit.
+
+The deployment metadata is verified. A direct HTML/visual inspection of the live site was not available in this continuation session, so no visual or interactive production test is claimed here.
+
+### Current open engineering work — not merged or live
+
+- **PR #665 — Risk-gated UX news consumption:** open, based on current main; its exact-head CI, browser, owner-review and real-source qualification checks passed. It validates Risk lineage on the existing same-task path; it does not create independent specialist child tasks.
+- **PR #666 — bounded parent–child task lineage:** open, based on current main; its exact-head CI, browser and owner-review checks passed. It adds bounded task relationships to the existing Entity Core task ledger; it does not itself dispatch Data Scout and Risk Auditor as separate child tasks.
+- **PR #667 — Risk-reviewed child-task brief contract:** open and stacked on #666 at head `4ef20e11525d2a91e0752f5b3afddc63cc5afcfc`. It adds a fail-closed validator and tests for the exact Data Scout/Risk child-task handoff, invocation receipts, account/conversation/run scope and source-manifest integrity. Its exact-head GitHub CI and browser checks are still pending/in progress at this checkpoint; CircleCI passed. This contract is not yet wired into the live Finance & News chat executor and must not be counted as end-to-end child-task execution.
+- **Next integration acceptance:** create and persist the Data Scout and Risk Auditor child tasks from the existing Commander parent task, record the cross-task Risk verification against the exact Data Scout child, and make UX Intelligence consume that validated child deliverable. Preserve the current task/evidence stores, role permissions and Entity Core execution path.
 
 ### Remaining acceptance gates
 
@@ -27,7 +35,7 @@ The real-source qualification retrieved and hash-bound an actual SEC filing page
 - Physical second-device encrypted recovery and host/power-loss recovery.
 - Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
 - Settled Quant benchmark cohorts for each exact runtime/profile.
-- Physical Android pairing, model loading, throughput and foreground execution. The Android Companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
+- Physical Android pairing, model loading, throughput and foreground execution. Background execution remains disabled.
 - Free-tier stop/pause/resource monitoring and budget evidence.
 - L3 departments and L4 governed organization management remain uncommissioned.
 
