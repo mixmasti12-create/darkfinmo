@@ -242,9 +242,10 @@ test("Entity Core standard Quant receipts are isolated to the currently signed-i
 });
 
 test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
-  const [chat, dispatch] = await Promise.all([
+  const [chat, dispatch, sourceIdentityCoverage] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-identity-coverage.mjs", import.meta.url), "utf8"),
   ]);
   const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
@@ -298,6 +299,14 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
   ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
+  assert.match(chat, /summarizeEntityCoreSourceIdentityCoverage\(acceptedSources\)/,
+    "Risk must report curated hostname-identity coverage for its exact accepted source set.");
+  assert.match(chat, /const sourceIdentityCoverage = summarizeEntityCoreSourceIdentityCoverage\(research\.sources\)/,
+    "Commander must render identity coverage from the persisted report source set after reload.");
+  assert.match(chat, /sourceIdentityCoverage\.summary/,
+    "The coverage note must persist in the Risk summary and report warning.");
+  assert.ok(sourceIdentityCoverage.includes("do not prove distinct ownership, editorial independence"),
+    "Hostname labels must not be promoted to publisher authenticity or source-independence claims.");
   assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
     "The canonical Data Scout Risk step output must expose its passed provenance result.");
   assert.ok(chat.includes('taskDisposition: "completed"')
