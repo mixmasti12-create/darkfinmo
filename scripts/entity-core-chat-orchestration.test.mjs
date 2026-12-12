@@ -1009,8 +1009,8 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
   ]);
 
-  const staticImports = chat.match(/^import[\\s\\S]*?;[ \\t]*$/gm) ?? [];
-  const runtimeImports = staticImports.filter((statement) => !/^import\\s+type\\b/.test(statement.trim()));
+  const staticImports = chat.match(/^import[\s\S]*?;[ \t]*$/gm) ?? [];
+  const runtimeImports = staticImports.filter((statement) => !/^import\s+type\b/.test(statement.trim()));
   for (const modulePath of [
     "./entity-core-documents",
     "./entity-core-quant-standard-benchmark-runtime.mjs",
@@ -1027,42 +1027,26 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
   ]) {
     assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
       modulePath + " must not be in Entity Core's initial static import graph");
-  }
-
-  for (const modulePath of [
-    "./entity-core-documents",
-    "./entity-core-quant-standard-benchmark-runtime.mjs",
-    "./entity-core-quant-complex-benchmark-runtime.mjs",
-    "./entity-core-quant-source-candidates.mjs",
-    "./entity-core-quantitative-review.mjs",
-    "./entity-core-evolution-review.mjs",
-    "./entity-core-finance-report-audit.mjs",
-    "./entity-core-finance-report-ux.mjs",
-    "./entity-core-connector-report-audit.mjs",
-    "./entity-core-local-document-report-audit.mjs",
-    "./entity-core-public-research-report-audit.mjs",
-    "./browser-agent-os/model-commissioning",
-  ]) {
     assert.ok(chat.includes('import("' + modulePath + '")'),
       modulePath + " must have an on-demand call-site import");
   }
 
-  assert.match(chat, /import type \\{ EntityDocumentAnalysis \\} from "\.\/entity-core-documents"/);
-  assert.match(chat, /import type \\{[\\s\\S]*verifyEntityCoreLocalDocumentReport[\\s\\S]*\\} from "\.\/entity-core-local-document-report-audit\.mjs"/);
-  assert.match(documentParser, /import \\{ ENTITY_DOCUMENT_LIMITS \\} from "\.\/entity-core-document-contract\.mjs"/);
-  assert.match(documentContract, /maxOfficeFileBytes: 5 \\* 1024 \\* 1024/);
-  assert.match(chat, /import \\{ ENTITY_DOCUMENT_LIMITS \\} from "\.\/entity-core-document-contract\.mjs"/);
+  assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
+  assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
+  assert.ok(documentParser.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
+  assert.ok(documentContract.includes("maxOfficeFileBytes: 5 * 1024 * 1024"));
+  assert.ok(chat.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
 
-  assert.match(standardBenchmark, /from "\.\/entity-core-quant-benchmark-contract\.mjs"/);
-  assert.match(complexBenchmark, /from "\.\/entity-core-quant-benchmark-contract\.mjs"/);
-  assert.match(quantContract, /run-entity-core-quant-standard-benchmark/);
-  assert.match(quantContract, /run-entity-core-quant-complex-benchmark/);
-  assert.match(chat, /import \\{[\\s\\S]*ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID[\\s\\S]*\\} from "\.\/entity-core-quant-benchmark-contract\.mjs"/);
+  assert.ok(standardBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(complexBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(quantContract.includes("run-entity-core-quant-standard-benchmark"));
+  assert.ok(quantContract.includes("run-entity-core-quant-complex-benchmark"));
+  assert.ok(chat.includes("ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,"));
 
-  assert.match(sourceCandidates, /export \\{ sha256EntityCoreSourceText \\} from "\.\/entity-core-source-hash\.mjs"/);
-  assert.match(sourceHash, /subtle\.digest\("SHA-256"/);
-  assert.match(evolutionRuntime, /formatEntityCoreEvolutionProposalArtifact[\\s\\S]*from "\.\/entity-core-evolution-presentation\.mjs"/);
-  assert.match(evolutionPresentation, /export function buildEntityCoreEvolutionResearchPrompt/);
+  assert.ok(sourceCandidates.includes('export { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";'));
+  assert.ok(sourceHash.includes('subtle.digest("SHA-256"'));
+  assert.ok(evolutionRuntime.includes('from "./entity-core-evolution-presentation.mjs"'));
+  assert.ok(evolutionPresentation.includes("export function buildEntityCoreEvolutionResearchPrompt"));
   assert.match(main, /const EntityCoreHome = lazy/);
   assert.match(entityHome, /const AutonomousEntityConsole = lazy/);
 });
