@@ -35,7 +35,7 @@ function downloadBackup(content: string) {
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
 function displayCount(value: number) {
@@ -76,6 +76,10 @@ export function EntityCoreRecoveryControls() {
       if (!state) throw new Error("No persisted Entity Core state is available to back up.");
       const snapshot = createEntityCoreRecoverySnapshot(state, accountId);
       const encrypted = await encryptEntityCoreRecoverySnapshot(snapshot, backupPassphrase);
+      const activeAccountId = await getSignedInAccountId();
+      if (activeAccountId !== accountId) {
+        throw new Error("The signed-in account changed while the backup was being created. No file was downloaded.");
+      }
       const summary = summarizeEntityCoreRecoverySnapshot(snapshot);
       downloadBackup(encrypted);
       setNotice(
@@ -117,6 +121,10 @@ export function EntityCoreRecoveryControls() {
       const snapshot = await decryptEntityCoreRecoverySnapshot(
         await selectedFile.arrayBuffer(), restorePassphrase, accountId,
       );
+      const activeAccountId = await getSignedInAccountId();
+      if (activeAccountId !== accountId) {
+        throw new Error("The signed-in account changed while the backup was being inspected. Inspect it again after signing in to the owning account.");
+      }
       const summary = summarizeEntityCoreRecoverySnapshot(snapshot);
       setPreparedSnapshot(snapshot);
       setPreview(summary);
