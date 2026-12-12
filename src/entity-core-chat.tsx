@@ -7980,7 +7980,7 @@ export function EntityCoreChat() {
           reviewerRunId: verification.executionRunId,
           reviewerInvocationId: verification.reviewerToolInvocationId,
           reviewerOutputHash: verification.reviewerToolOutputHash,
-          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity.modelDigest,
+          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
@@ -8162,7 +8162,7 @@ export function EntityCoreChat() {
           reviewerRunId: verification.executionRunId,
           reviewerInvocationId: verification.reviewerToolInvocationId,
           reviewerOutputHash: verification.reviewerToolOutputHash,
-          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity.modelDigest,
+          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
