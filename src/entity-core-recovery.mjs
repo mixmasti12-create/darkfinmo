@@ -305,6 +305,27 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
       throw new Error("An Entity Core model invocation is unowned, unlinked, cross-runtime or duplicated.");
     }
     requireText(row.modelId, "Model invocation model ID", 180);
+    const identityStatus = row.modelIdentityStatus;
+    const artifactIdentity = row.modelArtifactIdentity;
+    if (identityStatus === undefined && artifactIdentity === undefined) {
+      // Backward-compatible v1 invocation written before loader identity was
+      // carried into Entity Core's private invocation ledger.
+    } else if (identityStatus === "unattested" && (artifactIdentity == null)) {
+      // A regular browser-local call can be recorded without a model proof,
+      // but it can never qualify a model benchmark.
+    } else if (identityStatus === "verified") {
+      const identity = requireObject(artifactIdentity, "Verified model artifact identity");
+      if (identity.attestationVersion !== 1 || !SHA256.test(String(identity.modelDigest ?? ""))
+        || typeof identity.modelRepository !== "string" || !identity.modelRepository.trim()
+        || !/^[a-f0-9]{40}$/i.test(String(identity.modelRevision ?? ""))
+        || identity.webLlmPackageVersion !== "0.2.89"
+        || !/^[a-f0-9]{40}$/i.test(String(identity.modelLibraryRepositoryRevision ?? ""))
+        || !/^[a-f0-9]{64}$/i.test(String(identity.modelLibrarySha256 ?? ""))) {
+        throw new Error("An Entity Core verified invocation has an invalid pinned model identity summary.");
+      }
+    } else {
+      throw new Error("An Entity Core model invocation has an inconsistent verified/unattested identity record.");
+    }
     requireText(row.promptTemplateId, "Model invocation prompt template", 180);
     requireText(row.inputContractId, "Model invocation input contract", 180);
     if (!SHA256.test(String(row.promptHash ?? ""))
@@ -378,6 +399,7 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
       throw new Error("An Entity Core Quant benchmark artifact does not match its exact account, task, run, model or suite.");
     }
     if (riskReview.sourceRuntime !== "entity-core" || riskReview.reviewerAgentId !== "risk-auditor"
+      || (riskReview.reviewerModelDigest != null && riskReview.reviewerModelDigest !== row.modelDigest)
       || riskReview.reviewScope !== "model_task_benchmark_artifact_integrity"
       || riskReview.status !== "passed" || riskReview.passed !== true
       || riskReview.targetTaskId !== row.benchmarkTaskId || riskReview.targetRunId !== row.benchmarkRunId
@@ -396,7 +418,10 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
       const stored = invocation && modelInvocationsById.get(invocation.invocationId);
       if (!stored || stored.agentId !== "quant-strategist" || stored.accountId !== accountId
         || stored.taskId !== row.benchmarkTaskId || stored.executionRunId !== row.benchmarkRunId
-        || stored.modelId !== row.modelName || stored.outputHash !== invocation.outputHash) {
+        || stored.modelId !== row.modelName || stored.outputHash !== invocation.outputHash
+        || (invocation.modelDigest != null && (invocation.modelDigest !== row.modelDigest
+          || stored.modelIdentityStatus !== "verified"
+          || stored.modelArtifactIdentity?.modelDigest !== row.modelDigest))) {
         throw new Error("A Quant benchmark case is missing its exact owner-bound Entity Core model invocation.");
       }
     }
@@ -404,7 +429,10 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
     if (!storedRiskInvocation || storedRiskInvocation.agentId !== "risk-auditor"
       || storedRiskInvocation.accountId !== accountId || storedRiskInvocation.taskId !== row.benchmarkTaskId
       || storedRiskInvocation.executionRunId !== row.benchmarkRunId || storedRiskInvocation.modelId !== row.modelName
-      || storedRiskInvocation.outputHash !== riskReview.reviewerOutputHash) {
+      || storedRiskInvocation.outputHash !== riskReview.reviewerOutputHash
+      || (riskReview.reviewerModelDigest != null && (riskReview.reviewerModelDigest !== row.modelDigest
+        || storedRiskInvocation.modelIdentityStatus !== "verified"
+        || storedRiskInvocation.modelArtifactIdentity?.modelDigest !== row.modelDigest))) {
       throw new Error("A Quant benchmark receipt is missing its exact owner-bound Risk model invocation.");
     }
     taskBenchmarkReceiptIds.add(receiptId);
