@@ -236,13 +236,17 @@ try {
     assert.equal(sourceBefore.schedules[0].enabled, true);
 
     await api(wrongAccount.page, "/cloud-snapshot/bind-account", "POST", { userId: accountB });
-    let accountMismatchRejected = false;
+    const wrongAccountBinding = await api(wrongAccount.page, "/cloud-snapshot/binding");
+    assert.equal(wrongAccountBinding.ownerUserId, accountB, "The isolated destination profile must persist Account B as its owner.");
+    let accountMismatchError = null;
+    let wrongRestoreResult = null;
     try {
-      await api(wrongAccount.page, "/cloud-snapshot/restore", "POST", { snapshot, ownerUserId: accountA });
+      wrongRestoreResult = await api(wrongAccount.page, "/cloud-snapshot/restore", "POST", { snapshot, ownerUserId: accountA });
     } catch (error) {
-      accountMismatchRejected = /already linked to a different account/.test(String(error?.message ?? error));
+      accountMismatchError = String(error?.message ?? error);
     }
-    assert.equal(accountMismatchRejected, true, "A profile bound to another account must reject restore before writing data.");
+    assert.ok(accountMismatchError, "Cross-account restore must reject; observed result: " + JSON.stringify(wrongRestoreResult));
+    assert.match(accountMismatchError, /already linked to a different account/i, "Restore must explain the owner mismatch; actual rejection: " + accountMismatchError);
     const wrongProfileState = await readStores(wrongAccount.page, ["missions", "tasks", "invocations"]);
     assert.deepEqual(wrongProfileState.missions, []);
     assert.deepEqual(wrongProfileState.tasks, []);
