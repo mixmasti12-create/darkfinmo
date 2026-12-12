@@ -339,8 +339,18 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
   await requireCurrentOwner();
   const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
   for (const receipt of validated.state.taskBenchmarkReceipts ?? []) {
-    const artifactHash = await hashTaskBenchmarkArtifact(receipt.artifact);
-    if (artifactHash !== receipt.artifactHash || receipt.riskReview?.targetArtifactHash !== artifactHash) {
+    const artifact = receipt.artifact;
+    const riskReview = receipt.riskReview;
+    const reviewedAt = receipt.reviewedAt;
+    if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)
+      || !riskReview || typeof riskReview !== "object" || Array.isArray(riskReview)
+      || typeof reviewedAt !== "string" || !Number.isFinite(Date.parse(reviewedAt))) {
+      throw new Error("An imported Entity Core Quant receipt is missing its artifact, Risk review or review timestamp.");
+    }
+    const artifactRecord = artifact as Record<string, unknown>;
+    const riskReviewRecord = riskReview as Record<string, unknown>;
+    const artifactHash = await hashTaskBenchmarkArtifact(artifactRecord);
+    if (artifactHash !== receipt.artifactHash || riskReviewRecord.targetArtifactHash !== artifactHash) {
       throw new Error("An imported Entity Core Quant receipt does not match its exact Risk-reviewed artifact digest.");
     }
     const expectedProfile = {
@@ -357,7 +367,7 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
       modelDigest: receipt.modelDigest,
     };
     const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
-      now: new Date(receipt.reviewedAt),
+      now: new Date(reviewedAt),
       maxAgeDays: 30,
     });
     if (!qualification.qualified || qualification.status !== "qualified") {
