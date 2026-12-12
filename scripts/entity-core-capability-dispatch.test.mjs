@@ -803,6 +803,34 @@ test("Data Scout Finance & News output preserves a bounded source manifest for e
   }]);
 });
 
+test("Data Scout Finance & News output applies the same six-source review bound as Risk", async () => {
+  const sources = Array.from({ length: 7 }, (_, index) => ({
+    title: "Source " + (index + 1),
+    url: "https://example.com/source-" + (index + 1),
+    publishedAt: null,
+    retrievedAt: "2026-12-12T21:00:00.000Z",
+    pageRetrievedAt: null,
+    pageStatus: "search-snippet-only",
+  }));
+  const executor = createEntityCoreCapabilityExecutor({
+    executorId: "entity-core-finance-news",
+    capabilityId: "finance-news.direct-research",
+    executeCapability: async () => undefined,
+    readOutcome: () => ({
+      status: "completed",
+      summary: "Data Scout captured seven raw leads.",
+      sources,
+    }),
+  });
+  const result = await executor({
+    ...invocation("finance-news.direct-research", "entity-core-finance-news"),
+    step: { stepId: "collect-finance-evidence", executorId: "entity-core-finance-news", agentId: "data-scout" },
+  });
+  assert.equal(result.taskDisposition, "completed");
+  assert.equal(result.sources.length, 6);
+  assert.equal(result.sources.at(-1).url, "https://example.com/source-6");
+});
+
 test("Data Scout Finance & News output blocks unsafe or ambiguous source manifests", async () => {
   const executor = createEntityCoreCapabilityExecutor({
     executorId: "entity-core-finance-news",
