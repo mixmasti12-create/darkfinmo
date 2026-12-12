@@ -546,6 +546,7 @@ export function MarketHistoryPanel() {
           return { ...source, pageStatus: "search-snippet-only" as const };
         }
       }));
+      if (researchRequestRef.current !== controller || controller.signal.aborted) return;
       const enrichedReport: IntelligenceReport = {
         ...payload,
         research: { ...payload.research, results: enrichedRows },
@@ -554,6 +555,7 @@ export function MarketHistoryPanel() {
       document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: enrichedReport } }));
       setStatus("Research run completed. Review source coverage and limitations alongside the results. The Agent OS will check whether any returned sources qualify for follow-up.");
     } catch (caught) {
+      if (researchRequestRef.current !== controller) return;
       if (controller.signal.aborted && caught instanceof DOMException && caught.name === "AbortError") return;
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
       setStatus("No research report was returned. Your search has not generated a forecast.");
