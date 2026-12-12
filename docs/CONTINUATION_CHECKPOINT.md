@@ -1,10 +1,10 @@
 # DarkFinMo continuation checkpoint
 
-**Last verified:** 12 December 2026 — after PR #616 merge, post-merge validation and production deployment  
+**Last verified:** 12 December 2026 — after PR #619 merge, post-merge validation and production deployment  
 **Repository:** `mixmasti12-create/darkfinmo`  
 **Canonical branch:** `main`  
-**Verified implementation main commit:** `4e06579883df690324244d23439af0416e409d44`  
-**Verified live deployment:** `dep-dcejjn8jo6nc73c4975g` on exact SHA `4e06579883df690324244d23439af0416e409d44`  
+**Verified implementation main commit:** `59653bbc00f01f87c973a689f2dc06ab0eb6260f`  
+**Verified live deployment:** `dep-dcek3ji4lgvc73el14o0` on exact SHA `59653bbc00f01f87c973a689f2dc06ab0eb6260f`  
 **Product direction:** Digital Workforce → Autonomous Departments → Governed AI Organization.
 
 This is the compact project-wide recovery record. GitHub main, exact-head CI and Render's live deployment are the operational source of truth. Chat history and saved memory support continuity but do not replace repository state. Refresh this file after each substantial implementation or verification unit.
@@ -13,13 +13,26 @@ This is the compact project-wide recovery record. GitHub main, exact-head CI and
 
 - Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`), Free plan, Singapore, one instance.
 - Public URL: https://darkfinmo-production.onrender.com
-- Latest verified live deploy: [dep-dcejjn8jo6nc73c4975g](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcejjn8jo6nc73c4975g), status `live`, completed 12 December 2026 12:13:00 UTC.
-- Exact deployed GitHub main commit: `4e06579883df690324244d23439af0416e409d44` (merge of PR #616).
-- Configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. The exact-main Render build completed 1,935 tests with zero failures, the Vite production build, release-manifest SHA verification and built-server smoke; the service started successfully on port 10000.
-- Post-merge DarkFinMo CI [48972352201](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352201), browser/workspace/account acceptance [48972352216](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352216), Android Companion [48972352225](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352225), GitLab backup mirror [48972352280](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48972352280) and [CircleCI](https://app.circleci.com/workflow/d06ca3f6-10c2-45dc-8e0f-f45236024044/job/683bb4dd-3b30-428a-8bbd-975aedc4243b) all passed. The isolated Function was published as a build artifact only; no hosted worker was activated.
+- Latest verified live deploy: [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0), status live, completed 12 December 2026 12:47:22 UTC.
+- Exact deployed GitHub main commit: `59653bbc00f01f87c973a689f2dc06ab0eb6260f` (merge of PR #619).
+- Configured Render build command remains `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`. The exact-main build passed 1,935 tests with zero failures, Vite build, release-manifest SHA verification and built-server smoke; the service started on port 10000.
+- Post-merge DarkFinMo CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/workspace/account acceptance [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab backup mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. PR #619 exact-head DarkFinMo CI [48975007900](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007900), browser/account smoke [48975007872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007872) and CircleCI passed; the log explicitly records the real two-tab recovery acceptance. The isolated Function remains a build artifact only; no hosted worker was activated.
 - Render settings were re-read: `autoDeploy=yes`, `autoDeployTrigger=checksPass`, branch `main`, Free plan, Singapore, one instance, not suspended. Deployment started automatically after checks passed; no manual deploy or gate override was used.
 - Automated browser acceptance and built-server smoke passed. A human owner has not yet completed the real signed-in Finance & News mission or an actual backup/restore transfer onto another device/profile; CI and mocked auth are not those owner-run acceptances.
 - No hosted worker, recurring task, always-on worker or scheduled department is commissioned. No real-money or paper trading is enabled.
+
+## Latest continuation update — PR #619 (12 December 2026)
+
+**Merged and live:** PR #619 merged as `59653bbc00f01f87c973a689f2dc06ab0eb6260f`. Render [dep-dcek3ji4lgvc73el14o0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dcek3ji4lgvc73el14o0) is live on that exact commit, completed 12 December 2026 12:47:22 UTC.
+
+- Added a real two-page, same-origin Chromium acceptance using actual browser Web Locks, IndexedDB and BroadcastChannel. Page one creates a recovery snapshot containing an additional owner-bound completed task and a separate model invocation; page two hydrates the original snapshot before restore, holding stale in-memory state.
+- While page two owns the profile-wide execution lock, restore from page one is rejected with `already_running`; IndexedDB remains unchanged and no invalidation is broadcast.
+- After lock release, the actual store-level restore succeeds. Page two receives the real BroadcastChannel marker, waits for the shared lock, reloads IndexedDB and verifies the added terminal task plus the separate model invocation. The imported terminal task is not re-executed.
+- Exact PR head `06c81cd185f8a27140b056c3d892cea1406afe1a` passed DarkFinMo CI [48975007900](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007900), authenticated browser/account smoke [48975007872](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975007872) and CircleCI. The completed CI log explicitly records: “PASS: actual two-tab IndexedDB recovery, profile-lock exclusion, model-evidence restore and BroadcastChannel refresh.”
+- Post-merge main CI [48975441682](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441682), browser/workspace/account acceptance [48975441661](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441661), GitLab mirror [48975441703](https://github.com/mixmasti12-create/darkfinmo/actions/runs/48975441703) and CircleCI passed. Render built the exact main SHA, passed 1,935 tests with zero failures, production build, release-manifest verification and built-server smoke, then started the existing web service on port 10000.
+- This is synthetic same-browser-context technical acceptance, not a physical second-device transfer or a human owner-run Finance & News/Evolution mission. Entity Core, Node Agent OS and Browser Agent OS runtime/store boundaries remain unchanged.
+
+**Next acceptance priority:** human owner-run real-source Finance & News L2 using the actual attested loaded local model and permitted sources, followed by the separate Evolution terminal review on the same task lineage; then actual encrypted backup/restore on a separate device/profile. Source truth and publisher independence, five settled complex-Quant outcomes per runtime/profile, public visual/signed-in owner walkthrough, physical Android acceptance, free-tier limits and L3/L4 remain open.
 
 ## Latest continuation update — PR #616 (12 December 2026)
 
