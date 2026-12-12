@@ -854,7 +854,7 @@ function normalizeFinanceNewsChildReceipt(value) {
   };
 }
 
-function capabilityOutput(outcome, executorId) {
+export function normalizeEntityCoreCapabilityOutput(outcome, executorId) {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
     return {
       taskDisposition: "blocked",
@@ -1353,7 +1353,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome(input), id);
+    return normalizeEntityCoreCapabilityOutput(await readOutcome(input), id);
   };
 }
 
