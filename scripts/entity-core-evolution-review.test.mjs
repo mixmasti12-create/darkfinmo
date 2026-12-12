@@ -862,3 +862,62 @@ test("Entity Core five-role Finance & News mission has a separate owner-triggere
   assert.equal(result.doctrineActivated, false);
   assert.equal(result.modelWeightsChanged, false);
 });
+
+
+test("Evolution bounds large task evidence before every browser-model message", async () => {
+  const { task } = fixture();
+  task.capabilityCheckpoints = Array.from({ length: 24 }, (_, index) => ({
+    stageId: "checkpoint-" + index,
+    status: "completed",
+    agentId: index % 2 ? "risk-auditor" : "data-scout",
+    executorId: "fixture",
+    summary: "Checkpoint summary ".repeat(18),
+    evidenceMemoryIds: ["evidence-" + index],
+    output: {
+      analysis: "Detailed checkpoint analysis ".repeat(28),
+      warning: "A bounded fixture warning ".repeat(12),
+      sources: Array.from({ length: 4 }, (_, sourceIndex) => ({
+        title: "Issuer filing source " + sourceIndex,
+        url: "https://example.com/filing/" + index + "/" + sourceIndex,
+        retrievedAt: "2026-12-05T06:00:30.000Z",
+        publishedAt: null,
+        snippet: "Captured source excerpt ".repeat(18),
+        pageStatus: "retrieved",
+      })),
+    },
+  }));
+  const traceEvents = Array.from({ length: 40 }, (_, index) => ({
+    eventId: "large-event-" + index,
+    taskId: task.taskId,
+    traceId: task.traceId,
+    status: "completed",
+    eventType: "execution_event",
+    orchestrationEventType: "checkpoint_completed",
+    occurredAt: new Date(Date.UTC(2026, 11, 5, 6, 0, index)).toISOString(),
+    summary: "Long trace event summary ".repeat(16),
+    evidenceMemoryIds: ["evidence-" + (index % 12)],
+  }));
+  const seen = [];
+  const model = responseModel([
+    { summary: "The bounded task snapshot shows the recorded execution and evidence limits.", diagnosticThemes: [] },
+    { summary: "The review context retained representative task evidence within the local-model message budget.", recommendations: [] },
+  ], seen);
+
+  const result = await runReview({ task, traceEvents, model });
+  assert.equal(result.modelInvocations.length, 2);
+  assert.equal(seen.length, 2);
+  for (const call of seen) {
+    for (const message of call.messages) {
+      assert.ok(message.content.length >= 1 && message.content.length <= 12_000,
+        "Every Model Centre message must obey the 12,000-character input contract.");
+    }
+  }
+  const userMessage = seen[0].messages.find((message) => message.role === "user");
+  assert.ok(userMessage);
+  const jsonStart = userMessage.content.indexOf("JSON only:\\n");
+  assert.ok(jsonStart >= 0);
+  const boundedSnapshot = JSON.parse(userMessage.content.slice(jsonStart + "JSON only:\\n".length));
+  assert.ok(boundedSnapshot.reviewContextCoverage);
+  assert.ok(boundedSnapshot.reviewContextCoverage.traceEvents.truncated);
+  assert.ok(boundedSnapshot.reviewContextCoverage.capabilityCheckpoints.truncated);
+});
