@@ -215,7 +215,7 @@ test("malformed browser model response fails closed", async () => {
 
 
 
-test("browser-local model inference has a 120-second hard ceiling and invokes WebLLM interruption", async () => {
+test("browser-local model inference has a 120-second hard ceiling and stops the local model worker", async () => {
   let interrupted = 0;
   let started = 0;
   await assert.rejects(
