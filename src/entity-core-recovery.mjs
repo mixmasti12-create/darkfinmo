@@ -153,6 +153,7 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
   const state = requireObject(snapshot.state, "Recovery state");
   const tasks = requireArray(state.tasks, "Recovery task list", MAX_TASKS);
   const taskIds = new Set();
+  const tasksById = new Map();
   for (const [index, taskValue] of tasks.entries()) {
     const task = requireObject(taskValue, "Recovery task " + (index + 1));
     const taskId = requireText(task.taskId, "Task ID", 240);
@@ -169,6 +170,7 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
     requireTimestamp(task.updatedAt, "Task update time");
     if (taskIds.has(taskId)) throw new Error("The recovery backup contains duplicate task identities.");
     taskIds.add(taskId);
+    tasksById.set(taskId, task);
   }
 
   const trace = requireArray(state.taskTrace, "Task trace", MAX_TRACE_EVENTS);
@@ -179,7 +181,10 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
     if (!taskIds.has(event.taskId) || traceIds.has(eventId)) {
       throw new Error("A task trace event is unlinked or duplicated.");
     }
-    requireText(event.traceId, "Task trace ID", 240);
+    const task = tasksById.get(event.taskId);
+    if (!task || event.traceId !== task.traceId) {
+      throw new Error("A task trace event does not match its exact task trace identity.");
+    }
     requireTimestamp(event.occurredAt, "Task trace timestamp");
     traceIds.add(eventId);
   }
@@ -223,7 +228,8 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
   for (const checkpointValue of checkpoints) {
     const item = requireObject(checkpointValue, "Agent checkpoint");
     if (!AGENT_IDS.has(item.agentId) || !taskIds.has(item.taskId)
-      || typeof item.traceId !== "string" || typeof item.stepId !== "string"
+      || typeof item.traceId !== "string" || item.traceId !== tasksById.get(item.taskId)?.traceId
+      || typeof item.stepId !== "string"
       || !["started", "completed", "failed"].includes(item.phase)
       || !Number.isInteger(item.attempt) || item.attempt < 0
       || !item.state || typeof item.state !== "object" || Array.isArray(item.state)) {
@@ -233,12 +239,17 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
   }
 
   const workspaces = requireArray(state.agentWorkspaces, "Agent workspaces", MAX_WORKSPACES);
+  const workspaceKeys = new Set();
   for (const workspaceValue of workspaces) {
     const item = requireObject(workspaceValue, "Agent workspace");
+    const workspaceKey = String(item.agentId) + ":" + String(item.taskId);
     if (!AGENT_IDS.has(item.agentId) || !taskIds.has(item.taskId)
-      || typeof item.traceId !== "string" || !Array.isArray(item.artifacts) || item.artifacts.length > 80) {
+      || typeof item.traceId !== "string" || item.traceId !== tasksById.get(item.taskId)?.traceId
+      || workspaceKeys.has(workspaceKey)
+      || !Array.isArray(item.artifacts) || item.artifacts.length > 80) {
       throw new Error("An agent workspace is malformed or unlinked from an owned task.");
     }
+    workspaceKeys.add(workspaceKey);
     for (const artifactValue of item.artifacts) {
       const artifact = requireObject(artifactValue, "Agent workspace artifact");
       requireText(artifact.id, "Workspace artifact ID", 240);
@@ -260,7 +271,8 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
       const row = requireObject(rowValue, field + " record");
       const idField = field === "executionToolInvocations" ? "invocationId" : "verificationId";
       const id = requireText(row[idField], field + " identity", 240);
-      if (!taskIds.has(row.taskId) || row.accountId !== accountId || ids.has(id)) {
+      if (!taskIds.has(row.taskId) || row.accountId !== accountId || ids.has(id)
+        || row.traceId !== tasksById.get(row.taskId)?.traceId) {
         throw new Error(field + " contains an unowned, unlinked or duplicated record.");
       }
       ids.add(id);
@@ -272,7 +284,8 @@ export function validateEntityCoreRecoverySnapshot(input, expectedAccountId) {
   for (const rowValue of dispositions) {
     const row = requireObject(rowValue, "Owner review disposition");
     const id = requireText(row.dispositionId, "Disposition ID", 240);
-    if (row.accountId !== accountId || !taskIds.has(row.taskId) || dispositionIds.has(id)) {
+    if (row.accountId !== accountId || !taskIds.has(row.taskId) || dispositionIds.has(id)
+      || row.traceId !== tasksById.get(row.taskId)?.traceId) {
       throw new Error("An owner review disposition is unowned, unlinked or duplicated.");
     }
     dispositionIds.add(id);
@@ -296,17 +309,31 @@ function mergeKeyed(existing, incoming, keyOf) {
 function mergeWorkspaceRows(existing, incoming) {
   const result = Array.isArray(existing) ? existing.map((item) => jsonClone(item, "Existing workspace")) : [];
   let addedArtifacts = 0;
+  let skippedWorkspaces = 0;
+  let skippedArtifacts = 0;
   for (const next of incoming) {
     const index = result.findIndex((item) => item.agentId === next.agentId && item.taskId === next.taskId);
     if (index < 0) {
+      if (result.length >= MAX_WORKSPACES) {
+        skippedWorkspaces += 1;
+        skippedArtifacts += next.artifacts.length;
+        continue;
+      }
       result.push(jsonClone(next, "Recovery workspace"));
       addedArtifacts += next.artifacts.length;
       continue;
     }
     const prior = result[index];
-    if (prior.traceId !== next.traceId) continue;
-    const artifacts = mergeKeyed(prior.artifacts, next.artifacts, (item) => item.id);
-    addedArtifacts += Math.max(0, artifacts.length - (prior.artifacts ?? []).length);
+    if (prior.traceId !== next.traceId) {
+      skippedWorkspaces += 1;
+      skippedArtifacts += next.artifacts.length;
+      continue;
+    }
+    const priorArtifacts = Array.isArray(prior.artifacts) ? prior.artifacts : [];
+    const mergedArtifacts = mergeKeyed(priorArtifacts, next.artifacts, (item) => item.id);
+    const artifacts = mergedArtifacts.slice(0, 80);
+    addedArtifacts += Math.max(0, artifacts.length - priorArtifacts.length);
+    skippedArtifacts += Math.max(0, mergedArtifacts.length - artifacts.length);
     result[index] = {
       ...prior,
       artifacts,
@@ -314,7 +341,7 @@ function mergeWorkspaceRows(existing, incoming) {
         ? next.updatedAt : prior.updatedAt,
     };
   }
-  return { rows: result, addedArtifacts };
+  return { rows: result.slice(0, MAX_WORKSPACES), addedArtifacts, skippedWorkspaces, skippedArtifacts };
 }
 
 function markInterruptedTask(task, importedAt) {
@@ -346,11 +373,14 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
 
   const agentMemories = { ...(current.agentMemories ?? {}) };
   let addedPrivateMemories = 0;
+  let skippedPrivateMemories = 0;
   for (const [agentId, rows] of Object.entries(imported.agentMemories)) {
     const prior = Array.isArray(agentMemories[agentId]) ? agentMemories[agentId] : [];
     const merged = mergeKeyed(prior, rows, (item) => item.id);
-    addedPrivateMemories += Math.max(0, merged.length - prior.length);
-    agentMemories[agentId] = merged.slice(-MAX_PRIVATE_MEMORIES_PER_AGENT);
+    const retained = merged.slice(0, MAX_PRIVATE_MEMORIES_PER_AGENT);
+    addedPrivateMemories += Math.max(0, retained.length - prior.length);
+    skippedPrivateMemories += Math.max(0, merged.length - retained.length);
+    agentMemories[agentId] = retained;
   }
 
   const workspaces = mergeWorkspaceRows(current.agentWorkspaces, imported.agentWorkspaces);
@@ -365,14 +395,18 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
   const mergedTrace = mergeKeyed(current.taskTrace, imported.taskTrace, (item) => item.eventId);
   const mergedMemories = mergeKeyed(current.memories, imported.memories, (item) => item.id);
 
+  const allCheckpoints = mergeKeyed(current.agentCheckpoints, imported.agentCheckpoints, (item) =>
+    item.checkpointId || [item.agentId, item.taskId, item.executionRunId ?? "", item.stepId, item.phase, item.attempt].join(":"));
+  const mergedCheckpoints = allCheckpoints.slice(0, MAX_CHECKPOINTS);
+  const skippedCheckpoints = Math.max(0, allCheckpoints.length - mergedCheckpoints.length);
+
   const mergedState = {
     ...current,
     tasks,
     taskTrace: mergedTrace,
     memories: mergedMemories,
     agentMemories,
-    agentCheckpoints: mergeKeyed(current.agentCheckpoints, imported.agentCheckpoints, (item) =>
-      item.checkpointId || [item.agentId, item.taskId, item.executionRunId ?? "", item.stepId, item.phase, item.attempt].join(":")),
+    agentCheckpoints: mergedCheckpoints,
     agentWorkspaces: workspaces.rows,
     executionToolInvocations: mergedToolInvocations,
     executionVerifications: mergedVerifications,
@@ -386,8 +420,12 @@ export function mergeEntityCoreRecoverySnapshot(currentState, inputSnapshot, imp
       importedTaskTraceEvents: Math.max(0, mergedTrace.length - (Array.isArray(current.taskTrace) ? current.taskTrace.length : 0)),
       importedEvidenceMemories: Math.max(0, mergedMemories.length - (Array.isArray(current.memories) ? current.memories.length : 0)),
       importedPrivateMemories: addedPrivateMemories,
+      skippedPrivateMemoriesForCapacity: skippedPrivateMemories,
       importedCheckpoints: Math.max(0, mergedState.agentCheckpoints.length - (Array.isArray(current.agentCheckpoints) ? current.agentCheckpoints.length : 0)),
+      skippedCheckpointsForCapacity: skippedCheckpoints,
       importedWorkspaceArtifacts: workspaces.addedArtifacts,
+      skippedWorkspacesForCapacity: workspaces.skippedWorkspaces,
+      skippedWorkspaceArtifactsForCapacity: workspaces.skippedArtifacts,
       importedToolInvocations: Math.max(0, mergedToolInvocations.length - (Array.isArray(current.executionToolInvocations) ? current.executionToolInvocations.length : 0)),
       importedRiskVerifications: Math.max(0, mergedVerifications.length - (Array.isArray(current.executionVerifications) ? current.executionVerifications.length : 0)),
       importedOwnerDispositions: Math.max(0, mergedDispositions.length - (Array.isArray(current.executionClaimDispositions) ? current.executionClaimDispositions.length : 0)),
