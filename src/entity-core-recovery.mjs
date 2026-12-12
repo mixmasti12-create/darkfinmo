@@ -2,6 +2,7 @@ const FORMAT = "darkfinmo.entity-core-recovery";
 const VERSION = 1;
 const KDF_ITERATIONS = 310_000;
 const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+const MAX_ENVELOPE_BYTES = Math.ceil(MAX_BACKUP_BYTES * 4 / 3) + 8_192;
 const MAX_TASKS = 1_000;
 const MAX_TRACE_EVENTS = 10_000;
 const MAX_MEMORIES = 160;
@@ -460,7 +461,7 @@ export async function decryptEntityCoreRecoverySnapshot(input, passphrase, expec
   let envelope;
   try {
     const text = typeof input === "string" ? input : decoder.decode(input);
-    if (encoder.encode(text).byteLength > MAX_BACKUP_BYTES + 4_096) throw new Error("Backup file exceeds the 20 MB limit.");
+    if (encoder.encode(text).byteLength > MAX_ENVELOPE_BYTES) throw new Error("Encrypted backup file exceeds the supported 20 MB payload limit.");
     envelope = JSON.parse(text);
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "Backup file is not valid UTF-8 JSON.");
