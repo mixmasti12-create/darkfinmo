@@ -108,6 +108,10 @@ export function EntityCoreRecovery() {
       const latestAccountId = await getSignedInAccountId();
       if (latestAccountId !== accountId) throw new Error("The signed-in account changed during recovery import. No state was restored.");
       const currentState = await loadEntityState();
+      const existingInvocations = await listEntityModelInvocations({ limit: 1000 });
+      if (existingInvocations.length > 0) {
+        throw new Error("This browser profile already contains Model Centre invocation history. Import into a clean profile so separate model history is not overwritten or combined.");
+      }
       const restoredState = restoreEntityCoreRecoverySnapshot(snapshot, currentState, { accountId, now: new Date() });
       const taskIds = [...new Set(restoredState.tasks?.flatMap((task) => [task.taskId, task.canonicalTaskId])
         .filter((value): value is string => typeof value === "string" && value.trim().length > 0) ?? [])];
@@ -184,7 +188,7 @@ export function EntityCoreRecovery() {
       <p className="entity-core-recovery-notice" role="status">{notice}</p>
       {error ? <p className="entity-core-recovery-error" role="alert">{error}</p> : null}
       <p className="entity-core-recovery-footnote">
-        AES-256-GCM encryption with PBKDF2-SHA-256. The export includes account-linked tasks, task evidence, private employee memories created with account binding, workspaces, checkpoints, tool and Risk receipts, and model invocation provenance. It excludes original attachments, local model files, chat transcripts, role pause settings and unbound legacy employee memories. Import requires the same signed-in account and an empty Entity Core profile. In-flight work is marked interrupted and is never restarted automatically.
+        AES-256-GCM encryption with PBKDF2-SHA-256. The export includes account-linked tasks, task evidence, private employee memories created with account binding, workspaces, checkpoints, tool and Risk receipts, and model invocation provenance. It excludes original attachments, local model files, chat transcripts, role pause settings and unbound legacy employee memories. Imported task records are for inspection; because the originating chat transcript is not included, this file does not restore a resumable conversation. Import requires the same signed-in account and a clean Entity Core/Model Centre profile. In-flight work is marked interrupted and is never restarted automatically.
       </p>
     </section>
   );
