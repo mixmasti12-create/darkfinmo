@@ -300,6 +300,8 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
   ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
   assert.match(chat, /summarizeEntityCoreSourceIdentityCoverage\(acceptedSources\)/,
     "Risk must report curated hostname-identity coverage for its exact accepted source set.");
+  assert.match(chat, /const sourceIdentityCoverage = summarizeEntityCoreSourceIdentityCoverage\(research\.sources\)/,
+    "Commander must render identity coverage from the persisted report source set after reload.");
   assert.match(chat, /sourceIdentityCoverage\.summary/,
     "The coverage note must persist in the Risk summary and report warning.");
   assert.ok(chat.includes("do not prove distinct ownership, editorial independence"),
