@@ -1208,14 +1208,6 @@ export function createEntityTaskRecord(
   if (taskType && !/^[a-z][a-z0-9_-]{0,39}$/.test(taskType)) {
     throw new Error("Entity Core task type is invalid.");
   }
-  if (draft.parentTaskId != null && parentTask) {
-    if (parentTask.taskType === "news_research" && parentTask.assignedAgentId !== "ux-intelligence") {
-      throw new Error("A news-research parent task must be owned by UX Intelligence.");
-    }
-    if (taskType === "finance_research" && assignedAgentId !== "data-scout") {
-      throw new Error("A finance-research child task must be assigned to Data Scout.");
-    }
-  }
   const executionPlan = draft.executionPlan ?? null;
   if (executionPlan && (
     executionPlan.version !== 1
@@ -1250,6 +1242,14 @@ export function createEntityTaskRecord(
     if (currentChildren.length >= 12) throw new Error("Entity Core parent task has reached its bounded child-task limit.");
   } else if (draft.parentTaskId !== undefined && draft.parentTaskId !== null) {
     throw new Error("Entity Core parent task ID is invalid.");
+  }
+  if (parentTask) {
+    if (parentTask.taskType === "news_research" && parentTask.assignedAgentId !== "ux-intelligence") {
+      throw new Error("A news-research parent task must be owned by UX Intelligence.");
+    }
+    if (taskType === "finance_research" && assignedAgentId !== "data-scout") {
+      throw new Error("A finance-research child task must be assigned to Data Scout.");
+    }
   }
   if (executionPlan?.selectedAgentIds && (
     executionPlan.selectedAgentIds.length < 1
