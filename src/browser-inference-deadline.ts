@@ -11,16 +11,16 @@ export class BrowserModelInferenceDeadlineError extends Error {
 
 /**
  * Bound one local model invocation. The shared kernel serializes all requests,
- * so the engine-wide interrupt applies to the single inference currently held
+ * so the engine-wide stop applies to the single inference currently held
  * by this operation. No network or hosted-model fallback is attempted.
  */
 export async function runWithBrowserModelInferenceDeadline<T>(
   operation: () => Promise<T>,
-  interrupt: () => void,
+  stop: () => void,
   timeoutMs = MAX_BROWSER_MODEL_INFERENCE_MS,
 ): Promise<T> {
   if (typeof operation !== "function") throw new TypeError("A browser model operation is required.");
-  if (typeof interrupt !== "function") throw new TypeError("A browser model interrupt callback is required.");
+  if (typeof stop !== "function") throw new TypeError("A browser model stop callback is required.");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_BROWSER_MODEL_INFERENCE_MS) {
     throw new TypeError("Browser model invocation budgets must be between 1 and 120,000 milliseconds.");
   }
@@ -30,7 +30,7 @@ export async function runWithBrowserModelInferenceDeadline<T>(
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       timedOut = true;
-      try { interrupt(); } catch { /* Timeout classification must not depend on interrupt transport. */ }
+      try { stop(); } catch { /* Timeout classification must not depend on stop transport. */ }
       reject(new BrowserModelInferenceDeadlineError(timeoutMs));
     }, timeoutMs);
   });
