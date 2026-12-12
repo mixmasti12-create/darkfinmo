@@ -1005,7 +1005,7 @@ test("Entity Core Finance & News Risk persists metadata-only source diversity wi
   assert.match(riskHandler, /assessEntityCoreSourceDiversity\(acceptedSources\)/);
   assert.match(riskHandler, /sourceDiversitySummary/);
   assert.match(riskHandler, /sourceDiversity,\s*\}/);
-  assert.match(riskHandler, /sourceIndependenceStatus: "not_assessed"/);
+  assert.match(riskHandler, /Source metadata checks do not independently verify publisher claims/);
   assert.match(checkpointCore, /sourceDiversity\?: \{/);
   assert.match(checkpointCore, /domain_registry_diversity_only_not_publisher_independence/);
   assert.match(checkpointCore, /rawSourceDiversity\.sourceIndependenceStatus === "not_assessed"/);
