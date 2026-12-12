@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
@@ -591,13 +592,22 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
   const pageWarnings: string[] = [];
   for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
     try {
-      const pageResponse = await fetch("/api/v1/research/page", {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ url: source.url }),
+      const controller = new AbortController();
+      const { pageResponse, pageBody } = await runWithTimeout(async () => {
+        const pageResponse = await fetch("/api/v1/research/page", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ url: source.url }),
+          signal: controller.signal,
+        });
+        const pageBody: unknown = await pageResponse.json().catch(() => null);
+        return { pageResponse, pageBody };
+      }, {
+        timeoutMs: 15_000,
+        errorMessage: "Public source page retrieval timed out after 15 seconds.",
+        onTimeout: () => controller.abort(),
       });
-      const pageBody: unknown = await pageResponse.json().catch(() => null);
       if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
         const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
           ? (pageBody as Record<string, unknown>).message
@@ -652,11 +662,20 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
 }
 
 async function runPublicResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
+  const controller = new AbortController();
+  const { response, body } = await runWithTimeout(async () => {
+    const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { response, body };
+  }, {
+    timeoutMs: 25_000,
+    errorMessage: "Entity Core public research timed out after 25 seconds.",
+    onTimeout: () => controller.abort(),
   });
-  const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
@@ -695,11 +714,20 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
 }
 
 async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
+  const controller = new AbortController();
+  const { response, body } = await runWithTimeout(async () => {
+    const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { response, body };
+  }, {
+    timeoutMs: 45_000,
+    errorMessage: "Entity Core financial research timed out after 45 seconds.",
+    onTimeout: () => controller.abort(),
   });
-  const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
   }
@@ -972,11 +1000,20 @@ function buildFinanceResearchAnswer(
   return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
 async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
+  const controller = new AbortController();
+  const { response, body } = await runWithTimeout(async () => {
+    const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { response, body };
+  }, {
+    timeoutMs: 25_000,
+    errorMessage: "World Bank research timed out after 25 seconds.",
+    onTimeout: () => controller.abort(),
   });
-  const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("World Bank macro data returned HTTP " + response.status + ".");
   }
