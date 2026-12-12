@@ -9,9 +9,150 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 page.setDefaultTimeout(25_000);
+
+// This acceptance stubs only the browser Worker boundary for the separate
+// owner-triggered Evolution review. It does not download or execute a model.
+// The five-specialist finance mission below still captures the actual SEC page.
+await page.addInitScript(() => {
+  window.__darkfinmoEvolutionMockCalls = [];
+  Object.defineProperty(navigator, "gpu", {
+    configurable: true,
+    value: {
+      requestAdapter: async () => ({ features: { has: () => false } }),
+    },
+  });
+
+  // Record actual profile-lock request origins without changing Web Locks
+  // ordering or ownership. This lets a failed owner-review test identify the
+  // operation that still owns the single-profile execution lane.
+  window.__darkfinmoProfileLockObservations = [];
+  const nativeLockRequest = navigator.locks.request.bind(navigator.locks);
+  Object.defineProperty(navigator.locks, "request", {
+    configurable: true,
+    value(name, optionsOrCallback, callbackMaybe) {
+      const options = typeof optionsOrCallback === "function" ? undefined : optionsOrCallback;
+      const callback = typeof optionsOrCallback === "function" ? optionsOrCallback : callbackMaybe;
+      const observation = {
+        name: String(name),
+        mode: options?.mode ?? "exclusive",
+        ifAvailable: options?.ifAvailable ?? null,
+        requestedAt: Date.now(),
+        acquiredAt: null,
+        releasedAt: null,
+        granted: null,
+        stack: (new Error("Web Lock request origin")).stack?.split(/\r?\n/).slice(2, 14).join(" | ") ?? "",
+      };
+      window.__darkfinmoProfileLockObservations.push(observation);
+      const observedCallback = async (lock) => {
+        observation.acquiredAt = Date.now();
+        observation.granted = Boolean(lock);
+        try {
+          return await callback(lock);
+        } finally {
+          observation.releasedAt = Date.now();
+        }
+      };
+      return options === undefined
+        ? nativeLockRequest(name, observedCallback)
+        : nativeLockRequest(name, options, observedCallback);
+    },
+  });
+
+  class SyntheticEvolutionWorker extends EventTarget {
+    constructor() {
+      super();
+      this.closed = false;
+    }
+
+    postMessage(message) {
+      const respond = (content) => {
+        if (this.closed) return;
+        this.dispatchEvent(new MessageEvent("message", {
+          data: { kind: "return", uuid: message?.uuid, content },
+        }));
+      };
+
+      window.setTimeout(() => {
+        if (message?.type === "darkfinmo-browser-model-load") {
+          respond(null);
+          return;
+        }
+        if (message?.kind === "chatCompletionNonStreaming") {
+          const messages = message.content?.request?.messages ?? [];
+          const system = messages.find((item) => item.role === "system")?.content ?? "";
+          let role;
+          let payload;
+          if (system.includes("You are Commander conducting")) {
+            role = "commander";
+            payload = {
+              summary: "The completed Finance & News task retained the captured source and its review checkpoints.",
+              diagnosticThemes: ["Source-verification caveats remain explicit in the saved report."],
+            };
+          } else if (system.includes("You are Evolution Agent")) {
+            role = "evolution-agent";
+            payload = {
+              summary: "The published report keeps its source-verification limitations visible, and the UX review is persisted separately.",
+              recommendations: [{
+                title: "Keep verification gaps prominent in owner review",
+                observation: "The report retains explicit source-verification caveats and a separate UX review checkpoint.",
+                recommendation: "Keep a concise source-verification gap note adjacent to the owner-facing report review.",
+                targetAgentId: "ux-intelligence",
+                sourceReferences: [
+                  { type: "checkpoint", id: "finance-report-ux-review" },
+                  { type: "checkpoint", id: "finance-report-published" },
+                ],
+              }],
+            };
+          } else if (system.includes("You are Risk Auditor separately assessing")) {
+            role = "risk-auditor";
+            payload = {
+              passed: true,
+              explanation: "This narrow presentation recommendation is grounded in the exact UX review and published-report checkpoints.",
+              objections: [],
+            };
+          } else {
+            role = "unexpected";
+            payload = { error: "Unexpected model role in Evolution acceptance." };
+          }
+          window.__darkfinmoEvolutionMockCalls.push(role);
+          respond({
+            choices: [{ message: { content: JSON.stringify(payload) } }],
+            usage: { prompt_tokens: 24, completion_tokens: 18 },
+          });
+          return;
+        }
+        if (message?.kind === "unload") respond(null);
+      }, 0);
+    }
+
+    terminate() {
+      this.closed = true;
+    }
+  }
+
+  Object.defineProperty(window, "Worker", {
+    configurable: true,
+    writable: true,
+    value: SyntheticEvolutionWorker,
+  });
+});
 const pageErrors = [];
+const authRequests = [];
+const ownerAccountId = "11111111-1111-4111-8111-111111111111";
+const ownerFixtureTime = "2026-12-13T10:00:00.000Z";
 const calls = { publicSearch: 0, instrumentSearch: 0, actualPageReader: [] };
 page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("console", (message) => {
+  if (message.type() === "error" && pageErrors.length < 20) {
+    pageErrors.push("console: " + message.text().slice(0, 300));
+  }
+});
+page.on("requestfailed", (request) => {
+  if (pageErrors.length < 20) {
+    pageErrors.push("requestfailed: " + new URL(request.url()).pathname + " · "
+      + (request.failure()?.errorText ?? "unknown"));
+  }
+});
 page.on("request", (request) => {
   const url = new URL(request.url());
   if (url.pathname === "/api/v1/research/search") calls.publicSearch += 1;
@@ -147,6 +288,18 @@ async function readFinanceTask() {
         memories,
         verifications,
         invocations,
+        evolutionArtifacts: (state?.agentWorkspaces ?? [])
+          .filter((workspace) => workspace.agentId === "evolution-agent"
+            && workspace.taskId === task.taskId
+            && workspace.traceId === task.traceId)
+          .flatMap((workspace) => workspace.artifacts ?? [])
+          .filter((artifact) => artifact.stepId === "evolution-review")
+          .map((artifact) => ({
+            title: artifact.title,
+            stepId: artifact.stepId,
+            content: artifact.content,
+            evidenceRefs: artifact.evidenceRefs ?? [],
+          })),
         traceEvents: traceEvents.map((event) => ({
           eventType: event.orchestrationEventType,
           agentId: event.agentId,
@@ -172,6 +325,65 @@ try {
         results: [],
         warning: "The general-news lane is fixed to no results in this instrument-specific acceptance; the official SEC filing lead is supplied by the dedicated instrument research fixture.",
       }),
+    });
+  });
+
+  // Owner-triggered Evolution requires an authenticated account context.
+  // Use the same synthetic Neon session shape as the signed-in owner-review
+  // browser acceptance rather than exercising the guest path.
+  await page.route("https://auth.fixture.test/**", async (route) => {
+    authRequests.push({ method: route.request().method(), url: route.request().url() });
+    const corsHeaders = {
+      "access-control-allow-origin": new URL(baseUrl).origin,
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "authorization,content-type,x-requested-with",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "content-type": "application/json",
+    };
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: corsHeaders, body: "" });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: corsHeaders,
+      body: JSON.stringify({
+        session: {
+          id: "session-entity-core-evolution-e2e",
+          token: "synthetic-owner-review-session-token",
+          userId: ownerAccountId,
+          expiresAt: "2027-01-01T00:00:00.000Z",
+          createdAt: ownerFixtureTime,
+          updatedAt: ownerFixtureTime,
+        },
+        user: {
+          id: ownerAccountId,
+          name: "Workforce Owner",
+          email: "workforce-owner@example.test",
+          emailVerified: true,
+          createdAt: ownerFixtureTime,
+          updatedAt: ownerFixtureTime,
+        },
+      }),
+    });
+  });
+  await page.route("https://data.fixture.test/**", async (route) => {
+    const corsHeaders = {
+      "access-control-allow-origin": new URL(baseUrl).origin,
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "authorization,content-type,prefer,accept-profile,content-profile",
+      "access-control-allow-methods": "GET,POST,OPTIONS,PATCH,DELETE",
+      "content-type": "application/json",
+      "content-range": "0-0/1",
+    };
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: corsHeaders, body: "" });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: corsHeaders,
+      body: JSON.stringify([{ user_id: ownerAccountId, display_name: "Workforce Owner" }]),
     });
   });
 
@@ -255,34 +467,41 @@ try {
   assert.equal(response?.status(), 200, "Built Entity Core app must return HTTP 200.");
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   await page.getByRole("textbox", { name: "Message Entity Core" }).waitFor({ state: "visible" });
+  await page.waitForFunction(() =>
+    document.querySelector("#accountButton")?.textContent?.includes("Account · Workforce Owner") ?? false,
+    { timeout: 20_000 },
+  );
+  assert.ok(authRequests.some((item) => item.url.includes("get-session")),
+    "The qualification must use the application's signed-session lookup.");
   assert.match(await page.locator(".entity-chat-model").innerText(), /No model loaded/i,
     "The test must not download a model, call a paid model provider, or use cloud fallback.");
 
   await page.getByRole("textbox", { name: "Message Entity Core" }).fill(query);
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
-  const trace = page.locator('[aria-label="Task execution trace"]');
-  await trace.waitFor({ state: "visible" });
+  // Poll the authoritative IndexedDB task record rather than depending on
+  // the optional visible trace panel, which can be absent after the report
+  // replaces the active progress view.
   const deadline = Date.now() + 90_000;
   let result = await readFinanceTask();
-  while (!result || ["created", "running"].includes(result.task.status)) {
+  while (!result?.task || ["created", "running"].includes(result.task.status)) {
     if (Date.now() >= deadline) break;
     await page.waitForTimeout(300);
     result = await readFinanceTask();
   }
-  if (!result || result.task.status !== "completed") {
+  if (!result?.task || result.task.status !== "completed") {
     throw new Error("Real-source Finance & News task did not complete. Bounded diagnostics: "
       + JSON.stringify({
         calls,
         pageErrors,
         task: result?.task ?? null,
+        recentTasks: result?.recentTasks ?? [],
         checkpoints: result?.checkpoints ?? [],
-        traceText: (await trace.innerText().catch(() => "")).slice(-4_000),
         bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-1_000),
       }));
   }
 
-  await trace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  assert.ok(result.traceEvents.length > 0, "The completed Finance & News task must retain task-linked trace records in IndexedDB.");
   const report = page.locator(".entity-chat-message.is-assistant").filter({ hasText: /Finance & News research report/i });
   await report.waitFor({ state: "visible" });
   const reportText = await report.last().innerText();
@@ -591,7 +810,114 @@ try {
     "Evolution must remain owner-triggered and unavailable until the owner loads the browser-local model.");
   assert.match(await page.locator(".entity-chat-model").innerText(), /No model loaded/i);
 
-  console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; all records survived same-profile reload. Evolution remained a separate, disabled owner action because no local model was loaded. Search discovery was a fixed test input. This does not establish claim truth, publisher authenticity, source independence, forecast quality, reuse rights, or a human owner completing Evolution review.");
+  // The owner now explicitly loads the browser-local Model Centre. The test
+  // Worker returns deterministic fixture responses so the real Entity Core
+  // review, provenance checks, Risk gate and workspace persistence are exercised
+  // without downloading weights or representing the fixture as real inference.
+  const loadModel = page.getByRole("button", { name: "Load local model", exact: true });
+  await loadModel.waitFor({ state: "visible" });
+  await loadModel.click();
+  await page.getByText("Browser-local model ready", { exact: true }).waitFor({ state: "visible" });
+
+  const readyEvolutionAction = page.getByRole("button", { name: "Review with Evolution Agent", exact: true });
+  await readyEvolutionAction.waitFor({ state: "visible" });
+  assert.equal(await readyEvolutionAction.isDisabled(), false,
+    "The owner review action must become available only after the explicit local-model load.");
+  const evolutionSaved = page.getByRole("button", { name: "Evolution review saved", exact: true });
+  const evolutionRunning = page.getByRole("button", { name: "Evolution review running…", exact: true });
+  const evolutionError = page.getByRole("alert");
+  let evolutionAccepted = false;
+  let transientLockRetryCount = 0;
+  for (let attempt = 0; attempt < 3 && !evolutionAccepted; attempt += 1) {
+    await readyEvolutionAction.waitFor({ state: "visible" });
+    await readyEvolutionAction.click();
+    // Wait for this click's running state first so a previous attempt's
+    // already-rendered alert cannot be mistaken for the new attempt's result.
+    await Promise.race([
+      evolutionRunning.waitFor({ state: "visible" }),
+      evolutionSaved.waitFor({ state: "visible" }),
+    ]);
+    if (await evolutionSaved.count() > 0) {
+      evolutionAccepted = true;
+      break;
+    }
+    await Promise.race([
+      evolutionSaved.waitFor({ state: "visible" }),
+      evolutionError.waitFor({ state: "visible" }),
+    ]);
+    evolutionAccepted = await evolutionSaved.count() > 0;
+    if (evolutionAccepted) break;
+
+    const rejection = await evolutionError.innerText().catch(() => "No owner-facing error text was rendered.");
+    if (!/foreground Entity Core operation is already active in this browser profile/i.test(rejection)) {
+      throw new Error("Owner-triggered Evolution review was rejected by Entity Core: " + rejection);
+    }
+    transientLockRetryCount += 1;
+    try {
+      // The normal UI uses fail-fast profile locking. A just-finished browser
+      // request can still be followed by short startup/outbox/recovery work.
+      // Do not bypass it: wait until both held and queued profile operations
+      // drain, then let the owner explicitly retry the same review action.
+      await page.waitForFunction(async () => {
+        const state = await navigator.locks.query();
+        return state.held.length === 0 && state.pending.length === 0;
+      }, null, { timeout: 15_000 });
+    } catch {
+      const locks = await page.evaluate(() => navigator.locks.query().then((state) => ({
+        held: state.held.map((item) => ({ name: item.name, mode: item.mode })),
+        pending: state.pending.map((item) => ({ name: item.name, mode: item.mode })),
+      })));
+      throw new Error("Evolution review was safely blocked by profile lock contention; the profile lock queue did not drain for owner retry: "
+        + JSON.stringify(locks));
+    }
+  }
+  if (!evolutionAccepted) {
+    const diagnostics = await page.evaluate(async () => {
+      const lockState = await navigator.locks.query().catch((error) => ({ error: String(error) }));
+      return {
+        accountButton: document.querySelector("#accountButton")?.textContent ?? null,
+        modelStatus: document.querySelector(".entity-chat-model")?.innerText ?? null,
+        reviewAction: [...document.querySelectorAll("button")]
+          .find((button) => /Review with Evolution Agent|Evolution review running|Evolution review saved/.test(button.textContent ?? ""))
+          ?.outerHTML.slice(0, 800) ?? null,
+        lockState,
+        mockCalls: window.__darkfinmoEvolutionMockCalls ?? [],
+        lockObservations: (window.__darkfinmoProfileLockObservations ?? [])
+          .filter((item) => item.name === "darkfinmo:entity-core:browser-profile-execution")
+          .slice(-16),
+      };
+    });
+    throw new Error("Owner-triggered Evolution review did not persist. Attempts: "
+      + JSON.stringify({ transientLockRetryCount, authRequests, pageErrors, diagnostics }));
+  }
+
+  const afterEvolution = await readFinanceTask();
+  assert.equal(afterEvolution.task.taskId, beforeReload.task.taskId,
+    "Evolution must review the same completed Finance & News task.");
+  assert.equal(afterEvolution.task.traceId, beforeReload.task.traceId,
+    "Evolution must remain bound to the same task trace.");
+  assert.equal(afterEvolution.evolutionArtifacts.length, 2,
+    "Evolution must persist the diagnosis and one Risk-reviewed advisory proposal.");
+  assert.ok(afterEvolution.evolutionArtifacts.some((artifact) =>
+    artifact.title === "Post-task diagnosis" && artifact.stepId === "evolution-review"));
+  const proposalArtifact = afterEvolution.evolutionArtifacts.find((artifact) =>
+    artifact.title === "Improvement proposal 1: Keep verification gaps prominent in owner review");
+  assert.ok(proposalArtifact, "The Risk-reviewed proposal must be persisted in Evolution Agent's workspace.");
+  assert.ok(proposalArtifact.evidenceRefs.includes("checkpoint:finance-report-ux-review")
+    || proposalArtifact.evidenceRefs.includes("finance-report-ux-review"),
+    "The proposal must preserve its exact task checkpoint reference.");
+  assert.match(afterEvolution.evolutionArtifacts[0].content, /No follow-up task was created or executed/i);
+
+  assert.ok(authRequests.some((item) => item.url.includes("get-session")),
+    "The owner-triggered review must remain bound to the signed-in browser session.");
+  const syntheticEvolutionCalls = await page.evaluate(() => window.__darkfinmoEvolutionMockCalls ?? []);
+  assert.deepEqual(syntheticEvolutionCalls, ["commander", "evolution-agent", "risk-auditor"],
+    "Evolution must record distinct Commander diagnosis, Evolution assessment and independent Risk review calls.");
+  assert.equal(afterEvolution.traceEvents.some((event) => event.agentId === "evolution-agent"), false,
+    "The post-task Evolution review must stay outside ordinary specialist mission dispatch.");
+  assert.deepEqual(pageErrors, [], "The owner-triggered Evolution review must not emit uncaught application errors.");
+
+  console.log("PASS: Entity Core retrieved and hash-bound the SEC filing page; Data Scout, source Risk, Quant, Quant Risk, Commander, UX Intelligence and final Risk completed the same Finance & News task; Commander publication was gated by the exact report Risk receipt; task evidence survived same-profile reload. The owner explicitly loaded the browser-local Model Centre and clicked the separate Evolution action; Entity Core persisted its Commander diagnosis, Evolution assessment and independent Risk-reviewed advisory proposal against the same task and trace. Evolution used deterministic synthetic Worker responses only: no model weights were downloaded and this does not prove real model inference quality, owner/device acceptance, claim truth, publisher authenticity, source independence, forecast quality or reuse rights.");
   console.log(JSON.stringify({ entityCoreSourceBoundQuantAcceptance: {
     sourceUrl: secRelease.url,
     sourcePageHash: secRelease.pageExcerptSha256,
