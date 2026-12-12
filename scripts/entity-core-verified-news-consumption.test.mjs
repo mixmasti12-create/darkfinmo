@@ -156,7 +156,7 @@ test("UX news consumption blocks mismatched task, run, account, invocation and r
 
   const alteredOutput = await fixture();
   alteredOutput.priorOutputs[0].output.summary = "Tampered after Risk review";
-  await assert.rejects(createEntityCoreVerifiedNewsConsumption(alteredOutput), /does not match the exact output/);
+  await assert.rejects(createEntityCoreVerifiedNewsConsumption(alteredOutput), /no longer matches the exact output/);
 });
 
 test("UX news consumption accepts only Risk-reviewed source URLs and evidence references", async () => {
