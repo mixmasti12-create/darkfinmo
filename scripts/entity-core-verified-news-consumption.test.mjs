@@ -66,6 +66,7 @@ async function fixture() {
     reviewedToolInvocationId: scoutReceipt.invocationId,
     reviewedToolOutputHash: scoutReceipt.outputHash,
     reviewerToolInvocationId: riskReceipt.invocationId,
+    reviewerToolOutputHash: riskReceipt.outputHash,
     evidenceRefs,
   }];
   const toolInvocations = [
