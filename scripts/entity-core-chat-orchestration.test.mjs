@@ -298,6 +298,12 @@ test("Finance & News enforces Data Scout → source Risk → Quant → Quant-out
     "appendRetrievedSourceEvidence(activeState, acceptedSources)",
     "researchAuditResult =",
   ]) assert.ok(sourceRisk.includes(item), "Source Risk stage must own " + item);
+  assert.match(chat, /summarizeEntityCoreSourceIdentityCoverage\(acceptedSources\)/,
+    "Risk must report curated hostname-identity coverage for its exact accepted source set.");
+  assert.match(chat, /sourceIdentityCoverage\.summary/,
+    "The coverage note must persist in the Risk summary and report warning.");
+  assert.ok(chat.includes("do not prove distinct ownership, editorial independence"),
+    "Hostname labels must not be promoted to publisher authenticity or source-independence claims.");
   assert.ok(chat.includes('sourceProvenanceStatus: "passed"'),
     "The canonical Data Scout Risk step output must expose its passed provenance result.");
   assert.ok(chat.includes('taskDisposition: "completed"')
