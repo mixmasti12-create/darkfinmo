@@ -478,6 +478,136 @@ async function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) 
     availableSourceReferences: [...allowedReferences.values()].slice(0, 140),
   };
 }
+
+const EVOLUTION_REVIEW_PROMPT_JSON_BUDGET = 9_900;
+
+function valueAtPath(value, path) {
+  let current = value;
+  for (const key of path) {
+    if (!current || typeof current !== "object") return null;
+    current = current[key];
+  }
+  return current;
+}
+
+function setValueAtPath(value, path, next) {
+  const owner = valueAtPath(value, path.slice(0, -1));
+  if (!owner || typeof owner !== "object") return false;
+  owner[path[path.length - 1]] = next;
+  return true;
+}
+
+function preserveMissionRoleCoverage(items, maximum) {
+  if (!Array.isArray(items) || items.length <= maximum) return items;
+  const selected = new Map();
+  const roles = new Set();
+  for (let index = 0; index < items.length && selected.size < maximum; index += 1) {
+    const role = typeof items[index]?.agentId === "string" ? items[index].agentId : "";
+    if (role && !roles.has(role)) {
+      roles.add(role);
+      selected.set(index, items[index]);
+    }
+  }
+  for (let index = items.length - 1; index >= 0 && selected.size < maximum; index -= 1) {
+    selected.set(index, items[index]);
+  }
+  return [...selected.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]);
+}
+
+function compactEvolutionReviewSnapshot(snapshot) {
+  const compact = JSON.parse(JSON.stringify(snapshot));
+  const policies = [
+    { name: "traceEvents", path: ["trace"], initial: 16, minimum: 8, recent: true },
+    { name: "capabilityCheckpoints", path: ["checkpoints"], initial: 10, minimum: 5, recent: true },
+    { name: "linkedMissionTasks", path: ["linkedMission", "tasks"], initial: 24, minimum: 8, missionTasks: true },
+    { name: "linkedMissionRuns", path: ["linkedMission", "runs"], initial: 12, minimum: 4, recent: true },
+    { name: "linkedMissionTrace", path: ["linkedMission", "trace"], initial: 12, minimum: 4, recent: true },
+    { name: "linkedMissionEvidence", path: ["linkedMission", "evidence"], initial: 10, minimum: 3, recent: true },
+    { name: "linkedMissionCalculations", path: ["linkedMission", "calculations"], initial: 8, minimum: 2, recent: true },
+    { name: "linkedMissionArtifacts", path: ["linkedMission", "artifacts"], initial: 10, minimum: 3, recent: true },
+    { name: "linkedMissionVerifications", path: ["linkedMission", "verifications"], initial: 10, minimum: 3, recent: true },
+    { name: "linkedMissionRiskVetoes", path: ["linkedMission", "riskVetoes"], initial: 8, minimum: 2, recent: true },
+    { name: "sourceReferences", path: ["availableSourceReferences"], initial: 80, minimum: 24, recent: false },
+    { name: "linkedMissionSourceReferences", path: ["linkedMission", "availableSourceReferences"], initial: 80, minimum: 24, recent: false },
+  ];
+  const available = {};
+  for (const policy of policies) {
+    const rows = valueAtPath(compact, policy.path);
+    if (!Array.isArray(rows)) continue;
+    available[policy.name] = rows.length;
+    if (rows.length > policy.initial) {
+      const bounded = policy.missionTasks
+        ? preserveMissionRoleCoverage(rows, policy.initial)
+        : policy.recent ? rows.slice(-policy.initial) : rows.slice(0, policy.initial);
+      setValueAtPath(compact, policy.path, bounded);
+    }
+  }
+
+  const stringLimits = {
+    query: 320, summary: 180, analysis: 180, warning: 120, snippet: 110,
+    excerpt: 100, claim: 180, objective: 160, formula: 140, reason: 140,
+    title: 100,
+  };
+  const clipStrings = (value) => {
+    if (Array.isArray(value)) return value.map(clipStrings);
+    if (!value || typeof value !== "object") return value;
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === "string" && stringLimits[key] && item.length > stringLimits[key]) {
+        value[key] = item.slice(0, stringLimits[key]);
+      } else if (item && typeof item === "object") {
+        value[key] = clipStrings(item);
+      }
+    }
+    return value;
+  };
+  clipStrings(compact);
+
+  const coverage = {};
+  for (const policy of policies) {
+    const rows = valueAtPath(compact, policy.path);
+    if (!Array.isArray(rows)) continue;
+    coverage[policy.name] = {
+      available: available[policy.name],
+      included: rows.length,
+      truncated: rows.length < available[policy.name],
+    };
+  }
+  compact.reviewContextCoverage = {
+    policy: "bounded-evidence-snapshot; full linked-mission receipt validated before prompt compaction",
+    ...coverage,
+  };
+
+  const reduceOne = (policy) => {
+    const rows = valueAtPath(compact, policy.path);
+    if (!Array.isArray(rows) || rows.length <= policy.minimum) return false;
+    const nextMaximum = Math.max(policy.minimum, Math.floor(rows.length / 2));
+    const nextRows = policy.missionTasks
+      ? preserveMissionRoleCoverage(rows, nextMaximum)
+      : policy.recent ? rows.slice(-nextMaximum) : rows.slice(0, nextMaximum);
+    setValueAtPath(compact, policy.path, nextRows);
+    coverage[policy.name].included = nextRows.length;
+    coverage[policy.name].truncated = nextRows.length < available[policy.name];
+    return true;
+  };
+
+  let serialized = JSON.stringify(compact);
+  for (let round = 0; serialized.length > EVOLUTION_REVIEW_PROMPT_JSON_BUDGET && round < policies.length * 3; round += 1) {
+    let reduced = false;
+    for (const policy of policies) {
+      if (reduceOne(policy)) {
+        reduced = true;
+        serialized = JSON.stringify(compact);
+        if (serialized.length <= EVOLUTION_REVIEW_PROMPT_JSON_BUDGET) break;
+      }
+    }
+    if (!reduced) break;
+  }
+  if (serialized.length > EVOLUTION_REVIEW_PROMPT_JSON_BUDGET) {
+    throw new Error("Evolution review evidence exceeds the safe browser-model prompt budget; no model call was made.");
+  }
+  return compact;
+}
+
 function normalizeReferences(value, allowedReferences) {
   if (!Array.isArray(value)) return [];
   const result = [];
@@ -596,7 +726,7 @@ export async function runEntityCoreEvolutionReview(input) {
       && typeof event.eventId === "string" && typeof event.summary === "string");
   if (!traceEvents.length) throw new Error("This task has no matching trace records to review.");
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const snapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
+  const fullSnapshot = await buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);\n  // Validate the complete linked-mission receipt above, then present a deterministic\n  // evidence-bounded projection that fits Model Centre's per-message character ceiling.\n  const snapshot = compactEvolutionReviewSnapshot(fullSnapshot);
   const allowedReferences = new Map(snapshot.availableSourceReferences.map((reference) => [
     reference.type + ":" + reference.id, reference,
   ]));
