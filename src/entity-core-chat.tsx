@@ -5427,6 +5427,303 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const executeFinanceNewsUxResearchCapability = async (input: UniversalEntityExecutorInput) => {
+        beginCapabilityExecution();
+        if (input.step.stepId !== "plan-finance-news-research"
+          || input.step.agentId !== "ux-intelligence"
+          || activeTask.assignedAgentId !== "ux-intelligence"
+          || activeTask.taskType !== "news_research"
+          || activeTask.capabilityId !== "finance-news.direct-research"
+          || taskCapability !== "finance-news.direct-research") {
+          throw new Error("UX Intelligence refused to delegate a Finance & News child outside its assigned news-research parent.");
+        }
+
+        const existingChild = (activeState.tasks ?? []).find((item) =>
+          item.parentTaskId === activeTask.taskId
+            && item.assignedAgentId === "data-scout"
+            && item.taskType === "finance_research"
+            && item.capabilityId === "finance-news.direct-research");
+        if (existingChild) {
+          throw new Error(
+            "A Data Scout child task already exists for this UX parent (" + existingChild.taskId
+              + ", " + existingChild.status + "). Entity Core will not create a duplicate child; recover or review the existing child first.",
+          );
+        }
+
+        const childPlan: EntityExecutionPlan = {
+          version: 1,
+          route: "entity-core-finance-news-child-research",
+          capabilityId: "finance-news.direct-research",
+          approvalGate: "user-action",
+          selectedAgentIds: ["data-scout", "risk-auditor"],
+          steps: [
+            {
+              stepId: "collect-finance-evidence",
+              instruction: "Data Scout independently collects bounded public Finance & News source leads, captures page/search retrieval timestamps and runs the user-loaded local model only against those captured sources. Persist all outputs under this child task identity.",
+              expectedOutcome: "A source manifest and source-linked Data Scout synthesis, or an explicit blocked result if source capture or local-model policy prevents completion.",
+              agentId: "data-scout",
+              executorId: "entity-core-finance-news",
+              dependsOn: [],
+            },
+            {
+              stepId: "audit-finance-evidence",
+              instruction: "Risk Auditor independently reviews the exact Data Scout child output, validates HTTPS URLs, UTC retrieval timestamps and duplicates, writes accepted source evidence, and persists an invocation-bound verification under this child task and execution run.",
+              expectedOutcome: "A passing source-provenance verification referencing the exact Data Scout and Risk tool invocations and the accepted evidence IDs; otherwise block the child.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-risk-audit",
+              dependsOn: ["collect-finance-evidence"],
+            },
+          ],
+        };
+        const childCreated = createEntityTaskRecord(activeState, {
+          conversationId,
+          parentTaskId: activeTask.taskId,
+          assignedAgentId: "data-scout",
+          taskType: "finance_research",
+          query: userText.slice(0, 220),
+          domain: "finance-news",
+          capabilityId: "finance-news.direct-research",
+          executionSessionId: executionSessionId + ":data-scout-child",
+          executionPlan: childPlan,
+        });
+        let childTaskId: string | null = childCreated.task.taskId;
+        try {
+          activeState = await persistSharedEntityState(childCreated.state);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            childCreated.task.taskId,
+            "running",
+            { summary: "UX Intelligence delegated a bounded Finance & News collection task to Data Scout." },
+          ));
+          const childTask = activeState.tasks?.find((item) => item.taskId === childCreated.task.taskId);
+          if (!childTask || childTask.status !== "running" || !childTask.executionRunId
+            || childTask.parentTaskId !== activeTask.taskId
+            || childTask.canonicalAccountId !== (activeTask.canonicalAccountId ?? null)) {
+            throw new Error("Entity Core could not confirm the child task's parent, account and independent execution-run bindings.");
+          }
+          taskState = activeState;
+
+          const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
+          const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
+          const { getEntityCoreToolContracts } = await import("./entity-core-capability-dispatch.mjs");
+          const registeredExecutorIds = childPlan.steps.map((step) => step.executorId);
+          const childCapabilities = getEntityCoreCapabilities({
+            indexedDbSupported: typeof indexedDB !== "undefined",
+            localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
+            browserWorkerSupported: typeof Worker !== "undefined",
+            fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
+            githubReadOnlyAvailable: false,
+            renderReadOnlyAvailable: false,
+          });
+          const childContracts = getEntityCoreToolContracts(childCapabilities, registeredExecutorIds);
+          const childContractsByExecutor = new Map(childContracts.map((contract) => [contract.executorId, contract]));
+          const childSkills = getEntityCoreSkills(childCapabilities, registeredExecutorIds);
+          const childEvents: UniversalEntityExecutionEvent[] = [];
+          const childDispatcher = createEntityCoreAgentCapabilityExecutors({
+            executionPlan: childPlan as unknown as import("./entity-core-orchestrator.mjs").UniversalEntityExecutionPlan,
+            capabilityExecutors,
+            loadState: async () => activeState ?? taskState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+            listModelInvocations: ({ taskId, limit }: { taskId: string; limit?: number }) =>
+              listEntityModelInvocations({ taskId, limit }),
+            getCurrentAccountId: async () => {
+              if (!authConfigured || !neonClient) return null;
+              try {
+                const session = await neonClient.auth.getSession();
+                return !session.error && typeof session.data?.user?.id === "string" ? session.data.user.id : null;
+              } catch {
+                return null;
+              }
+            },
+            saveState: async (nextState: EntityState) => {
+              activeState = nextState;
+              taskState = nextState;
+              entityStateRef.current = nextState;
+              setEntityTasks(filterEntityCoreTasksByAccount(nextState.tasks, activeEntityCoreAccountIdRef.current));
+              setEntityTaskTrace(filterEntityCoreTaskTraceByAccount(nextState.taskTrace, nextState.tasks, activeEntityCoreAccountIdRef.current));
+              setEntityAgentWorkspaces(filterEntityCoreAgentWorkspaces(nextState.agentWorkspaces, activeEntityCoreAccountIdRef.current));
+              const persistence = await saveEntityState(nextState);
+              setTaskStorageNotice(persistence.message);
+              if (!persistence.supported) {
+                throw new Error("The Data Scout child checkpoint could not be durably saved. Child execution was stopped.");
+              }
+              return persistence;
+            },
+            authorize: (request) => {
+              const { operation, agentId, task, step, context } = request as {
+                operation?: unknown;
+                agentId?: unknown;
+                task?: { taskId?: unknown; traceId?: unknown; conversationId?: unknown; capabilityId?: unknown };
+                step?: { stepId?: unknown; agentId?: unknown; executorId?: unknown };
+                context?: Record<string, unknown>;
+              };
+              const plannedStep = typeof step?.stepId === "string"
+                ? childPlan.steps.find((item) => item.stepId === step.stepId)
+                : undefined;
+              const identityMatches = context?.userInitiated === true
+                && context?.entityCoreFinanceNewsChildTask === true
+                && task?.taskId === childTask.taskId
+                && task?.traceId === childTask.traceId
+                && task?.conversationId === conversationId
+                && task?.capabilityId === childTask.capabilityId
+                && plannedStep?.executorId === context?.entityCoreCapabilityExecutorId
+                && plannedStep?.agentId === agentId
+                && step?.agentId === agentId
+                && step?.executorId === "entity-core-agent:" + agentId;
+              if (!identityMatches) return false;
+              return operation === "agent.execute"
+                || operation === "memory.read"
+                || operation === "workspace.read"
+                || operation === "workspace.write";
+            },
+            loadSkills: async ({ agentId, taskId, capabilityId }) => childSkills
+              .filter((skill) => skill.capabilityId === capabilityId && skill.registered)
+              .map((skill) => ({
+                skillId: skill.skillId,
+                name: skill.name,
+                description: skill.description,
+                permission: skill.permission,
+                executionMode: skill.executionMode,
+                approvalGate: skill.approvalGate,
+                dataBoundary: skill.dataBoundary,
+                status: skill.status,
+                assignedAgentId: agentId,
+                taskId,
+                requiredToolContracts: skill.requiredExecutorIds
+                  .map((executorId) => childContractsByExecutor.get(executorId))
+                  .filter((contract) => Boolean(contract && contract.ownerAgentIds.includes(agentId))),
+              })),
+            modelCentre: sharedEntityCoreModelCentre,
+            getAgentStatus: async (agentId: EntityCoreAgentId) => {
+              const operationalState = await loadEntityAgentOperationalState();
+              return getEntityAgentOperationalStatus(operationalState, agentId);
+            },
+          });
+          const childOrchestrator = createUniversalEntityOrchestrator({
+            planner: () => childPlan,
+            executors: childDispatcher.executors,
+            authorize: ({ task, step, context }) => {
+              const plannedStep = childPlan.steps.find((item) => item.stepId === step.stepId);
+              return context.userInitiated === true
+                && context.entityCoreFinanceNewsChildTask === true
+                && task.taskId === childTask.taskId
+                && task.traceId === childTask.traceId
+                && task.conversationId === conversationId
+                && task.capabilityId === childTask.capabilityId
+                && plannedStep?.executorId === step.executorId
+                && plannedStep?.agentId === step.agentId;
+            },
+            onEvent: (event) => { childEvents.push(event); },
+          });
+          const childLastSequence = (activeState.taskTrace ?? []).reduce((maximum, event) =>
+            event.taskId === childTask.taskId ? Math.max(maximum, event.sequence ?? 0) : maximum, 0);
+          const plannedChild = childOrchestrator.plan({
+            query: childTask.query,
+            taskId: childTask.taskId,
+            traceId: childTask.traceId,
+            executionRunId: childTask.executionRunId,
+            conversationId,
+            ownerId: childTask.canonicalAccountId ?? null,
+            initialEventSequence: childLastSequence,
+          });
+          const childResult = await childOrchestrator.execute(plannedChild.task, {
+            userInitiated: true,
+            entityCoreFinanceNewsChildTask: true,
+            ...(childTask.canonicalAccountId ? { entityCoreCanonicalAccountId: childTask.canonicalAccountId } : {}),
+          });
+          activeState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+            activeState,
+            childTask.taskId,
+            childEvents,
+          ));
+          taskState = activeState;
+          if (childResult.task.status !== "completed" || !childResult.task.result?.outputs) {
+            throw new Error(childResult.task.error
+              || "Data Scout child task did not complete both its source collection and independent Risk review steps.");
+          }
+          const childOutputs = childResult.task.result.outputs;
+          const scoutOutput = childOutputs.find((item) =>
+            item.stepId === "collect-finance-evidence" && item.agentId === "data-scout")?.output;
+          const riskOutput = childOutputs.find((item) =>
+            item.stepId === "audit-finance-evidence" && item.agentId === "risk-auditor")?.output;
+          if (!scoutOutput || !riskOutput
+            || riskOutput.sourceProvenanceStatus !== "passed"
+            || !Array.isArray(riskOutput.evidenceRefs) || riskOutput.evidenceRefs.length === 0
+            || !financeResearchResult || !researchAuditResult) {
+            throw new Error("UX Intelligence did not receive the exact completed Data Scout child and passing Risk Auditor outputs.");
+          }
+          financeNewsConsumptionResult = await createEntityCoreVerifiedNewsConsumption({
+            task: {
+              taskId: childTask.taskId,
+              traceId: childTask.traceId,
+              executionRunId: childTask.executionRunId,
+              capabilityId: childTask.capabilityId,
+            },
+            accountId: childTask.canonicalAccountId ?? null,
+            priorOutputs: childOutputs,
+            verifications: activeState.executionVerifications ?? [],
+            toolInvocations: activeState.executionToolInvocations ?? [],
+            acceptedSources: financeResearchResult.sources,
+            evidenceRefs: researchAuditResult.evidenceMemoryIds,
+          });
+          const childSummary = "UX Intelligence consumed " + financeNewsConsumptionResult.sourceCount
+            + " source(s) from Data Scout child " + childTask.taskId
+            + " after Risk Auditor verification " + financeNewsConsumptionResult.verificationId
+            + ". Claims remain unverified; publisher authenticity, source independence and event dates were not inferred.";
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            childTask.taskId,
+            "completed",
+            {
+              summary: childSummary,
+              evidenceMemoryIds: financeNewsConsumptionResult.evidenceRefs,
+            },
+          ));
+          const completedChild = activeState.tasks?.find((item) => item.taskId === childTask.taskId);
+          if (!completedChild || completedChild.status !== "completed" || completedChild.parentTaskId !== activeTask.taskId) {
+            throw new Error("Entity Core could not confirm the completed Data Scout child relationship in its task ledger.");
+          }
+          financeNewsChildReceipt = {
+            schemaVersion: 1,
+            parentTaskId: activeTask.taskId,
+            childTaskId: childTask.taskId,
+            childTraceId: childTask.traceId,
+            childExecutionRunId: childTask.executionRunId,
+            verificationId: financeNewsConsumptionResult.verificationId,
+            dataScoutInvocationId: financeNewsConsumptionResult.dataScoutInvocationId,
+            dataScoutInvocationOutputHash: financeNewsConsumptionResult.dataScoutInvocationOutputHash,
+            riskInvocationId: financeNewsConsumptionResult.riskInvocationId,
+            riskInvocationOutputHash: financeNewsConsumptionResult.riskInvocationOutputHash,
+            sourceCount: financeNewsConsumptionResult.sourceCount,
+            evidenceRefs: [...financeNewsConsumptionResult.evidenceRefs],
+          };
+          await recordCapabilityProgress(
+            "plan-finance-news-research",
+            "ux-intelligence",
+            activeCapabilityExecutorId,
+            childSummary,
+            financeNewsConsumptionResult.evidenceRefs,
+            "completed",
+            { financeNewsChildReceipt } as unknown as EntityCapabilityCheckpointOutput,
+          );
+        } catch (error) {
+          if (childTaskId) {
+            const currentChild = activeState.tasks?.find((item) => item.taskId === childTaskId);
+            if (currentChild?.status === "running") {
+              activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+                activeState,
+                childTaskId,
+                "failed",
+                { summary: error instanceof Error ? error.message : "UX Intelligence child-task verification failed." },
+              ));
+              taskState = activeState;
+            }
+          }
+          throw error;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeFinanceNewsUxReviewCapability = async (input: UniversalEntityExecutorInput) => {
         const priorOutputs = input.priorOutputs ?? [];
         beginCapabilityExecution();
