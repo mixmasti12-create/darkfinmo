@@ -113,6 +113,19 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
     return accountId;
   }
 
+  async function currentPrivateMemoryAccountId() {
+    if (!getCurrentAccountId) return null;
+    let value = null;
+    try { value = await getCurrentAccountId(); } catch {
+      throw new Error("The signed-in account could not be verified for private employee memory.");
+    }
+    if (value == null) return null;
+    if (typeof value !== "string" || !ACCOUNT_UUID.test(value)) {
+      throw new Error("Private employee memory requires a valid signed-in account identity.");
+    }
+    return value.toLowerCase();
+  }
+
   async function projectClaimCandidatesFromState(state, input, accountId) {
     const taskId = requiredText(input.taskId, "Task ID");
     const traceId = requiredText(input.traceId, "Trace ID");
@@ -343,20 +356,29 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
   return Object.freeze({
     memory: Object.freeze({
       async read({ agentId, taskId, objective, limit = 6 }) {
+        const accountId = await currentPrivateMemoryAccountId();
         const state = await readConsistentState();
-        return retrieveEntityAgentMemories(state, agentId, objective ?? taskId, limit, now())
+        const owned = (state.agentMemories?.[agentId] ?? [])
+          .filter((item) => (item.accountId ?? null) === accountId);
+        const scopedState = {
+          ...state,
+          agentMemories: { ...(state.agentMemories ?? {}), [agentId]: owned },
+        };
+        return retrieveEntityAgentMemories(scopedState, agentId, objective ?? taskId, limit, now())
           .map((item) => JSON.parse(JSON.stringify(item.memory)));
       },
       async append({ agentId, taskId, entries }) {
         if (!Array.isArray(entries) || entries.length > 6) {
           throw new Error("Entity agent memory adapter accepts no more than six records per write.");
         }
+        const accountId = await currentPrivateMemoryAccountId();
         return updateState((state) => appendEntityAgentMemories(
           state,
           agentId,
           entries,
           now().toISOString(),
           makeId,
+          accountId,
         ));
       },
     }),
