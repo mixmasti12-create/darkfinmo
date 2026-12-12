@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   BrowserModelInferenceDeadlineError,
+  BrowserModelLoadDeadlineError,
   MAX_BROWSER_MODEL_INFERENCE_MS,
+  MAX_BROWSER_MODEL_LOAD_MS,
   runWithBrowserModelInferenceDeadline,
+  runWithBrowserModelLoadDeadline,
 } from "../src/browser-inference-deadline.ts";
 import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
@@ -232,6 +235,30 @@ test("browser-local model inference has a 120-second hard ceiling and stops the 
   assert.equal(started, 1);
   assert.equal(stopped, 1);
   assert.equal(MAX_BROWSER_MODEL_INFERENCE_MS, 120_000);
+});
+
+test("browser-local model initialization has a 15-minute hard ceiling and stops its worker", async () => {
+  let stopped = 0;
+  await assert.rejects(
+    runWithBrowserModelLoadDeadline(
+      async () => await new Promise(() => {}),
+      () => { stopped += 1; },
+      10,
+    ),
+    error => error instanceof BrowserModelLoadDeadlineError && error.code === "budget_exhausted",
+  );
+  assert.equal(stopped, 1);
+  assert.equal(MAX_BROWSER_MODEL_LOAD_MS, 900_000);
+});
+
+test("browser-local model load deadline preserves successful startup and provider failures", async () => {
+  let stopped = 0;
+  assert.equal(await runWithBrowserModelLoadDeadline(async () => "engine-ready", () => { stopped += 1; }, 100), "engine-ready");
+  await assert.rejects(
+    runWithBrowserModelLoadDeadline(async () => { throw new Error("worker startup failed"); }, () => { stopped += 1; }, 100),
+    /worker startup failed/,
+  );
+  assert.equal(stopped, 0);
 });
 
 test("browser-local inference deadline preserves successful and failed provider outcomes", async () => {
@@ -483,12 +510,23 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
 });
 
 
-test("Entity Core quick-load checks device capability and chooses the compatible shared model", async () => {
+test("Entity Core quick-load checks device capability and selects a conservative model size", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const kernel = await readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8");
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
   assert.match(chat, /import \{ inspectBrowserRuntime \} from "\.\/browser-local-runtime"/);
   assert.match(chat, /const runtime = await inspectBrowserRuntime\(\)/);
   assert.match(chat, /if \(!runtime\.supported\)/);
   assert.match(chat, /runtime\.reason/);
   assert.match(chat, /load\(runtime\.recommendedModelId\)/);
   assert.doesNotMatch(chat, /load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+  assert.equal(selectBrowserModelId(true, null), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.match(runtime, /navigator[^\n]*deviceMemory/);
+  assert.match(runtime, /withCapabilityTimeout\(nav\.gpu\.requestAdapter\(\), 8_000/);
+  assert.match(kernel, /runWithBrowserModelLoadDeadline/);
+  assert.match(kernel, /addEventListener\("error"/);
+  assert.match(kernel, /addEventListener\("messageerror"/);
 });
