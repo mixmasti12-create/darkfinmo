@@ -400,7 +400,11 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
         });
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId,
+          modelAttestation: result.modelAttestation,
+        };
       },
       generateStreaming: async (messages, options, onPartialText) => {
         const model = await loadEntityBrowserModelKernel();
@@ -409,7 +413,11 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
           maxTokens: options.maxTokens,
           system: options.system === "agent-os" ? "agent-os" : "entity-core",
         }, onPartialText);
-        return { ...result, modelId: model.getStatus().modelId };
+        return {
+          ...result,
+          modelId: result.modelId,
+          modelAttestation: result.modelAttestation,
+        };
       },
     }),
     createLocalAgentOSModelProvider({
@@ -7962,6 +7970,37 @@ export function EntityCoreChat() {
           || benchmarkArtifact?.providerKind !== "browser_webllm") {
           throw new Error("Entity Core refuses to qualify a failed, changed, or mismatched standard Quant artifact.");
         }
+        const standardModelInvocations = await listEntityModelInvocations({
+          taskId: persistedTask.taskId,
+          limit: 500,
+        });
+        const standardRiskModelInvocation = standardModelInvocations.find((row) =>
+          row.invocationId === verification.reviewerToolInvocationId);
+        const standardQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
+          && benchmarkArtifact.caseResults.length === 5
+          && benchmarkArtifact.caseResults.every((caseResult) => {
+            const invocation = caseResult?.modelInvocation;
+            const matches = standardModelInvocations.filter((row) => row.invocationId === invocation?.invocationId);
+            return matches.length === 1
+              && matches[0].agentId === "quant-strategist"
+              && matches[0].taskId === persistedTask.taskId
+              && matches[0].executionRunId === persistedTask.executionRunId
+              && matches[0].modelIdentityStatus === "verified"
+              && matches[0].modelArtifactIdentity?.modelDigest === benchmarkArtifact.modelDigest
+              && invocation.modelDigest === benchmarkArtifact.modelDigest
+              && matches[0].outputHash === invocation.outputHash;
+          });
+        if (!standardRiskModelInvocation
+          || standardRiskModelInvocation.agentId !== "risk-auditor"
+          || standardRiskModelInvocation.taskId !== persistedTask.taskId
+          || standardRiskModelInvocation.executionRunId !== persistedTask.executionRunId
+          || standardRiskModelInvocation.outputHash !== verification.reviewerToolOutputHash
+          || standardRiskModelInvocation.modelIdentityStatus !== "verified"
+          || standardRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
+          || !standardQuantInvocationLineageValid) {
+          throw new Error("Entity Core refuses to qualify the standard Quant receipt without five attested Quant calls and the exact same-digest Risk invocation.");
+        }
+
         const riskReview = {
           status: "passed",
           passed: true,
@@ -7978,6 +8017,7 @@ export function EntityCoreChat() {
           reviewerRunId: verification.executionRunId,
           reviewerInvocationId: verification.reviewerToolInvocationId,
           reviewerOutputHash: verification.reviewerToolOutputHash,
+          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
@@ -8112,6 +8152,37 @@ export function EntityCoreChat() {
           || benchmarkArtifact?.providerKind !== "browser_webllm") {
           throw new Error("Entity Core refuses to qualify a failed, changed, or mismatched complex Quant artifact.");
         }
+        const complexModelInvocations = await listEntityModelInvocations({
+          taskId: persistedTask.taskId,
+          limit: 500,
+        });
+        const complexRiskModelInvocation = complexModelInvocations.find((row) =>
+          row.invocationId === verification.reviewerToolInvocationId);
+        const complexQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
+          && benchmarkArtifact.caseResults.length === 5
+          && benchmarkArtifact.caseResults.every((caseResult) => {
+            const invocation = caseResult?.modelInvocation;
+            const matches = complexModelInvocations.filter((row) => row.invocationId === invocation?.invocationId);
+            return matches.length === 1
+              && matches[0].agentId === "quant-strategist"
+              && matches[0].taskId === persistedTask.taskId
+              && matches[0].executionRunId === persistedTask.executionRunId
+              && matches[0].modelIdentityStatus === "verified"
+              && matches[0].modelArtifactIdentity?.modelDigest === benchmarkArtifact.modelDigest
+              && invocation.modelDigest === benchmarkArtifact.modelDigest
+              && matches[0].outputHash === invocation.outputHash;
+          });
+        if (!complexRiskModelInvocation
+          || complexRiskModelInvocation.agentId !== "risk-auditor"
+          || complexRiskModelInvocation.taskId !== persistedTask.taskId
+          || complexRiskModelInvocation.executionRunId !== persistedTask.executionRunId
+          || complexRiskModelInvocation.outputHash !== verification.reviewerToolOutputHash
+          || complexRiskModelInvocation.modelIdentityStatus !== "verified"
+          || complexRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
+          || !complexQuantInvocationLineageValid) {
+          throw new Error("Entity Core refuses to qualify the complex Quant receipt without five attested Quant calls and the exact same-digest Risk invocation.");
+        }
+
         const riskReview = {
           status: "passed",
           passed: true,
@@ -8128,6 +8199,7 @@ export function EntityCoreChat() {
           reviewerRunId: verification.executionRunId,
           reviewerInvocationId: verification.reviewerToolInvocationId,
           reviewerOutputHash: verification.reviewerToolOutputHash,
+          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
