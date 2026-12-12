@@ -81,6 +81,8 @@ export function EntityCoreRecovery() {
       if (latestAccountId !== accountId) throw new Error("The signed-in account changed during recovery export. Retry after refreshing.");
       const snapshot = createEntityCoreRecoverySnapshot(state, { accountId, modelInvocations });
       const envelope = await encryptEntityCoreRecoverySnapshot(snapshot, passphrase);
+      const finalAccountId = await getSignedInAccountId();
+      if (finalAccountId !== accountId) throw new Error("The signed-in account changed before the encrypted file could be delivered.");
       downloadRecoveryFile(envelope);
       setNotice("Encrypted recovery file created. Keep the file and passphrase separately; neither can replace the other.");
     } catch (caught) {
@@ -111,13 +113,15 @@ export function EntityCoreRecovery() {
         .filter((value): value is string => typeof value === "string" && value.trim()) ?? [])];
       const persistence = inspectEntityPersistence();
       if (!persistence.supported) throw new Error("Persistent browser storage is unavailable. Recovery import was stopped.");
-      const saved = await saveEntityState(restoredState);
-      if (!saved.supported) throw new Error(saved.message || "Restored Entity Core state could not be durably saved.");
+      const finalAccountId = await getSignedInAccountId();
+      if (finalAccountId !== accountId) throw new Error("The signed-in account changed before recovery could be committed.");
       const modelResult = await restoreEntityModelInvocations({
-        records: (snapshot as { modelInvocations: never[] }).modelInvocations ?? [],
+        records: (snapshot as { modelInvocations?: never[] }).modelInvocations ?? [],
         accountId,
         taskIds,
       });
+      const saved = await saveEntityState(restoredState);
+      if (!saved.supported) throw new Error(saved.message || "Restored Entity Core state could not be durably saved.");
       setSelectedFile(null);
       setPassphrase("");
       if (fileInputRef.current) fileInputRef.current.value = "";
