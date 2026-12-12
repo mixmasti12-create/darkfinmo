@@ -9,9 +9,7 @@ import {
 import {
   inspectEntityPersistence,
   loadEntityState,
-  saveEntityState,
-  listEntityModelInvocations,
-  restoreEntityModelInvocations,
+  restoreEntityCoreRecoveryData,
 } from "./autonomous-entity-store";
 import { authConfigured, neonClient } from "./auth-client";
 import "./entity-core-recovery.css";
@@ -108,24 +106,17 @@ export function EntityCoreRecovery() {
       const latestAccountId = await getSignedInAccountId();
       if (latestAccountId !== accountId) throw new Error("The signed-in account changed during recovery import. No state was restored.");
       const currentState = await loadEntityState();
-      const existingInvocations = await listEntityModelInvocations({ limit: 1000 });
-      if (existingInvocations.length > 0) {
-        throw new Error("This browser profile already contains Model Centre invocation history. Import into a clean profile so separate model history is not overwritten or combined.");
-      }
       const restoredState = restoreEntityCoreRecoverySnapshot(snapshot, currentState, { accountId, now: new Date() });
-      const taskIds = [...new Set(restoredState.tasks?.flatMap((task) => [task.taskId, task.canonicalTaskId])
-        .filter((value): value is string => typeof value === "string" && value.trim().length > 0) ?? [])];
       const persistence = inspectEntityPersistence();
       if (!persistence.supported) throw new Error("Persistent browser storage is unavailable. Recovery import was stopped.");
       const finalAccountId = await getSignedInAccountId();
       if (finalAccountId !== accountId) throw new Error("The signed-in account changed before recovery could be committed.");
-      const modelResult = await restoreEntityModelInvocations({
-        records: (snapshot as { modelInvocations?: never[] }).modelInvocations ?? [],
+      const saved = await restoreEntityCoreRecoveryData({
+        state: restoredState,
+        modelInvocations: snapshot.modelInvocations,
         accountId,
-        taskIds,
       });
-      const saved = await saveEntityState(restoredState);
-      if (!saved.supported) throw new Error(saved.message || "Restored Entity Core state could not be durably saved.");
+      if (!saved.supported) throw new Error(saved.message || "Entity Core recovery could not be committed atomically.");
       setSelectedFile(null);
       setPassphrase("");
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -133,7 +124,7 @@ export function EntityCoreRecovery() {
         "Recovery restored " + (restoredState.tasks?.length ?? 0) + " account-linked task(s), "
         + (restoredState.agentWorkspaces?.length ?? 0) + " employee workspace(s), "
         + (restoredState.agentCheckpoints?.length ?? 0) + " checkpoint(s), and "
-        + modelResult.restoredCount + " model invocation record(s). Active tasks were marked interrupted; nothing was resumed."
+        + snapshot.modelInvocations.length + " model invocation record(s). Active tasks were marked interrupted; nothing was resumed."
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Entity Core recovery import failed.");
