@@ -202,6 +202,7 @@ class FakeBrowserModelWorker extends EventTarget {
   messages = [];
   nonStreamingResponse = { choices: [{ message: { content: "{\\"answer\\":\\"ok\\"}" } }] };
   streamResponses = [];
+  failLoad = false;
 
   postMessage(message) {
     this.messages.push(message);
@@ -211,7 +212,7 @@ class FakeBrowserModelWorker extends EventTarget {
       }));
     });
     if (message.type === "darkfinmo-browser-model-load") {
-      reply(null);
+      reply(this.failLoad ? "The model is not available in this worker." : null, this.failLoad ? "throw" : "return");
     } else if (message.kind === "chatCompletionNonStreaming") {
       reply(this.nonStreamingResponse);
     } else if (message.kind === "chatCompletionStreamInit") {
@@ -289,4 +290,36 @@ test("browser model client and inference engine are isolated into the dedicated 
   assert.match(worker, /pinBrowserModelRecords/);
   assert.match(worker, /darkfinmo-browser-model-load/);
   assert.match(kernel, /MODEL_LOAD_TIMEOUT_MS/);
+});
+
+
+test("page-side WebLLM worker client closes a stream when its consumer stops early", async () => {
+  const worker = new FakeBrowserModelWorker();
+  worker.streamResponses = [
+    { choices: [{ delta: { content: "first" } }] },
+    { choices: [{ delta: { content: "second" } }] },
+  ];
+  const client = new BrowserModelWorkerClient(worker);
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  const stream = await client.chat.completions.create({ messages: [{ role: "user", content: "test" }], stream: true });
+  for await (const _chunk of stream) break;
+  assert.equal(worker.messages.filter(message => message.kind === "completionStreamReturn").length, 1);
+  client.dispose();
+});
+
+test("page-side WebLLM worker client propagates a model-load failure from the worker", async () => {
+  const worker = new FakeBrowserModelWorker();
+  worker.failLoad = true;
+  const client = new BrowserModelWorkerClient(worker);
+  await assert.rejects(client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC"), /not available in this worker/);
+  client.dispose();
+});
+
+test("worker model loading validates the pinned model and applies the integrity-pinned app config before reload", async () => {
+  const worker = await read("src/browser-model-inference.worker.ts");
+  const setConfigAt = worker.indexOf('kind: "setAppConfig"');
+  const reloadAt = worker.indexOf('kind: "reload"');
+  assert.ok(setConfigAt >= 0 && reloadAt > setConfigAt);
+  assert.match(worker, /PREBUILT_MODEL_IDS\.has\(modelId\)/);
+  assert.match(worker, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
 });
