@@ -184,7 +184,7 @@ test("loaded browser model generation is deadline-bound and interrupts WebLLM", 
   const generateStart = kernel.indexOf("async generate(", streamingStart);
   const streaming = kernel.slice(streamingStart, generateStart);
   const nonStreaming = kernel.slice(generateStart, kernel.indexOf("\n  }\n}\n\nlet sharedKernel", generateStart));
-  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MS = 5 \* 60 \* 1000/);
+  assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MS = 120_000/);
   assert.match(kernel, /MODEL_INFERENCE_TIMEOUT_MESSAGE/);
   assert.match(kernel, /interface SharedEngine \{[\s\S]*?interruptGenerate\(\): void;/);
   assert.match(streaming, /runWithTimeout\(async \(\) =>/);
