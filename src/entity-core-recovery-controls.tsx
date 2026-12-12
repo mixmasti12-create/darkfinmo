@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
-import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot } from "./autonomous-entity-store";
+import { loadEntityState, inspectEntityPersistence, restoreEntityCoreAccountRecoverySnapshot, readEntityCoreRecoverySidecars } from "./autonomous-entity-store";
 import {
   createEntityCoreRecoverySnapshot,
   decryptEntityCoreRecoverySnapshot,
@@ -72,9 +72,12 @@ export function EntityCoreRecoveryControls() {
         throw new Error("IndexedDB is unavailable. A durable Entity Core backup cannot be created from this browser.");
       }
       const accountId = await getSignedInAccountId();
-      const state = await loadEntityState();
+      const [state, sidecars] = await Promise.all([
+        loadEntityState(),
+        readEntityCoreRecoverySidecars(accountId),
+      ]);
       if (!state) throw new Error("No persisted Entity Core state is available to back up.");
-      const snapshot = createEntityCoreRecoverySnapshot(state, accountId);
+      const snapshot = createEntityCoreRecoverySnapshot(state, accountId, new Date().toISOString(), sidecars);
       const encrypted = await encryptEntityCoreRecoverySnapshot(snapshot, backupPassphrase);
       const activeAccountId = await getSignedInAccountId();
       if (activeAccountId !== accountId) {
@@ -85,8 +88,10 @@ export function EntityCoreRecoveryControls() {
       setNotice(
         "Encrypted backup created: " + displayCount(summary.taskCount) + " account-bound tasks, "
         + displayCount(summary.privateMemoryCount) + " private memories, "
-        + displayCount(summary.checkpointCount) + " checkpoints and "
-        + displayCount(summary.workspaceCount) + " employee workspaces.",
+        + displayCount(summary.checkpointCount) + " checkpoints, "
+        + displayCount(summary.workspaceCount) + " employee workspaces, "
+        + displayCount(summary.modelInvocationCount) + " Entity Core model invocations and "
+        + displayCount(summary.taskBenchmarkReceiptCount) + " Risk-qualified Quant receipts.",
       );
       setBackupPassphrase("");
       setRestorePassphrase("");
@@ -150,13 +155,17 @@ export function EntityCoreRecoveryControls() {
       const skippedForCapacity = counts.skippedPrivateMemoriesForCapacity
         + counts.skippedCheckpointsForCapacity
         + counts.skippedWorkspacesForCapacity
-        + counts.skippedWorkspaceArtifactsForCapacity;
+        + counts.skippedWorkspaceArtifactsForCapacity
+        + counts.skippedModelInvocationsForCapacity
+        + counts.skippedTaskBenchmarkReceiptsForCapacity;
       setNotice(
         result.message + " Added " + displayCount(counts.importedTasks) + " tasks, "
         + displayCount(counts.importedPrivateMemories) + " private memories, "
         + displayCount(counts.importedCheckpoints) + " checkpoints, "
-        + displayCount(counts.importedWorkspaceArtifacts) + " workspace artifacts and "
-        + displayCount(counts.importedRiskVerifications) + " Risk receipts. "
+        + displayCount(counts.importedWorkspaceArtifacts) + " workspace artifacts, "
+        + displayCount(counts.importedModelInvocations) + " model invocation records, "
+        + displayCount(counts.importedTaskBenchmarkReceipts) + " Quant benchmark receipts and "
+        + displayCount(counts.importedRiskVerifications) + " task Risk receipts. "
         + displayCount(counts.interruptedTasks) + " previously running tasks were marked interrupted."
         + (skippedForCapacity ? " " + displayCount(skippedForCapacity)
           + " older backup records were not added because this profile's bounded stores are full; existing local records were preserved." : ""),
@@ -256,7 +265,8 @@ export function EntityCoreRecoveryControls() {
               <strong>Validated backup · {new Date(preview.createdAt).toLocaleString()}</strong>
               <span>{displayCount(preview.taskCount)} tasks · {displayCount(preview.privateMemoryCount)} private memories</span>
               <span>{displayCount(preview.checkpointCount)} checkpoints · {displayCount(preview.workspaceCount)} workspaces</span>
-              <span>{displayCount(preview.toolInvocationCount)} tool receipts · {displayCount(preview.riskVerificationCount)} Risk verifications</span>
+              <span>{displayCount(preview.toolInvocationCount)} tool receipts · {displayCount(preview.riskVerificationCount)} task Risk verifications</span>
+              <span>{displayCount(preview.modelInvocationCount)} model invocations · {displayCount(preview.taskBenchmarkReceiptCount)} Quant receipts</span>
               <button type="button" className="btn entity-core-recovery-button"
                 onClick={() => void restoreBackup()} disabled={busy !== null}>
                 {busy === "restore" ? "Restoring…" : "Restore into this browser"}
@@ -274,11 +284,13 @@ export function EntityCoreRecoveryControls() {
         Before restoring, close other DarkFinMo tabs or windows and avoid starting new tasks until the import finishes.
         The IndexedDB import is atomic, but a different open tab can later save stale in-memory state. Import merges
         records without overwriting existing identities. Tasks that were running in the backup are restored as
-        interrupted and are not re-executed. This first recovery layer includes account-bound tasks,
-        referenced evidence, private employee memories, checkpoints, workspaces, tool receipts, Risk verifications
-        and owner claim dispositions. It does not include other users' or legacy unscoped data, shared Entity Core
-        observations, role pause/resume controls, browser Model Centre invocation history, separate Quant benchmark
-        receipts, cached model weights or provider credentials. It does not create server sync or a background worker.
+        interrupted and are not re-executed. The recovery file includes account-bound tasks, referenced evidence,
+        private employee memories, checkpoints, workspaces, tool receipts, task Risk verifications, owner claim
+        dispositions, task-bound Entity Core model invocation history and independently Risk-qualified standard/
+        complex Quant benchmark receipts. Readiness benchmark history without account ownership metadata remains
+        local to the source browser profile. Other users' or legacy unscoped data, shared Entity Core observations,
+        role pause/resume controls, Browser Agent OS and Node Agent OS ledgers, cached model weights and provider
+        credentials are not included. It does not create server sync or a background worker.
       </p>
     </section>
   );
