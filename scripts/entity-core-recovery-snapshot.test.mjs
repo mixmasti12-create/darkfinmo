@@ -153,6 +153,7 @@ test("restoration keeps employee workspaces and checkpoints but never resumes in
 
   assert.equal(restored.tasks.length, 1);
   assert.equal(restored.tasks[0].status, "interrupted");
+  assert.equal(restored.tasks[0].conversationId, null);
   assert.equal(restored.tasks[0].executionSessionId, null);
   assert.equal(restored.tasks[0].executionHeartbeatAt, null);
   assert.equal(restored.tasks[0].completedAt, "2026-12-12T09:00:00.000Z");
