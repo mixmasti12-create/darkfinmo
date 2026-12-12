@@ -344,7 +344,12 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "task-history": 60,
   "ux-review": 60,
   "model-synthesis": 70,
-  "chat-result-saved": 80,
+  // Reserve the final Finance & News milestones beyond generic stage-90 work so
+  // the 32-checkpoint cap cannot evict the owner's published deliverable receipt.
+  "finance-report-ux-review": 100,
+  "commander-report-risk-review": 110,
+  "finance-report-published": 120,
+  "chat-result-saved": 130,
 };
 
 function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocumentAnalysis[]): string {
