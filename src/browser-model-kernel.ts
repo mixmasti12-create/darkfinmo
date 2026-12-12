@@ -345,13 +345,12 @@ export class BrowserModelKernel {
         await authorize?.();
         const response = await runWithTimeout(
           () => engine.chat.completions.create({
-          messages,
-          stream: false,
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
+            messages,
+            stream: false,
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
           }),
-
           {
             timeoutMs: MODEL_INFERENCE_TIMEOUT_MS,
             errorMessage: MODEL_INFERENCE_TIMEOUT_MESSAGE,
