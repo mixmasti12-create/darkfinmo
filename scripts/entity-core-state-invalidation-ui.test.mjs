@@ -34,8 +34,11 @@ test("successful recovery broadcasts a data-free invalidation after the IndexedD
   const release = store.indexOf("await recoveryLock.release();", broadcast);
   assert.ok(restoreStart >= 0 && broadcast > committedOwnerCheck && release > broadcast,
     "invalidation must be sent after the transaction commits and before the lock is released");
-  assert.match(channel, /postMessage\\(\\{ type: INVALIDATION_TYPE, version: 1 \\}\\)/);
-  assert.doesNotMatch(channel, /postMessage\\(\\{[^}]*accountId|postMessage\\(\\{[^}]*taskId|postMessage\\(\\{[^}]*workspace/i);
+  const postStart = channel.indexOf("channel.postMessage(");
+  const postEnd = channel.indexOf(");", postStart);
+  assert.ok(postStart >= 0 && postEnd > postStart);
+  assert.equal(channel.slice(postStart + "channel.postMessage(".length, postEnd),
+    "{ type: INVALIDATION_TYPE, version: 1 }");
 });
 
 test("open Entity Core tabs reload IndexedDB on invalidation and unsubscribe on unmount", () => {
