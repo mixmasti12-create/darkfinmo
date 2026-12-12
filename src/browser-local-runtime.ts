@@ -188,7 +188,11 @@ export function formatStorageSize(bytes: number | null): string {
 export class BrowserInferenceClient implements BrowserInferencePort {
   private probeWorker: Worker | null = null;
   private nextProbeId = 0;
-  private probePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private probePending = new Map<number, {
+    resolve: (value: unknown) => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
   private unsubscribeProgress: (() => void) | null = null;
   private disposed = false;
   private readonly onProgress?: (progress: number | null, text: string) => void;
@@ -205,6 +209,16 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     });
   }
 
+  private failDiagnosticWorker(worker: Worker, failure: Error): void {
+    if (this.probeWorker === worker) this.probeWorker = null;
+    try { worker.terminate(); } catch { /* Timed-out diagnostics are no longer reused. */ }
+    for (const pending of this.probePending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(failure);
+    }
+    this.probePending.clear();
+  }
+
   private diagnosticWorker(): Worker {
     if (this.probeWorker) return this.probeWorker;
     const worker = new Worker(new URL("./browser-local-inference.worker.ts", import.meta.url), {
@@ -216,20 +230,17 @@ export class BrowserInferenceClient implements BrowserInferencePort {
       if (!pending) return;
       if (reply.kind === "progress") return;
       this.probePending.delete(reply.id);
+      clearTimeout(pending.timer);
       if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser model diagnostic failed."));
       else if (reply.kind === "diagnostic") pending.resolve(reply.diagnostic);
       else pending.reject(new Error("Unexpected diagnostic worker response."));
     };
     worker.onerror = (event: ErrorEvent) => {
       const detail = [event.message || "Worker script error", event.filename || "", event.lineno ? "line " + event.lineno : ""].filter(Boolean).join(" · ");
-      const failure = new Error("Browser model diagnostic worker crashed: " + detail.slice(0, 240));
-      for (const pending of this.probePending.values()) pending.reject(failure);
-      this.probePending.clear();
+      this.failDiagnosticWorker(worker, new Error("Browser model diagnostic worker crashed: " + detail.slice(0, 240)));
     };
     worker.onmessageerror = () => {
-      const failure = new Error("Browser model diagnostic worker returned an unreadable message.");
-      for (const pending of this.probePending.values()) pending.reject(failure);
-      this.probePending.clear();
+      this.failDiagnosticWorker(worker, new Error("Browser model diagnostic worker returned an unreadable message."));
     };
     this.probeWorker = worker;
     return worker;
@@ -238,9 +249,22 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   private sendProbe(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
     const id = ++this.nextProbeId;
     return new Promise((resolve, reject) => {
-      this.probePending.set(id, { resolve: (value) => resolve(value as BrowserModelProbe), reject });
-      try { this.diagnosticWorker().postMessage({ id, kind: "probe", modelId }); }
+      let worker: Worker;
+      try { worker = this.diagnosticWorker(); }
       catch (error) {
+        reject(error instanceof Error ? error : new Error("Could not start browser model diagnostics."));
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.failDiagnosticWorker(
+          worker,
+          new Error("Browser model diagnostics exceeded their 15-second safety limit. Retry the check."),
+        );
+      }, 15_000);
+      this.probePending.set(id, { resolve: (value) => resolve(value as BrowserModelProbe), reject, timer });
+      try { worker.postMessage({ id, kind: "probe", modelId }); }
+      catch (error) {
+        clearTimeout(timer);
         this.probePending.delete(id);
         reject(error instanceof Error ? error : new Error("Could not start browser model diagnostics."));
       }
@@ -265,7 +289,10 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     this.disposed = true;
     this.probeWorker?.terminate();
     this.probeWorker = null;
-    for (const pending of this.probePending.values()) pending.reject(new Error("Browser model diagnostic worker was closed."));
+    for (const pending of this.probePending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("Browser model diagnostic worker was closed."));
+    }
     this.probePending.clear();
     this.unsubscribeProgress?.();
     this.unsubscribeProgress = null;
