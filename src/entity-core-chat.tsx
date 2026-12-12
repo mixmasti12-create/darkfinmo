@@ -5822,6 +5822,40 @@ export function EntityCoreChat() {
         }
       };
 
+      const hasPassingFinanceNewsChildReceipt = (): boolean => {
+        const receipt = financeNewsChildReceipt;
+        const childTaskId = typeof receipt?.childTaskId === "string" ? receipt.childTaskId : null;
+        const childTraceId = typeof receipt?.childTraceId === "string" ? receipt.childTraceId : null;
+        const childRunId = typeof receipt?.childExecutionRunId === "string" ? receipt.childExecutionRunId : null;
+        const verificationId = typeof receipt?.verificationId === "string" ? receipt.verificationId : null;
+        if (!childTaskId || !childTraceId || !childRunId || !verificationId) return false;
+        const childTask = activeState.tasks?.find((item) =>
+          item.taskId === childTaskId
+            && item.parentTaskId === activeTask.taskId
+            && item.assignedAgentId === "data-scout"
+            && item.taskType === "finance_research"
+            && item.status === "completed"
+            && item.traceId === childTraceId
+            && item.executionRunId === childRunId);
+        if (!childTask || financeNewsConsumptionResult?.verificationId !== verificationId) return false;
+        const verification = (activeState.executionVerifications ?? []).find((item) =>
+          item.verificationId === verificationId) as unknown as Record<string, unknown> | undefined;
+        return Boolean(verification
+          && verification.taskId === childTaskId
+          && verification.traceId === childTraceId
+          && verification.executionRunId === childRunId
+          && (verification.accountId ?? null) === (childTask.canonicalAccountId ?? null)
+          && verification.reviewerAgentId === "risk-auditor"
+          && verification.reviewedAgentId === "data-scout"
+          && verification.reviewedStepId === "collect-finance-evidence"
+          && verification.reviewerStepId === "audit-finance-evidence"
+          && verification.reviewScope === "source-provenance"
+          && verification.verificationStatus === "passed"
+          && verification.reviewedToolInvocationId === receipt?.dataScoutInvocationId
+          && verification.reviewedToolOutputHash === receipt?.dataScoutInvocationOutputHash
+          && verification.reviewerToolInvocationId === receipt?.riskInvocationId);
+      };
+
       const executeFinanceNewsCommanderRiskAuditCapability = async (
         priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> = [],
       ) => {
@@ -5830,9 +5864,10 @@ export function EntityCoreChat() {
         try {
           if (taskCapability !== "finance-news.direct-research"
             || !financeResearchResult || !researchAuditResult || !financeSynthesisResult
+            || !hasPassingFinanceNewsChildReceipt()
             || (isInstrumentResearchQuery(userText)
               && financeQuantReviewResult?.verificationStatus !== "passed")) {
-            throw new Error("Risk Auditor received no completed Commander draft, accepted evidence ledger or passing Quant review.");
+            throw new Error("Risk Auditor received no completed Commander draft, accepted child-task evidence ledger, passing Data Scout child receipt or passing Quant review.");
           }
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-finance-report" && item.agentId === "commander");
@@ -5882,9 +5917,10 @@ export function EntityCoreChat() {
         try {
           if (taskCapability !== "finance-news.direct-research"
             || !financeSynthesisResult || !researchAuditResult
+            || !hasPassingFinanceNewsChildReceipt()
             || (isInstrumentResearchQuery(userText)
               && financeQuantReviewResult?.verificationStatus !== "passed")) {
-            throw new Error("Commander cannot publish without the accepted evidence ledger and a separately Risk-passed Quant output.");
+            throw new Error("Commander cannot publish without the completed Data Scout child, exact passing source-provenance receipt, accepted evidence ledger and separately Risk-passed Quant output.");
           }
           const riskOutput = priorOutputs.find((item) =>
             item.stepId === "audit-finance-report" && item.agentId === "risk-auditor");
