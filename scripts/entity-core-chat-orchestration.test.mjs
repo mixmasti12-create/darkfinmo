@@ -990,3 +990,87 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
   assert.match(store, /input\.riskReview\.accountId !== input\.accountId/);
   assert.match(store, /TASK_BENCHMARK_RECEIPT_STORE/);
 });
+
+
+test("Entity Core defers document, source-analysis, benchmark, Evolution and report-audit modules until capability use", async () => {
+  const [chat, documentParser, documentContract, standardBenchmark, complexBenchmark, quantContract,
+    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome, agentDispatch, capabilityDispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-standard-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-complex-benchmark-runtime.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-benchmark-contract.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-quant-source-candidates.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-hash.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-evolution-review.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-evolution-presentation.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/main.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+
+  const staticImports = chat.match(/^import[\s\S]*?;[ \t]*$/gm) ?? [];
+  const runtimeImports = staticImports.filter((statement) => !/^import\s+type\b/.test(statement.trim()));
+  for (const modulePath of [
+    "./entity-core-documents",
+    "./entity-core-quant-standard-benchmark-runtime.mjs",
+    "./entity-core-quant-complex-benchmark-runtime.mjs",
+    "./entity-core-quant-source-candidates.mjs",
+    "./entity-core-quantitative-review.mjs",
+    "./entity-core-evolution-review.mjs",
+    "./entity-core-finance-report-audit.mjs",
+    "./entity-core-finance-report-ux.mjs",
+    "./entity-core-connector-report-audit.mjs",
+    "./entity-core-local-document-report-audit.mjs",
+    "./entity-core-public-research-report-audit.mjs",
+    "./browser-agent-os/model-commissioning",
+    "./entity-core-planner.mjs",
+    "./entity-core-capability-dispatch.mjs",
+    "./entity-core-agent-dispatch.mjs",
+    "./entity-core-orchestrator.mjs",
+    "./entity-core-finance-summary",
+    "./entity-core-experience-review",
+    "../shared/business-capability-contract.mjs",
+    "../agent-os/model-selection-policy-v4.mjs",
+  ]) {
+    assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
+      modulePath + " must not be in Entity Core's initial static import graph");
+    assert.ok(chat.includes('import("' + modulePath + '")'),
+      modulePath + " must have an on-demand call-site import");
+  }
+
+  assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
+  assert.ok(chat.includes('import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";'));
+  assert.ok(chat.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(chat.includes('import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";'));
+  assert.ok(capabilityDispatch.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
+  assert.ok(documentParser.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
+  assert.ok(documentContract.includes("maxOfficeFileBytes: 5 * 1024 * 1024"));
+  assert.ok(chat.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
+
+  assert.ok(standardBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(complexBenchmark.includes('from "./entity-core-quant-benchmark-contract.mjs"'));
+  assert.ok(quantContract.includes("run-entity-core-quant-standard-benchmark"));
+  assert.ok(quantContract.includes("run-entity-core-quant-complex-benchmark"));
+  assert.ok(chat.includes("ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,"));
+
+  assert.ok(sourceCandidates.includes('export { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";'));
+  assert.ok(sourceHash.includes('subtle.digest("SHA-256"'));
+  assert.ok(evolutionRuntime.includes('from "./entity-core-evolution-presentation.mjs"'));
+  assert.ok(evolutionPresentation.includes("export function buildEntityCoreEvolutionResearchPrompt"));
+  assert.match(main, /const EntityCoreHome = lazy/);
+  assert.match(entityHome, /const AutonomousEntityConsole = lazy/);
+  for (const modulePath of [
+    "./entity-core-quant-standard-benchmark-runtime.mjs",
+    "./entity-core-quant-complex-benchmark-runtime.mjs",
+    "./entity-core-quantitative-review.mjs",
+  ]) {
+    assert.equal(agentDispatch.includes('from "' + modulePath + '"'), false,
+      modulePath + " must not be statically imported by the generic agent dispatcher");
+    assert.ok(agentDispatch.includes('import("' + modulePath + '")'),
+      modulePath + " must load only in its matching review step");
+  }
+});

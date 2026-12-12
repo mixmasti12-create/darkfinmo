@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
-import { DigitalWorkforceOutcomes } from "./digital-workforce-outcomes-panel";
+
 import { EntityCoreChat } from "./entity-core-chat";
 import { EntityCoreAgentControls } from "./entity-core-agent-controls";
 import { EntityCoreRecoveryControls } from "./entity-core-recovery-controls";
@@ -25,6 +25,12 @@ const AutonomousEntityConsole = lazy(() =>
 const EntityCoreDiagnostics = lazy(() =>
   loadEntityCorePanel("Entity Core diagnostics", () =>
     import("./entity-core-diagnostics").then((module) => ({ default: module.EntityCoreDiagnostics })),
+  ),
+);
+
+const DigitalWorkforceOutcomes = lazy(() =>
+  loadEntityCorePanel("workforce outcomes", () =>
+    import("./digital-workforce-outcomes-panel").then((module) => ({ default: module.DigitalWorkforceOutcomes })),
   ),
 );
 
@@ -85,7 +91,11 @@ export function EntityCoreHome() {
       <EntityCoreAgentControls />
       <EntityCoreRecoveryControls />
       <EntityCoreChat />
-      <DigitalWorkforceOutcomes />
+      <EntityCorePanelErrorBoundary label="Workforce outcomes">
+        <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading workforce outcomes…</div>}>
+          <DigitalWorkforceOutcomes />
+        </Suspense>
+      </EntityCorePanelErrorBoundary>
       <section className="entity-core-tools-toggle">
         <div>
           <strong>Knowledge, skills and specialist tools</strong>

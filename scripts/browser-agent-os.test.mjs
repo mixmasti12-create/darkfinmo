@@ -132,11 +132,12 @@ test("Browser Agent OS task intake, delegation, evidence cohorts and execution u
 });
 
 test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
-  const [home, chat, store, documents, css] = await Promise.all([
+  const [home, chat, store, documents, documentContract, css] = await Promise.all([
     read("src/entity-core-home.tsx"),
     read("src/entity-core-chat.tsx"),
     read("src/entity-chat-store.ts"),
     read("src/entity-core-documents.ts"),
+    read("src/entity-core-document-contract.mjs"),
     read("src/entity-core-chat.css"),
   ]);
   assert.match(home, /<EntityCoreChat \/>/);
@@ -178,7 +179,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(documents, /source-code/);
   assert.match(documents, /TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(documents, /binary NUL/);
-  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.match(documentContract, /maxFileBytes: 256 \* 1024/);
   assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
   assert.doesNotMatch(chat, /eval\(|new Function|child_process|spawn\(/);
   assert.match(css, /\.entity-chat-sidebar/);
@@ -521,7 +522,8 @@ test("Entity Core chat dispatches user-supplied experience observations through 
   assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
   assert.match(chat, /const executeUxReviewCapability = async/);
   assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
-  assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
+  assert.match(chat, /const \{ reviewFirstPartyExperience: reviewExperience \} = await import\("\.\/entity-core-experience-review"\)/);
+  assert.match(chat, /reviewExperience\(observation\)/);
   assert.match(planner, /experienceReviewRequested: experience/);
   assert.match(planner, /experience: "general\.first-party-experience-review"/);
   assert.match(skills, /reviewFirstPartyUX/);
@@ -586,7 +588,7 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
     read("src/entity-core-planner.mjs"),
     read("src/autonomous-entity-core.ts"),
   ]);
-  assert.match(chat, /import \{ planEntityCoreRequest \} from "\.\/entity-core-planner\.mjs"/);
+  assert.match(chat, /await import\("\.\/entity-core-planner\.mjs"\)/);
   assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
   assert.match(chat, /executionPlan: executionPlan\.plan/);
   assert.match(chat, /Execution plan · /);

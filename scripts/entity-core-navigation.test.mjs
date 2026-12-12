@@ -89,6 +89,10 @@ test("Entity Core exposes real device and website diagnostics", async () => {
 test("Entity Core home uses the website-native core surface without a separate Device Runner or Termux setup panel", async () => {
   const home = await read("src/entity-core-home.tsx");
   assert.match(home, /<EntityCoreChat \/>/);
+  assert.match(home, /const DigitalWorkforceOutcomes = lazy\(/);
+  assert.match(home, /import\("\.\/digital-workforce-outcomes-panel"\)/);
+  assert.match(home, /EntityCorePanelErrorBoundary label="Workforce outcomes"/);
+  assert.match(home, /Loading workforce outcomes/);
   assert.match(home, /<DigitalWorkforceOutcomes \/>/);
   assert.match(home, /<AutonomousEntityConsole \/>/);
   assert.doesNotMatch(home, /NativeCompanionStatus|device-runner-native|device-runner-task-contract/);

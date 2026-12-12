@@ -349,13 +349,14 @@ test("Entity Core checks the shared provider contract before inference and keeps
 
 
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
-  const [entityConsole, chat, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
+  const [entityConsole, chat, entityCore, store, runtime, documents, documentContract, experienceReview, skills] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-experience-review.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-skills.ts", import.meta.url), "utf8"),
   ]);
@@ -395,12 +396,12 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(chat, /await analyzeEntityDocument/);
   assert.match(chat, /maxOfficeFileBytes/);
   assert.ok(chat.includes(".xlsx"));
-  assert.match(documents, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
+  assert.match(documentContract, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
   assert.match(entityConsole, /file\.arrayBuffer\(\)/);
   assert.match(entityConsole, /general\.local-document-analysis/);
   assert.match(entityConsole, /Original file was not uploaded or stored/);
-  assert.match(documents, /maxFileBytes: 256 \* 1024/);
-  assert.match(documents, /maxCsvRows: 1_000/);
+  assert.match(documentContract, /maxFileBytes: 256 \* 1024/);
+  assert.match(documentContract, /maxCsvRows: 1_000/);
   assert.match(documents, /new TextDecoder\("utf-8", \{ fatal: true \}\)/);
   assert.match(documents, /parseCsv\(text/);
   assert.match(documents, /profileDataset\(dataset\)/);

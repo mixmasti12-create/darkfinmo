@@ -1,4 +1,5 @@
 import { getFinanceSourceIdentityForUrl } from "../agent-os/finance-source-identity.mjs";
+import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
 
 const MAX_SOURCE_EXCERPT_CHARS = 2_200;
 const MAX_CANDIDATES = 3;
@@ -344,18 +345,6 @@ function safeHttpsUrl(value) {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
     return url.toString();
-  } catch {
-    return null;
-  }
-}
-
-export async function sha256EntityCoreSourceText(value) {
-  if (typeof value !== "string" || !value.length) return null;
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle || typeof TextEncoder === "undefined") return null;
-  try {
-    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
-    return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   } catch {
     return null;
   }
@@ -1626,3 +1615,6 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     resultHash: value.resultHash,
   };
 }
+
+
+export { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";

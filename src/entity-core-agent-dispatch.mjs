@@ -1,17 +1,12 @@
 import { ENTITY_CORE_AGENT_IDS, createEntityCoreAgentRuntime } from "./entity-core-agent-runtime.mjs";
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
-import { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import { verifyEntityCoreExperienceReview } from "./entity-core-experience-review-audit.mjs";
 import {
   ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
   ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
-  evaluateEntityCoreQuantStandardBenchmarkReview,
-} from "./entity-core-quant-standard-benchmark-runtime.mjs";
-import {
   ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
   ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
-  evaluateEntityCoreQuantComplexBenchmarkReview,
-} from "./entity-core-quant-complex-benchmark-runtime.mjs";
+} from "./entity-core-quant-benchmark-contract.mjs";
 
 const AGENT_EXECUTOR_PREFIX = "entity-core-agent:";
 const COMMANDER_REPORT_REVIEW_CHECK_IDS = new Set([
@@ -243,6 +238,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
         const material = reviewedQuant?.output?.quantitativeReviewMaterial ?? null;
+        const { reviewEntityCoreQuantitativeOutput } = await import("./entity-core-quantitative-review.mjs");
         const materialReview = reviewEntityCoreQuantitativeOutput(material);
         const chatReview = output?.quantitativeReview && typeof output.quantitativeReview === "object"
           && !Array.isArray(output.quantitativeReview) ? output.quantitativeReview : null;
@@ -360,6 +356,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           item?.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const { evaluateEntityCoreQuantStandardBenchmarkReview } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
         const evaluation = await evaluateEntityCoreQuantStandardBenchmarkReview({
           task: input.task,
           quantOutput: reviewedQuant?.output ?? null,
@@ -421,6 +418,7 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
           item?.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID
           && item?.agentId === "quant-strategist"
           && item.output && typeof item.output === "object" && !Array.isArray(item.output));
+        const { evaluateEntityCoreQuantComplexBenchmarkReview } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
         const evaluation = await evaluateEntityCoreQuantComplexBenchmarkReview({
           task: input.task,
           quantOutput: reviewedQuant?.output ?? null,

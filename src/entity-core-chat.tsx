@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { runWithTimeout } from "./async-operation-timeout.mjs";
-import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
+import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";
+import type { EntityDocumentAnalysis } from "./entity-core-documents";
+import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityAgentOperationalStatus, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
@@ -22,6 +24,7 @@ import {
   recordEntityCoreTaskBenchmarkReceipt,
 } from "./autonomous-entity-store";
 import { getBrowserModelCatalogEntry, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -49,29 +52,27 @@ import {
   runEntityRenderReadOnly,
   type EntityConnectorReadResult,
 } from "./entity-chat-connectors";
-import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+
 import {
   type ModelSelectionRecommendation,
   type ModelSelectionTaskProfile,
 } from "../agent-os/model-selection-policy.mjs";
-import { recommendTaskModelsV4 } from "../agent-os/model-selection-policy-v4.mjs";
+
 import type { ModelSelectionTaskEvidenceRecommendationV4 } from "../agent-os/model-selection-policy-v4.d.mts";
-import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import {
   hashTaskBenchmarkArtifact,
   TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE,
 } from "../agent-os/task-benchmark-receipt-contract.mjs";
-import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact, runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
+import { buildEntityCoreEvolutionResearchPrompt, formatEntityCoreEvolutionProposalArtifact } from "./entity-core-evolution-presentation.mjs";
 import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import {
   correlateBrowserAgentMissionReceipts,
   createEntityCoreMissionTerminalReceipt,
 } from "./entity-core-handoff-receipt-correlation.mjs";
-import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors, getEntityCoreToolContracts, isEntityCoreInstrumentResearchRequest } from "./entity-core-capability-dispatch.mjs";
-import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { isEntityCoreInstrumentResearchRequest } from "./entity-core-instrument-request.mjs";
+
 import { createEntityCoreAgentStateAdapters } from "./entity-core-agent-state-adapters.mjs";
 import {
   createBrowserWebLLMProvider,
@@ -79,7 +80,7 @@ import {
   createLocalAgentOSModelProvider,
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
-import { resolveBusinessCapabilityTaskAssignment } from "../shared/business-capability-contract.mjs";
+
 import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
@@ -94,30 +95,14 @@ import {
 } from "./entity-core-task-ledger.ts";
 import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
-import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
-import {
-  createEntityCoreQuantitativeReviewMaterial,
-  reviewEntityCoreQuantitativeOutput,
-} from "./entity-core-quantitative-review.mjs";
+
+import type { reviewEntityCoreQuantitativeOutput } from "./entity-core-quantitative-review.mjs";
 import {
   ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID,
   ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID,
-  runEntityCoreQuantStandardBenchmark,
-  runEntityCoreQuantStandardBenchmarkRiskAudit,
-} from "./entity-core-quant-standard-benchmark-runtime.mjs";
-import {
   ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
   ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
-  runEntityCoreQuantComplexBenchmark,
-  runEntityCoreQuantComplexBenchmarkRiskAudit,
-} from "./entity-core-quant-complex-benchmark-runtime.mjs";
-import {
-  assessEntityCoreQuantSourceCandidates,
-  createEntityCoreQuantSourceSensitivity,
-  reviewEntityCoreQuantSourceSensitivity,
-  sanitizeEntityCoreCapturedPageExcerpt,
-  sha256EntityCoreSourceText,
-} from "./entity-core-quant-source-candidates.mjs";
+} from "./entity-core-quant-benchmark-contract.mjs";
 import type {
   EntityCoreQuantSourceCandidateReview,
   EntityCoreQuantSourceSensitivity,
@@ -130,28 +115,19 @@ import {
   createQuantStrategistSynthesisRequest,
   normalizeQuantStrategistSynthesis,
 } from "./entity-core-quant-strategist-synthesis.mjs";
-import { reviewFirstPartyExperience } from "./entity-core-experience-review";
-import { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
-import { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
-import {
-  buildEntityCoreConnectorReportText,
-  createEntityCoreConnectorEvidenceManifest,
-  verifyEntityCoreConnectorReport,
-} from "./entity-core-connector-report-audit.mjs";
+import type { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import type { verifyEntityCoreFinanceReport } from "./entity-core-finance-report-audit.mjs";
+import type { reviewEntityCoreFinanceReportPresentation } from "./entity-core-finance-report-ux.mjs";
 import type {
   EntityCoreConnectorEvidenceManifest,
   EntityCoreConnectorProvider,
+  verifyEntityCoreConnectorReport,
 } from "./entity-core-connector-report-audit.mjs";
-import {
-  buildEntityCoreLocalDocumentReportText,
-  createEntityCoreLocalDocumentManifest,
+import type {
+  EntityCoreLocalDocumentManifestEntry,
   verifyEntityCoreLocalDocumentReport,
 } from "./entity-core-local-document-report-audit.mjs";
-import type { EntityCoreLocalDocumentManifestEntry } from "./entity-core-local-document-report-audit.mjs";
-import {
-  buildEntityCorePublicResearchReportText,
-  verifyEntityCorePublicResearchReport,
-} from "./entity-core-public-research-report-audit.mjs";
+import type { verifyEntityCorePublicResearchReport } from "./entity-core-public-research-report-audit.mjs";
 import {
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
@@ -650,7 +626,8 @@ async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise
       source.pageCanonicalUrl = pageCanonicalUrl;
       source.pageCanonicalUrlStatus = !canonicalUrlDeclared ? "not_reported"
         : pageCanonicalUrl ? "declared_unverified" : "declared_unusable";
-      const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
+      const { sanitizeEntityCoreCapturedPageExcerpt } = await import("./entity-core-quant-source-candidates.mjs");
+       const pageExcerpt = sanitizeEntityCoreCapturedPageExcerpt(pageText);
       source.pageExcerpt = pageExcerpt;
       source.pageExcerptSha256 = await sha256EntityCoreSourceText(pageExcerpt);
       source.pageStatus = "retrieved-unverified";
@@ -788,11 +765,15 @@ async function runStockIntelligenceResearch(query: string): Promise<ResearchResp
     textValueForResearch(research.warning, 220),
     rows.length && !retrievedAt ? "Instrument search results were omitted because the provider did not return a valid retrieval timestamp." : "",
   ].filter(Boolean);
+  const { summarizeInstrumentIntelligence } = await import("./entity-core-finance-summary");
   return {
     sources: pageResult.sources,
     warning: warningParts.join(" ") || null,
     analysis: summarizeInstrumentIntelligence(data),
-    quantitativeReviewMaterial: createEntityCoreQuantitativeReviewMaterial(data, sources.length),
+    quantitativeReviewMaterial: await (async () => {
+        const { createEntityCoreQuantitativeReviewMaterial } = await import("./entity-core-quantitative-review.mjs");
+        return createEntityCoreQuantitativeReviewMaterial(data, sources.length);
+      })(),
   };
 }
 
@@ -3190,6 +3171,7 @@ export function EntityCoreChat() {
   const addFiles = useCallback(async (selected: FileList | File[]) => {
     const incoming = Array.from(selected);
     if (!incoming.length) return;
+    const { analyzeEntityDocument } = await import("./entity-core-documents");
     const next = [...files];
     for (const file of incoming) {
       if (next.length >= MAX_ATTACHMENTS) throw new Error("Attach up to three files to one message.");
@@ -3266,6 +3248,7 @@ export function EntityCoreChat() {
       connectorQuery = priorRecord!.query + "\nUser clarification: " + userText;
     }
     const attachmentsForPrompt = [...files];
+    const { planEntityCoreRequest } = await import("./entity-core-planner.mjs");
     const executionPlan = planEntityCoreRequest({
       query: userText,
       connectorIntent,
@@ -3394,6 +3377,7 @@ export function EntityCoreChat() {
         );
         trackedTask = taskState.tasks?.find((task) => task.taskId === pendingTask.taskId) ?? trackedTask;
       } else {
+        const { createUniversalEntityTask } = await import("./entity-core-orchestrator.mjs");
         const universalTask = createUniversalEntityTask({
           query: userText,
           conversationId: conversationId,
@@ -4328,7 +4312,8 @@ export function EntityCoreChat() {
             return;
           }
           try {
-            const review = reviewFirstPartyExperience(observation);
+            const { reviewFirstPartyExperience: reviewExperience } = await import("./entity-core-experience-review");
+            const review = reviewExperience(observation);
             uxReviewResultRef.current = { observation, review };
             await recordCapabilityProgress(
               "ux-review",
@@ -4596,7 +4581,8 @@ export function EntityCoreChat() {
         try {
           if (taskCapability === "finance-news.direct-research"
             && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID) {
-            const result = await runEntityCoreQuantStandardBenchmark({
+            const { runEntityCoreQuantStandardBenchmark } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
+             const result = await runEntityCoreQuantStandardBenchmark({
               task: input.task,
               step: input.step,
               context: input.context,
@@ -4632,7 +4618,8 @@ export function EntityCoreChat() {
           }
           if (taskCapability === "finance-news.direct-research"
             && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID) {
-            const result = await runEntityCoreQuantComplexBenchmark({
+            const { runEntityCoreQuantComplexBenchmark } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
+             const result = await runEntityCoreQuantComplexBenchmark({
               task: input.task,
               step: input.step,
               context: input.context,
@@ -4689,10 +4676,11 @@ export function EntityCoreChat() {
             financeResearchResult.quantitativeReviewMaterial,
             financeResearchResult.sources,
           );
-          const quantSourceSensitivity = quantSourceCandidateReview.status === "passed"
-            && quantSourceCandidateReview.candidate
-            ? await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate)
-            : null;
+          let quantSourceSensitivity = null;
+          if (quantSourceCandidateReview.status === "passed" && quantSourceCandidateReview.candidate) {
+            const { createEntityCoreQuantSourceSensitivity } = await import("./entity-core-quant-source-candidates.mjs");
+            quantSourceSensitivity = await createEntityCoreQuantSourceSensitivity(quantSourceCandidateReview.candidate);
+          }
           financeResearchResult = {
             ...financeResearchResult,
             quantitativeSynthesis,
@@ -4733,7 +4721,8 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
-          const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
+          const { assessEntityCoreQuantSourceCandidates } = await import("./entity-core-quant-source-candidates.mjs");
+           const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
           const auditSummary = [
             quantSourceCandidateReview.summary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
@@ -4819,7 +4808,8 @@ export function EntityCoreChat() {
         restoreFinanceNewsExecutionState(priorOutputs);
         if (taskCapability === "finance-news.direct-research"
           && input.step.stepId === ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID) {
-          const result = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+          const { runEntityCoreQuantStandardBenchmarkRiskAudit } = await import("./entity-core-quant-standard-benchmark-runtime.mjs");
+           const result = await runEntityCoreQuantStandardBenchmarkRiskAudit({
             task: input.task,
             step: input.step,
             context: input.context,
@@ -4846,7 +4836,8 @@ export function EntityCoreChat() {
         }
         if (taskCapability === "finance-news.direct-research"
           && input.step.stepId === ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID) {
-          const result = await runEntityCoreQuantComplexBenchmarkRiskAudit({
+          const { runEntityCoreQuantComplexBenchmarkRiskAudit } = await import("./entity-core-quant-complex-benchmark-runtime.mjs");
+           const result = await runEntityCoreQuantComplexBenchmarkRiskAudit({
             task: input.task,
             step: input.step,
             context: input.context,
@@ -4890,7 +4881,8 @@ export function EntityCoreChat() {
           && ((rawReviewResearch as Record<string, unknown>).resultCount as number) <= 100
           ? (rawReviewResearch as Record<string, unknown>).resultCount as number
           : undefined;
-        const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
+        const { createEntityCoreQuantitativeReviewMaterial, reviewEntityCoreQuantitativeOutput } = await import("./entity-core-quantitative-review.mjs");
+         const reviewMaterial = createEntityCoreQuantitativeReviewMaterial(
           financeResearchResult.quantitativeReviewMaterial ?? null,
           acceptedResearchResultCount,
         );
@@ -4934,7 +4926,8 @@ export function EntityCoreChat() {
           ?? financeResearchResult.quantSourceSensitivity
           ?? null
         ) as EntityCoreQuantSourceSensitivity | null;
-        const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
+        const { reviewEntityCoreQuantSourceSensitivity } = await import("./entity-core-quant-source-candidates.mjs");
+         const quantSourceSensitivityReview = await reviewEntityCoreQuantSourceSensitivity({
           sources: financeResearchResult.sources,
           candidateReview: quantSourceCandidateReview,
           sensitivity: quantSourceSensitivity,
@@ -5125,7 +5118,8 @@ export function EntityCoreChat() {
           const acceptedSourceUrls = financeResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url && reportText.includes(url)));
-          financeReportUxReviewResult = reviewEntityCoreFinanceReportPresentation({
+          const { reviewEntityCoreFinanceReportPresentation: reviewFinanceReportUx } = await import("./entity-core-finance-report-ux.mjs");
+           financeReportUxReviewResult = reviewFinanceReportUx({
             reportText,
             reportSha256,
             expectedRequest,
@@ -5187,7 +5181,8 @@ export function EntityCoreChat() {
           const acceptedSourceUrls = financeResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url && expectedReportText.includes(url)));
-          financeCommanderReviewResult = verifyEntityCoreFinanceReport({
+          const { verifyEntityCoreFinanceReport: verifyFinanceReport } = await import("./entity-core-finance-report-audit.mjs");
+           financeCommanderReviewResult = verifyFinanceReport({
             commanderReport: commanderDraft?.output?.commanderReport ?? null,
             expectedReportText,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
@@ -5941,7 +5936,8 @@ export function EntityCoreChat() {
       setStreamingText("");
       await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
       if (taskCapability === "general.public-web-research") {
-        const reportText = buildEntityCorePublicResearchReportText(reply.answer, responseSources);
+        const { buildEntityCorePublicResearchReportText } = await import("./entity-core-public-research-report-audit.mjs");
+         const reportText = buildEntityCorePublicResearchReportText(reply.answer, responseSources);
         publicResearchCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -5965,7 +5961,8 @@ export function EntityCoreChat() {
         if (!localDocumentResult) {
           throw new Error("Commander cannot draft a local-document report without the exact Data Scout intake manifest.");
         }
-        const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
+        const { buildEntityCoreLocalDocumentReportText } = await import("./entity-core-local-document-report-audit.mjs");
+         const reportText = buildEntityCoreLocalDocumentReportText(reply.answer, localDocumentResult.manifest);
         localDocumentCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -5988,7 +5985,8 @@ export function EntityCoreChat() {
         if (!connectorEvidenceManifest || connectorEvidenceManifest.provider !== provider) {
           throw new Error("Commander cannot draft a selected-resource report without the exact Data Scout provider/context manifest.");
         }
-        const reportText = buildEntityCoreConnectorReportText(reply.answer, connectorEvidenceManifest);
+        const { buildEntityCoreConnectorReportText } = await import("./entity-core-connector-report-audit.mjs");
+         const reportText = buildEntityCoreConnectorReportText(reply.answer, connectorEvidenceManifest);
         connectorCommanderDraft = {
           reportText,
           draftAnswer: reply.answer,
@@ -6136,7 +6134,8 @@ export function EntityCoreChat() {
           }
 
           const prompt = attachmentPrompt(usableFiles);
-          const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+          const { createEntityCoreLocalDocumentManifest } = await import("./entity-core-local-document-report-audit.mjs");
+           const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
           const fileSummaries = usableFiles.map((file) =>
             file.fileName + " (" + file.kind + ", " + file.fileSize + " bytes, "
               + file.chunks.reduce((total, chunk) => total + chunk.content.length, 0) + " extracted characters"
@@ -6248,7 +6247,8 @@ export function EntityCoreChat() {
           );
           return false;
         }
-        const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
+        const { createEntityCoreLocalDocumentManifest } = await import("./entity-core-local-document-report-audit.mjs");
+           const manifest = await createEntityCoreLocalDocumentManifest(usableFiles);
         if (JSON.stringify(manifest) !== JSON.stringify(rawManifest)) {
           await waitForLocalDocumentReattachment(
             "The reattached files do not match the exact Data Scout manifest for this interrupted task. Start a new document-analysis request to review different file content.",
@@ -6304,7 +6304,8 @@ export function EntityCoreChat() {
           const commanderDraft = priorOutputs.find((item) =>
             item.stepId === "synthesize-local-document-analysis" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport ?? null;
-          localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
+          const { verifyEntityCoreLocalDocumentReport } = await import("./entity-core-local-document-report-audit.mjs");
+           localDocumentCommanderReviewResult = verifyEntityCoreLocalDocumentReport({
             commanderReport,
             expectedManifest: localDocumentResult!.manifest,
           });
@@ -6705,7 +6706,8 @@ export function EntityCoreChat() {
           const acceptedSourceUrls = publicResearchResult.sources
             .map((source) => safePublicUrl(source.url))
             .filter((url): url is string => Boolean(url));
-          publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
+          const { verifyEntityCorePublicResearchReport } = await import("./entity-core-public-research-report-audit.mjs");
+           publicResearchCommanderReviewResult = verifyEntityCorePublicResearchReport({
             commanderReport,
             expectedEvidenceRefs: researchAuditResult.evidenceMemoryIds,
             acceptedSources: publicResearchResult.sources,
@@ -6943,7 +6945,8 @@ export function EntityCoreChat() {
           await recordConnectorNeedsInput(refreshed.needsInput);
           return false;
         }
-        const freshManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, refreshed);
+        const { createEntityCoreConnectorEvidenceManifest } = await import("./entity-core-connector-report-audit.mjs");
+           const freshManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, refreshed);
         if (JSON.stringify(priorManifest) !== JSON.stringify(freshManifest)) {
           await waitForSelectedConnectorRefresh(
             expectedKind,
@@ -6997,7 +7000,8 @@ export function EntityCoreChat() {
             await recordConnectorNeedsInput(connectorRead.needsInput, checkpointStageId);
             return;
           }
-          connectorEvidenceManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, connectorRead);
+          const { createEntityCoreConnectorEvidenceManifest } = await import("./entity-core-connector-report-audit.mjs");
+           connectorEvidenceManifest = await createEntityCoreConnectorEvidenceManifest(expectedKind, connectorRead);
           await recordCapabilityProgress(
             checkpointStageId,
             "data-scout",
@@ -7052,7 +7056,8 @@ export function EntityCoreChat() {
             item.stepId === "synthesize-selected-resource-report" && item.agentId === "commander");
           const commanderReport = commanderDraft?.output?.commanderReport ?? null;
           connectorEvidenceManifest = freshDataScoutManifest;
-          connectorCommanderReviewResult = verifyEntityCoreConnectorReport({
+          const { verifyEntityCoreConnectorReport } = await import("./entity-core-connector-report-audit.mjs");
+           connectorCommanderReviewResult = verifyEntityCoreConnectorReport({
             expectedProvider: expectedKind,
             expectedManifest: freshDataScoutManifest ?? undefined,
             dataScoutManifest: dataScoutManifest ?? undefined,
@@ -7227,6 +7232,11 @@ export function EntityCoreChat() {
       // Each route has an explicit executor identity and lead role.
       // UX review, task history, public research, local documents, general and coding
       // assistance, Finance & News, GitHub and Render have dedicated handlers; remaining routes use the transitional completion pipeline.
+      const {
+        createEntityCoreCapabilityDispatchPlan,
+        createEntityCoreCapabilityExecutors,
+        getEntityCoreToolContracts,
+      } = await import("./entity-core-capability-dispatch.mjs");
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
@@ -7681,6 +7691,7 @@ export function EntityCoreChat() {
             return currentTask;
           },
         });
+      const { createEntityCoreAgentCapabilityExecutors } = await import("./entity-core-agent-dispatch.mjs");
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
         executionPlan: dispatcherPlan,
         capabilityExecutors,
@@ -7799,6 +7810,7 @@ export function EntityCoreChat() {
           return getEntityAgentOperationalStatus(operationalState, agentId);
         },
       });
+      const { createUniversalEntityOrchestrator } = await import("./entity-core-orchestrator.mjs");
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: agentDispatch.executors,
@@ -8433,6 +8445,7 @@ export function EntityCoreChat() {
       if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
         throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
       }
+      const { resolveBusinessCapabilityTaskAssignment } = await import("../shared/business-capability-contract.mjs");
       const evolutionAssignment = resolveBusinessCapabilityTaskAssignment({
         runtime: "entity-core",
         workUnitType: "entity-core-evolution-review",
@@ -8478,7 +8491,8 @@ export function EntityCoreChat() {
       if (typeof randomRunId !== "string" || !randomRunId.trim()) {
         throw new Error("A secure Evolution review run identity could not be created.");
       }
-      const review = await runEntityCoreEvolutionReview({
+      const { runEntityCoreEvolutionReview } = await import("./entity-core-evolution-review.mjs");
+         const review = await runEntityCoreEvolutionReview({
         task,
         traceEvents,
         model: sharedEntityCoreModelCentre,
@@ -8686,6 +8700,7 @@ export function EntityCoreChat() {
         ...(taskProfile.maxMedianLatencyMs !== undefined
           ? { maxMedianLatencyMs: taskProfile.maxMedianLatencyMs } : {}),
       };
+      const { recommendTaskModelsV4 } = await import("../agent-os/model-selection-policy-v4.mjs");
       const recommendation = recommendTaskModelsV4({
         agentId: entityModelRecommendationAgentId,
         taskProfile: taskProfileV4,
@@ -8778,7 +8793,8 @@ export function EntityCoreChat() {
         }
         throw new Error("Entity Core readiness commissioning rejected an unsupported route.");
       };
-      const result = await runBrowserModelCommissioning(
+      const { runBrowserModelCommissioning } = await import("./browser-agent-os/model-commissioning");
+       const result = await runBrowserModelCommissioning(
         localCommissioningApi,
         kernel,
         { ...browserCapability },
