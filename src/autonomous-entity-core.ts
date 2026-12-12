@@ -1302,6 +1302,9 @@ export function createEntityTaskRecord(
     childTaskIds: (item.childTaskIds ?? []).filter((childId) =>
       retainedIds.has(childId) && retainedTasks.some((child) => child.taskId === childId && child.parentTaskId === item.taskId)),
   }));
+  if (parentTaskId && !tasks.some((item) => item.taskId === task.taskId && item.parentTaskId === parentTaskId)) {
+    throw new Error("Entity Core child task cannot be recorded because its parent would be pruned from the bounded task ledger.");
+  }
   return {
     task,
     state: {
@@ -1344,6 +1347,22 @@ export function transitionEntityTaskRecord(
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted" || nextStatus === "cancelled";
+  const childTaskIds = Array.isArray(current.childTaskIds) ? current.childTaskIds : [];
+  if (childTaskIds.length && terminal) {
+    const directChildren = childTaskIds.map((childId) =>
+      tasks.find((item) => item.taskId === childId && item.parentTaskId === current.taskId));
+    if (directChildren.some((child) => !child)) {
+      throw new Error("Entity Core parent task cannot close because its child-task index contains a missing or mismatched child.");
+    }
+    const childRows = directChildren as EntityTaskRecord[];
+    const terminalChildStatuses = new Set<EntityTaskStatus>(["completed", "failed", "interrupted", "cancelled"]);
+    if (childRows.some((child) => !terminalChildStatuses.has(child.status))) {
+      throw new Error("Entity Core parent task cannot close while a direct child task is still active or waiting.");
+    }
+    if (nextStatus === "completed" && childRows.some((child) => child.status !== "completed")) {
+      throw new Error("Entity Core parent task cannot complete until every direct child task completes successfully.");
+    }
+  }
   const summary = updates.summary === undefined
     ? current.summary
     : updates.summary === null ? null : cleanText(updates.summary, 500);
@@ -1383,6 +1402,7 @@ export function transitionEntityTaskRecord(
       occurredAt: timestamp,
       summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
       evidenceMemoryIds: [...evidenceMemoryIds],
+      ...(current.parentTaskId ? { parentTaskId: current.parentTaskId } : {}),
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
@@ -2027,6 +2047,7 @@ export function appendEntityTaskExecutionEvents(
         ? event.agentId as EntityCoreAgentId : null,
       stepId: event.stepId ? cleanText(event.stepId, 100) : null,
       toolId: event.toolId ? cleanText(event.toolId, 120) : null,
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
     }];
   });
   if (!incoming.length) return state;
