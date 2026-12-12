@@ -64,6 +64,77 @@ export function getFinanceSourceIdentityForUrl(sourceUrl, expectedCategory = nul
  * Checks label consistency against the allowlisted hostname only. It does not
  * authenticate the publisher, author, document or claim.
  */
+/**
+ * Groups captured source URLs by a curated hostname identity or, when no
+ * identity is registered, by exact hostname. These are provenance diagnostics
+ * only: they do not establish publisher authenticity, editorial independence,
+ * document authorship or claim truth.
+ */
+export function summarizeFinanceSourceDomainGroups(sources) {
+  const rows = Array.isArray(sources) ? sources.slice(0, 6) : [];
+  const grouped = new Map();
+  let invalidSourceCount = 0;
+
+  for (const source of rows) {
+    const rawUrl = typeof source === "string"
+      ? source
+      : source && typeof source === "object" && typeof source.url === "string"
+        ? source.url
+        : "";
+    let url;
+    try { url = new URL(rawUrl); } catch {
+      invalidSourceCount += 1;
+      continue;
+    }
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
+      invalidSourceCount += 1;
+      continue;
+    }
+
+    const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const identity = getFinanceSourceIdentityForUrl(url.toString());
+    const key = identity ? "identity:" + identity.identityGroup : "hostname:" + hostname;
+    let group = grouped.get(key);
+    if (!group) {
+      group = {
+        kind: identity ? "registered_identity" : "unregistered_hostname",
+        canonicalName: identity?.canonicalName ?? null,
+        category: identity?.category ?? null,
+        domains: new Set(),
+        hostnames: new Set(),
+        sourceCount: 0,
+      };
+      grouped.set(key, group);
+    }
+    group.domains.add(identity?.domain ?? hostname);
+    group.hostnames.add(hostname);
+    group.sourceCount += 1;
+  }
+
+  const groups = [...grouped.values()].map((group) => ({
+    kind: group.kind,
+    canonicalName: group.canonicalName,
+    category: group.category,
+    domains: [...group.domains].sort(),
+    hostnames: [...group.hostnames].sort(),
+    sourceCount: group.sourceCount,
+  })).sort((left, right) =>
+    (left.canonicalName ?? left.hostnames[0] ?? "").localeCompare(right.canonicalName ?? right.hostnames[0] ?? ""));
+
+  return {
+    version: 1,
+    reviewedSourceCount: rows.length,
+    validSourceCount: rows.length - invalidSourceCount,
+    invalidSourceCount,
+    registeredIdentityGroupCount: groups.filter((group) => group.kind === "registered_identity").length,
+    unregisteredHostnameGroupCount: groups.filter((group) => group.kind === "unregistered_hostname").length,
+    groups,
+    publisherAuthenticityStatus: "not_assessed",
+    sourceIndependenceStatus: "not_assessed",
+    claimTruthStatus: "not_assessed",
+  };
+}
+
 export function matchFinanceSourceLabelToHostname(sourceUrl, sourceName, sourceCategory) {
   const identity = getFinanceSourceIdentityForUrl(sourceUrl, sourceCategory);
   if (!identity) return { matches: false, canonicalName: null, domain: null };
