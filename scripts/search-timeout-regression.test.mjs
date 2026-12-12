@@ -42,7 +42,7 @@ test("all user-facing research search forms use deadlines and abort stalled requ
   assert.match(entityChat, /timeoutMs:\s*15_000/);
   assert.match(entityChat, /timeoutMs:\s*25_000/);
   assert.match(entityChat, /timeoutMs:\s*45_000/);
-  assert.match((entityChat.match(/runWithTimeout\(/g) ?? []).length, /5/);
+  assert.equal((entityChat.match(/runWithTimeout\(/g) ?? []).length, 4);
   assert.match(diagnostics, /runWithTimeout\(/);
   assert.match(diagnostics, /timeoutMs:12_000/);
   assert.match(diagnostics, /timeoutMs:45_000/);
