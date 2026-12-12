@@ -522,7 +522,8 @@ test("Entity Core chat dispatches user-supplied experience observations through 
   assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
   assert.match(chat, /const executeUxReviewCapability = async/);
   assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
-  assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
+  assert.match(chat, /const \{ reviewFirstPartyExperience: reviewExperience \} = await import\("\.\/entity-core-experience-review"\)/);
+  assert.match(chat, /reviewExperience\(observation\)/);
   assert.match(planner, /experienceReviewRequested: experience/);
   assert.match(planner, /experience: "general\.first-party-experience-review"/);
   assert.match(skills, /reviewFirstPartyUX/);
@@ -587,7 +588,7 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
     read("src/entity-core-planner.mjs"),
     read("src/autonomous-entity-core.ts"),
   ]);
-  assert.match(chat, /import \{ planEntityCoreRequest \} from "\.\/entity-core-planner\.mjs"/);
+  assert.match(chat, /await import\("\.\/entity-core-planner\.mjs"\)/);
   assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
   assert.match(chat, /executionPlan: executionPlan\.plan/);
   assert.match(chat, /Execution plan · /);
