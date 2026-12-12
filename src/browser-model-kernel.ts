@@ -266,10 +266,10 @@ export class BrowserModelKernel {
             if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
           }
           if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
-          // A role may be paused or its task cancelled while generation is in flight.
-          await authorize?.();
           return { content: rawContent, promptTokens, generatedTokens };
         }, () => engine.interruptGenerate?.());
+        // A role may be paused or its task cancelled while generation is in flight.
+        await authorize?.();
         const usage: BrowserModelUsage = {
           promptTokens: generated.promptTokens,
           generatedTokens: generated.generatedTokens,
@@ -319,14 +319,14 @@ export class BrowserModelKernel {
           const completion = response as NonStreamingChatCompletion;
           const content = completion.choices?.[0]?.message?.content;
           if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
-          // Never return model output if owner controls changed during inference.
-          await authorize?.();
           return {
             content,
             promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
             generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
           };
         }, () => engine.interruptGenerate?.());
+        // Never return model output if owner controls changed during inference.
+        await authorize?.();
         const usage: BrowserModelUsage = {
           promptTokens: generated.promptTokens,
           generatedTokens: generated.generatedTokens,
