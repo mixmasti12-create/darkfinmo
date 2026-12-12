@@ -2833,15 +2833,30 @@ export function EntityCoreChat() {
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     const unsubscribeRecoveryInvalidation = subscribeEntityCoreStateInvalidation(() => {
-      // A different tab completed an account-bound recovery restore. Reload the
-      // authoritative snapshot instead of leaving this tab's React refs stale.
-      void loadEntityState().then((state) => {
-        if (!mounted) return;
-        applyEntityState(state);
-        setTaskStorageNotice("Entity Core state was refreshed after recovery in another tab.");
-      }).catch(() => {
-        if (mounted) setTaskStorageNotice("Entity Core recovery completed in another tab, but this tab could not refresh local state. Reload before continuing.");
-      });
+      // Rejoin the same profile-wide execution lane before refreshing. If this
+      // tab is running a task, it finishes first and its current snapshot is
+      // never replaced by a mid-execution refresh.
+      void (async () => {
+        let refreshLock: { release: () => Promise<void> } | null = null;
+        try {
+          refreshLock = await acquireEntityTaskExecutionLock({
+            taskId: "entity-core-recovery-cross-tab-refresh",
+            traceId: executionSessionId,
+          }, undefined, { waitForAvailable: true });
+          const state = await loadEntityState();
+          if (!mounted) return;
+          applyEntityState(state);
+          setTaskStorageNotice("Entity Core state was refreshed after recovery in another tab.");
+        } catch {
+          if (mounted) setTaskStorageNotice("Entity Core recovery completed in another tab, but this tab could not refresh local state. Reload before continuing.");
+        } finally {
+          if (refreshLock) {
+            try { await refreshLock.release(); } catch {
+              if (mounted) setTaskStorageNotice("Entity Core state refreshed, but the browser profile lock did not confirm release. Reload before continuing.");
+            }
+          }
+        }
+      })();
     });
     let markEntityStateReady!: () => void;
     const entityStateReady = new Promise<void>((resolve) => { markEntityStateReady = resolve; });
