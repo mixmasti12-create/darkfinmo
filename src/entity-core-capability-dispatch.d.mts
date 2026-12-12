@@ -15,12 +15,14 @@ export interface EntityCoreCapabilityDispatchInput {
   selectedAgentIds?: EntityCoreAgentId[];
 }
 
-export interface EntityCoreCapabilityTaskOutcome extends Record<string, unknown> {
+export interface EntityCoreCapabilityTaskOutcome {
   status?: string;
   summary?: string | null;
   evidenceMemoryIds?: string[];
   /** Bounded metadata-only source manifest preserved in the Data Scout tool receipt. */
   sources?: unknown[];
+  acceptedSources?: unknown[];
+  audit?: unknown;
   financeNewsChildReceipt?: unknown;
   sourceProvenanceStatus?: "passed";
   quantitativeReviewMaterial?: unknown;
