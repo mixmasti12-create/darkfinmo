@@ -8,9 +8,9 @@
 
 ### Merged implementation on current main
 
-- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`.
-- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`.
-- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`.
+- **PR #659 — Entity Core handoff lock and Evolution reliability:** merged as `1341bd8ae7514dd2b3f8e4d3929eacbfb2849896`. Optional coordination-bus and Browser Agent OS reads complete outside Entity Core's profile lock; reconciliations reload the latest local snapshot before committing. Evolution receives a bounded evidence projection with retained-reference lineage, and final Finance & News UX, Risk, publication and saved-chat checkpoints receive retention priority above generic work.
+- **PR #660 — browser-local model safety:** merged as `7c7578f9bd46822d82a03df0811c91f056c72887`. Browser-local inference has a 120-second ceiling; previous-model cleanup and unload have a 15-second ceiling. Device memory and shader-f16 support choose a conservative model recommendation; Mission Control and Entity Core share that recommendation.
+- **PR #662 — source page-capture transparency:** merged as `61a8b2b420d288a2efc3325baa6d20dde5ea26e8`. The existing Risk source-diversity record distinguishes retrieved-but-unverified page content, search-snippet-only leads and legacy/unclassified capture status. Older checkpoints remain readable without inventing historical capture counts. Retrieval is not represented as proof of claim truth, publisher authenticity, authorship, source independence or reuse rights.
 - **Current main checkpoint commit:** `ff6ab1c6e3b312b6eac55796350d18b3891e700f`, which records the verified production source-capture status and remaining acceptance gates.
 
 ### Exact-main verification
@@ -22,7 +22,7 @@ The exact current-main checks completed successfully:
 - CircleCI `ci/circleci: verify` passed on the same SHA.
 - Render deployment [dep-dces4vmk1f9s73a74ap0](https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g/deploys/dep-dces4vmk1f9s73a74ap0) reports `live` on the same commit.
 
-The deployment metadata is verified. A direct HTML/visual inspection of the live site was not available in this continuation session, so no visual or interactive production test is claimed here.
+The deployment metadata is verified. A direct HTML/visual inspection of the live site was not available in this continuation session, so no visual or interactive production test is claimed here. The previous real-source Finance & News / five-specialist / separate owner-triggered Evolution qualification is recorded in the superseded checkpoint below; its Evolution Worker responses were deterministic synthetic fixtures, not proof of real local-model reasoning quality or a human owner-operated mission.
 
 ### Current open engineering work — not merged or live
 
@@ -37,7 +37,7 @@ The deployment metadata is verified. A direct HTML/visual inspection of the live
 - Physical second-device encrypted recovery and host/power-loss recovery.
 - Claim truth, publisher authenticity/authorship, independent corroboration and content-reuse rights.
 - Settled Quant benchmark cohorts for each exact runtime/profile.
-- Physical Android pairing, model loading, throughput and foreground execution. Background execution remains disabled.
+- Physical Android pairing, model loading, throughput and foreground execution. The Android Companion remains separately pinned to its isolated candidate website and candidate data API; background execution remains disabled.
 - Free-tier stop/pause/resource monitoring and budget evidence.
 - L3 departments and L4 governed organization management remain uncommissioned.
 
