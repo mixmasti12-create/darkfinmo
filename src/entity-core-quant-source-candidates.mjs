@@ -349,18 +349,6 @@ function safeHttpsUrl(value) {
   }
 }
 
-export async function sha256EntityCoreSourceText(value) {
-  if (typeof value !== "string" || !value.length) return null;
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle || typeof TextEncoder === "undefined") return null;
-  try {
-    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
-    return "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  } catch {
-    return null;
-  }
-}
-
 function normalizePeriod(value) {
   const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
   const fiscal = normalized.match(/^FY\s?(\d{4})(?:[-/ ](\d{2,4}))?$/i);
@@ -1626,3 +1614,6 @@ export function normalizeEntityCoreQuantSourceSensitivity(value) {
     resultHash: value.resultHash,
   };
 }
+
+
+export { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
