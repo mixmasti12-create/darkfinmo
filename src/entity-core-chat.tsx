@@ -7974,8 +7974,9 @@ export function EntityCoreChat() {
           taskId: persistedTask.taskId,
           limit: 500,
         });
+        const standardRiskModelInvocationRef = (entityCoreQuantBenchmarkRiskResult?.quantStandardBenchmarkRiskReview as Record<string, unknown> | undefined)?.modelInvocation as Record<string, unknown> | undefined;
         const standardRiskModelInvocation = standardModelInvocations.find((row) =>
-          row.invocationId === verification.reviewerToolInvocationId);
+          row.invocationId === standardRiskModelInvocationRef?.invocationId);
         const standardQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
           && benchmarkArtifact.caseResults.length === 5
           && benchmarkArtifact.caseResults.every((caseResult) => {
@@ -7992,9 +7993,15 @@ export function EntityCoreChat() {
           });
         if (!standardRiskModelInvocation
           || standardRiskModelInvocation.agentId !== "risk-auditor"
+          || standardRiskModelInvocation.stepId !== ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID
           || standardRiskModelInvocation.taskId !== persistedTask.taskId
           || standardRiskModelInvocation.executionRunId !== persistedTask.executionRunId
-          || standardRiskModelInvocation.outputHash !== verification.reviewerToolOutputHash
+          || standardRiskModelInvocation.accountId !== persistedTask.canonicalAccountId
+          || standardRiskModelInvocation.status !== "succeeded"
+          || standardRiskModelInvocation.modelId !== benchmarkArtifact.modelName
+          || standardRiskModelInvocation.outputHash !== standardRiskModelInvocationRef?.outputHash
+          || standardRiskModelInvocationRef?.modelDigest !== benchmarkArtifact.modelDigest
+          || standardRiskModelInvocation.promptTemplateId !== benchmarkArtifact.suiteId + ".risk-audit.prompt.v1"
           || standardRiskModelInvocation.modelIdentityStatus !== "verified"
           || standardRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
           || !standardQuantInvocationLineageValid) {
@@ -8015,9 +8022,9 @@ export function EntityCoreChat() {
           verificationId: verification.verificationId,
           reviewerTaskId: verification.taskId,
           reviewerRunId: verification.executionRunId,
-          reviewerInvocationId: verification.reviewerToolInvocationId,
-          reviewerOutputHash: verification.reviewerToolOutputHash,
-          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
+          reviewerInvocationId: standardRiskModelInvocation.invocationId,
+          reviewerOutputHash: standardRiskModelInvocation.outputHash,
+          reviewerModelDigest: standardRiskModelInvocation.modelArtifactIdentity?.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
@@ -8156,8 +8163,9 @@ export function EntityCoreChat() {
           taskId: persistedTask.taskId,
           limit: 500,
         });
+        const complexRiskModelInvocationRef = (entityCoreQuantComplexBenchmarkRiskResult?.quantComplexBenchmarkRiskReview as Record<string, unknown> | undefined)?.modelInvocation as Record<string, unknown> | undefined;
         const complexRiskModelInvocation = complexModelInvocations.find((row) =>
-          row.invocationId === verification.reviewerToolInvocationId);
+          row.invocationId === complexRiskModelInvocationRef?.invocationId);
         const complexQuantInvocationLineageValid = Array.isArray(benchmarkArtifact.caseResults)
           && benchmarkArtifact.caseResults.length === 5
           && benchmarkArtifact.caseResults.every((caseResult) => {
@@ -8174,9 +8182,15 @@ export function EntityCoreChat() {
           });
         if (!complexRiskModelInvocation
           || complexRiskModelInvocation.agentId !== "risk-auditor"
+          || complexRiskModelInvocation.stepId !== ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID
           || complexRiskModelInvocation.taskId !== persistedTask.taskId
           || complexRiskModelInvocation.executionRunId !== persistedTask.executionRunId
-          || complexRiskModelInvocation.outputHash !== verification.reviewerToolOutputHash
+          || complexRiskModelInvocation.accountId !== persistedTask.canonicalAccountId
+          || complexRiskModelInvocation.status !== "succeeded"
+          || complexRiskModelInvocation.modelId !== benchmarkArtifact.modelName
+          || complexRiskModelInvocation.outputHash !== complexRiskModelInvocationRef?.outputHash
+          || complexRiskModelInvocationRef?.modelDigest !== benchmarkArtifact.modelDigest
+          || complexRiskModelInvocation.promptTemplateId !== benchmarkArtifact.suiteId + ".risk-audit.prompt.v1"
           || complexRiskModelInvocation.modelIdentityStatus !== "verified"
           || complexRiskModelInvocation.modelArtifactIdentity?.modelDigest !== benchmarkArtifact.modelDigest
           || !complexQuantInvocationLineageValid) {
@@ -8197,9 +8211,9 @@ export function EntityCoreChat() {
           verificationId: verification.verificationId,
           reviewerTaskId: verification.taskId,
           reviewerRunId: verification.executionRunId,
-          reviewerInvocationId: verification.reviewerToolInvocationId,
-          reviewerOutputHash: verification.reviewerToolOutputHash,
-          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity?.modelDigest ?? benchmarkArtifact.modelDigest,
+          reviewerInvocationId: complexRiskModelInvocation.invocationId,
+          reviewerOutputHash: complexRiskModelInvocation.outputHash,
+          reviewerModelDigest: complexRiskModelInvocation.modelArtifactIdentity?.modelDigest,
           targetArtifactHash: artifactHash,
           reviewedAt: verification.recordedAtUtc,
         };
