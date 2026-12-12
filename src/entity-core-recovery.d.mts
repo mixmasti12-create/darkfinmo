@@ -20,8 +20,12 @@ export interface EntityCoreRecoveryCounts {
   importedTaskTraceEvents: number;
   importedEvidenceMemories: number;
   importedPrivateMemories: number;
+  skippedPrivateMemoriesForCapacity: number;
   importedCheckpoints: number;
+  skippedCheckpointsForCapacity: number;
   importedWorkspaceArtifacts: number;
+  skippedWorkspacesForCapacity: number;
+  skippedWorkspaceArtifactsForCapacity: number;
   importedToolInvocations: number;
   importedRiskVerifications: number;
   importedOwnerDispositions: number;
