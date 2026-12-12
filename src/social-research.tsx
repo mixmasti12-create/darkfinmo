@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createTimedAbortController } from "./search-request-guard.mjs";
 import "./social-research.css";
 
 type SocialPost = {
@@ -73,26 +74,54 @@ export function SocialResearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("Collect a bounded sample of public social posts. Posts are leads and opinions, not verified evidence.");
+  const activeSearchRequestRef = useRef<ReturnType<typeof createTimedAbortController> | null>(null);
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/v1/research/social/status", { cache: "no-store", headers: { accept: "application/json" } })
+    const statusRequest = createTimedAbortController(5_000);
+    void fetch("/api/v1/research/social/status", {
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal: statusRequest.controller.signal,
+    })
       .then(async (response) => {
         const body = await response.json() as CapabilityStatus;
         if (!response.ok) throw new Error("Social collector capability status is unavailable.");
-        if (active) setCapabilities(body);
+        if (active && !statusRequest.controller.signal.aborted) setCapabilities(body);
       })
-      .catch(() => { if (active) setCapabilities(null); });
-    return () => { active = false; };
+      .catch(() => {
+        if (active && !statusRequest.controller.signal.aborted) setCapabilities(null);
+      })
+      .finally(() => statusRequest.dispose());
+    return () => {
+      active = false;
+      statusRequest.dispose();
+      statusRequest.controller.abort();
+      const searchRequest = activeSearchRequestRef.current;
+      activeSearchRequestRef.current = null;
+      searchRequest?.dispose();
+      searchRequest?.controller.abort();
+    };
   }, []);
 
   async function collect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const previousRequest = activeSearchRequestRef.current;
+    previousRequest?.dispose();
+    previousRequest?.controller.abort();
+    activeSearchRequestRef.current = null;
+    setLoading(false);
+
     const topic = query.trim();
     if (topic.length < 2) {
+      setResult(null);
       setError("Enter at least two characters for the topic.");
+      setNotice("The previous collection was stopped. Enter a longer topic.");
       return;
     }
+
+    const request = createTimedAbortController(15_000);
+    activeSearchRequestRef.current = request;
     setLoading(true);
     setError("");
     setResult(null);
@@ -101,9 +130,13 @@ export function SocialResearch() {
       const params = new URLSearchParams({ q: topic, limit: "15" });
       if (hashtags.trim()) params.set("hashtags", hashtags.trim());
       const response = await fetch("/api/v1/research/social/search?" + params.toString(), {
-        method: "GET", cache: "no-store", headers: { accept: "application/json" },
+        method: "GET",
+        cache: "no-store",
+        headers: { accept: "application/json" },
+        signal: request.controller.signal,
       });
       const body = await response.json() as SocialResponse & { message?: string };
+      if (request.controller.signal.aborted || activeSearchRequestRef.current !== request) return;
       if (!response.ok) throw new Error(body.message || "Social information collection is unavailable.");
       if (!Array.isArray(body.results) || !Array.isArray(body.sourceStatuses) || typeof body.retrievedAt !== "string") {
         throw new Error("Unexpected collector response. No posts were displayed.");
@@ -115,10 +148,23 @@ export function SocialResearch() {
           ? "Collection completed with an unavailable source. Review source status before drawing conclusions."
           : "Collection completed. Open the original posts and independently verify factual claims.");
     } catch (caught) {
+      if (request.controller.signal.aborted) {
+        if (request.didTimeout() && activeSearchRequestRef.current === request) {
+          setResult(null);
+          setError("Social collection exceeded its 15-second time limit. Try a narrower topic.");
+          setNotice("The stalled collection was stopped. No social result was invented.");
+        }
+        return;
+      }
+      if (activeSearchRequestRef.current !== request) return;
       setError(caught instanceof Error ? caught.message : "Social collection could not be completed.");
       setNotice("No social result was displayed because the collection request failed.");
     } finally {
-      setLoading(false);
+      request.dispose();
+      if (activeSearchRequestRef.current === request) {
+        activeSearchRequestRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
