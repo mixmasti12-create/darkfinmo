@@ -9,7 +9,7 @@ import {
   runWithBrowserModelInferenceDeadline,
   runWithBrowserModelLoadDeadline,
 } from "../src/browser-inference-deadline.ts";
-import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, isBrowserModelWithinDeviceRecommendation, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -530,6 +530,9 @@ test("Entity Core quick-load checks device capability and selects a conservative
   assert.equal(selectBrowserModelId(true, 4), COMPATIBLE_BROWSER_MODEL_ID);
   assert.equal(selectBrowserModelId(true, 8), DEFAULT_BROWSER_MODEL_ID);
   assert.equal(selectBrowserModelId(false, 8), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(COMPATIBLE_BROWSER_MODEL_ID, DEFAULT_BROWSER_MODEL_ID), true);
+  assert.equal(isBrowserModelWithinDeviceRecommendation(DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID), false);
+  assert.equal(isBrowserModelWithinDeviceRecommendation("unapproved-model", COMPATIBLE_BROWSER_MODEL_ID), false);
   assert.match(runtime, /deviceMemory\?: number/);
   assert.match(runtime, /nav\?\.deviceMemory/);
   assert.match(runtime, /withCapabilityTimeout\(nav\.gpu\.requestAdapter\(\), 8_000/);
