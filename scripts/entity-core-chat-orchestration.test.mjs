@@ -1106,7 +1106,15 @@ test("Entity Core Finance & News Risk persists metadata-only source diversity wi
   assert.match(riskHandler, /await import\("\.\/entity-core-source-diversity\.mjs"\)/);
   assert.match(riskHandler, /assessEntityCoreSourceDiversity\(acceptedSources\)/);
   assert.match(riskHandler, /sourceDiversitySummary/);
+  assert.match(riskHandler, /Page-capture coverage \(not source verification\)/);
+  assert.match(riskHandler, /sourceDiversity\.retrievedPageCount/);
+  assert.match(riskHandler, /sourceDiversity\.snippetOnlyCount/);
+  assert.match(riskHandler, /sourceDiversity\.unclassifiedCount/);
   assert.match(riskHandler, /sourceDiversity,/);
+  assert.match(chat, /sourceDiversity\?: EntityCoreSourceDiversity/);
+  assert.match(chat, /Page capture coverage \(not source verification\)/);
+  assert.match(chat, /retrieved but remain unverified/);
+  assert.match(chat, /search-snippet-only/);
   assert.match(riskHandler, /Publisher authenticity, document authorship, editorial independence, claim truth and reuse rights remain unassessed/);
   assert.match(checkpointCore, /sourceDiversity\?: \{/);
   assert.match(checkpointCore, /rawSourceDiversity\.sourceIndependenceStatus === "not_assessed"/);
