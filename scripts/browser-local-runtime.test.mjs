@@ -301,7 +301,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
     assert.ok(status.includes(modelId), "Shared catalogue is missing " + modelId);
     assert.ok(core.includes(modelId), "Agent OS cannot register " + modelId);
   }
-  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(modelWorker, /PREBUILT_MODEL_IDS/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
   assert.match(mission, /Download and load selected model/);
