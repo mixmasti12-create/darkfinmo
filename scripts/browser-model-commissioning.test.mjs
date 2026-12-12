@@ -323,3 +323,25 @@ test("worker model loading validates the pinned model and applies the integrity-
   assert.match(worker, /PREBUILT_MODEL_IDS\.has\(modelId\)/);
   assert.match(worker, /model_list: pinBrowserModelRecords\(prebuiltAppConfig\.model_list\)/);
 });
+
+
+test("a crash after model load resets the shared browser model client and reports its failure", async () => {
+  const worker = new FakeBrowserModelWorker();
+  const failures = [];
+  const client = new BrowserModelWorkerClient(worker, undefined, error => failures.push(error));
+  await client.load("Llama-3.2-1B-Instruct-q4f16_1-MLC");
+  worker.dispatchEvent(new Event("error"));
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].message, /worker stopped unexpectedly/);
+  await assert.rejects(
+    client.chat.completions.create({ messages: [{ role: "user", content: "retry" }], stream: false }),
+    /worker is no longer active/,
+  );
+});
+
+test("the shared model kernel clears loaded state when the inference worker crashes", async () => {
+  const kernel = await read("src/browser-model-kernel.ts");
+  assert.match(kernel, /new BrowserModelWorkerClient\([\s\S]*?\(error\) => \{/);
+  assert.match(kernel, /if \(this\.worker !== worker\) return/);
+  assert.match(kernel, /this\.engine = null;[\s\S]*?this\.worker = null;[\s\S]*?loaded: false,[\s\S]*?modelId: null/);
+});
