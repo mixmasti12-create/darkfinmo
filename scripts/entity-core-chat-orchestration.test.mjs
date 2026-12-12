@@ -1034,6 +1034,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     "./entity-core-finance-summary",
     "./entity-core-experience-review",
     "../shared/business-capability-contract.mjs",
+    "../agent-os/model-selection-policy-v4.mjs",
   ]) {
     assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
       modulePath + " must not be in Entity Core's initial static import graph");
@@ -1042,6 +1043,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
   }
 
   assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
+  assert.ok(chat.includes('import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";'));
   assert.ok(chat.includes('from "./entity-core-instrument-request.mjs"'));
   assert.ok(capabilityDispatch.includes('from "./entity-core-instrument-request.mjs"'));
   assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
