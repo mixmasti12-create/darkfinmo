@@ -5,6 +5,7 @@ import { hashTaskBenchmarkArtifact, reviewTaskBenchmarkReceipt } from "../agent-
 import type { EntityAgentOperationalState, EntityAgentOperationalStatus, EntityCoreAgentId, EntityCoreExecutionVerification, EntityCoreToolInvocation, EntityModelInvocationRecord, EntityState } from "./autonomous-entity-core";
 import { acquireEntityTaskExecutionLock } from "./entity-core-execution-lock.mjs";
 import { broadcastEntityCoreStateInvalidation } from "./entity-core-state-invalidation.mjs";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 4;
@@ -514,7 +515,7 @@ const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const ACCOUNT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENSITIVE_INVOCATION_TEXT = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+ PRIVATE KEY-----)/i;
 
-function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityModelInvocationRecord {
+async function normalizeModelInvocation(input: EntityModelInvocationRecord): Promise<EntityModelInvocationRecord> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Model invocation must be a structured record.");
   const text = (value: unknown, field: string, max: number): string => {
     if (typeof value !== "string") throw new Error(field + " must be text.");
@@ -555,6 +556,26 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
   const usage = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage : {};
   const promptTokens = usage.promptTokens;
   const generatedTokens = usage.generatedTokens;
+  if (input.modelArtifactIdentity != null) {
+    throw new Error("Entity Core model artifact identity must be derived from a complete loader attestation, not caller-supplied fields.");
+  }
+  let modelArtifactIdentity: EntityModelInvocationRecord["modelArtifactIdentity"] = null;
+  if (input.modelAttestation != null) {
+    const attestation = await verifyBrowserModelLoaderAttestation(input.modelAttestation, modelId);
+    modelArtifactIdentity = {
+      attestationVersion: attestation.attestationVersion,
+      modelDigest: attestation.modelDigest,
+      modelRepository: attestation.modelRepository,
+      modelRevision: attestation.modelRevision,
+      webLlmPackageVersion: attestation.webLlmPackageVersion,
+      modelLibraryRepositoryRevision: attestation.modelLibraryRepositoryRevision,
+      modelLibrarySha256: attestation.modelLibrarySha256,
+    };
+  }
+  const modelIdentityStatus = modelArtifactIdentity ? "verified" : "unattested";
+  if (input.modelIdentityStatus != null && input.modelIdentityStatus !== modelIdentityStatus) {
+    throw new Error("Entity Core invocation model-identity status does not match the verified loader proof.");
+  }
   return {
     invocationId,
     agentId: input.agentId,
@@ -562,6 +583,8 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
     providerKind: "browser_webllm",
     modelId,
     executionLocation: "browser",
+    modelIdentityStatus,
+    modelArtifactIdentity,
     ...(taskId ? { taskId } : {}),
     ...(stepId ? { stepId } : {}),
     ...(executionRunId ? { executionRunId } : {}),
@@ -583,7 +606,7 @@ function normalizeModelInvocation(input: EntityModelInvocationRecord): EntityMod
 }
 
 export async function recordEntityModelInvocation(input: EntityModelInvocationRecord): Promise<boolean> {
-  const record = normalizeModelInvocation(input);
+  const record = await normalizeModelInvocation(input);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(MODEL_INVOCATION_STORE, "readwrite");
@@ -826,7 +849,8 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     || typeof input.benchmarkRunId !== "string" || !input.benchmarkRunId.trim()
     || typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80
     || !isPlainObject(input.artifact) || !isPlainObject(input.riskReview)
-    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId) {
+    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId
+    || input.riskReview.reviewerModelDigest !== input.modelDigest) {
     throw new Error("Entity Core task benchmark receipt is incomplete or crosses a runtime boundary.");
   }
   const complexity = input.complexity as "standard" | "complex";

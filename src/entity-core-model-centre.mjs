@@ -1,4 +1,5 @@
 import { assertModelProviderRoute } from "../shared/agent-model-routing-contract.mjs";
+import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 
 const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const MAX_MESSAGES = 12;
@@ -302,15 +303,24 @@ export function createEntityCoreModelCentre(options = {}) {
       const generatedTokens = typeof result?.generatedTokens === "number" ? result.generatedTokens : usageSource.generatedTokens;
       const reportedDuration = typeof result?.inferenceTimeMs === "number" ? result.inferenceTimeMs : null;
       const elapsed = Math.max(0, (globalThis.performance?.now?.() ?? Date.now()) - startedAt);
-      const actualModelId = typeof result?.modelId === "string" && result.modelId.trim()
-        ? result.modelId.trim()
-        : typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
-          ? providerStatus.modelId.trim() : null;
-      // Never create an invocation with a placeholder model identity. A missing
-      // provider identity is a missing observation, not an invitation to infer one.
+      const resultModelId = typeof result?.modelId === "string" && result.modelId.trim()
+        ? result.modelId.trim() : null;
+      const failedModelId = status === "failed"
+        && typeof providerStatus.modelId === "string" && providerStatus.modelId.trim()
+        ? providerStatus.modelId.trim() : null;
+      // Successful inference must bring its own identity snapshot from inside
+      // the kernel's serialized inference lock. Post-call provider status can
+      // describe a different model after unload/reload and is never a success fallback.
+      const actualModelId = resultModelId ?? failedModelId;
       if (!actualModelId || actualModelId === "browser-model-not-reported") {
         return { invocationRecorded: false };
       }
+      const suppliedAttestation = status === "succeeded" ? result?.modelAttestation ?? null : null;
+      // A present but invalid proof fails closed. A genuinely unavailable proof
+      // remains explicit as "unattested" rather than manufacturing a digest.
+      const verifiedAttestation = suppliedAttestation
+        ? await verifyBrowserModelLoaderAttestation(suppliedAttestation, actualModelId)
+        : null;
       const record = {
         invocationId: makeInvocationId(),
         agentId: generateOptions.agentId,
@@ -318,6 +328,11 @@ export function createEntityCoreModelCentre(options = {}) {
         providerKind: "browser_webllm",
         modelId: actualModelId,
         executionLocation: "browser",
+        modelIdentityStatus: verifiedAttestation ? "verified" : "unattested",
+        // The storage adapter derives this field only after independently
+        // verifying the one-shot attestation; never accept a caller summary.
+        modelArtifactIdentity: null,
+        ...(verifiedAttestation ? { modelAttestation: verifiedAttestation } : {}),
         ...(generateOptions.sourceTaskId ? { taskId: generateOptions.sourceTaskId } : {}),
         ...(generateOptions.sourceStepId ? { stepId: generateOptions.sourceStepId } : {}),
         ...(generateOptions.sourceExecutionRunId ? { executionRunId: generateOptions.sourceExecutionRunId } : {}),
@@ -342,6 +357,8 @@ export function createEntityCoreModelCentre(options = {}) {
             invocationRecorded: true,
             invocationId: record.invocationId,
             invocationOutputHash: outputHash,
+            invocationModelDigest: verifiedAttestation?.modelDigest ?? null,
+            invocationModelIdentityStatus: verifiedAttestation ? "verified" : "unattested",
           }
         : { invocationRecorded: false };
     } catch {
@@ -368,8 +385,9 @@ export function createEntityCoreModelCentre(options = {}) {
       throw error;
     }
     const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const { modelAttestation: _ephemeralAttestation, ...safeResult } = result;
     return {
-      ...result,
+      ...safeResult,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,
@@ -398,8 +416,9 @@ export function createEntityCoreModelCentre(options = {}) {
       throw error;
     }
     const invocationMetadata = await writeBrowserInvocation(safeMessages, generateOptions, provider, result, "succeeded", startedAt);
+    const { modelAttestation: _ephemeralAttestation, ...safeResult } = result;
     return {
-      ...result,
+      ...safeResult,
       providerId: provider.providerId,
       providerKind: provider.kind,
       executionLocation: provider.executionLocation,

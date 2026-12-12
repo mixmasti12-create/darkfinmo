@@ -95,6 +95,15 @@ async function createModelAttestation() {
 function makeModelCentre(attestation, options = {}) {
   const rows = [];
   let calls = 0;
+  const modelArtifactIdentity = {
+    attestationVersion: attestation.attestationVersion,
+    modelDigest: attestation.modelDigest,
+    modelRepository: attestation.modelRepository,
+    modelRevision: attestation.modelRevision,
+    webLlmPackageVersion: attestation.webLlmPackageVersion,
+    modelLibraryRepositoryRevision: attestation.modelLibraryRepositoryRevision,
+    modelLibrarySha256: attestation.modelLibrarySha256,
+  };
   const status = {
     providerId: "browser-webgpu",
     providerKind: "browser-local",
@@ -141,6 +150,8 @@ function makeModelCentre(attestation, options = {}) {
         providerKind: "browser_webllm",
         modelId: MODEL_ID,
         executionLocation: "browser",
+        modelIdentityStatus: "verified",
+        modelArtifactIdentity: { ...modelArtifactIdentity },
         ...source,
         stepId: generateOptions.agentId === "quant-strategist"
           ? ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID
@@ -164,7 +175,10 @@ function makeModelCentre(attestation, options = {}) {
         invocationRecorded: true,
         invocationId,
         invocationOutputHash: outputHash,
+        invocationModelDigest: attestation.modelDigest,
+        invocationModelIdentityStatus: "verified",
         modelId: MODEL_ID,
+        modelAttestation: attestation,
       };
     },
   };
@@ -364,6 +378,7 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
     reviewerRunId: TASK.executionRunId,
     reviewerInvocationId: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.invocationId,
     reviewerOutputHash: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.outputHash,
+    reviewerModelDigest: riskResult.quantStandardBenchmarkRiskReview.modelInvocation.modelDigest,
     targetArtifactHash: artifactHash,
     reviewedAt: riskResult.quantStandardBenchmarkRiskReview.reviewedAt,
   };
@@ -417,4 +432,41 @@ test("a passing synthetic Entity Core Risk receipt qualifies only for the exact 
     sourceRuntime: "browser-agent-os",
   }, { now: new Date(Date.now() + 60_000), maxAgeDays: 30 });
   assert.equal(wrongRuntime.qualified, false);
+});
+
+
+test("Risk qualification fails when any persisted model invocation identity digest is changed", async () => {
+  const attestation = await createModelAttestation();
+  const modelCentre = makeModelCentre(attestation);
+  const listModelInvocations = makeInvocationLister(modelCentre);
+  const task = { ...TASK };
+  const quantResult = await runEntityCoreQuantStandardBenchmark({
+    task,
+    step: { stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist" },
+    context: CONTEXT,
+    modelCentre,
+    listModelInvocations,
+  });
+  const quantOutput = {
+    ...quantResult,
+    entityCoreToolInvocation: { invocationId: "entity-tool-quant", outputHash: sha256("quant tool result") },
+  };
+  const riskResult = await runEntityCoreQuantStandardBenchmarkRiskAudit({
+    task,
+    step: { stepId: ENTITY_CORE_QUANT_STANDARD_RISK_STEP_ID, agentId: "risk-auditor" },
+    context: CONTEXT,
+    priorOutputs: [{ stepId: ENTITY_CORE_QUANT_STANDARD_BENCHMARK_STEP_ID, agentId: "quant-strategist", output: quantOutput }],
+    modelCentre,
+    listModelInvocations,
+  });
+  modelCentre.rows[0].modelArtifactIdentity.modelDigest = "sha256:" + "0".repeat(64);
+  const evaluation = await evaluateEntityCoreQuantStandardBenchmarkReview({
+    task,
+    quantOutput,
+    riskOutput: riskResult,
+    accountId: ACCOUNT_ID,
+    listModelInvocations,
+  });
+  assert.equal(evaluation.verificationStatus, "failed");
+  assert.equal(evaluation.checks.five_quant_invocations_present, false);
 });

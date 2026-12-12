@@ -11,6 +11,9 @@ export interface BrowserModelUsage {
   promptTokens: number | null;
   generatedTokens: number | null;
   inferenceTimeMs: number | null;
+  /** Identity snapshot captured while the shared inference lock is held. */
+  modelId?: string | null;
+  modelAttestation?: BrowserModelLoaderAttestation | null;
 }
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 interface NonStreamingChatCompletion {
@@ -225,6 +228,12 @@ export class BrowserModelKernel {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
+      // Capture the exact loaded identity inside the same serialized section as
+      // inference. A later unload/reload cannot relabel this invocation.
+      const modelIdentitySnapshot = {
+        modelId: this.status.modelId,
+        modelAttestation: this.status.modelAttestation,
+      };
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
@@ -276,7 +285,7 @@ export class BrowserModelKernel {
           message: options.system === "entity-core" ? "Entity Core streaming inference completed." : "Agent OS streaming inference completed.",
           lastError: null,
         });
-        return { content: rawContent, ...usage };
+        return { content: rawContent, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
         this.publish({ lastError: message, message: "The shared model streaming request failed." });
@@ -293,6 +302,12 @@ export class BrowserModelKernel {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
+      // Capture the exact loaded identity inside the same serialized section as
+      // inference. A later unload/reload cannot relabel this invocation.
+      const modelIdentitySnapshot = {
+        modelId: this.status.modelId,
+        modelAttestation: this.status.modelAttestation,
+      };
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
       const temperature = Math.max(0, Math.min(1, options.temperature));
@@ -324,7 +339,7 @@ export class BrowserModelKernel {
           message: options.system === "entity-core" ? "Entity Core inference completed." : "Agent OS inference completed.",
           lastError: null,
         });
-        return { content, ...usage };
+        return { content, ...usage, ...modelIdentitySnapshot };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Shared browser inference failed.";
         this.publish({ lastError: message, message: "The shared model request failed." });
