@@ -4330,6 +4330,13 @@ export class BrowserAgentOSCore {
       restored.set(name, records);
     }
 
+    // Fail fast with a stable owner-facing error before opening the atomic multi-store
+    // transaction. The transaction below rechecks ownership to preserve race safety.
+    const existingBinding = await this.cloudSnapshotBinding();
+    if (existingBinding.bound && existingBinding.ownerUserId !== ownerUserId) {
+      throw new Error("This browser Agent OS profile is already linked to a different account. Restore was blocked.");
+    }
+
     // Restore only into a clean Agent OS profile. A single IndexedDB write
     // transaction makes the import atomic and prevents cross-account merges.
     const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
