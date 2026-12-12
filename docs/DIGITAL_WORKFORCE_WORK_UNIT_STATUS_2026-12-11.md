@@ -1,5 +1,3 @@
-**Previous checkpoint:** 12 December 2026 — after PR #619 merge, post-merge validation and production deployment (superseded by the verified update above)  
-
 ## Verified mainline and production update — 13 December 2026
 
 **Current GitHub main:** `7c7578f9bd46822d82a03df0811c91f056c72887`.
@@ -35,6 +33,9 @@ The real-source qualification retrieves and hash-binds an actual SEC filing page
 
 No worker or recurring schedule was activated, no paid always-on dependency was introduced, and real-money or paper trading remains outside scope.
 
+
+
+**Previous checkpoint:** 12 December 2026 — after PR #619 merge, post-merge validation and production deployment (superseded by the verified update above)  
 
 ## Work-unit acceptance update — PRs #647, #625, #648, #652 and #653 (13 December 2026)
 
