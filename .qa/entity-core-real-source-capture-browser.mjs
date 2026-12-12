@@ -375,23 +375,9 @@ try {
   await page.getByRole("textbox", { name: "Message Entity Core" }).fill(query);
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
-  const trace = page.locator('[aria-label="Task execution trace"]');
-  try {
-    await trace.waitFor({ state: "visible" });
-  } catch (error) {
-    const diagnostics = {
-      url: page.url(),
-      title: await page.title().catch(() => ""),
-      pageErrors,
-      calls,
-      composerValue: await page.getByRole("textbox", { name: "Message Entity Core" }).inputValue().catch(() => ""),
-      sendButton: await page.getByRole("button", { name: "Send ↑", exact: true }).isEnabled().catch(() => null),
-      bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-5_000),
-    };
-    await page.screenshot({ path: "/tmp/darkfinmo-real-source-page.png", fullPage: true }).catch(() => undefined);
-    throw new Error("Finance task trace did not appear. Pre-mission browser diagnostics: "
-      + JSON.stringify(diagnostics) + " · " + (error instanceof Error ? error.message : "unknown timeout"));
-  }
+  // Poll the authoritative IndexedDB task record rather than depending on
+  // the optional visible trace panel, which can be absent after the report
+  // replaces the active progress view.
   const deadline = Date.now() + 90_000;
   let result = await readFinanceTask();
   while (!result || ["created", "running"].includes(result.task.status)) {
@@ -406,12 +392,11 @@ try {
         pageErrors,
         task: result?.task ?? null,
         checkpoints: result?.checkpoints ?? [],
-        traceText: (await trace.innerText().catch(() => "")).slice(-4_000),
         bodyText: (await page.locator("body").innerText().catch(() => "")).slice(-1_000),
       }));
   }
 
-  await trace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  assert.ok(result.traceEvents.length > 0, "The completed Finance & News task must retain task-linked trace records in IndexedDB.");
   const report = page.locator(".entity-chat-message.is-assistant").filter({ hasText: /Finance & News research report/i });
   await report.waitFor({ state: "visible" });
   const reportText = await report.last().innerText();
