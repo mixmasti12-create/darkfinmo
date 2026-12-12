@@ -253,6 +253,7 @@ export async function runEntityCoreQuantComplexBenchmark(input) {
     modelInvocation: {
       invocationId: firstInvocation.invocationId,
       outputHash: firstInvocation.outputHash,
+      modelDigest: firstInvocation.modelDigest,
     },
     quantComplexBenchmarkArtifact: artifact,
     quantComplexBenchmarkArtifactHash: artifactHash,
@@ -311,7 +312,9 @@ export async function evaluateEntityCoreQuantComplexBenchmarkReview(input) {
         executionRunId: task?.executionRunId,
         accountId,
         modelName: artifact?.modelName,
+        modelDigest: artifact?.modelDigest,
       })
+      && artifact.caseResults[index].modelInvocation.modelDigest === artifact?.modelDigest
       && matches[0].promptTemplateId === artifact.caseResults[index].modelInvocation.promptTemplateId
       && matches[0].outputHash === artifact.caseResults[index].modelInvocation.outputHash);
   const riskInvocationValid = riskInvocationRows.length === 1 && validInvocation(riskInvocationRows[0], {
