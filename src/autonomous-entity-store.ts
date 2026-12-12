@@ -849,7 +849,8 @@ export async function recordEntityCoreTaskBenchmarkReceipt(
     || typeof input.benchmarkRunId !== "string" || !input.benchmarkRunId.trim()
     || typeof input.accountId !== "string" || !input.accountId.trim() || input.accountId.length > 80
     || !isPlainObject(input.artifact) || !isPlainObject(input.riskReview)
-    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId) {
+    || input.artifact.accountId !== input.accountId || input.riskReview.accountId !== input.accountId
+    || input.riskReview.reviewerModelDigest !== input.modelDigest) {
     throw new Error("Entity Core task benchmark receipt is incomplete or crosses a runtime boundary.");
   }
   const complexity = input.complexity as "standard" | "complex";
