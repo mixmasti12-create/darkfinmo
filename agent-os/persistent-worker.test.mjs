@@ -721,14 +721,8 @@ test("worker enforces a bounded per-task deadline and fails without saving a com
     taskTimeoutMs: 10,
     executeTask: async (_job, _clock, context) => {
       observedSignal = context.signal;
-      await new Promise(resolve => {
-        if (observedSignal.aborted) {
-          resolve();
-          return;
-        }
-        observedSignal.addEventListener("abort", resolve, { once: true });
-      });
-      throw observedSignal.reason ?? new Error("Task execution deadline expired.");
+      // Deliberately ignore cancellation to prove the worker itself enforces the deadline.
+      return await new Promise(() => {});
     },
   });
 
