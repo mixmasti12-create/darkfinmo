@@ -154,18 +154,24 @@ export function FreeWebResearch() {
 
   async function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const cleanQuery = query.trim();
-    if (cleanQuery.length < 2) {
-      setSearchError("Enter at least two characters to search.");
-      return;
-    }
-    if (cleanQuery.length > 220) {
-      setSearchError("Search terms must be 220 characters or fewer.");
-      return;
-    }
     const previousRequest = activeSearchRequestRef.current;
     previousRequest?.dispose();
     previousRequest?.controller.abort();
+    activeSearchRequestRef.current = null;
+    setSearchLoading(false);
+    const cleanQuery = query.trim();
+    if (cleanQuery.length < 2) {
+      setResults([]);
+      setSearchError("Enter at least two characters to search.");
+      setSearchNotice("The previous search was stopped. Enter a longer query.");
+      return;
+    }
+    if (cleanQuery.length > 220) {
+      setResults([]);
+      setSearchError("Search terms must be 220 characters or fewer.");
+      setSearchNotice("The previous search was stopped. Shorten the query.");
+      return;
+    }
     const request = createTimedAbortController(15_000);
     activeSearchRequestRef.current = request;
     setSearchLoading(true);
