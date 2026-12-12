@@ -300,9 +300,9 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
 
 /**
  * Restore an encrypted, pre-validated Entity Core account snapshot into this
- * browser profile. The resolver is checked before reading, immediately before
- * persistence, and after persistence. Existing records win on identity
- * collisions; restored running tasks become interrupted and are never resumed.
+ * browser profile. The read/merge/write occurs in one IndexedDB transaction
+ * so another tab's Entity Core state write cannot be overwritten by a stale
+ * pre-restore snapshot. Existing identities win; running tasks become interrupted.
  */
 export async function restoreEntityCoreAccountRecoverySnapshot(
   snapshot: EntityCoreRecoverySnapshot,
@@ -326,19 +326,72 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
       throw new Error("Entity Core recovery is restricted to the account that created this backup.");
     }
   };
+
   await requireCurrentOwner();
   const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
   if (!inspectEntityPersistence().supported) {
     throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
   }
-  const current = await loadEntityState() ?? createInitialEntityState();
+  const db = await openDatabase();
   await requireCurrentOwner();
-  const merged = mergeEntityCoreRecoverySnapshot(current, validated);
-  await requireCurrentOwner();
-  const persistence = await saveEntityState(merged.state as EntityState);
-  if (!persistence.supported) {
-    throw new Error("Entity Core recovery was not durably saved: " + persistence.message);
-  }
+
+  const merged = await new Promise<ReturnType<typeof mergeEntityCoreRecoverySnapshot>>((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.get(PRIMARY_KEY);
+    let mergedResult: ReturnType<typeof mergeEntityCoreRecoverySnapshot> | null = null;
+    request.onsuccess = () => {
+      try {
+        const persisted = (request.result as { state?: EntityState } | undefined)?.state;
+        const current = persisted?.schemaVersion === 1 && persisted.entityId === "darkfinmo-autonomous-entity"
+          ? {
+              ...persisted,
+              tasks: Array.isArray(persisted.tasks) ? persisted.tasks : [],
+              taskTrace: Array.isArray(persisted.taskTrace) ? persisted.taskTrace : [],
+              agentMemories: normalizeAgentMemories(persisted.agentMemories),
+              agentCheckpoints: normalizeAgentCheckpoints(persisted.agentCheckpoints),
+              agentWorkspaces: normalizeEntityAgentWorkspaces(persisted.agentWorkspaces),
+              modelUsage: { ...createInitialEntityModelUsage(), ...(persisted.modelUsage ?? {}) },
+            }
+          : createInitialEntityState();
+        const result = mergeEntityCoreRecoverySnapshot(current, validated);
+        const normalized = {
+          ...result.state,
+          tasks: Array.isArray(result.state.tasks) ? result.state.tasks : [],
+          taskTrace: Array.isArray(result.state.taskTrace) ? result.state.taskTrace : [],
+          agentMemories: normalizeAgentMemories(result.state.agentMemories),
+          agentCheckpoints: normalizeAgentCheckpoints(result.state.agentCheckpoints),
+          agentWorkspaces: normalizeEntityAgentWorkspaces(result.state.agentWorkspaces),
+          modelUsage: { ...createInitialEntityModelUsage(), ...(result.state.modelUsage ?? {}) },
+        };
+        mergedResult = { ...result, state: normalized };
+        store.put({ key: PRIMARY_KEY, state: normalized });
+      } catch (error) {
+        try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Entity Core recovery merge failed validation."));
+      }
+    };
+    request.onerror = () => {
+      try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+      reject(request.error ?? new Error("Could not read the current Entity Core state for recovery."));
+    };
+    transaction.oncomplete = () => {
+      if (!mergedResult) {
+        reject(new Error("Entity Core recovery transaction completed without a merged state."));
+        return;
+      }
+      memoryFallback = mergedResult.state as EntityState;
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, {
+          detail: mergedResult.state as EntityState,
+        }));
+      }
+      resolve(mergedResult);
+    };
+    transaction.onerror = () => reject(transaction.error ?? new Error("Entity Core recovery transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Entity Core recovery transaction was aborted."));
+  });
+
   await requireCurrentOwner();
   return {
     supported: true,
