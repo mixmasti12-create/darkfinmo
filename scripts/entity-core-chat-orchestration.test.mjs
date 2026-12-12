@@ -1150,3 +1150,24 @@ test("Entity Core performs handoff network reads outside the profile lock and co
   assert.doesNotMatch(refresh, /acquireEntityTaskExecutionLock/,
     "Mission refresh must use the synchronizer's short commit lock, not hold a profile lock across remote reads.");
 });
+
+
+test("Entity Core assigns ordered retention priority to final Finance & News checkpoints", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const start = chat.indexOf("const ENTITY_CAPABILITY_STAGE_INDEX");
+  const end = chat.indexOf("\n};", start);
+  assert.ok(start >= 0 && end > start);
+  const stageMap = chat.slice(start, end);
+  const stageIndex = (stageId) => {
+    const match = stageMap.match(new RegExp('"' + stageId + '"\\\\s*:\\\\s*(\\\\d+)'));
+    return match ? Number(match[1]) : null;
+  };
+  const ux = stageIndex("finance-report-ux-review");
+  const risk = stageIndex("commander-report-risk-review");
+  const published = stageIndex("finance-report-published");
+  const saved = stageIndex("chat-result-saved");
+  assert.ok(Number.isInteger(ux) && ux < risk && risk < published && published < saved,
+    "UX review, final Risk, publication and saved-chat checkpoints must have distinct ascending retention priorities.");
+  assert.ok(saved > 90,
+    "Final Finance & News checkpoints must sort after generic stage-90 work under the bounded checkpoint policy.");
+});
