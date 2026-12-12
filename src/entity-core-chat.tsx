@@ -94,6 +94,7 @@ import {
 import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
+import { summarizeEntityCoreSourceIdentityCoverage } from "./entity-core-source-identity-coverage.mjs";
 import {
   createEntityCoreQuantitativeReviewMaterial,
   reviewEntityCoreQuantitativeOutput,
@@ -4688,12 +4689,14 @@ export function EntityCoreChat() {
           const { acceptedSources, rejectedReasons, reviewedSourceCount } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const sourceIdentityCoverage = summarizeEntityCoreSourceIdentityCoverage(acceptedSources);
           const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
           const auditSummary = [
             quantSourceCandidateReview.summary,
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
+            sourceIdentityCoverage.summary,
             "These checks validate source metadata only; they do not independently verify publisher claims or market-data accuracy.",
             ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
           ].join(" ");
@@ -4704,6 +4707,7 @@ export function EntityCoreChat() {
             quantSourceCandidateReview,
             warning: [
               financeResearchResult.warning,
+              sourceIdentityCoverage.summary,
               rejectedSourceCount
                 ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
                 : "",
