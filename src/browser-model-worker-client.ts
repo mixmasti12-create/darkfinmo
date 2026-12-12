@@ -66,22 +66,25 @@ export class BrowserModelWorkerClient {
   };
 
   private readonly onWorkerError = () => {
-    this.rejectPending(new Error("The browser model worker stopped unexpectedly."));
+    this.failWorker(new Error("The browser model worker stopped unexpectedly."));
   };
 
   private readonly onWorkerMessageError = () => {
-    this.rejectPending(new Error("The browser model worker returned an unreadable message."));
+    this.failWorker(new Error("The browser model worker returned an unreadable message."));
   };
 
   private readonly worker: Worker;
   private readonly onProgress?: (report: BrowserModelWorkerProgress) => void;
+  private readonly onFailure?: (error: Error) => void;
 
   constructor(
     worker: Worker,
     onProgress?: (report: BrowserModelWorkerProgress) => void,
+    onFailure?: (error: Error) => void,
   ) {
     this.worker = worker;
     this.onProgress = onProgress;
+    this.onFailure = onFailure;
     worker.addEventListener("message", this.onMessage);
     worker.addEventListener("error", this.onWorkerError);
     worker.addEventListener("messageerror", this.onWorkerMessageError);
@@ -207,6 +210,15 @@ export class BrowserModelWorkerClient {
         reject(error instanceof Error ? error : new Error("Could not message the browser model worker."));
       }
     });
+  }
+
+  private failWorker(error: Error): void {
+    if (this.disposed) return;
+    this.rejectPending(error);
+    try { this.onFailure?.(error); } catch {
+      // A status observer must not prevent the failed worker client from retiring.
+    }
+    this.dispose(error);
   }
 
   private rejectPending(error: Error): void {
