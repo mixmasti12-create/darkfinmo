@@ -328,178 +328,178 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
     traceId: "entity-core-recovery-" + Date.now().toString(36),
   });
   try {
-  if (!options || typeof options.getCurrentAccountId !== "function") {
-    throw new Error("Entity Core recovery requires a live authenticated-session account resolver.");
-  }
-  const accountId = typeof snapshot?.accountId === "string" ? snapshot.accountId.toLowerCase() : "";
-  const requireCurrentOwner = async () => {
-    let activeAccountId: string | null = null;
-    try { activeAccountId = await options.getCurrentAccountId(); } catch {
-      throw new Error("The current signed-in account could not be verified for Entity Core recovery.");
+    if (!options || typeof options.getCurrentAccountId !== "function") {
+      throw new Error("Entity Core recovery requires a live authenticated-session account resolver.");
     }
-    if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)
-      || activeAccountId.toLowerCase() !== accountId) {
-      throw new Error("Entity Core recovery is restricted to the account that created this backup.");
-    }
-  };
-
-  await requireCurrentOwner();
-  const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
-  for (const receipt of validated.state.taskBenchmarkReceipts ?? []) {
-    const artifact = receipt.artifact;
-    const riskReview = receipt.riskReview;
-    const reviewedAt = receipt.reviewedAt;
-    if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)
-      || !riskReview || typeof riskReview !== "object" || Array.isArray(riskReview)
-      || typeof reviewedAt !== "string" || !Number.isFinite(Date.parse(reviewedAt))) {
-      throw new Error("An imported Entity Core Quant receipt is missing its artifact, Risk review or review timestamp.");
-    }
-    const artifactRecord = artifact as Record<string, unknown>;
-    const riskReviewRecord = riskReview as Record<string, unknown>;
-    const artifactHash = await hashTaskBenchmarkArtifact(artifactRecord);
-    if (artifactHash !== receipt.artifactHash || riskReviewRecord.targetArtifactHash !== artifactHash) {
-      throw new Error("An imported Entity Core Quant receipt does not match its exact Risk-reviewed artifact digest.");
-    }
-    const expectedProfile = {
-      sourceRuntime: "entity-core",
-      agentId: "quant-strategist",
-      taskType: null,
-      capabilityId: receipt.capabilityId,
-      workUnitType: receipt.workUnitType,
-      taskProfileId: receipt.taskProfileId,
-      complexity: receipt.complexity,
-      providerId: "browser-webgpu",
-      providerKind: "browser_webllm",
-      modelName: receipt.modelName,
-      modelDigest: receipt.modelDigest,
+    const accountId = typeof snapshot?.accountId === "string" ? snapshot.accountId.toLowerCase() : "";
+    const requireCurrentOwner = async () => {
+      let activeAccountId: string | null = null;
+      try { activeAccountId = await options.getCurrentAccountId(); } catch {
+        throw new Error("The current signed-in account could not be verified for Entity Core recovery.");
+      }
+      if (typeof activeAccountId !== "string" || !ACCOUNT_UUID.test(activeAccountId)
+        || activeAccountId.toLowerCase() !== accountId) {
+        throw new Error("Entity Core recovery is restricted to the account that created this backup.");
+      }
     };
-    const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
-      now: new Date(reviewedAt),
-      maxAgeDays: 30,
+
+    await requireCurrentOwner();
+    const validated = validateEntityCoreRecoverySnapshot(snapshot, accountId);
+    for (const receipt of validated.state.taskBenchmarkReceipts ?? []) {
+      const artifact = receipt.artifact;
+      const riskReview = receipt.riskReview;
+      const reviewedAt = receipt.reviewedAt;
+      if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)
+        || !riskReview || typeof riskReview !== "object" || Array.isArray(riskReview)
+        || typeof reviewedAt !== "string" || !Number.isFinite(Date.parse(reviewedAt))) {
+        throw new Error("An imported Entity Core Quant receipt is missing its artifact, Risk review or review timestamp.");
+      }
+      const artifactRecord = artifact as Record<string, unknown>;
+      const riskReviewRecord = riskReview as Record<string, unknown>;
+      const artifactHash = await hashTaskBenchmarkArtifact(artifactRecord);
+      if (artifactHash !== receipt.artifactHash || riskReviewRecord.targetArtifactHash !== artifactHash) {
+        throw new Error("An imported Entity Core Quant receipt does not match its exact Risk-reviewed artifact digest.");
+      }
+      const expectedProfile = {
+        sourceRuntime: "entity-core",
+        agentId: "quant-strategist",
+        taskType: null,
+        capabilityId: receipt.capabilityId,
+        workUnitType: receipt.workUnitType,
+        taskProfileId: receipt.taskProfileId,
+        complexity: receipt.complexity,
+        providerId: "browser-webgpu",
+        providerKind: "browser_webllm",
+        modelName: receipt.modelName,
+        modelDigest: receipt.modelDigest,
+      };
+      const qualification = await reviewTaskBenchmarkReceipt(receipt, expectedProfile, {
+        now: new Date(reviewedAt),
+        maxAgeDays: 30,
+      });
+      if (!qualification.qualified || qualification.status !== "qualified") {
+        throw new Error("An imported Entity Core Quant receipt failed historical artifact or Risk qualification.");
+      }
+    }
+    if (!inspectEntityPersistence().supported) {
+      throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
+    }
+    const db = await openDatabase();
+    await requireCurrentOwner();
+
+    const merged = await new Promise<ReturnType<typeof mergeEntityCoreRecoverySnapshot>>((resolve, reject) => {
+      const transaction = db.transaction(
+        [STORE_NAME, MODEL_INVOCATION_STORE, TASK_BENCHMARK_RECEIPT_STORE],
+        "readwrite",
+      );
+      const entityStore = transaction.objectStore(STORE_NAME);
+      const modelInvocationStore = transaction.objectStore(MODEL_INVOCATION_STORE);
+      const taskBenchmarkReceiptStore = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE);
+      const stateRequest = entityStore.get(PRIMARY_KEY);
+      const modelInvocationsRequest = modelInvocationStore.getAll();
+      const taskBenchmarkReceiptsRequest = taskBenchmarkReceiptStore.getAll();
+      let stateReady = false;
+      let modelInvocationsReady = false;
+      let taskBenchmarkReceiptsReady = false;
+      let mergedResult: ReturnType<typeof mergeEntityCoreRecoverySnapshot> | null = null;
+      let failed = false;
+
+      const fail = (error: unknown, fallback: string) => {
+        if (failed) return;
+        failed = true;
+        try { transaction.abort(); } catch { /* Preserve the original validation error. */ }
+        reject(error instanceof Error ? error : new Error(fallback));
+      };
+
+      const commitMerge = () => {
+        if (!stateReady || !modelInvocationsReady || !taskBenchmarkReceiptsReady || failed) return;
+        try {
+          const persisted = (stateRequest.result as { state?: EntityState } | undefined)?.state;
+          const current = persisted?.schemaVersion === 1 && persisted.entityId === "darkfinmo-autonomous-entity"
+            ? {
+                ...persisted,
+                tasks: Array.isArray(persisted.tasks) ? persisted.tasks : [],
+                taskTrace: Array.isArray(persisted.taskTrace) ? persisted.taskTrace : [],
+                agentMemories: normalizeAgentMemories(persisted.agentMemories),
+                agentCheckpoints: normalizeAgentCheckpoints(persisted.agentCheckpoints),
+                agentWorkspaces: normalizeEntityAgentWorkspaces(persisted.agentWorkspaces),
+                modelUsage: { ...createInitialEntityModelUsage(), ...(persisted.modelUsage ?? {}) },
+              }
+            : createInitialEntityState();
+          const currentModelInvocations = Array.isArray(modelInvocationsRequest.result)
+            ? modelInvocationsRequest.result as EntityModelInvocationRecord[] : [];
+          const currentTaskBenchmarkReceipts = Array.isArray(taskBenchmarkReceiptsRequest.result)
+            ? taskBenchmarkReceiptsRequest.result as EntityCoreTaskBenchmarkReceiptRecord[] : [];
+          const result = mergeEntityCoreRecoverySnapshot({
+            ...current,
+            modelInvocations: currentModelInvocations,
+            taskBenchmarkReceipts: currentTaskBenchmarkReceipts,
+          }, validated);
+          const { modelInvocations, taskBenchmarkReceipts, ...entityState } = result.state;
+          const normalized = {
+            ...entityState,
+            tasks: Array.isArray(entityState.tasks) ? entityState.tasks : [],
+            taskTrace: Array.isArray(entityState.taskTrace) ? entityState.taskTrace : [],
+            agentMemories: normalizeAgentMemories(entityState.agentMemories),
+            agentCheckpoints: normalizeAgentCheckpoints(entityState.agentCheckpoints),
+            agentWorkspaces: normalizeEntityAgentWorkspaces(entityState.agentWorkspaces),
+            modelUsage: { ...createInitialEntityModelUsage(), ...(entityState.modelUsage ?? {}) },
+          };
+          const existingModelIds = new Set(currentModelInvocations.map((item) => item.invocationId));
+          const existingReceiptIds = new Set(currentTaskBenchmarkReceipts.map((item) => item.receiptId));
+          const restoredModelInvocations = Array.isArray(modelInvocations)
+            ? modelInvocations as EntityModelInvocationRecord[] : [];
+          const restoredTaskBenchmarkReceipts = Array.isArray(taskBenchmarkReceipts)
+            ? taskBenchmarkReceipts as EntityCoreTaskBenchmarkReceiptRecord[] : [];
+          for (const item of restoredModelInvocations) {
+            if (!existingModelIds.has(item.invocationId)) modelInvocationStore.add(item);
+          }
+          for (const item of restoredTaskBenchmarkReceipts) {
+            if (!existingReceiptIds.has(item.receiptId)) taskBenchmarkReceiptStore.add(item);
+          }
+          mergedResult = { ...result, state: normalized };
+          entityStore.put({ key: PRIMARY_KEY, state: normalized });
+        } catch (error) {
+          fail(error, "Entity Core recovery merge failed validation.");
+        }
+      };
+
+      stateRequest.onsuccess = () => { stateReady = true; commitMerge(); };
+      modelInvocationsRequest.onsuccess = () => { modelInvocationsReady = true; commitMerge(); };
+      taskBenchmarkReceiptsRequest.onsuccess = () => { taskBenchmarkReceiptsReady = true; commitMerge(); };
+      stateRequest.onerror = () => fail(stateRequest.error, "Could not read the current Entity Core state for recovery.");
+      modelInvocationsRequest.onerror = () => fail(modelInvocationsRequest.error, "Could not read Entity Core model invocation history.");
+      taskBenchmarkReceiptsRequest.onerror = () => fail(taskBenchmarkReceiptsRequest.error, "Could not read Entity Core Quant benchmark receipts.");
+      transaction.oncomplete = () => {
+        if (!mergedResult) {
+          reject(new Error("Entity Core recovery transaction completed without a merged state."));
+          return;
+        }
+        memoryFallback = mergedResult.state as unknown as EntityState;
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, {
+            detail: mergedResult.state as unknown as EntityState,
+          }));
+        }
+        resolve(mergedResult);
+      };
+      transaction.onerror = () => {
+        if (!failed) reject(transaction.error ?? new Error("Entity Core recovery transaction failed."));
+      };
+      transaction.onabort = () => {
+        if (!failed) reject(transaction.error ?? new Error("Entity Core recovery transaction was aborted."));
+      };
     });
-    if (!qualification.qualified || qualification.status !== "qualified") {
-      throw new Error("An imported Entity Core Quant receipt failed historical artifact or Risk qualification.");
-    }
-  }
-  if (!inspectEntityPersistence().supported) {
-    throw new Error("IndexedDB is unavailable. Entity Core recovery cannot be saved durably in this browser.");
-  }
-  const db = await openDatabase();
-  await requireCurrentOwner();
 
-  const merged = await new Promise<ReturnType<typeof mergeEntityCoreRecoverySnapshot>>((resolve, reject) => {
-    const transaction = db.transaction(
-      [STORE_NAME, MODEL_INVOCATION_STORE, TASK_BENCHMARK_RECEIPT_STORE],
-      "readwrite",
-    );
-    const entityStore = transaction.objectStore(STORE_NAME);
-    const modelInvocationStore = transaction.objectStore(MODEL_INVOCATION_STORE);
-    const taskBenchmarkReceiptStore = transaction.objectStore(TASK_BENCHMARK_RECEIPT_STORE);
-    const stateRequest = entityStore.get(PRIMARY_KEY);
-    const modelInvocationsRequest = modelInvocationStore.getAll();
-    const taskBenchmarkReceiptsRequest = taskBenchmarkReceiptStore.getAll();
-    let stateReady = false;
-    let modelInvocationsReady = false;
-    let taskBenchmarkReceiptsReady = false;
-    let mergedResult: ReturnType<typeof mergeEntityCoreRecoverySnapshot> | null = null;
-    let failed = false;
-
-    const fail = (error: unknown, fallback: string) => {
-      if (failed) return;
-      failed = true;
-      try { transaction.abort(); } catch { /* Preserve the original validation error. */ }
-      reject(error instanceof Error ? error : new Error(fallback));
+    await requireCurrentOwner();
+    // Notify peer tabs before releasing the profile lock. Receivers reload the
+    // committed state while new task execution is still excluded.
+    broadcastEntityCoreStateInvalidation();
+    return {
+      supported: true,
+      counts: merged.counts,
+      message: "Account-bound Entity Core records and their local model/Quant evidence were restored into this browser profile. Existing records were preserved.",
     };
-
-    const commitMerge = () => {
-      if (!stateReady || !modelInvocationsReady || !taskBenchmarkReceiptsReady || failed) return;
-      try {
-        const persisted = (stateRequest.result as { state?: EntityState } | undefined)?.state;
-        const current = persisted?.schemaVersion === 1 && persisted.entityId === "darkfinmo-autonomous-entity"
-          ? {
-              ...persisted,
-              tasks: Array.isArray(persisted.tasks) ? persisted.tasks : [],
-              taskTrace: Array.isArray(persisted.taskTrace) ? persisted.taskTrace : [],
-              agentMemories: normalizeAgentMemories(persisted.agentMemories),
-              agentCheckpoints: normalizeAgentCheckpoints(persisted.agentCheckpoints),
-              agentWorkspaces: normalizeEntityAgentWorkspaces(persisted.agentWorkspaces),
-              modelUsage: { ...createInitialEntityModelUsage(), ...(persisted.modelUsage ?? {}) },
-            }
-          : createInitialEntityState();
-        const currentModelInvocations = Array.isArray(modelInvocationsRequest.result)
-          ? modelInvocationsRequest.result as EntityModelInvocationRecord[] : [];
-        const currentTaskBenchmarkReceipts = Array.isArray(taskBenchmarkReceiptsRequest.result)
-          ? taskBenchmarkReceiptsRequest.result as EntityCoreTaskBenchmarkReceiptRecord[] : [];
-        const result = mergeEntityCoreRecoverySnapshot({
-          ...current,
-          modelInvocations: currentModelInvocations,
-          taskBenchmarkReceipts: currentTaskBenchmarkReceipts,
-        }, validated);
-        const { modelInvocations, taskBenchmarkReceipts, ...entityState } = result.state;
-        const normalized = {
-          ...entityState,
-          tasks: Array.isArray(entityState.tasks) ? entityState.tasks : [],
-          taskTrace: Array.isArray(entityState.taskTrace) ? entityState.taskTrace : [],
-          agentMemories: normalizeAgentMemories(entityState.agentMemories),
-          agentCheckpoints: normalizeAgentCheckpoints(entityState.agentCheckpoints),
-          agentWorkspaces: normalizeEntityAgentWorkspaces(entityState.agentWorkspaces),
-          modelUsage: { ...createInitialEntityModelUsage(), ...(entityState.modelUsage ?? {}) },
-        };
-        const existingModelIds = new Set(currentModelInvocations.map((item) => item.invocationId));
-        const existingReceiptIds = new Set(currentTaskBenchmarkReceipts.map((item) => item.receiptId));
-        const restoredModelInvocations = Array.isArray(modelInvocations)
-          ? modelInvocations as EntityModelInvocationRecord[] : [];
-        const restoredTaskBenchmarkReceipts = Array.isArray(taskBenchmarkReceipts)
-          ? taskBenchmarkReceipts as EntityCoreTaskBenchmarkReceiptRecord[] : [];
-        for (const item of restoredModelInvocations) {
-          if (!existingModelIds.has(item.invocationId)) modelInvocationStore.add(item);
-        }
-        for (const item of restoredTaskBenchmarkReceipts) {
-          if (!existingReceiptIds.has(item.receiptId)) taskBenchmarkReceiptStore.add(item);
-        }
-        mergedResult = { ...result, state: normalized };
-        entityStore.put({ key: PRIMARY_KEY, state: normalized });
-      } catch (error) {
-        fail(error, "Entity Core recovery merge failed validation.");
-      }
-    };
-
-    stateRequest.onsuccess = () => { stateReady = true; commitMerge(); };
-    modelInvocationsRequest.onsuccess = () => { modelInvocationsReady = true; commitMerge(); };
-    taskBenchmarkReceiptsRequest.onsuccess = () => { taskBenchmarkReceiptsReady = true; commitMerge(); };
-    stateRequest.onerror = () => fail(stateRequest.error, "Could not read the current Entity Core state for recovery.");
-    modelInvocationsRequest.onerror = () => fail(modelInvocationsRequest.error, "Could not read Entity Core model invocation history.");
-    taskBenchmarkReceiptsRequest.onerror = () => fail(taskBenchmarkReceiptsRequest.error, "Could not read Entity Core Quant benchmark receipts.");
-    transaction.oncomplete = () => {
-      if (!mergedResult) {
-        reject(new Error("Entity Core recovery transaction completed without a merged state."));
-        return;
-      }
-      memoryFallback = mergedResult.state as unknown as EntityState;
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, {
-          detail: mergedResult.state as unknown as EntityState,
-        }));
-      }
-      resolve(mergedResult);
-    };
-    transaction.onerror = () => {
-      if (!failed) reject(transaction.error ?? new Error("Entity Core recovery transaction failed."));
-    };
-    transaction.onabort = () => {
-      if (!failed) reject(transaction.error ?? new Error("Entity Core recovery transaction was aborted."));
-    };
-  });
-
-  await requireCurrentOwner();
-  // Notify peer tabs before releasing the profile lock. Receivers reload the
-  // committed state while new task execution is still excluded.
-  broadcastEntityCoreStateInvalidation();
-  return {
-    supported: true,
-    counts: merged.counts,
-    message: "Account-bound Entity Core records and their local model/Quant evidence were restored into this browser profile. Existing records were preserved.",
-  };
   } finally {
     // The browser releases the profile-wide lock if this document closes.
     // Do not turn a committed restore into a failed import on release telemetry.
