@@ -5456,6 +5456,173 @@ export function EntityCoreChat() {
           taskState = activeState;
         }
       };
+      const restoreCompletedFinanceNewsChild = async (childTask: EntityTaskRecord) => {
+        if (childTask.parentTaskId !== activeTask.taskId
+          || childTask.assignedAgentId !== "data-scout"
+          || childTask.taskType !== "finance_research"
+          || childTask.capabilityId !== "finance-news.direct-research"
+          || !childTask.executionRunId
+          || !["running", "completed"].includes(childTask.status)) {
+          throw new Error("The existing Finance & News Data Scout child is not eligible for safe recovery.");
+        }
+        const fingerprint = fingerprintEntityCapabilityInput(childTask.query, []);
+        const scoutCheckpoint = getEntityTaskCapabilityCheckpoint(
+          activeState, childTask.taskId, "data-scout-agent-output", fingerprint,
+        );
+        const riskCheckpoint = getEntityTaskCapabilityCheckpoint(
+          activeState, childTask.taskId, "risk-review", fingerprint,
+        );
+        const evidenceCheckpoint = getEntityTaskCapabilityCheckpoint(
+          activeState, childTask.taskId, "evidence-ledger", fingerprint,
+        );
+        const scoutData = scoutCheckpoint?.output;
+        const riskData = riskCheckpoint?.output;
+        const evidenceMemoryIds = evidenceCheckpoint?.evidenceMemoryIds ?? [];
+        if (scoutCheckpoint?.status !== "completed"
+          || riskCheckpoint?.status !== "completed"
+          || evidenceCheckpoint?.status !== "completed"
+          || !scoutData || !Array.isArray(scoutData.sources) || !scoutData.dataScoutSynthesis
+          || !riskData || !Array.isArray(riskData.acceptedSources)
+          || !Array.isArray(evidenceMemoryIds) || evidenceMemoryIds.length === 0) {
+          throw new Error("The existing Data Scout child has incomplete collection, Risk or evidence-ledger checkpoints. It will not be duplicated automatically.");
+        }
+        const accountId = childTask.canonicalAccountId ?? null;
+        const invocationFor = (stepId: string, agentId: EntityCoreAgentId, toolId: string) => {
+          const rows = (activeState.executionToolInvocations ?? []).filter((item) =>
+            item.taskId === childTask.taskId
+              && item.traceId === childTask.traceId
+              && item.executionRunId === childTask.executionRunId
+              && item.stepId === stepId
+              && item.agentId === agentId
+              && item.toolId === toolId
+              && (item.accountId ?? null) === accountId
+              && item.status === "succeeded"
+              && item.resultDisposition === "completed"
+              && typeof item.outputHash === "string"
+              && /^sha256:[a-f0-9]{64}$/.test(item.outputHash));
+          if (rows.length !== 1) {
+            throw new Error("The existing Data Scout child does not have exactly one persisted successful " + stepId + " invocation.");
+          }
+          return { invocationId: rows[0].invocationId, outputHash: rows[0].outputHash! };
+        };
+        const dataScoutReceipt = invocationFor(
+          "collect-finance-evidence", "data-scout", "entity-core-finance-news",
+        );
+        const riskReceipt = invocationFor(
+          "audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit",
+        );
+        const { normalizeEntityCoreCapabilityOutput } = await import("./entity-core-capability-dispatch.mjs");
+        const dataScoutOutput = normalizeEntityCoreCapabilityOutput({
+          status: "completed",
+          summary: scoutCheckpoint.summary,
+          evidenceMemoryIds: [],
+          sources: scoutData.sources,
+          warning: scoutData.warning ?? null,
+          analysis: scoutData.analysis ?? null,
+          quantitativeReviewMaterial: scoutData.quantitativeReviewMaterial ?? null,
+          dataScoutSynthesis: scoutData.dataScoutSynthesis,
+          ...(scoutData.dataScoutSynthesis.modelInvocation
+            ? { modelInvocation: scoutData.dataScoutSynthesis.modelInvocation } : {}),
+        }, "entity-core-finance-news");
+        const riskOutput = normalizeEntityCoreCapabilityOutput({
+          status: "completed",
+          summary: riskCheckpoint.summary,
+          evidenceMemoryIds,
+          sourceProvenanceStatus: "passed",
+        }, "entity-core-finance-news-risk-audit");
+        const priorOutputs = [
+          {
+            stepId: "collect-finance-evidence",
+            agentId: "data-scout" as const,
+            output: {
+              ...dataScoutOutput,
+              entityCoreToolInvocation: dataScoutReceipt,
+            },
+          },
+          {
+            stepId: "audit-finance-evidence",
+            agentId: "risk-auditor" as const,
+            output: {
+              ...riskOutput,
+              entityCoreToolInvocation: riskReceipt,
+            },
+          },
+        ];
+        const acceptedSources = riskData.acceptedSources as EntityChatSource[];
+        const audit = riskData.audit && typeof riskData.audit === "object"
+          ? riskData.audit as Record<string, unknown>
+          : {};
+        financeResearchResult = {
+          sources: acceptedSources,
+          warning: scoutData.warning ?? null,
+          analysis: scoutData.analysis ?? null,
+          quantitativeReviewMaterial: scoutData.quantitativeReviewMaterial as Record<string, unknown> | null,
+          dataScoutSynthesis: scoutData.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis,
+          quantSourceCandidateReview: riskData.quantSourceCandidateReview as EntityCoreQuantSourceCandidateReview | undefined,
+          sourceDiversity: audit.sourceDiversity as EntityCoreSourceDiversity | undefined,
+        };
+        researchAuditResult = {
+          summary: riskCheckpoint.summary,
+          reviewedSourceCount: Number.isSafeInteger(audit.reviewedSourceCount) ? Number(audit.reviewedSourceCount) : acceptedSources.length,
+          acceptedSourceCount: Number.isSafeInteger(audit.acceptedSourceCount) ? Number(audit.acceptedSourceCount) : acceptedSources.length,
+          rejectedSourceCount: Number.isSafeInteger(audit.rejectedSourceCount) ? Number(audit.rejectedSourceCount) : 0,
+          evidenceMemoryIds: [...evidenceMemoryIds],
+          sourceDiversity: audit.sourceDiversity as EntityCoreSourceDiversity | undefined,
+        };
+        const consumption = await createEntityCoreVerifiedNewsConsumption({
+          task: {
+            taskId: childTask.taskId,
+            traceId: childTask.traceId,
+            executionRunId: childTask.executionRunId,
+            capabilityId: childTask.capabilityId,
+          },
+          accountId,
+          priorOutputs,
+          verifications: activeState.executionVerifications ?? [],
+          toolInvocations: activeState.executionToolInvocations ?? [],
+          acceptedSources,
+          evidenceRefs: evidenceMemoryIds,
+        });
+        financeNewsConsumptionResult = consumption;
+        const childSummary = "UX Intelligence recovered the completed Data Scout child and revalidated its persisted Risk receipt "
+          + consumption.verificationId + ". Source claims remain unverified.";
+        if (childTask.status === "running") {
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            childTask.taskId,
+            "completed",
+            { summary: childSummary, evidenceMemoryIds: consumption.evidenceRefs },
+          ));
+        }
+        const completedChild = activeState.tasks?.find((item) => item.taskId === childTask.taskId);
+        if (!completedChild || completedChild.status !== "completed") {
+          throw new Error("Entity Core could not confirm the recovered Data Scout child is complete.");
+        }
+        financeNewsChildReceipt = {
+          schemaVersion: 1,
+          parentTaskId: activeTask.taskId,
+          childTaskId: childTask.taskId,
+          childTraceId: childTask.traceId,
+          childExecutionRunId: childTask.executionRunId,
+          verificationId: consumption.verificationId,
+          dataScoutInvocationId: consumption.dataScoutInvocationId,
+          dataScoutInvocationOutputHash: consumption.dataScoutInvocationOutputHash,
+          riskInvocationId: consumption.riskInvocationId,
+          riskInvocationOutputHash: consumption.riskInvocationOutputHash,
+          sourceCount: consumption.sourceCount,
+          evidenceRefs: [...consumption.evidenceRefs],
+        };
+        await recordCapabilityProgress(
+          "plan-finance-news-research",
+          "ux-intelligence",
+          "entity-core-finance-news-ux-review",
+          childSummary,
+          consumption.evidenceRefs,
+          "completed",
+          { financeNewsChildReceipt } as unknown as EntityCapabilityCheckpointOutput,
+        );
+      };
+
       const executeFinanceNewsUxResearchCapability = async (input: UniversalEntityExecutorInput) => {
         beginCapabilityExecution();
         if (input.step.stepId !== "plan-finance-news-research"
@@ -5473,10 +5640,7 @@ export function EntityCoreChat() {
             && item.taskType === "finance_research"
             && item.capabilityId === "finance-news.direct-research");
         if (existingChild) {
-          throw new Error(
-            "A Data Scout child task already exists for this UX parent (" + existingChild.taskId
-              + ", " + existingChild.status + "). Entity Core will not create a duplicate child; recover or review the existing child first.",
-          );
+          return restoreCompletedFinanceNewsChild(existingChild);
         }
 
         const childPlan: EntityExecutionPlan = {
