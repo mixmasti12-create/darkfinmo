@@ -314,13 +314,17 @@ test("one shared WebLLM worker serves both systems", async () => {
 });
 
 
-test("browser worker errors expose the underlying crash details", async () => {
+test("browser worker diagnostics expose crashes, reset failed workers and enforce a request deadline", async () => {
   const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
   assert.match(runtime, /Browser model diagnostic worker crashed:/);
   assert.match(runtime, /event\.message/);
   assert.match(runtime, /event\.filename/);
   assert.match(runtime, /event\.lineno/);
   assert.match(runtime, /onmessageerror/);
+  assert.match(runtime, /failDiagnosticWorker\(worker, new Error\("Browser model diagnostic worker crashed:/);
+  assert.match(runtime, /Browser model diagnostics exceeded their 15-second safety limit/);
+  assert.match(runtime, /clearTimeout\(pending\.timer\)/);
+  assert.match(runtime, /private probePending = new Map<number, \{/);
 });
 
 test("browser model recovers a JSON key-value fragment and exposes non-JSON diagnostics", async () => {
