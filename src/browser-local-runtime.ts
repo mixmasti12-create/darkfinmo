@@ -19,6 +19,12 @@ export function selectBrowserModelId(shaderF16Available: boolean, deviceMemoryGi
     ? DEFAULT_BROWSER_MODEL_ID
     : COMPATIBLE_BROWSER_MODEL_ID;
 }
+
+export function isBrowserModelWithinDeviceRecommendation(selectedModelId: string, recommendedModelId: string): boolean {
+  const selected = BROWSER_MODEL_CATALOG.find((model) => model.modelId === selectedModelId);
+  const recommended = BROWSER_MODEL_CATALOG.find((model) => model.modelId === recommendedModelId);
+  return Boolean(selected && recommended && selected.estimatedVramMb <= recommended.estimatedVramMb);
+}
 export interface BrowserRuntimeStatus {
   supported: boolean;
   secureContext: boolean;
