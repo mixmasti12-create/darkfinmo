@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { runWithTimeout } from "./async-operation-timeout.mjs";
 import "./market-history-panel.css";
 import { IssuerFilingImporter } from "./issuer-filing-importer";
 import { StockPicker } from "./stock-picker";
@@ -422,6 +423,7 @@ export function MarketHistoryPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Search a stock, company, ETF, crypto asset or financial question.");
+  const researchRequestRef = useRef<AbortController | null>(null);
   const secFundamentals = report?.fundamentals.data ?? null;
   const filteredReferenceRecords = useMemo(() => {
     if (!referenceCatalog) return [];
@@ -467,7 +469,11 @@ export function MarketHistoryPanel() {
       }
     };
     document.addEventListener("darkfinmo:market-search", onMarketSearch);
-    return () => document.removeEventListener("darkfinmo:market-search", onMarketSearch);
+    return () => {
+      document.removeEventListener("darkfinmo:market-search", onMarketSearch);
+      researchRequestRef.current?.abort();
+      researchRequestRef.current = null;
+    };
   }, []);
 
   async function runResearch(rawQuery: string, exchangeId?: string | null) {
@@ -477,6 +483,9 @@ export function MarketHistoryPanel() {
       setReport(null);
       return;
     }
+    researchRequestRef.current?.abort();
+    const controller = new AbortController();
+    researchRequestRef.current = controller;
     setBusy(true);
     setError("");
     setReport(null);
@@ -485,11 +494,18 @@ export function MarketHistoryPanel() {
       const searchUrl = new URL("/api/v1/intelligence/search", window.location.origin);
       searchUrl.searchParams.set("q", cleanQuery);
       if (exchangeId) searchUrl.searchParams.set("exchange", exchangeId);
-      const response = await fetch(
-        searchUrl.pathname + searchUrl.search,
-        { cache: "no-store", headers: { accept: "application/json" } },
-      );
-      const payload: unknown = await response.json();
+      const { response, payload } = await runWithTimeout(async () => {
+        const response = await fetch(
+          searchUrl.pathname + searchUrl.search,
+          { cache: "no-store", headers: { accept: "application/json" }, signal: controller.signal },
+        );
+        const payload: unknown = await response.json();
+        return { response, payload };
+      }, {
+        timeoutMs: 45_000,
+        errorMessage: "Financial research search timed out after 45 seconds. Retry the search; no forecast was generated.",
+        onTimeout: () => controller.abort(),
+      });
       if (!response.ok) {
         const message = payload && typeof payload === "object" && "message" in payload
           ? String((payload as { message: unknown }).message)
@@ -538,10 +554,14 @@ export function MarketHistoryPanel() {
       document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: enrichedReport } }));
       setStatus("Research run completed. Review source coverage and limitations alongside the results. The Agent OS will check whether any returned sources qualify for follow-up.");
     } catch (caught) {
+      if (controller.signal.aborted && caught instanceof DOMException && caught.name === "AbortError") return;
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
       setStatus("No research report was returned. Your search has not generated a forecast.");
     } finally {
-      setBusy(false);
+      if (researchRequestRef.current === controller) {
+        researchRequestRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
