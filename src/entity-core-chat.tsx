@@ -94,6 +94,7 @@ import {
 import type { EntityCoreTaskRecord, EntityCoreTaskRecoveryBundle } from "./entity-core-task-ledger.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
+import { summarizeFinanceSourceDomainGroups } from "../agent-os/finance-source-identity.mjs";
 import {
   createEntityCoreQuantitativeReviewMaterial,
   reviewEntityCoreQuantitativeOutput,
@@ -532,6 +533,7 @@ function normalizeFinanceNewsSources(sources: EntityChatSource[]): {
   acceptedSources: EntityChatSource[];
   rejectedReasons: string[];
   reviewedSourceCount: number;
+  sourceDomainReview: ReturnType<typeof summarizeFinanceSourceDomainGroups>;
 } {
   const seenUrls = new Set<string>();
   const acceptedSources: EntityChatSource[] = [];
@@ -555,7 +557,12 @@ function normalizeFinanceNewsSources(sources: EntityChatSource[]): {
     seenUrls.add(canonicalUrl);
     acceptedSources.push({ ...source, url: canonicalUrl });
   }
-  return { acceptedSources, rejectedReasons, reviewedSourceCount };
+  return {
+    acceptedSources,
+    rejectedReasons,
+    reviewedSourceCount,
+    sourceDomainReview: summarizeFinanceSourceDomainGroups(acceptedSources),
+  };
 }
 function titleFromQuery(query: string): string {
   const cleaned = query.replace(/\s+/g, " ").trim();
@@ -783,6 +790,22 @@ function buildFinanceResearchAnswer(
   research: ResearchResponse,
   quantitativeReviewSummary?: string | null,
 ): string {
+  const sourceDomainReview = summarizeFinanceSourceDomainGroups(research.sources);
+  if (sourceDomainReview.validSourceCount > 0) {
+    const originGroups = sourceDomainReview.groups.map((group) =>
+      (group.canonicalName ?? group.hostnames.join(", "))
+      + " (" + group.sourceCount + " source(s))");
+    sections.push(
+      "",
+      "Source-origin grouping (registry labels only)",
+      originGroups.join("; "),
+      sourceDomainReview.registeredIdentityGroupCount + " registered identity group(s); "
+        + sourceDomainReview.unregisteredHostnameGroupCount + " unregistered hostname group(s).",
+      "This grouping does not establish publisher authenticity, editorial independence, document authorship or claim truth.",
+    );
+  } else {
+    sections.push("", "Source-origin grouping", "No valid HTTPS source origins were available for grouping.");
+  }
   const sections = [
     "Finance & News research report",
     "",
@@ -4685,7 +4708,7 @@ export function EntityCoreChat() {
             throw new Error("Risk Auditor received no completed Finance & News evidence collection.");
           }
 
-          const { acceptedSources, rejectedReasons, reviewedSourceCount } =
+          const { acceptedSources, rejectedReasons, reviewedSourceCount, sourceDomainReview } =
             normalizeFinanceNewsSources(financeResearchResult.sources);
           const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
           const quantSourceCandidateReview = await assessEntityCoreQuantSourceCandidates(acceptedSources);
@@ -4694,6 +4717,12 @@ export function EntityCoreChat() {
             "Risk Auditor reviewed " + reviewedSourceCount + " Finance & News source lead(s).",
             acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
             rejectedSourceCount + " were excluded from the evidence ledger.",
+            "Source-origin groups (curated hostname labels only): "
+              + sourceDomainReview.groups.map((group) =>
+                (group.canonicalName ?? group.hostnames.join(", ")) + " (" + group.sourceCount + ")").join("; "),
+            "Registered identity groups: " + sourceDomainReview.registeredIdentityGroupCount
+              + "; unregistered hostname groups: " + sourceDomainReview.unregisteredHostnameGroupCount + ".",
+            "Publisher authenticity, editorial/source independence, document authorship and claim truth remain not assessed.",
             "These checks validate source metadata only; they do not independently verify publisher claims or market-data accuracy.",
             ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
           ].join(" ");
@@ -4719,11 +4748,13 @@ export function EntityCoreChat() {
             [],
             "completed",
             {
+              sources: acceptedSources,
               audit: {
                 reviewedSourceCount,
                 acceptedSourceCount: acceptedSources.length,
                 rejectedSourceCount,
                 sourceClaimsIndependentlyVerified: false,
+                sourceDomainReview,
               },
               quantSourceCandidateReview,
             },
