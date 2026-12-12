@@ -173,12 +173,30 @@ export class BrowserModelKernel {
             message: "Browser loader verified complete pinned model artifact coverage.",
           });
         });
-        const engine = new BrowserModelWorkerClient(worker, (report) => {
-          this.publish({
-            progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
-            message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
-          });
-        });
+        const engine = new BrowserModelWorkerClient(
+          worker,
+          (report) => {
+            this.publish({
+              progress: typeof report.progress === "number" ? Math.max(0, Math.min(1, report.progress)) : null,
+              message: typeof report.text === "string" ? report.text : "Loading the shared browser model…",
+            });
+          },
+          (error) => {
+            if (this.worker !== worker) return;
+            this.engine = null;
+            this.worker = null;
+            worker.terminate();
+            this.publish({
+              loaded: false,
+              loading: false,
+              modelId: null,
+              modelAttestation: null,
+              progress: null,
+              message: "Browser model worker stopped unexpectedly. Reload it in Model Centre before retrying.",
+              lastError: error.message,
+            });
+          },
+        );
         workerClient = engine;
         try {
           await runWithTimeout(
