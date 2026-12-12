@@ -1739,12 +1739,14 @@ function sanitizeCapabilityCheckpointOutput(
           ? "unclassified_capture_status"
           : "mixed_retrieved_and_search_snippets";
   const sourceDiversityCaptureMetadataValid = !sourceDiversityCaptureFieldsPresent
-    || (Number.isInteger(rawRetrievedPageCount) && rawRetrievedPageCount >= 0
-      && rawRetrievedPageCount <= rawSourceDiversity.sourceCount
-      && Number.isInteger(rawSnippetOnlyCount) && rawSnippetOnlyCount >= 0
-      && rawSnippetOnlyCount <= rawSourceDiversity.sourceCount
-      && Number.isInteger(rawUnclassifiedCount) && rawUnclassifiedCount >= 0
-      && rawUnclassifiedCount <= rawSourceDiversity.sourceCount
+    || (rawSourceDiversity !== null
+      && typeof rawSourceDiversity.sourceCount === "number"
+      && typeof rawRetrievedPageCount === "number" && Number.isInteger(rawRetrievedPageCount)
+      && rawRetrievedPageCount >= 0 && rawRetrievedPageCount <= rawSourceDiversity.sourceCount
+      && typeof rawSnippetOnlyCount === "number" && Number.isInteger(rawSnippetOnlyCount)
+      && rawSnippetOnlyCount >= 0 && rawSnippetOnlyCount <= rawSourceDiversity.sourceCount
+      && typeof rawUnclassifiedCount === "number" && Number.isInteger(rawUnclassifiedCount)
+      && rawUnclassifiedCount >= 0 && rawUnclassifiedCount <= rawSourceDiversity.sourceCount
       && rawRetrievedPageCount + rawSnippetOnlyCount + rawUnclassifiedCount === rawSourceDiversity.sourceCount
       && rawSourceDiversity.captureCoverageStatus === expectedCaptureCoverageStatus);
   const sourceDiversityValid = rawSourceDiversity
