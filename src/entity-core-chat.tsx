@@ -3747,6 +3747,7 @@ export function EntityCoreChat() {
       let financeNewsConsumptionResult: Awaited<ReturnType<typeof createEntityCoreVerifiedNewsConsumption>> | null = null;
       let financeNewsChildReceipt: Record<string, unknown> | null = null;
       const financeNewsChildOutcomes = new Map<string, Record<string, unknown>>();
+      const financeNewsChildResearchResults = new Map<string, ResearchResponse>();
       let financeCommanderReviewResult: ReturnType<typeof verifyEntityCoreFinanceReport> | null = null;
       let financeQuantCompleted = false;
       let financeQuantReviewResult: ReturnType<typeof reviewEntityCoreQuantitativeOutput> | null = null;
@@ -4750,6 +4751,7 @@ export function EntityCoreChat() {
           }
           const dataScoutSynthesis = await runDataScoutModelSynthesis(input, userText, research.sources, childTask);
           research = { ...research, dataScoutSynthesis };
+          financeNewsChildResearchResults.set(childTask.taskId, research);
           const summary = "Data Scout child collected " + research.sources.length
             + " timestamped Finance & News source lead(s)"
             + (research.warning ? " with provider limitations." : ".");
@@ -4796,8 +4798,28 @@ export function EntityCoreChat() {
         if (!scout || !scout.output || !Array.isArray(scout.output.sources)) {
           throw new Error("Risk Auditor child requires the exact Data Scout child source manifest.");
         }
+        const childResearch = financeNewsChildResearchResults.get(childTask.taskId);
+        if (!childResearch || !Array.isArray(childResearch.sources)) {
+          throw new Error("Risk Auditor child could not load the raw page captures recorded by the exact Data Scout child execution.");
+        }
+        const manifestSources = scout.output.sources as Array<Record<string, unknown>>;
+        if (!manifestSources.length || manifestSources.length > 6) {
+          throw new Error("Risk Auditor child received no bounded Data Scout source manifest.");
+        }
+        const rawByUrl = new Map(childResearch.sources.map((source) => [safePublicUrl(source.url), source]));
+        for (const manifestSource of manifestSources) {
+          const url = safePublicUrl(manifestSource.url);
+          const raw = url ? rawByUrl.get(url) : undefined;
+          if (!raw
+            || raw.retrievedAt !== manifestSource.retrievedAt
+            || (raw.pageRetrievedAt ?? null) !== (manifestSource.pageRetrievedAt ?? null)
+            || (typeof raw.pageExcerptSha256 === "string" ? raw.pageExcerptSha256 : null)
+              !== (typeof manifestSource.pageExcerptSha256 === "string" ? manifestSource.pageExcerptSha256 : null)) {
+            throw new Error("Risk Auditor child found that the raw source capture does not match the exact Data Scout invocation manifest.");
+          }
+        }
         const { acceptedSources, rejectedReasons, reviewedSourceCount } =
-          normalizeFinanceNewsSources(scout.output.sources as EntityChatSource[]);
+          normalizeFinanceNewsSources(childResearch.sources);
         if (!acceptedSources.length) {
           throw new Error("Risk Auditor child rejected the Data Scout manifest because no source passed HTTPS, timestamp and duplicate checks.");
         }
@@ -4827,8 +4849,8 @@ export function EntityCoreChat() {
           warning: rejectedSourceCount
             ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
             : null,
-          analysis: scout.output.analysis ?? null,
-          quantitativeReviewMaterial: scout.output.quantitativeReviewMaterial ?? null,
+          analysis: childResearch.analysis ?? scout.output.analysis ?? null,
+          quantitativeReviewMaterial: childResearch.quantitativeReviewMaterial ?? scout.output.quantitativeReviewMaterial ?? null,
           dataScoutSynthesis: scout.output.dataScoutSynthesis as EntityCapabilityCheckpointDataScoutSynthesis,
           quantSourceCandidateReview,
           sourceDiversity,
