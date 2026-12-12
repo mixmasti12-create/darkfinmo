@@ -11,6 +11,7 @@ const TASK_BENCHMARK_RECEIPT_STORE = "task-benchmark-receipts";
 const ENTITY_AGENT_MEMORY_OWNERS = new Set([
   "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
 ]);
+const ENTITY_AGENT_ACCOUNT_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value)
@@ -33,15 +34,23 @@ function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
 }
 function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["agentCheckpoints"]> {
   if (!Array.isArray(value)) return [];
-  return value.filter((item) => item && typeof item === "object"
-    && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
-    && typeof item.taskId === "string"
-    && typeof item.traceId === "string"
-    && typeof item.stepId === "string"
-    && ["started", "completed", "failed"].includes(item.phase)
-    && Number.isInteger(item.attempt)
-    && typeof item.recordedAt === "string"
-    && item.state && typeof item.state === "object" && !Array.isArray(item.state)).slice(-480);
+  const records = value.filter((item: unknown): item is NonNullable<EntityState["agentCheckpoints"]>[number] => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const record = item as Record<string, unknown>;
+    return ENTITY_AGENT_MEMORY_OWNERS.has(String(record.agentId))
+      && typeof record.taskId === "string"
+      && typeof record.traceId === "string"
+      && typeof record.stepId === "string"
+      && ["started", "completed", "failed"].includes(String(record.phase))
+      && Number.isInteger(record.attempt)
+      && typeof record.recordedAt === "string"
+      && record.state !== null && typeof record.state === "object" && !Array.isArray(record.state)
+      && (record.accountId === undefined
+        || (typeof record.accountId === "string" && ENTITY_AGENT_ACCOUNT_UUID_PATTERN.test(record.accountId)));
+  });
+  return records.map((record) => typeof record.accountId === "string"
+    ? { ...record, accountId: record.accountId.toLowerCase() }
+    : record).slice(-480);
 }
 const PRIMARY_KEY = "primary";
 function normalizeEntityAgentOperationalState(value: unknown): EntityAgentOperationalState | null {
