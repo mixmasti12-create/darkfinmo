@@ -11,6 +11,8 @@ export const DEFAULT_BROWSER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 export const COMPATIBLE_BROWSER_MODEL_ID = COMPATIBLE_SHARED_BROWSER_MODEL_ID;
 export const DEFAULT_BROWSER_MODEL_ESTIMATED_VRAM_MB = 879;
 export const COMPATIBLE_BROWSER_MODEL_ESTIMATED_VRAM_MB = 580;
+export const BROWSER_MODEL_PROBE_TIMEOUT_MS = 12_000;
+export const BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS = 15_000;
 
 export function selectBrowserModelId(shaderF16Available: boolean): string {
   return shaderF16Available ? DEFAULT_BROWSER_MODEL_ID : COMPATIBLE_BROWSER_MODEL_ID;
@@ -55,10 +57,16 @@ function modelAssetUrl(modelId: string, filename: string): string {
 }
 async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserModelProbe> {
   const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, BROWSER_MODEL_PROBE_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
       method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
-      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" }, signal: controller.signal }),
+      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" } }),
+      signal: controller.signal,
     });
     const result: BrowserModelProbe = {
       ok: response.ok,
@@ -82,7 +90,7 @@ async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserMode
       if (!response.ok) result.error = "HTTP " + response.status;
       else if (!validJson) result.error = "Response was not a JSON object.";
     } else {
-      // Abort immediately after headers so this probe never downloads the 33.5 MB shard.
+      // Abort immediately after headers so this probe never downloads the model shard.
       controller.abort();
     }
     return result;
@@ -90,9 +98,14 @@ async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserMode
     return {
       ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
       contentRange: null, contentLength: null,
-      error: error instanceof Error ? error.name + ": " + error.message : "Fetch failed.",
+      error: timedOut
+        ? "Browser model asset probe exceeded its " + BROWSER_MODEL_PROBE_TIMEOUT_MS + " ms deadline."
+        : error instanceof Error ? error.name + ": " + error.message : "Fetch failed.",
     };
-  } finally { controller.abort(); }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 export async function probeBrowserModelConfigInPage(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
   return probeUrl(modelAssetUrl(modelId, "mlc-chat-config.json"), true);
@@ -111,7 +124,10 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
   let reason: string | null = null;
   if (nav?.gpu) {
     try {
-      const adapter = await nav.gpu.requestAdapter();
+      const adapter = await runWithTimeout(
+        () => nav.gpu!.requestAdapter(),
+        { timeoutMs: 8_000, errorMessage: "WebGPU adapter discovery exceeded its 8,000 ms safety limit." },
+      );
       webgpu = Boolean(adapter);
       shaderF16Available = Boolean(adapter?.features?.has("shader-f16"));
     } catch (error) { reason = error instanceof Error ? error.message.slice(0, 160) : "WebGPU adapter check failed."; }
@@ -119,7 +135,12 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
   let usageBytes: number | null = null;
   let quotaBytes: number | null = null;
   try {
-    const estimate = await nav?.storage?.estimate();
+    const estimate = await (nav?.storage?.estimate
+      ? runWithTimeout(
+          () => nav.storage!.estimate(),
+          { timeoutMs: 3_000, errorMessage: "Browser storage estimate exceeded its 3,000 ms safety limit." },
+        )
+      : undefined);
     if (typeof estimate?.usage === "number") usageBytes = estimate.usage;
     if (typeof estimate?.quota === "number") quotaBytes = estimate.quota;
   } catch { /* Browser storage estimates are optional. */ }
@@ -139,7 +160,12 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
 
 export async function requestBrowserStoragePersistence(): Promise<boolean | null> {
   if (!navigator.storage?.persist) return null;
-  try { return await navigator.storage.persist(); } catch { return false; }
+  try {
+    return await runWithTimeout(
+      () => navigator.storage.persist(),
+      { timeoutMs: 3_000, errorMessage: "Browser storage persistence request exceeded its 3,000 ms safety limit." },
+    );
+  } catch { return false; }
 }
 
 export function formatStorageSize(bytes: number | null): string {
@@ -164,12 +190,20 @@ async function loadSharedBrowserModelKernel() {
 export class BrowserInferenceClient implements BrowserInferencePort {
   private probeWorker: Worker | null = null;
   private nextProbeId = 0;
-  private probePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private probePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private readonly diagnosticTimeoutMs: number;
   private unsubscribeProgress: (() => void) | null = null;
   private disposed = false;
   private readonly onProgress?: (progress: number | null, text: string) => void;
 
-  constructor(onProgress?: (progress: number | null, text: string) => void) {
+  constructor(
+    onProgress?: (progress: number | null, text: string) => void,
+    diagnosticTimeoutMs = BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS,
+  ) {
+    if (!Number.isInteger(diagnosticTimeoutMs) || diagnosticTimeoutMs < 1 || diagnosticTimeoutMs > BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS) {
+      throw new TypeError("Browser model diagnostic budgets must be between 1 and 15,000 milliseconds.");
+    }
+    this.diagnosticTimeoutMs = diagnosticTimeoutMs;
     this.onProgress = onProgress;
     // Defer WebLLM import so Node tests and pure parsers do not initialize WebGPU.
     this.attachKernelProgress();
@@ -179,6 +213,16 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     this.unsubscribeProgress = subscribeBrowserModelKernelStatus((status) => {
       if (!this.disposed) this.onProgress?.(status.progress, status.message);
     });
+  }
+
+  private failDiagnosticWorker(worker: Worker, failure: Error): void {
+    if (this.probeWorker === worker) this.probeWorker = null;
+    try { worker.terminate(); } catch { /* A failed diagnostic worker is never reused. */ }
+    for (const pending of this.probePending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(failure);
+    }
+    this.probePending.clear();
   }
 
   private diagnosticWorker(): Worker {
@@ -191,6 +235,7 @@ export class BrowserInferenceClient implements BrowserInferencePort {
       const pending = this.probePending.get(reply.id);
       if (!pending) return;
       if (reply.kind === "progress") return;
+      clearTimeout(pending.timer);
       this.probePending.delete(reply.id);
       if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser model diagnostic failed."));
       else if (reply.kind === "diagnostic") pending.resolve(reply.diagnostic);
@@ -198,31 +243,45 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     };
     worker.onerror = (event: ErrorEvent) => {
       const detail = [event.message || "Worker script error", event.filename || "", event.lineno ? "line " + event.lineno : ""].filter(Boolean).join(" · ");
-      const failure = new Error("Browser model diagnostic worker crashed: " + detail.slice(0, 240));
-      for (const pending of this.probePending.values()) pending.reject(failure);
-      this.probePending.clear();
+      this.failDiagnosticWorker(worker, new Error("Browser model diagnostic worker crashed: " + detail.slice(0, 240)));
     };
     worker.onmessageerror = () => {
-      const failure = new Error("Browser model diagnostic worker returned an unreadable message.");
-      for (const pending of this.probePending.values()) pending.reject(failure);
-      this.probePending.clear();
+      this.failDiagnosticWorker(worker, new Error("Browser model diagnostic worker returned an unreadable message."));
     };
     this.probeWorker = worker;
     return worker;
   }
 
   private sendProbe(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
+    if (this.disposed) return Promise.reject(new Error("Browser model diagnostics are closed."));
     const id = ++this.nextProbeId;
     return new Promise((resolve, reject) => {
-      this.probePending.set(id, { resolve: (value) => resolve(value as BrowserModelProbe), reject });
-      try { this.diagnosticWorker().postMessage({ id, kind: "probe", modelId }); }
-      catch (error) {
-        this.probePending.delete(id);
+      let worker: Worker;
+      try {
+        worker = this.diagnosticWorker();
+      } catch (error) {
         reject(error instanceof Error ? error : new Error("Could not start browser model diagnostics."));
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.failDiagnosticWorker(
+          worker,
+          new Error("Browser model diagnostics exceeded their " + this.diagnosticTimeoutMs + " ms safety limit. Retry the check."),
+        );
+      }, this.diagnosticTimeoutMs);
+      this.probePending.set(id, {
+        resolve: (value) => resolve(value as BrowserModelProbe),
+        reject,
+        timer,
+      });
+      try { worker.postMessage({ id, kind: "probe", modelId }); }
+      catch (error) {
+        clearTimeout(timer);
+        this.probePending.delete(id);
+        reject(error instanceof Error ? error : new Error("Could not message the browser model diagnostic worker."));
       }
     });
   }
-
   async probe(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
     return this.sendProbe(modelId);
   }
@@ -239,10 +298,15 @@ export class BrowserInferenceClient implements BrowserInferencePort {
 
   dispose(): void {
     this.disposed = true;
-    this.probeWorker?.terminate();
-    this.probeWorker = null;
-    for (const pending of this.probePending.values()) pending.reject(new Error("Browser model diagnostic worker was closed."));
-    this.probePending.clear();
+    if (this.probeWorker) {
+      this.failDiagnosticWorker(this.probeWorker, new Error("Browser model diagnostic worker was closed."));
+    } else {
+      for (const pending of this.probePending.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error("Browser model diagnostic worker was closed."));
+      }
+      this.probePending.clear();
+    }
     this.unsubscribeProgress?.();
     this.unsubscribeProgress = null;
   }
