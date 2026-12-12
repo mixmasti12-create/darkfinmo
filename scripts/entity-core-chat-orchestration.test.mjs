@@ -35,10 +35,9 @@ test("every new Entity Core chat task is planned through the universal envelope 
 });
 
 test("local documents execute Data Scout intake, Commander draft, Risk review and gated publication", async () => {
-  const [chat, dispatch, sourceIdentityCoverage] = await Promise.all([
+  const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
-    readFile(new URL("../src/entity-core-source-identity-coverage.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(dispatch, /stepId: "collect-local-document-context"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
   assert.match(dispatch, /stepId: "synthesize-local-document-analysis"[\s\S]*?agentId: "commander"[\s\S]*?executorId: "entity-core-local-documents-synthesis"[\s\S]*?dependsOn: \["collect-local-document-context"\]/);
@@ -243,9 +242,10 @@ test("Entity Core standard Quant receipts are isolated to the currently signed-i
 });
 
 test("Finance & News enforces Data Scout → source Risk → Quant → Quant-output Risk → Commander", async () => {
-  const [chat, dispatch] = await Promise.all([
+  const [chat, dispatch, sourceIdentityCoverage] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-source-identity-coverage.mjs", import.meta.url), "utf8"),
   ]);
   const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
