@@ -1,4 +1,12 @@
 import {
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+} from "./entity-core-quant-benchmark-contract.mjs";
+export {
+  ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID,
+  ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID,
+} from "./entity-core-quant-benchmark-contract.mjs";
+import {
   QUANT_COMPLEX_FINANCE_CALCULATION_SUITE,
   evaluateQuantComplexBenchmarkCase,
   reviewQuantComplexBenchmarkArtifact,
@@ -6,8 +14,6 @@ import {
 import { verifyBrowserModelLoaderAttestation } from "./browser-agent-os/model-artifact-identity.mjs";
 import { hashTaskBenchmarkArtifact, TASK_BENCHMARK_RECEIPT_REVIEW_SCOPE } from "../agent-os/task-benchmark-receipt-contract.mjs";
 
-export const ENTITY_CORE_QUANT_COMPLEX_BENCHMARK_STEP_ID = "run-entity-core-quant-complex-benchmark";
-export const ENTITY_CORE_QUANT_COMPLEX_RISK_STEP_ID = "audit-entity-core-quant-complex-benchmark";
 export const ENTITY_CORE_QUANT_COMPLEX_RISK_CHECK_IDS = Object.freeze([
   "benchmark_artifact_replay_passed",
   "all_five_model_cases_passed",
