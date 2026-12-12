@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+import { BrowserInferenceClient, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -466,4 +466,63 @@ test("Entity Core quick-load checks device capability and chooses the compatible
   assert.match(chat, /runtime\.reason/);
   assert.match(chat, /load\(runtime\.recommendedModelId\)/);
   assert.doesNotMatch(chat, /load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+});
+
+
+test("diagnostic worker deadline retires a hung worker and permits a clean retry", async () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  const workers = [];
+  class FakeWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    terminated = false;
+    posted = null;
+    constructor() { workers.push(this); }
+    addEventListener() {}
+    removeEventListener() {}
+    postMessage(message) { this.posted = message; }
+    terminate() { this.terminated = true; }
+  }
+  Object.defineProperty(globalThis, "Worker", {
+    configurable: true, writable: true, value: FakeWorker,
+  });
+  const client = new BrowserInferenceClient(undefined, 5);
+  try {
+    await assert.rejects(client.probe(), /exceeded their 5 ms safety limit/);
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].terminated, true);
+
+    const retry = client.probe();
+    assert.equal(workers.length, 2);
+    const diagnostic = {
+      ok: true, status: 200, responseUrl: "https://huggingface.co/config.json",
+      contentType: "application/json", bytes: 12, error: null,
+      shard: {
+        ok: true, status: 206, responseUrl: "https://huggingface.co/shard.bin",
+        contentType: "application/octet-stream", bytes: null, error: null,
+      },
+    };
+    workers[1].onmessage({ data: { id: workers[1].posted.id, kind: "diagnostic", diagnostic } });
+    assert.equal((await retry).ok, true);
+  } finally {
+    client.dispose();
+    if (originalDescriptor) Object.defineProperty(globalThis, "Worker", originalDescriptor);
+    else delete globalThis.Worker;
+  }
+});
+
+test("browser model diagnostics bound both asset reads and device capability probes", async () => {
+  const [runtime, worker] = await Promise.all([
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(runtime, /BROWSER_MODEL_PROBE_TIMEOUT_MS = 12_000/);
+  assert.match(runtime, /BROWSER_MODEL_DIAGNOSTIC_TIMEOUT_MS = 15_000/);
+  assert.match(runtime, /signal: controller\.signal/);
+  assert.match(runtime, /timeoutMs: 8_000/);
+  assert.match(runtime, /timeoutMs: 3_000/);
+  assert.match(runtime, /worker\.terminate\(\)/);
+  assert.match(worker, /PROBE_TIMEOUT_MS = 12_000/);
+  assert.match(worker, /signal: controller\.signal/);
 });
