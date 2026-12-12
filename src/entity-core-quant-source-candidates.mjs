@@ -1,4 +1,5 @@
 import { getFinanceSourceIdentityForUrl } from "../agent-os/finance-source-identity.mjs";
+import { sha256EntityCoreSourceText } from "./entity-core-source-hash.mjs";
 
 const MAX_SOURCE_EXCERPT_CHARS = 2_200;
 const MAX_CANDIDATES = 3;
