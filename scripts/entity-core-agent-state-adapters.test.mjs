@@ -111,6 +111,153 @@ test("task workspaces persist bounded artifacts by agent, task and trace", async
   assert.equal(state.agentWorkspaces.length, 1);
 });
 
+test("private workspaces and checkpoints are isolated by the currently signed-in account", async () => {
+  const accountA = "11111111-1111-4111-8111-111111111111";
+  const accountB = "22222222-2222-4222-8222-222222222222";
+  let activeAccountId = accountA;
+  let state = createInitialEntityState();
+  let sequence = 0;
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb", message: "saved" };
+    },
+    getCurrentAccountId: async () => activeAccountId,
+    now: () => new Date("2026-12-12T00:00:00.000Z"),
+    makeId: (prefix) => prefix + "-owner-" + (++sequence),
+  });
+  const workspaceInput = {
+    agentId: "data-scout",
+    taskId: "shared-task",
+    traceId: "shared-trace",
+    stepId: "collect",
+  };
+  const checkpointInput = {
+    agentId: "data-scout",
+    taskId: "shared-task",
+    traceId: "shared-trace",
+    executionRunId: "shared-run",
+    stepId: "collect",
+    phase: "completed",
+    recordedAt: "2026-12-12T00:00:00.000Z",
+  };
+
+  await adapters.workspaces.append({
+    ...workspaceInput,
+    accountId: accountA,
+    entries: [{ title: "Owner A notes", content: "Account A private evidence summary." }],
+  });
+  await adapters.checkpoints.save({
+    ...checkpointInput,
+    accountId: accountA,
+    state: { owner: "account-a", evidenceRefs: ["source-a"] },
+  });
+  assert.equal((await adapters.workspaces.load({ ...workspaceInput, accountId: accountA })).artifacts[0].title, "Owner A notes");
+  assert.deepEqual(
+    await adapters.checkpoints.load({ ...checkpointInput, accountId: accountA }),
+    { owner: "account-a", evidenceRefs: ["source-a"] },
+  );
+
+  activeAccountId = accountB;
+  assert.deepEqual((await adapters.workspaces.load(workspaceInput)).artifacts, [],
+    "account B cannot retrieve account A's task workspace");
+  assert.equal(await adapters.checkpoints.load(checkpointInput), null,
+    "account B cannot retrieve account A's execution checkpoint");
+  await adapters.workspaces.append({
+    ...workspaceInput,
+    entries: [{ title: "Owner B notes", content: "Account B private evidence summary." }],
+  });
+  await adapters.checkpoints.save({
+    ...checkpointInput,
+    state: { owner: "account-b", evidenceRefs: ["source-b"] },
+  });
+  assert.deepEqual(
+    state.agentWorkspaces.map((item) => item.accountId).sort(),
+    [accountA, accountB],
+  );
+  assert.deepEqual(
+    state.agentCheckpoints.map((item) => item.accountId).sort(),
+    [accountA, accountB],
+  );
+  assert.equal((await adapters.workspaces.load(workspaceInput)).artifacts[0].title, "Owner B notes");
+  assert.deepEqual(
+    await adapters.checkpoints.load(checkpointInput),
+    { owner: "account-b", evidenceRefs: ["source-b"] },
+  );
+  await assert.rejects(
+    () => adapters.workspaces.load({ ...workspaceInput, accountId: accountA }),
+    /currently signed-in account/,
+  );
+  await assert.rejects(
+    () => adapters.checkpoints.load({ ...checkpointInput, accountId: accountA }),
+    /currently signed-in account/,
+  );
+
+  activeAccountId = null;
+  assert.deepEqual((await adapters.workspaces.load(workspaceInput)).artifacts, [],
+    "signed-out access cannot see account-owned workspaces");
+  assert.equal(await adapters.checkpoints.load(checkpointInput), null,
+    "signed-out access cannot see account-owned checkpoints");
+});
+
+test("legacy unscoped workspaces and checkpoints remain invisible to signed-in owners", async () => {
+  const accountA = "33333333-3333-4333-8333-333333333333";
+  let activeAccountId = accountA;
+  let state = {
+    ...createInitialEntityState(),
+    agentWorkspaces: [{
+      agentId: "data-scout",
+      taskId: "legacy-task",
+      traceId: "legacy-trace",
+      artifacts: [{
+        id: "legacy-artifact",
+        stepId: "collect",
+        title: "Legacy source notes",
+        content: "Profile-local legacy evidence summary.",
+        evidenceRefs: [],
+        recordedAt: "2026-12-11T00:00:00.000Z",
+      }],
+      updatedAt: "2026-12-11T00:00:00.000Z",
+    }],
+    agentCheckpoints: [{
+      agentId: "data-scout",
+      taskId: "legacy-task",
+      traceId: "legacy-trace",
+      executionRunId: "legacy-run",
+      stepId: "collect",
+      phase: "completed",
+      attempt: 1,
+      recordedAt: "2026-12-11T00:00:00.000Z",
+      state: { legacy: true },
+    }],
+  };
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    getCurrentAccountId: async () => activeAccountId,
+  });
+  const lookup = {
+    agentId: "data-scout",
+    taskId: "legacy-task",
+    traceId: "legacy-trace",
+    executionRunId: "legacy-run",
+    stepId: "collect",
+  };
+  assert.deepEqual((await adapters.workspaces.load(lookup)).artifacts, [],
+    "signed-in account A cannot inherit a legacy unscoped workspace");
+  assert.equal(await adapters.checkpoints.load(lookup), null,
+    "signed-in account A cannot inherit a legacy unscoped checkpoint");
+
+  activeAccountId = null;
+  assert.equal((await adapters.workspaces.load(lookup)).artifacts[0].id, "legacy-artifact",
+    "legacy unscoped workspaces remain available only to an unscoped session");
+  assert.deepEqual(await adapters.checkpoints.load(lookup), { legacy: true });
+});
+
 test("parallel agent state writes are serialized and do not overwrite sibling updates", async () => {
   let state = createInitialEntityState();
   const adapters = createEntityCoreAgentStateAdapters({
