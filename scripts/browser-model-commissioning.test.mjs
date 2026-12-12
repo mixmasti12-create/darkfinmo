@@ -195,3 +195,16 @@ test("loaded browser model generation is deadline-bound and interrupts WebLLM", 
   assert.match(kernel, /this\.engine = null/);
   assert.match(kernel, /loaded: false,[\s\S]*?modelAttestation: null/);
 });
+
+
+test("browser WebLLM client and inference worker import only their required package entrypoints", async () => {
+  const [kernel, worker] = await Promise.all([
+    read("src/browser-model-kernel.ts"),
+    read("src/browser-model-inference.worker.ts"),
+  ]);
+  assert.match(kernel, /CreateWebWorkerMLCEngine.*from "@mlc-ai\/web-llm\/lib\/web_worker\.js"/);
+  assert.match(kernel, /prebuiltAppConfig.*from "@mlc-ai\/web-llm\/lib\/config\.js"/);
+  assert.match(worker, /WebWorkerMLCEngineHandler.*from "@mlc-ai\/web-llm\/lib\/web_worker\.js"/);
+  assert.doesNotMatch(kernel, /from "@mlc-ai\/web-llm"/);
+  assert.doesNotMatch(worker, /from "@mlc-ai\/web-llm"/);
+});
