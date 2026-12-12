@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getEntityAgentOperationalStatus,
   type EntityAgentOperationalState,
@@ -12,6 +12,8 @@ import {
   updateEntityAgentOperationalStatus,
 } from "./autonomous-entity-store";
 import { createEntityCoreEmployeeActivityReport } from "./entity-core-employee-activity.mjs";
+import { authConfigured, neonClient } from "./auth-client";
+import { normalizeEntityCoreAccountScope } from "./entity-core-account-scope.mjs";
 import { ENTITY_CORE_AGENT_PROFILES } from "./entity-core-agent-runtime.mjs";
 import "./entity-core-agent-controls.css";
 
@@ -51,7 +53,19 @@ type EmployeeActivity = {
   } | null;
 };
 
+async function readEmployeeActivityAccountScope(): Promise<string | null> {
+  if (!authConfigured || !neonClient) return null;
+  try {
+    const session = await neonClient.auth.getSession();
+    if (session.error) return "";
+    return normalizeEntityCoreAccountScope(session.data?.user?.id ?? null) ?? null;
+  } catch {
+    return "";
+  }
+}
+
 export function EntityCoreAgentControls() {
+  const activityAccountIdRef = useRef<string | null | undefined>(undefined);
   const [state, setState] = useState<EntityAgentOperationalState | null>(null);
   const [activities, setActivities] = useState<Record<EntityCoreAgentId, EmployeeActivity>>(
     () => createEntityCoreEmployeeActivityReport(null) as Record<EntityCoreAgentId, EmployeeActivity>,
@@ -62,12 +76,14 @@ export function EntityCoreAgentControls() {
   const [error, setError] = useState("");
 
   const refreshState = useCallback(async () => {
-    const [next, entityState] = await Promise.all([
+    const [next, entityState, accountId] = await Promise.all([
       loadEntityAgentOperationalState(),
       loadEntityState(),
+      readEmployeeActivityAccountScope(),
     ]);
+    activityAccountIdRef.current = accountId;
     setState(next);
-    setActivities(createEntityCoreEmployeeActivityReport(entityState) as Record<EntityCoreAgentId, EmployeeActivity>);
+    setActivities(createEntityCoreEmployeeActivityReport(entityState, accountId) as Record<EntityCoreAgentId, EmployeeActivity>);
     setError("");
   }, []);
 
@@ -86,7 +102,9 @@ export function EntityCoreAgentControls() {
     const onEntityStateChanged = (event: Event) => {
       const next = (event as CustomEvent<{ schemaVersion?: number }>).detail;
       if (next?.schemaVersion === 1) {
-        setActivities(createEntityCoreEmployeeActivityReport(next) as Record<EntityCoreAgentId, EmployeeActivity>);
+        setActivities(createEntityCoreEmployeeActivityReport(
+          next, activityAccountIdRef.current === undefined ? "" : activityAccountIdRef.current,
+        ) as Record<EntityCoreAgentId, EmployeeActivity>);
       }
     };
     const onVisibility = () => {
@@ -96,6 +114,22 @@ export function EntityCoreAgentControls() {
         });
       }
     };
+    let authSubscription: { unsubscribe: () => void } | null = null;
+    if (authConfigured && neonClient) {
+      try {
+        const authChanges = neonClient.auth.onAuthStateChange((_event, session) => {
+          activityAccountIdRef.current = normalizeEntityCoreAccountScope(session?.user?.id ?? null);
+          void refreshState().catch((cause) => {
+            if (mounted) setError(cause instanceof Error ? cause.message : "Employee activity could not be refreshed for this account.");
+          });
+        });
+        authSubscription = authChanges.data?.subscription ?? null;
+      } catch {
+        activityAccountIdRef.current = "";
+      }
+    } else {
+      activityAccountIdRef.current = null;
+    }
     window.addEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     document.addEventListener("visibilitychange", onVisibility);
@@ -110,6 +144,7 @@ export function EntityCoreAgentControls() {
       .finally(() => { if (mounted) setLoading(false); });
     return () => {
       mounted = false;
+      authSubscription?.unsubscribe();
       window.removeEventListener(ENTITY_AGENT_OPERATIONAL_STATE_CHANGED_EVENT, onStateChanged);
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
       document.removeEventListener("visibilitychange", onVisibility);
