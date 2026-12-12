@@ -797,12 +797,12 @@ function normalizeEntityCoreFinanceNewsSourceManifest(value) {
     if (!item || typeof item !== "object" || Array.isArray(item)
       || typeof item.title !== "string" || !item.title.trim() || item.title.trim().length > 220
       || typeof item.url !== "string" || item.url.length > 2_048
-      || typeof item.retrievedAt !== "string" || !Number.isFinite(Date.parse(item.retrievedAt))) continue;
+      || typeof item.retrievedAt !== "string" || !Number.isFinite(Date.parse(item.retrievedAt))) return null;
     let url;
     try {
       url = new URL(item.url);
-      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) continue;
-    } catch { continue; }
+      if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    } catch { return null; }
     const pageRetrievedAt = typeof item.pageRetrievedAt === "string"
       && Number.isFinite(Date.parse(item.pageRetrievedAt))
       ? new Date(item.pageRetrievedAt).toISOString() : null;
