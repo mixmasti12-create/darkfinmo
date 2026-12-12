@@ -517,18 +517,18 @@ function preserveMissionRoleCoverage(items, maximum) {
 function compactEvolutionReviewSnapshot(snapshot) {
   const compact = JSON.parse(JSON.stringify(snapshot));
   const policies = [
-    { name: "traceEvents", path: ["trace"], initial: 16, minimum: 8, recent: true },
-    { name: "capabilityCheckpoints", path: ["checkpoints"], initial: 10, minimum: 5, recent: true },
-    { name: "linkedMissionTasks", path: ["linkedMission", "tasks"], initial: 24, minimum: 8, missionTasks: true },
-    { name: "linkedMissionRuns", path: ["linkedMission", "runs"], initial: 12, minimum: 4, recent: true },
-    { name: "linkedMissionTrace", path: ["linkedMission", "trace"], initial: 12, minimum: 4, recent: true },
-    { name: "linkedMissionEvidence", path: ["linkedMission", "evidence"], initial: 10, minimum: 3, recent: true },
-    { name: "linkedMissionCalculations", path: ["linkedMission", "calculations"], initial: 8, minimum: 2, recent: true },
-    { name: "linkedMissionArtifacts", path: ["linkedMission", "artifacts"], initial: 10, minimum: 3, recent: true },
-    { name: "linkedMissionVerifications", path: ["linkedMission", "verifications"], initial: 10, minimum: 3, recent: true },
-    { name: "linkedMissionRiskVetoes", path: ["linkedMission", "riskVetoes"], initial: 8, minimum: 2, recent: true },
-    { name: "sourceReferences", path: ["availableSourceReferences"], initial: 80, minimum: 24, recent: false },
-    { name: "linkedMissionSourceReferences", path: ["linkedMission", "availableSourceReferences"], initial: 80, minimum: 24, recent: false },
+    { name: "traceEvents", path: ["trace"], initial: 10, minimum: 4, recent: true },
+    { name: "capabilityCheckpoints", path: ["checkpoints"], initial: 6, minimum: 3, recent: true },
+    { name: "linkedMissionTasks", path: ["linkedMission", "tasks"], initial: 8, minimum: 5, missionTasks: true },
+    { name: "linkedMissionRuns", path: ["linkedMission", "runs"], initial: 6, minimum: 3, recent: true },
+    { name: "linkedMissionTrace", path: ["linkedMission", "trace"], initial: 8, minimum: 3, recent: true },
+    { name: "linkedMissionEvidence", path: ["linkedMission", "evidence"], initial: 6, minimum: 2, recent: true },
+    { name: "linkedMissionCalculations", path: ["linkedMission", "calculations"], initial: 4, minimum: 2, recent: true },
+    { name: "linkedMissionArtifacts", path: ["linkedMission", "artifacts"], initial: 6, minimum: 2, recent: true },
+    { name: "linkedMissionVerifications", path: ["linkedMission", "verifications"], initial: 6, minimum: 2, recent: true },
+    { name: "linkedMissionRiskVetoes", path: ["linkedMission", "riskVetoes"], initial: 4, minimum: 2, recent: true },
+    { name: "sourceReferences", path: ["availableSourceReferences"], initial: 32, minimum: 12, recent: false },
+    { name: "linkedMissionSourceReferences", path: ["linkedMission", "availableSourceReferences"], initial: 32, minimum: 12, recent: false },
   ];
   const available = {};
   for (const policy of policies) {
@@ -545,8 +545,8 @@ function compactEvolutionReviewSnapshot(snapshot) {
 
   const stringLimits = {
     query: 320, summary: 180, analysis: 180, warning: 120, snippet: 110,
-    excerpt: 100, claim: 180, objective: 160, formula: 140, reason: 140,
-    title: 100,
+    excerpt: 100, claim: 160, objective: 140, formula: 120, reason: 120,
+    title: 90, url: 280, sourceLocation: 280,
   };
   const clipStrings = (value) => {
     if (Array.isArray(value)) return value.map(clipStrings);
@@ -561,6 +561,14 @@ function compactEvolutionReviewSnapshot(snapshot) {
     return value;
   };
   clipStrings(compact);
+  // Checkpoints can carry several overlapping source citations. Keep two per retained
+  // checkpoint; the complete source manifest remains available in task-local storage.
+  if (Array.isArray(compact.checkpoints)) {
+    compact.checkpoints = compact.checkpoints.map((checkpoint) => ({
+      ...checkpoint,
+      sources: Array.isArray(checkpoint.sources) ? checkpoint.sources.slice(0, 2) : [],
+    }));
+  }
 
   const coverage = {};
   for (const policy of policies) {
