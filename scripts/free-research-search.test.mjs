@@ -126,20 +126,40 @@ test("search request guard aborts stalled work and can be disposed", async () =>
   assert.equal(cancelled.didTimeout(), false);
 });
 
-test("public search screens apply bounded requests and stop stale searches on cleanup", async () => {
-  const [market, free, scholarly] = await Promise.all([
+test("all search surfaces bound requests, cancel stale queries and clean up on unmount", async () => {
+  const [market, free, scholarly, social, entityCore] = await Promise.all([
     readFile(new URL("../src/market-history-panel.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/free-web-research.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/social-research.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(market, /createTimedAbortController\(30_000\)/);
   assert.match(market, /signal: request\.controller\.signal/);
   assert.match(market, /activeResearchRequestRef\.current !== request/);
   assert.match(market, /active\?\.controller\.abort\(\)/);
+  assert.ok(market.indexOf("previousRequest?.controller.abort()") < market.indexOf("if (cleanQuery.length < 2 || cleanQuery.length > 220)"),
+    "Stock Intelligence must cancel an old request before rejecting a new query.");
   assert.match(free, /createTimedAbortController\(15_000\)/);
   assert.match(free, /createTimedAbortController\(25_000\)/);
   assert.match(free, /activeSearchRequestRef\.current !== request/);
   assert.match(free, /activeImportRequestRef\.current !== request/);
+  assert.ok(free.indexOf("previousRequest?.controller.abort()") < free.indexOf("if (cleanQuery.length < 2)"),
+    "Free web search must cancel an old request before rejecting a new query.");
   assert.match(scholarly, /createTimedAbortController\(15_000\)/);
   assert.match(scholarly, /activeRequest\.current !== request/);
+  assert.ok(scholarly.indexOf("previousRequest?.controller.abort()") < scholarly.indexOf("if (cleanQuery.length < 2)"),
+    "Scholarly search must cancel an old request before rejecting a new query.");
+  assert.match(social, /createTimedAbortController\(15_000\)/);
+  assert.match(social, /signal: request\.controller\.signal/);
+  assert.match(social, /activeSearchRequestRef\.current !== request/);
+  assert.match(social, /searchRequest\?\.controller\.abort\(\)/);
+  assert.match(social, /createTimedAbortController\(5_000\)/);
+  assert.match(entityCore, /fetchEntityCoreResearchResponse/);
+  assert.match(entityCore, /createTimedAbortController\(timeoutMs\)/);
+  assert.match(entityCore, /signal: request\.controller\.signal/);
+  assert.match(entityCore, /\},\s*10_000,\s*\)/);
+  assert.match(entityCore, /\/api\/v1\/research\/search/);
+  assert.match(entityCore, /\/api\/v1\/intelligence\/search/);
+  assert.match(entityCore, /\/api\/v1\/research\/world-bank/);
 });
