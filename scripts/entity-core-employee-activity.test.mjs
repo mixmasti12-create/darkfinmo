@@ -134,3 +134,49 @@ test("activity report ignores malformed timestamps, invalid phases and unrelated
   assert.equal(report["data-scout"].latestCheckpoint, null);
   assert.equal(report["data-scout"].latestActivity, null);
 });
+
+test("activity report exposes only the selected owner's tasks, checkpoints, receipts and reviews", () => {
+  const accountA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const accountB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const state = {
+    tasks: [
+      { taskId: "a-task", canonicalAccountId: accountA, status: "completed", executionPlan: { steps: [{ agentId: "data-scout" }] } },
+      { taskId: "b-task", canonicalAccountId: accountB, status: "failed", executionPlan: { steps: [{ agentId: "data-scout" }] } },
+      { taskId: "legacy-task", status: "completed", executionPlan: { steps: [{ agentId: "data-scout" }] } },
+    ],
+    agentCheckpoints: [
+      { agentId: "data-scout", taskId: "a-task", traceId: "a", stepId: "a-step", phase: "completed", attempt: 1, recordedAt: "2026-12-12T01:00:00.000Z", accountId: accountA },
+      { agentId: "data-scout", taskId: "b-task", traceId: "b", stepId: "b-step", phase: "failed", attempt: 1, recordedAt: "2026-12-12T02:00:00.000Z", accountId: accountB },
+      { agentId: "data-scout", taskId: "legacy-task", traceId: "legacy", stepId: "legacy-step", phase: "completed", attempt: 1, recordedAt: "2026-12-12T03:00:00.000Z" },
+    ],
+    executionToolInvocations: [
+      { agentId: "data-scout", accountId: accountA, status: "succeeded", startedAtUtc: "2026-12-12T01:00:00.000Z" },
+      { agentId: "data-scout", accountId: accountB, status: "failed", startedAtUtc: "2026-12-12T02:00:00.000Z" },
+    ],
+    executionVerifications: [
+      { reviewerAgentId: "risk-auditor", reviewedAgentId: "data-scout", accountId: accountA, verificationStatus: "passed", recordedAtUtc: "2026-12-12T01:01:00.000Z" },
+      { reviewerAgentId: "risk-auditor", reviewedAgentId: "data-scout", accountId: accountB, verificationStatus: "failed", recordedAtUtc: "2026-12-12T02:01:00.000Z" },
+    ],
+  };
+
+  const ownerA = createEntityCoreEmployeeActivityReport(state, accountA);
+  assert.equal(ownerA["data-scout"].assignedTaskCount, 1);
+  assert.equal(ownerA["data-scout"].completedTaskCount, 1);
+  assert.equal(ownerA["data-scout"].checkpointCounts.completed, 1);
+  assert.equal(ownerA["data-scout"].checkpointCounts.failed, 0);
+  assert.equal(ownerA["data-scout"].toolReceiptCounts.succeeded, 1);
+  assert.deepEqual(ownerA["data-scout"].riskReviewCounts, { reviewed: 1, passed: 1, failed: 0 });
+
+  const ownerB = createEntityCoreEmployeeActivityReport(state, accountB);
+  assert.equal(ownerB["data-scout"].assignedTaskCount, 1);
+  assert.equal(ownerB["data-scout"].failedTaskCount, 1);
+  assert.equal(ownerB["data-scout"].checkpointCounts.failed, 1);
+  assert.equal(ownerB["data-scout"].checkpointCounts.completed, 0);
+  assert.equal(ownerB["data-scout"].toolReceiptCounts.failed, 1);
+  assert.deepEqual(ownerB["data-scout"].riskReviewCounts, { reviewed: 1, passed: 0, failed: 1 });
+
+  const signedOut = createEntityCoreEmployeeActivityReport(state, null);
+  assert.equal(signedOut["data-scout"].assignedTaskCount, 1);
+  assert.equal(signedOut["data-scout"].checkpointCounts.completed, 1);
+  assert.equal(signedOut["data-scout"].checkpointCounts.failed, 0);
+});

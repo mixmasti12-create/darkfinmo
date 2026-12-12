@@ -551,8 +551,8 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
 test("the originating chat renders its own persisted execution trace", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /const \[entityTaskTrace, setEntityTaskTrace\]/);
-  assert.match(chat, /setEntityTaskTrace\(next\.taskTrace \?\? \[\]\)/);
-  assert.match(chat, /setEntityTaskTrace\(state\?\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /setEntityTaskTrace\(filterEntityCoreTaskTraceByAccount\(next\.taskTrace, persistedState\.tasks, ownerAccountId\)\)/);
+  assert.match(chat, /setEntityTaskTrace\(filterEntityCoreTaskTraceByAccount\(state\?\.taskTrace, state\?\.tasks, accountId\)\)/);
   assert.match(chat, /activeTaskIds = useMemo/);
   assert.match(chat, /entityTaskTrace\s*\.filter\(\(event\) => activeTaskIds\.has\(event\.taskId\)\)/);
   assert.match(chat, /aria-label="Task execution trace"/);
@@ -670,11 +670,11 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
   assert.match(chat, /setLoadingEntityState\(false\)/);
   assert.match(chat, /loadingHistory \|\| loadingEntityState/);
-  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)[\s\S]*?return;/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(filterEntityCoreAgentWorkspaces\(latestState\.agentWorkspaces, ownerAccountId\)\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
-  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)/);
+  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(filterEntityCoreAgentWorkspaces\(latestState\.agentWorkspaces, ownerAccountId\)\)/);
   assert.match(lock, /waitForAvailable \? \{\} : \{ ifAvailable: true \}/);
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);

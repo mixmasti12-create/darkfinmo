@@ -31,18 +31,28 @@ function latestByTimestamp(items, getTimestamp) {
   }
   return latest;
 }
+function accountMatches(recordAccountId, accountId) {
+  if (accountId === undefined) return true;
+  if (typeof accountId !== "string" && accountId !== null) return false;
+  if (accountId === "") return false;
+  return (typeof recordAccountId === "string" ? recordAccountId.toLowerCase() : null)
+    === (typeof accountId === "string" ? accountId.toLowerCase() : null);
+}
 
 /**
- * Projects only task/step/receipt metadata for the six Entity Core employee cards.
+ * Projects only owner-scoped task/step/receipt metadata for the six Entity Core employee cards.
  * It deliberately excludes private memory, workspace artifact contents, model prompts,
  * tool inputs/outputs and all Node Agent OS / Browser Agent OS stores.
+ *
+ * Omit accountId only for legacy callers that explicitly need an unfiltered projection.
+ * Pass null for a signed-out browser profile or a canonical UUID for a signed-in owner.
  */
-export function createEntityCoreEmployeeActivityReport(state) {
+export function createEntityCoreEmployeeActivityReport(state, accountId) {
   const source = state && typeof state === "object" && !Array.isArray(state) ? state : {};
-  const tasks = records(source.tasks);
-  const checkpoints = records(source.agentCheckpoints);
-  const invocations = records(source.executionToolInvocations);
-  const verifications = records(source.executionVerifications);
+  const tasks = records(source.tasks).filter((item) => accountMatches(item.canonicalAccountId, accountId));
+  const checkpoints = records(source.agentCheckpoints).filter((item) => accountMatches(item.accountId, accountId));
+  const invocations = records(source.executionToolInvocations).filter((item) => accountMatches(item.accountId, accountId));
+  const verifications = records(source.executionVerifications).filter((item) => accountMatches(item.accountId, accountId));
 
   return Object.fromEntries(EMPLOYEE_IDS.map((agentId) => {
     const assignedTasks = tasks.filter((task) =>

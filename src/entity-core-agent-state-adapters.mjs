@@ -385,12 +385,16 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     checkpoints: Object.freeze({
-      async load({ agentId, taskId, stepId, executionRunId }) {
+      async load({ agentId, taskId, stepId, executionRunId, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        const checkpoint = getEntityAgentCheckpoint(state, agentId, taskId, stepId, executionRunId ?? null);
+        const checkpoint = getEntityAgentCheckpoint(
+          state, agentId, taskId, stepId, executionRunId ?? null, ownerAccountId,
+        );
         return checkpoint ? JSON.parse(JSON.stringify(checkpoint.state)) : null;
       },
       async save(input) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(input.accountId);
         const timestamp = typeof input.recordedAt === "string" ? new Date(input.recordedAt) : now();
         if (!Number.isFinite(timestamp.getTime())) {
           throw new Error("Entity agent checkpoint timestamp is invalid.");
@@ -400,6 +404,7 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           taskId: input.taskId,
           traceId: input.traceId,
           executionRunId: input.executionRunId ?? null,
+          accountId: ownerAccountId,
           stepId: input.stepId,
           phase: input.phase,
           state: input.state,
@@ -942,9 +947,10 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
       },
     }),
     workspaces: Object.freeze({
-      async load({ agentId, taskId, traceId }) {
+      async load({ agentId, taskId, traceId, accountId }) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(accountId);
         const state = await readConsistentState();
-        const workspace = getEntityAgentWorkspace(state, agentId, taskId, traceId);
+        const workspace = getEntityAgentWorkspace(state, agentId, taskId, traceId, ownerAccountId);
         return workspace
           ? JSON.parse(JSON.stringify(workspace))
           : {
@@ -956,12 +962,14 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           };
       },
       async append(input) {
+        const ownerAccountId = await resolvePrivateMemoryAccount(input.accountId);
         return updateState((state) => recordEntityAgentWorkspaceArtifacts(state, {
           agentId: input.agentId,
           taskId: input.taskId,
           traceId: input.traceId,
           stepId: input.stepId,
           entries: input.entries,
+          accountId: ownerAccountId,
         }, now(), makeId));
       },
     }),

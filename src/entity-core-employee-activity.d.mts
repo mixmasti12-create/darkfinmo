@@ -44,4 +44,5 @@ export interface EntityCoreEmployeeActivity {
 
 export function createEntityCoreEmployeeActivityReport(
   state: unknown,
+  accountId?: string | null,
 ): Record<EntityCoreEmployeeActivityId, EntityCoreEmployeeActivity>;

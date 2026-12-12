@@ -124,6 +124,54 @@ function invocation(agentId = "data-scout", executorId = "entity-core-agent:data
   };
 }
 
+test("authenticated account identity is forwarded to all Entity Core private workspace and checkpoint operations", async () => {
+  const accountId = "11111111-1111-4111-8111-111111111111";
+  const seen = { memoryRead: null, memoryWrite: null, checkpointLoad: null, checkpointWrites: [], workspaceLoad: null, workspaceWrite: null };
+  const { runtime } = makeRuntime({
+    handlers: {
+      "data-scout": async () => ({
+        summary: "Owner-scoped report summary.",
+        evidenceRefs: ["source-a"],
+        memoryEntries: [{ title: "Research preference", content: "Prioritize primary sources." }],
+        workspaceEntries: [{ title: "Research notes", content: "Bounded owner-specific research notes." }],
+      }),
+    },
+    memory: {
+      read: async (input) => {
+        seen.memoryRead = input;
+        return [];
+      },
+      append: async (input) => { seen.memoryWrite = input; },
+    },
+    checkpoints: {
+      load: async (input) => {
+        seen.checkpointLoad = input;
+        return null;
+      },
+      save: async (input) => { seen.checkpointWrites.push(input); },
+    },
+    workspaces: {
+      load: async (input) => {
+        seen.workspaceLoad = input;
+        return { agentId: input.agentId, taskId: input.taskId, traceId: input.traceId, artifacts: [] };
+      },
+      append: async (input) => { seen.workspaceWrite = input; },
+    },
+  });
+  const request = invocation();
+  request.task.executionRunId = "owner-bound-run";
+  request.context.entityCoreCanonicalAccountId = accountId;
+  await runtime.getExecutors()["entity-core-agent:data-scout"](request);
+
+  assert.equal(seen.memoryRead.accountId, accountId);
+  assert.equal(seen.checkpointLoad.accountId, accountId);
+  assert.equal(seen.workspaceLoad.accountId, accountId);
+  assert.equal(seen.memoryWrite.accountId, accountId);
+  assert.ok(seen.checkpointWrites.length >= 2);
+  assert.ok(seen.checkpointWrites.every((item) => item.accountId === accountId));
+  assert.equal(seen.workspaceWrite.accountId, accountId);
+});
+
 test("agent Model Centre calls are bound to immutable role, task, run, step and selected-provider identity", async () => {
   const calls = [];
   const statusProviders = [];
