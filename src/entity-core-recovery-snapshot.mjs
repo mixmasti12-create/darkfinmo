@@ -241,6 +241,7 @@ export function restoreEntityCoreRecoverySnapshot(snapshotInput, currentState, i
     ...createInitialEntityState(),
     tasks: snapshot.tasks.map((task) => ({
       ...task,
+      conversationId: null,
       executionSessionId: null,
       executionHeartbeatAt: null,
     })),
