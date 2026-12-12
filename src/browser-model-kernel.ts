@@ -25,6 +25,7 @@ interface StreamingChatCompletionChunk {
 interface SharedEngine {
   chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
   unload(): Promise<void>;
+  interruptGenerate(): void;
 }
 type ProgressReport = { progress?: number; text?: string };
 type Listener = (status: BrowserModelKernelStatus) => void;
@@ -80,6 +81,8 @@ function extractPartialJsonString(raw: string, key: string): string | null {
 
 const STARTER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 const MODEL_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const MODEL_INFERENCE_TIMEOUT_MS = 5 * 60 * 1000;
+const MODEL_INFERENCE_TIMEOUT_MESSAGE = "Browser model inference timed out after 5 minutes. The generation was interrupted; retry with a smaller task or a compatible device.";
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
 const PREBUILT_MODEL_IDS = new Set(
   (prebuiltAppConfig.model_list as Array<{ model_id: string }>).map((model) => model.model_id),
@@ -244,6 +247,25 @@ export class BrowserModelKernel {
     });
   }
 
+  private interruptInference(engine: SharedEngine): void {
+    if (this.engine !== engine) return;
+    try { engine.interruptGenerate(); } catch {
+      // Worker termination below is the hard stop if the interrupt message cannot be delivered.
+    }
+    const worker = this.worker;
+    this.worker = null;
+    this.engine = null;
+    worker?.terminate();
+    this.publish({
+      loaded: false,
+      loading: false,
+      modelAttestation: null,
+      progress: null,
+      message: "Browser model worker stopped after an inference timeout. Reload it in Model Centre before retrying.",
+      lastError: MODEL_INFERENCE_TIMEOUT_MESSAGE,
+    });
+  }
+
   async generateStreaming(
     messages: ChatMessage[],
     options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
@@ -251,7 +273,8 @@ export class BrowserModelKernel {
     authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
-      if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
+      const engine = this.engine;
+      if (!engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
@@ -259,36 +282,47 @@ export class BrowserModelKernel {
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
-        const response = await this.engine.chat.completions.create({
-          messages,
-          stream: true,
-          stream_options: { include_usage: true },
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        });
-        if (typeof response !== "object" || response === null || !(Symbol.asyncIterator in response)) {
-          throw new Error("The browser model did not provide a streaming response.");
-        }
-        const stream = response as AsyncIterable<StreamingChatCompletionChunk>;
-        let rawContent = "";
-        let promptTokens: number | null = null;
-        let generatedTokens: number | null = null;
-        let lastPartial = "";
-        for await (const chunk of stream) {
-          const delta = chunk.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) {
-            rawContent += delta;
-            const partial = extractPartialJsonString(rawContent, "answer");
-            if (partial !== null && partial !== lastPartial) {
-              lastPartial = partial;
-              try { onPartialText(partial); } catch { /* UI observers cannot break local inference. */ }
-            }
+        let timedOut = false;
+        const { rawContent, promptTokens, generatedTokens } = await runWithTimeout(async () => {
+          const response = await engine.chat.completions.create({
+            messages,
+            stream: true,
+            stream_options: { include_usage: true },
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          });
+          if (typeof response !== "object" || response === null || !(Symbol.asyncIterator in response)) {
+            throw new Error("The browser model did not provide a streaming response.");
           }
-          if (typeof chunk.usage?.prompt_tokens === "number") promptTokens = chunk.usage.prompt_tokens;
-          if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
-        }
-        if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
+          const stream = response as AsyncIterable<StreamingChatCompletionChunk>;
+          let rawContent = "";
+          let promptTokens: number | null = null;
+          let generatedTokens: number | null = null;
+          let lastPartial = "";
+          for await (const chunk of stream) {
+            const delta = chunk.choices?.[0]?.delta?.content;
+            if (typeof delta === "string" && delta) {
+              rawContent += delta;
+              const partial = extractPartialJsonString(rawContent, "answer");
+              if (!timedOut && partial !== null && partial !== lastPartial) {
+                lastPartial = partial;
+                try { onPartialText(partial); } catch { /* UI observers cannot break local inference. */ }
+              }
+            }
+            if (typeof chunk.usage?.prompt_tokens === "number") promptTokens = chunk.usage.prompt_tokens;
+            if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
+          }
+          if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
+          return { rawContent, promptTokens, generatedTokens };
+        }, {
+          timeoutMs: MODEL_INFERENCE_TIMEOUT_MS,
+          errorMessage: MODEL_INFERENCE_TIMEOUT_MESSAGE,
+          onTimeout: () => {
+            timedOut = true;
+            this.interruptInference(engine);
+          },
+        });
         // A role may be paused or its task cancelled while generation is in flight.
         await authorize?.();
         const usage: BrowserModelUsage = {
@@ -319,7 +353,8 @@ export class BrowserModelKernel {
     authorize?: () => void | Promise<void>,
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
-      if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
+      const engine = this.engine;
+      if (!engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
       if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
       const started = performance.now();
       const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
@@ -327,13 +362,20 @@ export class BrowserModelKernel {
       try {
         // Revalidate only after this request owns the shared inference queue.
         await authorize?.();
-        const response = await this.engine.chat.completions.create({
-          messages,
-          stream: false,
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        });
+        const response = await runWithTimeout(
+          () => engine.chat.completions.create({
+            messages,
+            stream: false,
+            temperature,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          }),
+          {
+            timeoutMs: MODEL_INFERENCE_TIMEOUT_MS,
+            errorMessage: MODEL_INFERENCE_TIMEOUT_MESSAGE,
+            onTimeout: () => this.interruptInference(engine),
+          },
+        );
         const completion = response as NonStreamingChatCompletion;
         const content = completion.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
