@@ -380,10 +380,10 @@ export async function restoreEntityCoreAccountRecoverySnapshot(
         reject(new Error("Entity Core recovery transaction completed without a merged state."));
         return;
       }
-      memoryFallback = mergedResult.state as EntityState;
+      memoryFallback = mergedResult.state as unknown as EntityState;
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, {
-          detail: mergedResult.state as EntityState,
+          detail: mergedResult.state as unknown as EntityState,
         }));
       }
       resolve(mergedResult);
