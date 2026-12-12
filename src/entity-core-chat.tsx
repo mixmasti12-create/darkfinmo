@@ -2721,6 +2721,28 @@ export function EntityCoreChat() {
         }
       }
 
+      const hasInboxTransition = (loadedState.tasks ?? []).some((task) =>
+        task.status === "waiting-for-approval" && (inbox.messages ?? []).some((message) =>
+          message.entityTaskRef === task.taskId
+          && message.senderSystem === "entity-core"
+          && message.recipientSystem === "agent-os"
+          && message.recipientId === "commander"
+          && message.messageType === "handoff"
+          && (message.status === "rejected" || message.status === "expired"
+            || (message.status === "completed" && Boolean(message.missionRef))),
+        ),
+      );
+      const hasMissionProgressToApply = (loadedState.tasks ?? []).some((task) =>
+        task.status === "delegated"
+        && typeof task.linkedMissionId === "string"
+        && missionData?.missions.some((mission) => mission.missionId === task.linkedMissionId),
+      );
+      if (!hasInboxTransition && !hasMissionProgressToApply) {
+        // Most ordinary Entity Core chats have no linked Agent OS mission.
+        // Return the latest read-only snapshot without taking the write lock.
+        return await loadEntityState() ?? loadedState;
+      }
+
       // Rejoin the profile-wide single-writer lane only after network reads have
       // completed. Reload the authoritative local snapshot under the lock so a
       // foreground task that ran during those reads cannot be overwritten.
