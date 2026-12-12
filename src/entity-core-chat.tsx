@@ -30,7 +30,7 @@ import { subscribeEntityCoreStateInvalidation } from "./entity-core-state-invali
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { createEntityLinkedMissionFailureDiagnostics } from "./entity-core-mission-terminal-reconciliation.mjs";
-import type { EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
+import { createEntityCoreOutcomeReport, type EntityCoreOutcomeReportResult } from "./entity-core-outcome-report.mjs";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -2114,7 +2114,6 @@ export function EntityCoreChat() {
         setUnavailable("signed_in_account_required");
         return;
       }
-      const { createEntityCoreOutcomeReport } = await import("./entity-core-outcome-report.mjs");
       setEntityOutcomeReport(createEntityCoreOutcomeReport({
         state,
         accountId,
