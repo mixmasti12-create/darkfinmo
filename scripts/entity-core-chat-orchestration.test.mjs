@@ -994,7 +994,7 @@ test("Entity Core complex Quant benchmark remains an owner-initiated account-bou
 
 test("Entity Core defers document, source-analysis, benchmark, Evolution and report-audit modules until capability use", async () => {
   const [chat, documentParser, documentContract, standardBenchmark, complexBenchmark, quantContract,
-    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome, agentDispatch] = await Promise.all([
+    sourceCandidates, sourceHash, evolutionRuntime, evolutionPresentation, main, entityHome, agentDispatch, capabilityDispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-document-contract.mjs", import.meta.url), "utf8"),
@@ -1008,6 +1008,7 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     readFile(new URL("../src/main.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-agent-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
 
   const staticImports = chat.match(/^import[\s\S]*?;[ \t]*$/gm) ?? [];
@@ -1025,6 +1026,14 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
     "./entity-core-local-document-report-audit.mjs",
     "./entity-core-public-research-report-audit.mjs",
     "./browser-agent-os/model-commissioning",
+    "./entity-core-planner.mjs",
+    "./entity-core-capability-dispatch.mjs",
+    "./entity-core-agent-dispatch.mjs",
+    "./entity-core-orchestrator.mjs",
+    "./entity-core-outcome-report.mjs",
+    "./entity-core-finance-summary",
+    "./entity-core-experience-review",
+    "../shared/business-capability-contract.mjs",
   ]) {
     assert.equal(runtimeImports.some((statement) => statement.includes(modulePath)), false,
       modulePath + " must not be in Entity Core's initial static import graph");
@@ -1033,6 +1042,8 @@ test("Entity Core defers document, source-analysis, benchmark, Evolution and rep
   }
 
   assert.ok(chat.includes('import type { EntityDocumentAnalysis } from "./entity-core-documents";'));
+  assert.ok(chat.includes('from "./entity-core-instrument-request.mjs"'));
+  assert.ok(capabilityDispatch.includes('from "./entity-core-instrument-request.mjs"'));
   assert.ok(chat.includes('verifyEntityCoreLocalDocumentReport,'));
   assert.ok(documentParser.includes('import { ENTITY_DOCUMENT_LIMITS } from "./entity-core-document-contract.mjs";'));
   assert.ok(documentContract.includes("maxOfficeFileBytes: 5 * 1024 * 1024"));
